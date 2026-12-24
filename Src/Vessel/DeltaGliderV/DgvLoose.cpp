@@ -44,7 +44,7 @@ int DgvLoose::Find (const char *id) const { for (int i = 0; i < Count (); i++) i
 void DgvLoose::Stow (int i)
 {
 	person::Loose &q = thing[i];
-	q.out = q.held = q.rests = false, q.speed = q.spin = {};
+	q.out = q.held = q.rests = q.passes = false, q.speed = q.spin = {};
 	q.pose = Axes (_V(-1, 0, 0), _V(0, 0, 1), _V(0, 1, 0), W (KIND[i].home));   // (its z up the wall, y out of it)
 }
 
@@ -53,7 +53,7 @@ void DgvLoose::Create ()
 	auto add = [&](const std::string &name) { const UINT m = ship.AddMesh (oapiLoadMeshGlobal (("DeltaGliderV\\" + name).c_str ())); ship.SetMeshVisibilityMode (m, MESHVIS_NEVER); return m; };
 	for (int i = 0; i < Count (); i++) mesh.push_back (add (std::string ("loose_") + Name (i)));
 	cord = add ("loose_cord"), rack = add ("dgvp_rack");
-	const COLOUR4 white = {9e-3f, 8.8e-3f, 8.4e-3f, 0}, none = {0, 0, 0, 0};
+	const COLOUR4 white = {5.0e-2f, 4.9e-2f, 4.6e-2f, 0}, none = {0, 0, 0, 0};
 	beam = (LightEmitter*)ship.AddSpotLight (W (KIND[0].home), _V(0, 0, 1), 6, 0.05, 0, 1, 22 * RAD, 52 * RAD, white, white, none);
 	beam->SetVisibility (LightEmitter::VIS_COCKPIT), beam->Activate (false);
 }
@@ -85,6 +85,7 @@ void DgvLoose::Step (const person::Space &rooms, const VECTOR3 &eye, const VECTO
 	const int toy = Count () - 1;
 	if (held >= 0) {
 		person::Loose &q = thing[held];
+		q.passes = person::Len (q.pose.t - KIND[held].home) < 0.16;   // (out from under its straps)
 		q.hand = V (eye + dir * (0.42 - 0.10 * std::min (1.0, drawn)) + right * 0.17 - up * 0.13);
 		// in the hand it points where the eye looks: a pen up, the torch ahead
 		const VECTOR3 z = !std::strcmp (Name (held), "torch") ? dir : unit (up * 0.9 + dir * 0.4 - right * 0.15), x = unit (crossp (up * -1.0 + dir * 0.3, z)), y = crossp (z, x);
@@ -125,9 +126,10 @@ void DgvLoose::Put (bool all)
 int DgvLoose::Look (const VECTOR3 &eye, const VECTOR3 &dir, double nearer) const
 {
 	int best = -1;
-	for (int i = 0; i < Count (); i++) if (i != held) for (auto &b : thing[i].shape) {
+	for (double margin : {0.007, 0.022})   // (else a near miss will do)
+	if (best < 0) for (int i = 0; i < Count (); i++) if (i != held) for (auto &b : thing[i].shape) {
 		const VECTOR3 c = W (person::Apply (thing[i].pose, b.at)) - eye;
-		const double t = dotp (c, dir), r = b.r + 0.007, d2 = dotp (c, c) - t * t;
+		const double t = dotp (c, dir), r = b.r + margin, d2 = dotp (c, c) - t * t;
 		if (t <= 0 || d2 > r * r) continue;
 		const double s = t - std::sqrt (r * r - d2);
 		if (s < nearer) nearer = s, best = i;
@@ -142,7 +144,7 @@ int DgvLoose::Slot (const VECTOR3 &at) const
 }
 
 std::string DgvLoose::Words (int i) const { return Toy (i) ? "Give the capybara a nudge" : std::string ("Take the ") + KIND[i].name; }
-std::string DgvLoose::SlotWords (int i) const { return thing[i].out ? std::string ("Put the ") + KIND[i].name + " back" : ""; }
+std::string DgvLoose::SlotWords (int i) const { return thing[i].out ? std::string ("Put the ") + KIND[i].name + " back" : Words (i); }
 
 bool DgvLoose::Click (int i, const VECTOR3 &dir)
 {
@@ -176,7 +178,8 @@ void DgvLoose::LetGo (const VECTOR3 &dir)
 	if (held < 0) return;
 	person::Loose &q = thing[held];
 	const double hard = drawn < 0.25 ? 0.04 : std::min (1.0, (drawn - 0.25) / 0.8) * 4.5 + 0.5;   // [m/s]
-	q.held = false;
+	if (person::Len (q.pose.t - KIND[held].home) < 0.10) { Return (held); return; }
+	q.held = q.passes = false;
 	q.speed = q.speed * 0.5 + V (dir * hard), q.spin = q.spin * 0.2 + Vec {0.35 * dir.z, 0.25, -0.35 * dir.x} * (1 + hard);
 	held = -1, drawn = 0;
 }

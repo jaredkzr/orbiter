@@ -81,6 +81,7 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 				q.spin = q.spin * std::exp (-0.8 * h), q.speed = q.speed * std::exp (-0.12 * h);
 			}
 		}
+		if (q.passes) continue;
 		// a ball's centre never passes through a wall, whatever its speed
 		double back = 0;
 		Vec shift;
@@ -95,6 +96,7 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 			q.pose.t = q.pose.t + shift;
 			for (auto &b : q.shape) if (around.Crossed (Apply (was, b.at), Apply (q.pose, b.at))) { q.pose = was; break; }
 		}
+		bool lies = false;
 		for (int pass = 0; pass < 3; pass++) {
 			bool any = false;
 			for (auto &b : q.shape) {
@@ -102,7 +104,7 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 				double depth;
 				const Vec c = Apply (q.pose, b.at);
 				if (!around.Touch (c, b.r, away, depth)) continue;
-				any = true;
+				any = lies = true;
 				const Pose before = q.pose;
 				q.pose.t = q.pose.t + away * depth;
 				for (auto &o : q.shape) if (around.Crossed (Apply (before, o.at), Apply (q.pose, o.at))) { q.pose = before; break; }
@@ -118,9 +120,13 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 			}
 			if (!any) break;
 		}
+		if (lies && !q.held && !q.corded) q.spin = q.spin * std::exp (-2.5 * h), q.speed = q.speed * std::exp (-1.0 * h);   // (rolling costs something)
 	}
-	const bool still = !q.held && Len (q.speed) < 0.012 + 0.25 * Len (felt) * h && Len (q.spin) < 0.35;
-	q.calm = still ? q.calm + dt : 0;
+	// still: for a while no part of it has gone further than a few millimetres (it may tremble or creep on what it lies on)
+	double gone = q.held ? 1 : Len (q.spin) > 3 ? 1 : 0;
+	for (auto &b : q.shape) gone = std::max (gone, Len (Apply (q.pose, b.at) - Apply (q.calmAt, b.at)));
+	if (gone > 0.004) q.calm = 0, q.calmAt = q.pose;
+	else q.calm += dt;
 	if (q.calm > 0.6 && Len (felt) > 0.02) q.rests = true, q.speed = {}, q.spin = {}, q.restField = felt;   // (weightless it drifts on)
 }
 

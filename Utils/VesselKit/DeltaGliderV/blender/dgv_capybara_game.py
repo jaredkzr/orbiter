@@ -77,7 +77,7 @@ def group (label, objs, mat, tex, near=None):
 			if len (set (q)) == 3: g.tri.append ((q[0], q[2], q[1]))          # (y and z changed places: a mirror)
 	g.vtx = list (ix); m.groups.append (g); print ('%s: %d corners, %d triangles' % (label, len (g.vtx), len (g.tri)))
 def material (name, d, a, s, p): q = om.Material (name); q.diffuse = q.ambient = [*d, a]; q.specular = [*s, 1.0]; q.power = p; q.emissive = [0, 0, 0, 1.0]; m.materials.append (q)
-material ('toy', (1, 1, 1), 1, (.2, .2, .2), 20); material ('visor', (.75, .82, .86), .16, (1, 1, 1), 80); m.textures.append (('DeltaGliderV/dgvl_capybara.dds', ''))
+material ('toy', (1, 1, 1), 1, (.2, .2, .2), 20); material ('visor', (.10, .11, .12), .05, (1, 1, 1), 80); m.textures.append (('DeltaGliderV/dgvl_capybara.dds', ''))
 group ('Toy', L, 0, 0)
 v = O['Visor']; select ([v], v); bpy.ops.object.convert (target='MESH'); q = v.modifiers.new ('t', 'TRIANGULATE'); bpy.ops.object.modifier_apply (modifier=q.name); q = v.modifiers.new ('d', 'DECIMATE'); q.ratio = min (1, 1000 / len (v.data.polygons)); bpy.ops.object.modifier_apply (modifier=q.name)
 [v.data.uv_layers.remove (u) for u in list (v.data.uv_layers)]; group ('Visor', [v], 1, -1); om.write_msh (os.path.join (ROOT, 'Meshes', 'DeltaGliderV', 'loose_capybara.msh'), m)

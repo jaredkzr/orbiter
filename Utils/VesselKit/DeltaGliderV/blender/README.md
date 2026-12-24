@@ -201,3 +201,13 @@ builds all six payloads and the living module's inside:
 It writes `Meshes/DeltaGliderV/Payloads/*.msh` and `Src/Vessel/DeltaGliderV/DgvPayloadMesh.h` (groups, hinges, keys and lamps of
 the inside). Sizes come from the payloads' json files; what sticks out of its place is reported. The displays' places are in
 SCREEN and again in `DgvPayload.cpp` (Screen), which draws them live.
+
+## The small things
+
+    blender -b --factory-startup -P dgv_loose.py                 # pen, torch, multitool, tape, drink, cord, their rack, the pod's moving parts
+    blender -b --factory-startup -P dgv_capybara.py -- <work>    # the mascot in full (furry) and its pictures: <work>/capybara.blend
+    blender -b --factory-startup -P dgv_capybara_game.py -- <work>   # the light mesh, and the maps baked from the full one
+
+`dgv_loose.py` writes `Meshes/DeltaGliderV/loose_*.msh`, `dgvp_rack.msh` and `Src/Vessel/DeltaGliderV/DgvLooseMesh.h` (each thing's
+balls for the collisions, its place, the pod's lamps and outlets). `dgv_capybara_game.py` writes `loose_capybara.msh` and
+`<work>/dgvl_capybara*.png`; `Utils/BlenderMsh/ddsenc.py` makes the textures of them (colour, `_norm` as normal, `_rghn` and `_metal` as gray).

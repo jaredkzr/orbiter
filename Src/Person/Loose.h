@@ -29,11 +29,13 @@ struct Loose {
 	double cord = 0.1;
 	bool held = false;         // goes to `hand`, as far as the solids let it
 	Vec hand;
+	bool passes = false;       // touches nothing (drawn out of what keeps it)
 	bool rests = false;        // came to rest (set by Step)
 	double hit = 0;            // [m/s] the hardest knock of the last Step (for a sound)
 
 	double calm = 0;           // (Step's own) [s] nearly still
 	Vec restField;
+	Pose calmAt;               // where it was when it last went anywhere
 };
 
 void StepLoose (Loose &q, const Space &around, const Field &f, double dt);

@@ -35,7 +35,8 @@ void DgvRoam::Build ()
 	const Vec lo = {-9, -9, -9}, hi = {9, 9, 9};
 	auto all = [&](const char *id, Part p, double reach) { things.all.push_back ({id, "", body[p], lo, hi, reach}); };
 	all ("seat", PILOT, 1.5);
-	for (int i = 0; i < 4; i++) things.all.push_back ({"pax" + std::to_string (i), "Sit down", body[PAX], {i & 1 ? 0 : -9.0, -9, i & 2 ? -9 : 4.42}, {i & 1 ? 9.0 : 0, 9, i & 2 ? 4.42 : 9}, 1.4});
+	// (the seats alone: the deck's plates and those of the wall behind are in the same mesh)
+	for (int i = 0; i < 4; i++) things.all.push_back ({"pax" + std::to_string (i), "Sit down", body[PAX], {i & 1 ? 0.18 : -1.0, 0.04, i & 2 ? 3.93 : 4.42}, {i & 1 ? 1.0 : -0.18, 1.32, i & 2 ? 4.42 : 9}, 1.4});
 	all ("lock_in", LOCK_IN, 1.3), all ("lock_out", LOCK_OUT, 1.3), all ("nose_in", NOSE_IN, 1.1);
 	for (int i = 0; i < 8; i++) all ("nose_out", Part (PETAL + i), 1.3);
 	const char *key[3] = {"mod_night", "mod_light", "mod_emer"};

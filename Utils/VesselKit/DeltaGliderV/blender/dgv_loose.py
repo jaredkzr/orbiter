@@ -16,7 +16,7 @@ import dgv_payloads as D
 from dgv_payloads import *
 F0 = Fr ((0, 0, 0), X, Y, Z)
 WALL = 3.909          # the bulkhead's face, its way out ahead
-RACK = A3 (.585, 1.205, WALL)
+RACK = A3 (.655, 1.200, WALL)
 def ring (g, z, r, t=.0006, w=.002): turned (g, Fr ((0, 0, z), X, Y, Z), [(r, 0), (r + t, .0003), (r + t, w - .0003), (r, w)], 'plate', 24, (0, 0))
 
 def pen (M):
@@ -51,7 +51,7 @@ def tool (M):
 
 def drink (M):
 	"""a drink pouch with its straw"""
-	pouch (M, 'Body', A3 (0, -.013, -.012), X, Z, Y, .078, .120, 'blue'); return [((x, 0, z), .0125) for x in (.024, -.024) for z in (-.056, -.012, .032)] + [((0, .004, .074), .006)], .040, .18
+	pouch (M, 'Body', A3 (0, -.013, -.012), X, Z, Y, .078, .120, 'blue'); Pad (Fr (A3 (0, -.013, -.012), -X, Z, -Y), .078, .120, .0035, m=4.5, e=2.2).make (M ('pouch'), None, 13, 13); return [((x, 0, z), .0125) for x in (.024, -.024) for z in (-.056, -.012, .032)] + [((0, .004, .074), .006)], .040, .18
 
 # where each is kept: x along the rack from its middle, how it turns there (its z up the wall, y out of it) and what holds it
 THINGS = [('pen', 'pen', pen, -.150, .0075), ('torch', 'torch', torch, -.095, .0205), ('tool', 'multitool', tool, -.030, .0120), ('tape', 'tape', tape, .046, .0145), ('drink', 'drink', drink, .130, .0165)]
@@ -65,18 +65,18 @@ def rack (M):
 		w = {'pen': .022, 'torch': .034, 'multitool': .044, 'tape': .070, 'drink': .080}[n]; loops (M, 'Body', Fr (f (x, -.006, .0092), X, Y, Z), w * .9, .100)
 		if n == 'tape': continue
 		for v in ((-.044, .030) if n != 'drink' else (-.030,)):          # elastic: up from the plate, over the thing, down again
-			h = {'pen': .0145, 'torch': .0365, 'multitool': .0215, 'drink': .0300}[n]; k = w / 2; q = smooth ([(-k - .004, .0095), (-k * .92, .013 + h * .25), (-k * .55, .0085 + h * .92), (0, .0105 + h), (k * .55, .0085 + h * .92), (k * .92, .013 + h * .25), (k + .004, .0095)], 5)
-			solid (M ('strap'), [[f (a, v + e - .006, c + t) for e, t in ((-.006, 0), (.006, 0), (.006, .0012), (-.006, .0012))] for a, c in q], 'plate')
+			h = {'pen': .0175, 'torch': .0400, 'multitool': .0235, 'drink': .0325}[n]; k = w / 2; q = smooth ([(-k - .004, .0095), (-k * .92, .013 + h * .25), (-k * .55, .0085 + h * .92), (0, .0105 + h), (k * .55, .0085 + h * .92), (k * .92, .013 + h * .25), (k + .004, .0095)], 5)
+			solid (M ('strap'), [[f (x + a, v + e - .006, c + t) for e, t in ((-.006, 0), (.006, 0), (.006, .0012), (-.006, .0012))] for a, c in q], 'plate')
 	q = f (.046, .034, .0092); bar (M ('alu'), q - Z * .001, q + Z * .032, .0001, .0001, Y) if 0 else tube (M ('alu'), smooth ([q, q + Z * .022, q + Z * .028 + Y * .003, q + Z * .030 + Y * .010], 5), .0032, 'plate', 12)          # (the tape hangs on a hook)
 
 # on the ceiling: the hook the mascot hangs from, and what moves on the overhead pod (dgv_seat.py overhead): its lamps' glow, its outlets' shutters
-HOOK, DOWN = A3 (.30, 1.372, 6.25), unit (A3 (0, -.84, -.55)); PZ = unit (A3 (0, -.95, -.30)); POD = Fr (A3 (0, 1.5053, 5.8512), X, unit (np.cross (PZ, X)), PZ); CORD = .035
+HOOK, DOWN = A3 (.30, 1.372, 6.25), unit (A3 (0, -.84, -.55)); PZ = unit (A3 (0, -.95, -.30)); POD = Fr (A3 (0, 1.5018, 5.8501), X, unit (np.cross (PZ, X)), PZ); CORD = .035
 def pod_lamp (s): return POD (s * .150, -.062, 0)
 def pod_vent (s): return POD (s * .150, .058, 0)
 def ceiling (M):
 	u = X; g = Fr (HOOK, u, np.cross (DOWN, u), DOWN); turned (M ('alu'), g, [(.0085, -.002), (.0085, .0012), (.0075, .0022), (.0030, .0024), (.0024, .0060)], 'plate', 24); c = g (0, 0, .0092); tube (M ('alu'), [c + (X * math.cos (a) + DOWN * math.sin (a)) * .0036 for a in np.arange (18) * math.pi / 9], .0011, 'plate', 8, closed=True)
 	for s, n in ((-1, 'L'), (1, 'R')):
-		q = Fr (pod_lamp (s), POD.x, POD.y, POD.z); turned (M ('night', 'Lamp' + n), q, [(.0190, .0004), (.0176, .0062), (.0106, .0082), (.002, .0087)], 'plate', 28, (0, 1))
+		q = Fr (pod_lamp (s), POD.x, POD.y, POD.z); turned (M ('night', 'Lamp' + n), q, [(.0190, .0004), (.0176, .0062), (.0106, .0082), (.002, .0087)], 'plate', 28, (0, 1)); turned (M ('casedark', 'Dead' + n), q, [(.0190, .0004), (.0176, .0062), (.0106, .0082), (.002, .0087)], 'plate', 28, (0, 1))
 		d = unit (POD.z - POD.y * .35 - POD.x * s * .25); e = Fr (pod_vent (s) + POD.z * .004, unit (np.cross (POD.y, d)), unit (np.cross (d, np.cross (POD.y, d))), d); turned (M ('dark', 'Shut' + n), e, [(.0178, .0070), (.0176, .0128), (.0150, .0137), (.0060, .0139), (.0052, .0130), (.001, .0130)], 'plate', 28, (0, 1))
 def cord (M): tube (M ('strap'), [Y * -CORD * t for t in (0, .25, .5, .75, 1)], .0009, 'plate', 8)
 
@@ -90,8 +90,8 @@ def main ():
 		if id == 'torch': o += ['const unsigned LENS = %d;                  // (of loose_torch.msh: its glowing face)' % ids['Lens_night'], 'const person::Vec BEAM = {0, 0, 0.060};    // where its light leaves it, along its z', '']
 		rows.append ('	{"%s", "%s", {%s}, %.3f, %.2f, %s},' % (id, name, ', '.join ('{%s, %.4f}' % (v (c), r) for c, r in balls), gyr, bounce, v (home)))
 	o += ['// a thing: its balls and radius of gyration, how it bounces, where it is kept (its z up the wall, y out of it)', 'struct Kind { const char *id, *name; std::vector<person::Ball> shape; double gyr, bounce; person::Vec home; };', 'inline const std::vector<Kind> KIND = {'] + rows + ['};', '']
-	M = D.Mesh ('rack'); rack (M); ceiling (M); ids, _, _ = D.export (M, os.path.join ('..', 'dgvp_rack'), A3 (0, 0, 0), True); g = [ids[k] for k in ('LampL_night', 'LampR_night', 'ShutL_dark', 'ShutR_dark')]; at = [v (q (s)) for q in (pod_lamp, pod_vent) for s in (-1, 1)]
-	o.append ('const unsigned RACK_GROUPS = %d;' % len (ids)); o.append ('const unsigned LAMP[2] = {%d, %d}, SHUT[2] = {%d, %d};      // (of the rack: the pod\'s lamps lit, its outlets shut; left, right)' % tuple (g)); o.append ('const person::Vec LAMP_AT[2] = {%s, %s}, VENT_AT[2] = {%s, %s}, POD_DOWN = %s;' % (*at, v (PZ)))
+	M = D.Mesh ('rack'); rack (M); ceiling (M); ids, _, _ = D.export (M, os.path.join ('..', 'dgvp_rack'), A3 (0, 0, 0), True); g = [ids[k] for k in ('LampL_night', 'LampR_night', 'ShutL_dark', 'ShutR_dark', 'DeadL_casedark', 'DeadR_casedark')]; at = [v (q (s)) for q in (pod_lamp, pod_vent) for s in (-1, 1)]
+	o.append ('const unsigned RACK_GROUPS = %d;' % len (ids)); o.append ('const unsigned LAMP[2] = {%d, %d}, SHUT[2] = {%d, %d}, DEAD[2] = {%d, %d};      // (of the rack: the pod\'s lamps lit, its outlets shut, its lamps out; left, right)' % tuple (g)); o.append ('const person::Vec LAMP_AT[2] = {%s, %s}, VENT_AT[2] = {%s, %s}, POD_DOWN = %s;' % (*at, v (PZ)))
 	o.append ('const person::Vec HOOK = %s;       // the mascot hangs from here' % v (HOOK + DOWN * .0125)); o.append ('const double CORD = %.3f;                 // [m] its cord (loose_cord.msh: from 0 down)' % CORD); o += ['', '} // namespace dgvloose', '']
 	M = D.Mesh ('cord'); cord (M); D.export (M, os.path.join ('..', 'loose_cord'), A3 (0, 0, 0), True)
 	open (os.path.join (ROOT, 'Src/Vessel/DeltaGliderV/DgvLooseMesh.h'), 'w').write ('\n'.join (o))

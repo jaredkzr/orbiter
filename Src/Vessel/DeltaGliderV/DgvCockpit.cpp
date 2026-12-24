@@ -63,6 +63,7 @@ const struct { const char *key; int mode; } HUDKEY[] = {
 	{"KeyHudSurf", HUD_SURFACE}, {"KeyHudDock", HUD_DOCKING},
 };
 bool Starts (const char *s, const char *with) { return !std::strncmp (s, with, std::strlen (with)); }
+bool Seat (const std::string &id) { return id == "seat" || Starts (id.c_str (), "pax"); }
 std::string Fmt (const char *f, double v) { char b[40]; std::snprintf (b, sizeof b, f, v); return b; }
 // a length or speed in four figures: 142, 1240, 12.40k, 324.0k, 1.234M
 std::string Four (double v)
@@ -214,9 +215,10 @@ void DgvCockpit::Init (int id, UINT meshidx)
 		read[i]->SetVisibility (LightEmitter::VIS_COCKPIT), read[i]->Activate (false);
 	}
 	wash = lamp (_V(-0.64, 0.95, 2.40), 1.5);
+	const COLOUR4 reading = {3.0e-2f, 2.7e-2f, 2.3e-2f, 0};
 	for (int i = 0; i < 2; i++) {
 		const person::Vec a = dgvloose::LAMP_AT[i], d = dgvloose::POD_DOWN;
-		podLight[i] = (LightEmitter*)ship.AddSpotLight (_V(a.x + 0.014 * d.x, a.y + 0.014 * d.y, a.z + 0.014 * d.z), _V(0, -1, 0), 2.4, 0.05, 0, 1, 24 * RAD, 62 * RAD, soft, soft, none);
+		podLight[i] = (LightEmitter*)ship.AddSpotLight (_V(a.x + 0.014 * d.x, a.y + 0.014 * d.y, a.z + 0.014 * d.z), _V(0, -1, 0), 2.4, 0.05, 0, 1, 24 * RAD, 62 * RAD, reading, reading, none);
 		podLight[i]->SetVisibility (LightEmitter::VIS_COCKPIT), podLight[i]->Activate (false);
 	}
 	for (int i = 0; i < 2; i++) suit[i] = lamp (_V(i ? -0.60 : 0.60, 0.28, 7.135), 1.0);
@@ -526,8 +528,8 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 			grip = q.part, gripPage = q.page;
 			if (q.part >= 0) return Work (q.page, q.part, event, _V(q.u, q.v, 0));
 			if (q.loose >= 0) return loose.Click (q.loose, sight.dir);
-			if (q.seen.part == dgvcabin::RACK && q.seen.dist < 1.3) if (const int i = loose.Slot (q.seen.at); i >= 0 && loose.Return (i)) return true;
-			if (q.seen.thing) return Use (q.seen.thing->id);
+			if (q.seen.part == dgvcabin::RACK && q.seen.dist < 1.3) if (const int i = loose.Slot (q.seen.at); i >= 0) return loose.Out (i) ? loose.Return (i) : loose.Click (i, sight.dir);
+			if (q.seen.thing && !(loose.Held () >= 0 && Seat (q.seen.thing->id))) return Use (q.seen.thing->id);   // (hands full: nobody sits down)
 			if (loose.Held () >= 0) loose.Draw (throws = true);
 			return throws;
 		}
@@ -748,8 +750,8 @@ std::string DgvCockpit::Under (double x, double y)
 	const Pick q = At (x, y);
 	if (q.loose >= 0) return loose.Words (q.loose);
 	if (q.part >= 0) return "";
-	if (q.seen.part == dgvcabin::RACK && q.seen.dist < 1.3) if (const int i = loose.Slot (q.seen.at); i >= 0 && loose.Out (i)) return loose.SlotWords (i);
-	if (q.seen.thing) return q.seen.thing->words;
+	if (q.seen.part == dgvcabin::RACK && q.seen.dist < 1.3) if (const int i = loose.Slot (q.seen.at); i >= 0) return loose.SlotWords (i);
+	if (q.seen.thing && !(loose.Held () >= 0 && Seat (q.seen.thing->id))) return q.seen.thing->words;
 	return loose.Held () >= 0 ? std::string ("Let go of the ") + dgvloose::KIND[loose.Held ()].name + " (hold: throw it)" : "";
 }
 
@@ -791,12 +793,12 @@ void DgvCockpit::Small (double own)
 	for (int i = 0; i < 2; i++) {
 		const bool on = power && ship.pod.lamp[i];
 		const VECTOR3 at = _V(dgvloose::LAMP_AT[i].x, dgvloose::LAMP_AT[i].y, dgvloose::LAMP_AT[i].z), d = ship.pod.aim[i] - at;
-		podLight[i]->Activate (on), podLight[i]->SetIntensity (1.6);
+		podLight[i]->Activate (on), podLight[i]->SetIntensity (1);
 		if (on && length (d) > 0.05) podLight[i]->SetDirection (unit (d));
 		show |= (on ? 1 : 0) << i | (ship.pod.vent[i] ? 0 : 4) << i;
 	}
 	if (fresh || show != podShown) {
-		for (int i = 0; i < 2; i++) Group (loose.Rack (), dgvloose::LAMP[i], show >> i & 1), Group (loose.Rack (), dgvloose::SHUT[i], show >> i & 4);
+		for (int i = 0; i < 2; i++) Group (loose.Rack (), dgvloose::LAMP[i], show >> i & 1), Group (loose.Rack (), dgvloose::DEAD[i], !(show >> i & 1)), Group (loose.Rack (), dgvloose::SHUT[i], show >> i & 4);
 		podShown = show;
 	}
 	const double loud = air ? 0.004 * (ship.pod.vent[0] + ship.pod.vent[1]) * AUDIO_LEVEL_PA / 0.1 : 0;   // [4 mPa: 46 dB each]

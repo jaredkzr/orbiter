@@ -49,6 +49,20 @@ TEST_CASE ("Without weight a thing let go drifts, tumbles and bounces off a wall
 	CHECK (r.In (q));
 }
 
+TEST_CASE ("A thing rolling on the floor slows down and lies still")
+{
+	Room r;
+	r.f.weight = DOWN;
+	for (int k = 0; k < 8; k++) {
+		Loose q = Pen ();
+		q.pose.t.y = 0.3, q.speed = {0.15 * k, 0, 0.1}, q.spin = {0.5 * k, 1, 3};
+		r.Go (q, 6, 1 / 30.0);
+		INFO (k);
+		CHECK (q.rests);
+		CHECK (r.In (q));
+	}
+}
+
 TEST_CASE ("Under weight it falls, comes to rest on the floor, and floats off when the weight goes")
 {
 	Room r;

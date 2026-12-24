@@ -70,7 +70,7 @@ inline std::vector<Piece> Pieces ()
 	for (int i = 0; i < dgvliving::NMOVE; i++) add (Part (MOVE + i), MODULE, list (dgvliving::MOVE[i].grp, dgvliving::MOVE[i].ngrp));
 	add (SUITS, LOCKERS, list (dgvlockers::Body, dgvlockers::NBody));
 	std::vector<unsigned> still;                           // (the rack without what comes and goes on the overhead pod)
-	for (unsigned i = 0; i < dgvloose::RACK_GROUPS; i++) if (i != dgvloose::LAMP[0] && i != dgvloose::LAMP[1] && i != dgvloose::SHUT[0] && i != dgvloose::SHUT[1]) still.push_back (i);
+	for (unsigned i = 0; i < dgvloose::RACK_GROUPS; i++) if (i != dgvloose::LAMP[0] && i != dgvloose::LAMP[1] && i != dgvloose::SHUT[0] && i != dgvloose::SHUT[1] && i != dgvloose::DEAD[0] && i != dgvloose::DEAD[1]) still.push_back (i);
 	add (RACK, THINGS, still);
 	for (int i = 0; i < dgvlockers::NMOVE; i++) add (Part (SUIT + i), LOCKERS, list (dgvlockers::MOVE[i].grp, dgvlockers::MOVE[i].ngrp));
 	return out;

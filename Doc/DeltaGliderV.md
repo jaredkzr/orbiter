@@ -254,6 +254,20 @@ suit lockers in the nose. In the living module: table, each bed by itself (the t
 the washroom's door, reading lamps, the water dispenser, the keys on its panel; without weight the drink pouches and the checklist float when let go.
 While out of the seat these letters are the pilot's: A and D do not reach the ship.
 
+**Small things.** On the rear wall, on the ship's right-hand side, is a rack with a pen, a torch, a multitool, a roll
+of tape and a drink pouch. Out of the seat, a click takes one in hand; another lets go of it; hold the button and release to throw it
+(longer: harder). A click on its place in the rack puts it back, sitting down too. In free fall what is let go drifts and
+bounces off the walls; under thrust it goes aft; with weight it falls and lies still. The torch shines while it is out of the rack.
+Things do not touch each other. They are saved with the flight (`LOOSE` lines), and one that gets out of the cabin is back in the rack.
+
+The **capybara** in its space helmet hangs from the ceiling by the windscreen: it shows free fall, thrust and turns. A click gives it a nudge.
+
+The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
+switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the cabin
+pump runs, and helps clear a frosted windscreen (`POD` line).
+
+Channels: `dgv:loose:<pen, torch, tool, tape, drink, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
+
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.
 

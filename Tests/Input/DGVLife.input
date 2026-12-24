@@ -16,6 +16,8 @@ lua oapi.set_panel (5)
 wait 60
 
 # from the seat: the pod, the mascot
+lua look (0, 1.6, 6.0)
+wait 10
 lua is ("lamp_off", ch ("dgv:pod_lamp_r"), 0)
 click @vc.92
 wait 5
@@ -27,14 +29,43 @@ lua is ("outlet_open", ch ("dgv:pod_vent_l"), 1)
 click @vc.93
 wait 5
 lua is ("outlet_shut", ch ("dgv:pod_vent_l"), 0)
+lua look (at ("capybara"))
+wait 10
 lua cx, cy, cz = at ("capybara"); swing = 0
 click @vc.90
-lua for i = 1, 40 do proc.skip (); local x, y, z = at ("capybara"); swing = math.max (swing, far (x, y, z, cx, cy, cz)) end
+lua sw = function () local x, y, z = at ("capybara"); swing = math.max (swing, far (x, y, z, cx, cy, cz)) end
+wait 5
+lua sw ()
+wait 5
+lua sw ()
+wait 5
+lua sw ()
+wait 5
+lua sw ()
+wait 5
+lua sw ()
+wait 5
+lua sw ()
 lua check ("capybara_swings", swing > 0.01 and swing < 0.25, string.format ("%.3f m", swing))
 
-# up; the torch from its rack
+# up; the tape, by a click through its ring, and thrown (the button held)
 lua oapi.set_panel (8)
 wait 60
+lua look (at ("tape"))
+wait 5
+click @vc.98
+wait 40
+lua is ("tape_in_hand", ch ("dgv:loose:tape:held"), 1)
+lua look (0.3, 1.2, 0.5)
+wait 20
+lua tx, ty, tz = at ("tape")
+drag @vc.98 @vc.98 45
+wait 8
+lua is ("thrown", ch ("dgv:loose:tape:held"), 0)
+lua is ("tape_out", ch ("dgv:loose:tape:out"), 1)
+lua local x, y, z = at ("tape"); local m = far (x, y, z, tx, ty, tz); check ("flies", m > 0.25, string.format ("%.2f m", m))
+
+# the torch from its rack
 lua is ("stowed", ch ("dgv:loose:torch:out"), 0)
 lua look (at ("torch"))
 wait 5
@@ -43,7 +74,7 @@ wait 60
 lua is ("in_hand", ch ("dgv:loose:torch:held"), 1)
 lua d = function () local x, y, z = at ("torch"); local a, b, c = eye (); return far (x, y, z, a, b, c) end
 lua check ("near_the_eye", d () < 0.55, string.format ("%.2f m", d ()))
-lua look (0, 1.1, 6)
+lua look (-1.25, 1.35, 5.0)
 wait 40
 lua check ("comes_along", d () < 0.55, string.format ("%.2f m", d ()))
 
@@ -53,7 +84,7 @@ wait 5
 lua is ("let_go", ch ("dgv:loose:torch:held"), 0)
 lua is ("still_out", ch ("dgv:loose:torch:out"), 1)
 lua tx, ty, tz = at ("torch")
-wait 40
+wait 30
 lua local x, y, z = at ("torch"); local m = far (x, y, z, tx, ty, tz); check ("drifts", m > 0.002 and m < 0.3, string.format ("%.3f m", m))
 lua look (at ("torch"))
 wait 4
@@ -71,4 +102,11 @@ lua local x, y, z = at ("torch"); check ("goes_aft", z < tz - 0.2, string.format
 wait 200
 lua v:set_thrustergrouplevel (THGROUP.MAIN, 0)
 lua local x, y, z = at ("torch"); check ("aboard", math.abs (x) < 1.6 and y > -0.7 and y < 1.8 and z > -0.1 and z < 9, string.format ("%.2f %.2f %.2f", x, y, z))
+
+# saved: where things are, the pod (DGVLifeLoad reads such lines)
+lua sx, sy, sz = at ("torch"); is ("saved", oapi.save_scenario ("Tests/DGVLifeSaved", "Saved by Input.DGVLife"), true)
+lua local f = io.open ("Scenarios/Tests/DGVLifeSaved.scn"); saved = f and f:read ("*a") or ""; if f then f:close () end
+lua local a, b, c = saved:match ("LOOSE torch (%S+) (%S+) (%S+)"); check ("torch_line", a and far (a, b, c, sx, sy, sz) < 0.02, tostring (a) .. " " .. tostring (b) .. " " .. tostring (c))
+lua check ("pod_line", saved:find ("POD 0 1 0 0 ") ~= nil, tostring (saved:match ("POD [^\n]*")))
+lua check ("stowed_not_saved", not saved:find ("LOOSE pen") and not saved:find ("LOOSE capybara"), "only what is out")
 exit
