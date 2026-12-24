@@ -67,6 +67,8 @@ public:
 	/// [basebuilder] M7: the ground under something alt [m] over the mean
 	/// radius: the terrain and the decks no more than DECK_REACH over it (a
 	/// deck is ground for what is on or over it, not for what is under it)
+	/// counts the changes to the ground (decks, strips, bases' levels)
+	unsigned Revision () const { return revision; }
 	double ElevationUnder (double lat, double lng, double alt, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
 	static constexpr double DECK_REACH = 50.0;
 	/**
@@ -165,7 +167,7 @@ private:
 	mutable bool detailInit = false;
 	bool dataOnly = false; // (SetNoDetail)
 	bool deckOnly = false; // (SetDeckOnly)
-	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
+	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; double r; };
 	struct Strip { Vector p0, p1; double halfw, elev; const void *owner; }; // (p0, p1: unit vectors, planet frame)
 	struct Areas {
 		std::vector<Deck> decks; // (AddDeck)
@@ -174,6 +176,7 @@ private:
 	};
 	/// a strip's ground at a point (unit vector u): elev, or false off it
 	bool OnStrip (const Strip &s, const Vector &u) const;
+	std::atomic<unsigned> revision{ 0 };
 	Areas *Editable (); // (the set changes go to)
 	std::atomic<const Areas*> areas;                   // the published set
 	std::vector<std::unique_ptr<Areas>> areaSets;      // (every set published: freed with the manager)

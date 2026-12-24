@@ -22,6 +22,7 @@
 #include "LegacyTex.h"
 #include "TileArchive.h"
 #include "Fracture.h"
+#include "TornMap.h"
 #include "Contrail.h"
 #include "ParticleStream.h"
 #include "Plasma.h"
@@ -183,6 +184,7 @@ void VVessel::Update ()
 
 void VVessel::UpdateDamage ()
 {
+	PrepareTorn ();
 	// the triangles of parts broken off are not drawn
 	DWORD v = oapiGetVesselDamageVersion (hObj);
 	if (v != damageVersion) {
@@ -202,7 +204,7 @@ void VVessel::UpdateDamage ()
 			rec.cutState.clear (), rec.cutKeep.clear (), rec.cutLose.clear ();
 		}
 		if (v && fracture::CutTriangles ()) CutGroups ();
-		wallsDirty = true;
+		wallsDirty = skinDirty = true;
 	} else if (v && !wallsDirty) {
 		// the walls are made for the vessel as posed: again when it moves
 		// (a door opening away from the skin next to it)
@@ -215,10 +217,16 @@ void VVessel::UpdateDamage ()
 							if (fabs (rec.wallPose[g].m[i] - rec.grpTransform[g].m[i]) > 1e-4) { wallsDirty = true; break; }
 			} else if (rec.mesh) wallsDirty = true;
 	}
+	if (wallJob && wallJob->done) {
+		FinishWalls (*wallJob);
+		wallJob.reset ();
+	}
+	wallThreads.erase (std::remove_if (wallThreads.begin (), wallThreads.end (), [] (std::future<void> &f) {
+		return f.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }), wallThreads.end ());
 	double t = oapiGetSysTime ();
-	if (wallsDirty && t - wallsBuilt >= 0.2) { // (not every frame while it moves)
-		BuildWalls ();
-		wallsDirty = false, wallsBuilt = t;
+	if (wallsDirty && (skinDirty || !wallJob) && (skinDirty || t - wallsBuilt >= 0.2)) { // (not every frame while it moves)
+		BuildWalls (skinDirty);
+		wallsDirty = skinDirty = false, wallsBuilt = t;
 	}
 }
 
@@ -238,22 +246,64 @@ namespace {
 		p.alphaTest = grp.alphaTest;
 		return p;
 	}
+}
 
-	/// Groups whose triangles are cut along the torn surface: drawn, opaque
-	/// (the same on the vessel and on the pieces: from the mesh template)
-	bool Cuttable (MESHHANDLE hm, DWORD g)
+namespace {
+	/// Triangles (ids) of a mesh's group as a part with the look of proto,
+	/// their vertices shared, placed by P (flip: it mirrors; null: as they
+	/// are). inset >= 0: the inside of the skin instead (fracture::AddInside)
+	void AddTriangles (const MESHGROUP *mg, const std::vector<DWORD> &ids, const Mat4 *P, bool flip, const VkMesh::Part &proto,
+		std::vector<VkMesh::Part> &parts, double inset = -1.0)
 	{
-		MESHGROUP *mg = oapiMeshGroup (hm, g);
-		if (!mg || (mg->UsrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE))) return false;
-		if (mg->MtrlIdx != (DWORD)-1)
-			if (MATERIAL *m = oapiMeshMaterial (hm, mg->MtrlIdx))
-				if (m->diffuse.a < 0.999f) return false;
-		return true;
+		if (ids.empty ()) return;
+		static thread_local std::vector<int32_t> at;
+		at.assign (mg->nVtx, -1);
+		VkMesh::Part p = proto;
+		p.vtx.reserve (std::min<size_t> (mg->nVtx, ids.size () * 3));
+		p.idx.reserve (ids.size () * 3);
+		const VECTOR3 p0 = P ? P->TransformPoint (_V(0, 0, 0)) : _V(0, 0, 0);
+		const bool turn = flip != (inset >= 0.0);
+		for (DWORD k : ids) {
+			const WORD *ix = mg->Idx + k * 3;
+			if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+			for (int j = 0; j < 3; j++) {
+				const WORD i = ix[turn && j ? 3 - j : j];
+				if (at[i] < 0) {
+					at[i] = (int32_t)p.vtx.size ();
+					NTVERTEX v = mg->Vtx[i];
+					if (P) {
+						VECTOR3 q = P->TransformPoint (_V(v.x, v.y, v.z)), n = P->TransformPoint (_V(v.nx, v.ny, v.nz)) - p0;
+						double l = length (n);
+						if (l > 0.0) n /= l;
+						v.x = (float)q.x, v.y = (float)q.y, v.z = (float)q.z;
+						v.nx = (float)n.x, v.ny = (float)n.y, v.nz = (float)n.z;
+					}
+					p.vtx.push_back (inset >= 0.0 ? fracture::InsideVertex (v, inset) : v);
+				}
+				p.idx.push_back ((uint16_t)at[i]);
+			}
+		}
+		if (!p.idx.empty ()) parts.push_back (std::move (p));
 	}
+}
+
+void VVessel::PrepareTorn ()
+{
+	DWORD sv = oapiGetVesselStructureVersion (hObj);
+	if (torn ? torn->Version () == sv : !sv) return;
+	torn.reset ();
+	if (!sv || vessel->GetPartCount () < 2 || !fracture::CutTriangles ()) return;
+	std::vector<TornMap::Mesh> ms (meshes.size());
+	for (size_t m = 0; m < meshes.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) ms[m] = { rec.mesh->Template (), rec.xf, rec.mirrored };
+	}
+	torn = std::make_shared<TornMap> (hObj, std::move (ms), size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
 }
 
 void VVessel::CutGroups ()
 {
+	fracture::Timing tim ("cut groups");
 	// the parts not shown
 	DWORD np = vessel->GetPartCount ();
 	std::vector<uint8_t> gone (np, 0);
@@ -263,9 +313,13 @@ void VVessel::CutGroups ()
 		if (vessel->GetPartInfo (k, &pi) && (pi.flags & PART_HIDDEN)) gone[k] = 1, any = true;
 	}
 	if (!any) return;
-	fracture::Field field (vessel, size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
+	uint64_t goneSet = 0;
+	for (DWORD k = 0; k < np && k < 63; k++) if (gone[k]) goneSet |= 1ull << k;
+	std::unique_ptr<fracture::Field> own;
+	if (torn) torn->Wait ();
+	else own = std::make_unique<fracture::Field> (hObj, size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
+	const fracture::Field &field = torn ? torn->Field () : *own;
 	auto side = [&] (const VECTOR3 &p) { int k = field.PartAt (p); return k < 0 || k >= (int)np || !gone[k]; };
-	vessel->GetPartAt (_V(0, 0, 0)); // (its hulls and structure brought up to date here, not by the threads below)
 	// the groups with triangles shown and not shown: each triangle cut
 	// where the surface passes through it (the vessel's frame, unposed:
 	// as the structure was made). The groups cut on threads (each its own
@@ -282,7 +336,7 @@ void VVessel::CutGroups ()
 		rec.cutState.assign (ng, {}), rec.cutKeep.assign (ng, {}), rec.cutLose.assign (ng, {});
 		for (uint32_t g = 0; g < ng; g++) {
 			std::vector<BYTE> &mask = rec.hidden[g];
-			if (mask.empty() || !Cuttable (hm, g)) continue;
+			if (mask.empty() || !fracture::Cuttable (hm, g)) continue;
 			bool shown = std::any_of (mask.begin(), mask.end(), [] (BYTE b) { return b != 1; });
 			MESHGROUP *mg = oapiMeshGroup (hm, g);
 			if (!shown || !mg || mg->nIdx / 3 != mask.size()) continue;
@@ -298,7 +352,17 @@ void VVessel::CutGroups ()
 		{
 			std::vector<uint8_t> &state = rec.cutState[g];
 			state.assign (mask.size(), 0);
+			const std::vector<uint64_t> *parts = torn ? torn->Parts (jb.m, g) : nullptr;
+			if (parts && parts->size() != mask.size()) parts = nullptr;
 			for (size_t k = 0; k < mask.size(); k++) {
+				// (all of it on one side, as it is shown: nothing to do)
+				int r = -1;
+				if (parts) {
+					const uint64_t in = (*parts)[k];
+					if (!in) continue;
+					if (in != TornMap::ACROSS) r = !(in & goneSet) ? 0 : !(in & ~goneSet) ? 1 : -1;
+					if (r >= 0 && (r == 1) == (mask[k] == 1)) continue;
+				}
 				NTVERTEX v[3];
 				bool ok = true;
 				for (int j = 0; j < 3 && ok; j++) {
@@ -307,7 +371,7 @@ void VVessel::CutGroups ()
 					else v[j] = mg->Vtx[i];
 				}
 				if (!ok) continue;
-				int r = fracture::Cut (v, _V(0, 0, 0), sideOf, field.Resolution(), rec.cutKeep[g], rec.cutLose[g]);
+				if (r < 0) r = fracture::Cut (v, _V(0, 0, 0), sideOf, field.Resolution(), rec.cutKeep[g], rec.cutLose[g]);
 				bool hid = mask[k] == 1;
 				if ((r == 0 && !hid) || (r == 1 && hid)) continue; // (as it was)
 				if (r != 2) (r ? rec.cutLose[g] : rec.cutKeep[g]).insert ((r ? rec.cutLose[g] : rec.cutKeep[g]).end(), v, v + 3);
@@ -324,21 +388,62 @@ void VVessel::CutGroups ()
 		work ();
 		for (auto &t : pool) t.join ();
 	}
+	tim.Mark ("cut");
 	for (const Job &jb : jobs) meshes[jb.m].mesh->SetHiddenTriangles (jb.g, meshes[jb.m].hidden[jb.g].data());
 }
 
-void VVessel::BuildWalls ()
+void VVessel::BuildWalls (bool skin)
 {
+	fracture::Timing tim (skin ? "vessel, a break" : "vessel, posed");
+	// the triangles at the tear, by what is known of the skin: those that
+	// may share an edge with one lost (all of them, without a map)
+	std::vector<uint8_t> atCut;
+	const TornMap *tm = torn.get ();
+	if (tm && damageVersion) {
+		std::vector<uint8_t> kind (tm->TriangleCount (), 0);
+		for (size_t m = 0; m < meshes.size() && tm; m++) {
+			const MeshRec &rec = meshes[m];
+			for (uint32_t g = 0; g < tm->GroupCount (m); g++) {
+				const uint32_t nt = tm->GroupTriangles (m, g);
+				uint8_t *k = kind.data() + tm->First (m, g);
+				if (!rec.mesh || g >= rec.mesh->nGroup() || rec.mesh->GetGroup (g).nIndex / 3 != nt) { tm = nullptr; break; }
+				if (g >= rec.hidden.size() || rec.hidden[g].size() != nt) { memset (k, 1, nt); continue; }
+				const std::vector<uint8_t> *state = g < rec.cutState.size() && rec.cutState[g].size() == nt ? &rec.cutState[g] : nullptr;
+				for (uint32_t i = 0; i < nt; i++) k[i] = state && (*state)[i] ? 3 : rec.hidden[g][i] == 1 ? 2 : 1;
+			}
+		}
+		if (tm) tm->NearCut (kind, atCut);
+	}
+	tim.Mark ("near");
+	// the places near the gaps, where the inside of the skin shows (only
+	// there: elsewhere the vessel looks as it did, e.g. through its
+	// windows): cells of a grid, wrapped (vessels are a few tens of them)
+	const double cell = INSIDE_REACH * size;
+	std::vector<uint8_t> gaps (64 * 64 * 64, 0);
+	auto at = [] (int64_t x, int64_t y, int64_t z) { return (size_t)((x & 63) << 12 | (y & 63) << 6 | (z & 63)); };
+	auto place = [cell] (const VECTOR3 &p, int64_t *k) {
+		k[0] = (int64_t)std::floor (p.x / cell), k[1] = (int64_t)std::floor (p.y / cell), k[2] = (int64_t)std::floor (p.z / cell);
+	};
+	auto addGap = [&] (const VECTOR3 &c) {
+		int64_t k[3];
+		place (c, k);
+		if (gaps[at (k[0], k[1], k[2])] & 2) return;
+		gaps[at (k[0], k[1], k[2])] |= 2;
+		for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int l = -1; l <= 1; l++) gaps[at (k[0] + i, k[1] + j, k[2] + l)] |= 1;
+	};
+	auto atGap = [&] (const VECTOR3 &c) {
+		int64_t k[3];
+		place (c, k);
+		return gaps[at (k[0], k[1], k[2])] != 0;
+	};
 	std::vector<fracture::Tri> tris; // (the skin, vessel frame, as posed)
 	std::vector<std::pair<size_t, uint32_t>> srcs; // (mesh and group of each source)
-	std::vector<std::vector<NTVERTEX>> inside;     // (the inside of the skin, by source)
-	struct InsideOf { size_t tri; const NTVERTEX *a, *b, *c; };
-	std::vector<InsideOf> insideOf;                 // (kept triangles that may show their inside)
+	struct InsideOf { VECTOR3 at; uint32_t src; DWORD tri; bool cut; }; // (tri: in the group, or the first corner in cutKeep)
+	std::vector<InsideOf> insideOf;                // (kept triangles that may show their inside)
 	bool cut = false;
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
-		rec.walls.reset ();
-		rec.wallGroup.clear ();
+		if (skin) rec.walls = {}, rec.torn = {};
 		rec.wallPose = rec.grpTransform;
 		rec.wallWatch.assign (rec.grpTransform.size(), 0);
 		for (size_t g = 0; g < rec.hidden.size() && g < rec.wallWatch.size(); g++)
@@ -356,12 +461,25 @@ void VVessel::BuildWalls ()
 			uint32_t src = (uint32_t)srcs.size();
 			srcs.push_back ({ m, g });
 			const VkMesh::Group &vg = rec.mesh->GetGroup (g);
-			inside.emplace_back ();
-			bool solid = !vg.transparent && !(vg.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE));
+			bool solid = skin && !vg.transparent && !(vg.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE));
 			const Mat4 &M = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
 			const std::vector<uint8_t> *state = g < rec.cutState.size() && !rec.cutState[g].empty() ? &rec.cutState[g] : nullptr;
+			const uint8_t *edge = tm ? atCut.data() + tm->First (m, g) : nullptr;
+			const Mat4 V = rec.xf * M; // (its place: the group's frame -> the vessel's)
 			for (DWORD k = 0; k < ntri; k++) {
 				if (state && (*state)[k]) continue; // (drawn by its pieces)
+				const bool kept = mask.empty() || mask[k] != 1;
+				if (edge) {
+					const WORD *ix = mg->Idx + k * 3;
+					if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+					if (skin && (!kept || solid)) {
+						const NTVERTEX &a = mg->Vtx[ix[0]], &b = mg->Vtx[ix[1]], &c = mg->Vtx[ix[2]];
+						VECTOR3 ct = V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0);
+						if (!kept) addGap (ct);
+						else insideOf.push_back ({ ct, src, k, false });
+					}
+					if (!edge[k]) continue;
+				}
 				fracture::Tri t;
 				VECTOR3 nm{};
 				bool ok = true;
@@ -376,9 +494,12 @@ void VVessel::BuildWalls ()
 				if (!ok || length (nm) < 1e-9) continue;
 				t.n = unit (nm);
 				t.src = src;
-				t.kept = mask.empty() || mask[k] != 1;
+				t.kept = kept;
 				tris.push_back (t);
-				if (t.kept && solid) insideOf.push_back ({ tris.size() - 1, &mg->Vtx[mg->Idx[k * 3]], &mg->Vtx[mg->Idx[k * 3 + 1]], &mg->Vtx[mg->Idx[k * 3 + 2]] });
+				if (edge) continue;
+				VECTOR3 ct = (t.p[0] + t.p[1] + t.p[2]) / 3.0;
+				if (!t.kept) addGap (ct);
+				else if (solid) insideOf.push_back ({ ct, src, k, false });
 			}
 			// the pieces of the triangles cut
 			if (state)
@@ -395,72 +516,104 @@ void VVessel::BuildWalls ()
 						t.src = src;
 						t.kept = kept != 0;
 						tris.push_back (t);
-						if (t.kept && solid) insideOf.push_back ({ tris.size() - 1, &pc[k], &pc[k + 1], &pc[k + 2] });
+						VECTOR3 ct = (t.p[0] + t.p[1] + t.p[2]) / 3.0;
+						if (!t.kept) addGap (ct);
+						else if (solid) insideOf.push_back ({ ct, src, (DWORD)k, true });
 					}
 				}
 		}
 	}
+	if (skin) wallJob.reset (); // (for what was there before)
 	if (!cut) return;
-	// the inside of the skin near the gaps (only there: elsewhere the vessel
-	// looks as it did, e.g. through its windows)
-	{
-		double cell = INSIDE_REACH * size;
-		auto key = [cell] (const VECTOR3 &p) {
-			return std::make_tuple ((int64_t)std::floor (p.x / cell), (int64_t)std::floor (p.y / cell), (int64_t)std::floor (p.z / cell));
-		};
-		std::set<std::tuple<int64_t,int64_t,int64_t>> near;
-		for (const fracture::Tri &t : tris)
-			if (!t.kept) {
-				auto [x, y, z] = key ((t.p[0] + t.p[1] + t.p[2]) / 3.0);
-				for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++)
-					near.insert ({ x + i, y + j, z + k });
-			}
-		double ofs = 0.15 * fracture::WallDepth (size);
-		for (const InsideOf &io : insideOf) {
-			const fracture::Tri &t = tris[io.tri];
-			if (near.count (key ((t.p[0] + t.p[1] + t.p[2]) / 3.0)))
-				fracture::AddInside (*io.a, *io.b, *io.c, ofs, inside[t.src]);
-		}
-	}
+	tim.Mark ("triangles");
 	// walls along the cuts, each moving with the group it is cut in
-	std::vector<std::vector<NTVERTEX>> walls;
-	fracture::Walls (tris, fracture::WallDepth (size), 1e-3, (uint32_t)std::hash<std::string>() (vessel->GetName ()), walls);
-	std::vector<std::vector<VkMesh::Part>> parts (meshes.size());
-	for (size_t s = 0; s < walls.size(); s++) {
-		if (walls[s].empty()) continue;
-		auto [m, g] = srcs[s];
-		// back to the frame of the group, unposed
+	for (auto &s : srcs) {
+		const MeshRec &rec = meshes[s.first];
+		if (s.second < rec.wallWatch.size() && !rec.wallWatch[s.second])
+			for (const auto &sh : rec.walls.group) if (sh == s.second) { meshes[s.first].wallWatch[s.second] = 1; break; }
+	}
+	auto job = std::make_shared<WallJob> ();
+	job->tris = std::move (tris);
+	job->srcs = srcs;
+	for (auto [m, g] : srcs) {
 		const MeshRec &rec = meshes[m];
-		Mat4 Mi = g < rec.grpTransform.size() ? rec.grpTransform[g].AffineInverse () : Mat4::Identity();
-		VECTOR3 o = Mi.TransformPoint (_V(0, 0, 0));
+		job->back.push_back ((g < rec.grpTransform.size() ? rec.grpTransform[g].AffineInverse () : Mat4::Identity()) * rec.xfInv);
+	}
+	if (tm) job->torn = torn;
+	job->size = size, job->seed = (uint32_t)std::hash<std::string>() (vessel->GetName ());
+	if (!skin) {
+		wallJob = job;
+		wallThreads.push_back (std::async (std::launch::async, [job] { job->Run (); }));
+		return;
+	}
+	job->Run ();
+	tim.Mark ("walls");
+	FinishWalls (*job);
+	tim.Mark ("mesh");
+	std::vector<std::vector<VkMesh::Part>> parts (meshes.size());
+	VulkanClient *gc = scene->Client();
+
+	// the torn skin (made at a break only: it moves with its groups): the
+	// pieces of the triangles cut, on the vessel (their group's texture and
+	// material), and the inside of the skin near the gaps
+	std::vector<std::vector<DWORD>> whole (srcs.size());   // (the inside: by source)
+	std::vector<std::vector<NTVERTEX>> pieces (srcs.size());
+	const double ofs = 0.15 * fracture::WallDepth (size);
+	for (const InsideOf &io : insideOf) {
+		if (!atGap (io.at)) continue;
+		if (!io.cut) { whole[io.src].push_back (io.tri); continue; }
+		const NTVERTEX *v = &meshes[srcs[io.src].first].cutKeep[srcs[io.src].second][io.tri];
+		fracture::AddInside (v[0], v[1], v[2], ofs, pieces[io.src]);
+	}
+	for (size_t s = 0; s < srcs.size(); s++) {
+		auto [m, g] = srcs[s];
+		MeshRec &rec = meshes[m];
+		AddTriangles (oapiMeshGroup (rec.mesh->Template (), g), whole[s], nullptr, false, fracture::WallPart (true), parts[m], ofs);
+		fracture::AddParts (pieces[s], parts[m], true);
+		if (g < rec.cutKeep.size() && !rec.cutKeep[g].empty())
+			fracture::AddParts (rec.cutKeep[g], parts[m], GroupPart (*rec.mesh, g));
+		rec.torn.group.resize (parts[m].size(), g);
+	}
+	tim.Mark ("skin");
+	for (size_t m = 0; m < meshes.size(); m++)
+		if (!parts[m].empty())
+			meshes[m].torn.mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), parts[m]);
+}
+
+void VVessel::WallJob::Run ()
+{
+	fracture::RayFn ray;
+	if (torn) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o, d, reach, 1e-3); };
+	fracture::Walls (tris, fracture::WallDepth (size), 1e-3, seed, walls, ray);
+	for (size_t s = 0; s < walls.size(); s++) {
+		// back to the frame of the group, unposed
+		const Mat4 &B = back[s];
+		const VECTOR3 o = B.TransformPoint (_V(0, 0, 0));
 		for (NTVERTEX &vx : walls[s]) {
-			VECTOR3 p = Mi.TransformPoint (rec.xfInv.TransformPoint (_V(vx.x, vx.y, vx.z)));
-			VECTOR3 nv = rec.xfInv.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - rec.xfInv.TransformPoint (_V(0, 0, 0)); // [parts]
-			VECTOR3 n = unit (Mi.TransformPoint (nv) - o);
+			VECTOR3 p = B.TransformPoint (_V(vx.x, vx.y, vx.z)), n = unit (B.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - o);
 			vx.x = (float)p.x, vx.y = (float)p.y, vx.z = (float)p.z;
 			vx.nx = (float)n.x, vx.ny = (float)n.y, vx.nz = (float)n.z;
 		}
-		fracture::AddParts (walls[s], parts[m]);
-		meshes[m].wallGroup.resize (parts[m].size(), g);
 	}
-	for (size_t s = 0; s < inside.size(); s++) {
-		auto [m, g] = srcs[s];
-		fracture::AddParts (inside[s], parts[m], true);
-		meshes[m].wallGroup.resize (parts[m].size(), g);
-		// the pieces of its triangles cut, on the vessel (its texture and material)
-		const MeshRec &rec = meshes[m];
-		if (g < rec.cutKeep.size() && !rec.cutKeep[g].empty()) {
-			fracture::AddParts (rec.cutKeep[g], parts[m], GroupPart (*rec.mesh, g));
-			meshes[m].wallGroup.resize (parts[m].size(), g);
-		}
-	}
-	for (MeshRec &rec : meshes)
-		for (uint32_t g : rec.wallGroup)
-			if (g < rec.wallWatch.size()) rec.wallWatch[g] = 1;
+	torn.reset ();
+	done = true;
+}
+
+void VVessel::FinishWalls (WallJob &job)
+{
 	VulkanClient *gc = scene->Client();
+	std::vector<std::vector<VkMesh::Part>> parts (meshes.size());
+	for (MeshRec &rec : meshes) rec.walls = {};
+	for (size_t s = 0; s < job.walls.size(); s++) {
+		auto [m, g] = job.srcs[s];
+		if (job.walls[s].empty() || m >= meshes.size()) continue;
+		fracture::AddParts (job.walls[s], parts[m]);
+		meshes[m].walls.group.resize (parts[m].size(), g);
+		if (g < meshes[m].wallWatch.size()) meshes[m].wallWatch[g] = 1;
+	}
 	for (size_t m = 0; m < meshes.size(); m++)
 		if (!parts[m].empty())
-			meshes[m].walls = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), parts[m]);
+			meshes[m].walls.mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), parts[m]);
 }
 
 void VVessel::UpdateTracks ()
@@ -667,9 +820,10 @@ void VVessel::Render (RenderPass pass)
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
-		if (rec.walls) {
-			WallTransforms (rec);
-			scene->DrawMesh (rec.walls.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
+		for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
+			if (!sh->mesh) continue;
+			WallTransforms (rec, sh->group);
+			scene->DrawMesh (sh->mesh.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
 		if (moved) SetMotion (), scene->SetMoved (nullptr, nullptr);
 	}
@@ -948,7 +1102,7 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	// beside the main thread's own calls)
 	if (!warm) SourceMeshes (src);
 	for (DWORD i = 0; i < info.ngroup; i++) {
-		if (!oapiGetDebrisGroup (hObj, i, &dgs[i]) || !dgs[i].hMesh) continue;
+		if (!oapiGetDebrisTriangles (hObj, i, &dgs[i])) continue; // (its own mesh, not a loaded one: none)
 		// ([parts] by its index in the vessel, where known: a mesh may be there more than once)
 		int mi = dgs[i].mesh;
 		if (mi >= 0 && mi < (int)srcMeshes.size() && srcMeshes[mi].hm == dgs[i].hMesh) {
@@ -962,11 +1116,11 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	// its parts (not known for pieces from scenarios: those lost where its
 	// triangles are)
 	DWORD np = src->GetPartCount ();
-	unsigned long long mine = info.parts;
+	mine = info.parts;
 	if (!mine)
 		for (DWORD i = 0; i < info.ngroup; i++) {
-			if (!found[i]) continue;
-			const DEBRISGROUP &dg = dgs[i];
+			DEBRISGROUP dg;
+			if (!found[i] || !oapiGetDebrisGroup (hObj, i, &dg)) continue;
 			for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
 				VECTOR3 c = (_V(dg.vtx[k].x, dg.vtx[k].y, dg.vtx[k].z) + _V(dg.vtx[k + 1].x, dg.vtx[k + 1].y, dg.vtx[k + 1].z) +
 					_V(dg.vtx[k + 2].x, dg.vtx[k + 2].y, dg.vtx[k + 2].z)) / 3.0 - dg.ofs + vofs[i];
@@ -976,17 +1130,24 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 			}
 		}
 	if (!mine) return;
-	fracture::Field field (src, oapiGetSize (src->GetHandle ()), (uint32_t)std::hash<std::string>() (std::string (info.source)));
+	for (DWORD i = 0; i < info.ngroup; i++)
+		if (found[i]) { tornOfs = vofs[i] - dgs[i].ofs; break; }
+	std::unique_ptr<fracture::Field> own;
+	if (torn) torn->Wait ();
+	else own = std::make_unique<fracture::Field> (src->GetHandle (), oapiGetSize (src->GetHandle ()), (uint32_t)std::hash<std::string>() (std::string (info.source)));
+	const fracture::Field &field = torn ? torn->Field () : *own;
 	auto side = [&] (const VECTOR3 &p) { int k = field.PartAt (p); return k >= 0 && k < 64 && k < (int)np && ((mine >> k) & 1); };
 	// the groups only partly in it: all the triangles of the mesh's group
 	// cut where the surface passes through them
 	for (DWORD i = 0; i < info.ngroup; i++) {
 		const DEBRISGROUP &dg = dgs[i];
-		if (!found[i] || !Cuttable (dg.hMesh, dg.group)) continue;
+		if (!found[i] || !fracture::Cuttable (dg.hMesh, dg.group)) continue;
 		MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group);
 		if (!mg || mg->nIdx / 3 <= dg.nvtx / 3) continue;
 		PieceCut &c = cuts[i];
 		c.on = true;
+		const std::vector<uint64_t> *in = torn && dg.mesh >= 0 ? torn->Parts (dg.mesh, dg.group) : nullptr;
+		if (in && in->size() != mg->nIdx / 3) in = nullptr;
 		for (DWORD k = 0; k + 2 < mg->nIdx; k += 3) {
 			NTVERTEX v[3];
 			bool ok = true;
@@ -997,8 +1158,10 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 			}
 			if (!ok) continue;
 			const Mat4 &X = vxf[i];
-			int r = fracture::Cut (v, _V(0, 0, 0), [&] (const VECTOR3 &p) { return side (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
-			if (r != 2) (r ? c.lose : c.keep).insert ((r ? c.lose : c.keep).end(), v, v + 3);
+			const uint64_t ps = in ? (*in)[k / 3] : TornMap::ACROSS;
+			int r = ps == TornMap::ACROSS || !ps ? -1 : !(ps & ~mine) ? 0 : !(ps & mine) ? 1 : -1; // (all of it in one part)
+			if (r < 0) r = fracture::Cut (v, _V(0, 0, 0), [&] (const VECTOR3 &p) { return side (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
+			if (r != 2) (r ? c.gone : c.whole).push_back (k / 3);
 		}
 		// (in the piece's frame: [parts] placed as the group's mesh is)
 		Mat4 P = Mat4::FromRotTrans (dg.lin, dg.ofs);
@@ -1017,6 +1180,7 @@ VDebris::VDebris (OBJHANDLE h, Scene *s, DWORD sn, bool deferred)
 	: VObject (h, s), serial (sn)
 {
 	if (deferred) return;
+	WarmSource ();
 	Build ();
 	Finish ();
 }
@@ -1044,6 +1208,8 @@ void VDebris::WarmSource ()
 			if (VESSEL *v = oapiGetVesselInterface (hs)) {
 				v->GetPartAt (_V(0, 0, 0));
 				SourceMeshes (v);
+				if (VVessel *vv = dynamic_cast<VVessel*>(scene->GetVisual (hs))) torn = vv->Torn ();
+				if (torn && torn->Version () != oapiGetVesselStructureVersion (hs)) torn.reset ();
 				warm = true;
 			}
 }
@@ -1051,6 +1217,7 @@ void VDebris::WarmSource ()
 void VDebris::Finish ()
 {
 	if (built.empty()) return;
+	fracture::Timing tim ("piece mesh");
 	VulkanClient *gc = scene->Client();
 	mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), built);
 	built.clear ();
@@ -1065,20 +1232,49 @@ void VDebris::Build ()
 	if (!oapiGetDebrisInfo (hObj, &info)) return;
 	OBJHANDLE hSrc = oapiGetVesselByName (info.source);
 	std::vector<PieceCut> cuts (info.ngroup);
+	fracture::Timing tim (info.name);
 	if (hSrc && fracture::CutTriangles ()) CutPiece (oapiGetVesselInterface (hSrc), info, cuts);
+	tim.Mark ("cut");
 	std::vector<VkMesh::Part> parts;
+	std::vector<fracture::Tri> tris;  // (for the walls: those at the tear)
+	std::vector<NTVERTEX> inside;     // (of the skin, but not of its windows)
+	const double depth = fracture::WallDepth (hSrc ? oapiGetSize (hSrc) : info.size);
+	const double inset = 0.15 * depth;
+	// the triangles that may share an edge with one at the tear
+	std::vector<uint8_t> atCut;
+	if (torn && mine) {
+		std::vector<uint8_t> kind (torn->TriangleCount (), 0);
+		for (DWORD i = 0; i < info.ngroup; i++) {
+			DEBRISGROUP dg;
+			if (!oapiGetDebrisTriangles (hObj, i, &dg) || dg.mesh < 0 || (uint32_t)dg.group >= torn->GroupCount (dg.mesh)) continue;
+			uint8_t *k = kind.data () + torn->First (dg.mesh, dg.group);
+			const DWORD nt = torn->GroupTriangles (dg.mesh, dg.group);
+			if (cuts[i].on) {
+				memset (k, 3, nt);
+				for (DWORD x : cuts[i].whole) if (x < nt) k[x] = 1;
+				for (DWORD x : cuts[i].gone) if (x < nt) k[x] = 2;
+			} else
+				for (DWORD x = 0; x < dg.nvtx / 3; x++) if (dg.tri[x] < nt) k[dg.tri[x]] = dg.edge && dg.edge[x] > 0.5f ? 3 : 1;
+		}
+		torn->NearCut (kind, atCut);
+	}
+	tim.Mark ("near");
 	for (DWORD i = 0; i < info.ngroup; i++) {
 		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg) || dg.nvtx < 3) continue;
+		// (by its triangles in the vessel's mesh, or - a mesh made by a
+		// module - by its own vertices)
+		const bool byTri = oapiGetDebrisTriangles (hObj, i, &dg);
+		if ((!byTri && !oapiGetDebrisGroup (hObj, i, &dg)) || dg.nvtx < 3) continue;
+		MESHGROUP *mg = dg.hMesh ? oapiMeshGroup (dg.hMesh, dg.group) : nullptr;
+		if (byTri && !mg) continue;
 		// the texture and material of the vessel's mesh group
 		VkMesh::Part base;
-		if (dg.hMesh) {
-			if (MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group)) {
-				if (mg->MtrlIdx != (DWORD)-1) // (none: the default material)
-					if (MATERIAL *m = oapiMeshMaterial (dg.hMesh, mg->MtrlIdx)) base.mat = *m;
-				if (mg->TexIdx != (DWORD)-1)
-					base.tex = (VkTexture*)oapiGetTextureHandle (dg.hMesh, mg->TexIdx + 1);
-			}
+		bool window = false;
+		if (mg) {
+			if (mg->MtrlIdx != (DWORD)-1) // (none: the default material)
+				if (MATERIAL *m = oapiMeshMaterial (dg.hMesh, mg->MtrlIdx)) base.mat = *m, window = m->diffuse.a < 0.999f;
+			if (mg->TexIdx != (DWORD)-1)
+				base.tex = (VkTexture*)oapiGetTextureHandle (dg.hMesh, mg->TexIdx + 1);
 		}
 		base.pbr = PBRParams::FromMaterial (base.mat);
 		// the triangles at the fracture: charred (dark, rough)
@@ -1089,77 +1285,100 @@ void VDebris::Build ()
 		charred.pbr = PBRParams::FromMaterial (charred.mat);
 		charred.pbr.roughness = 0.95f;
 		charred.pbr.metalness = 0.0f;
-		if (cuts[i].on) { // (its pieces of the triangles cut)
-			fracture::AddParts (cuts[i].keep, parts, base);
-			continue;
-		}
-		int cur[2] = { -1, -1 }; // (the parts being filled: plain, charred)
-		for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
-			int c = dg.edge && dg.edge[k / 3] > 0.5f ? 1 : 0;
-			// (16-bit indices: a new part when one is full)
-			if (cur[c] < 0 || parts[cur[c]].vtx.size() + 3 > 65535) {
-				parts.push_back (c ? charred : base);
-				cur[c] = (int)parts.size() - 1;
-			}
-			VkMesh::Part &p = parts[cur[c]];
+		const Mat4 P = Mat4::FromRotTrans (dg.lin, dg.ofs);
+		const MATRIX3 &L = dg.lin;
+		const bool flip = L.m11*(L.m22*L.m33 - L.m23*L.m32) - L.m12*(L.m21*L.m33 - L.m23*L.m31) + L.m13*(L.m21*L.m32 - L.m22*L.m31) < 0.0;
+		// a triangle for the walls, from its three vertices in the piece's frame
+		auto addTri = [&] (const VECTOR3 *q, const VECTOR3 &n, bool kept, bool open) {
+			if (length (n) < 1e-9) return;
+			fracture::Tri t;
+			for (int j = 0; j < 3; j++) t.p[j] = q[j];
+			t.n = unit (n);
+			t.kept = kept, t.open = open;
+			tris.push_back (t);
+		};
+		const VECTOR3 p0 = P.TransformPoint (_V(0, 0, 0));
+		const uint8_t *near = nullptr;
+		if (!atCut.empty () && dg.mesh >= 0 && (uint32_t)dg.group < torn->GroupCount (dg.mesh) && mg && torn->GroupTriangles (dg.mesh, dg.group) == mg->nIdx / 3)
+			near = atCut.data () + torn->First (dg.mesh, dg.group);
+		auto addOf = [&] (DWORD k, bool kept, bool open) { // (a triangle of the mesh's group)
+			if (near && !near[k]) return;
+			VECTOR3 q[3], n{};
 			for (int j = 0; j < 3; j++) {
-				p.idx.push_back ((uint16_t)p.vtx.size());
-				p.vtx.push_back (dg.vtx[k + j]);
+				const WORD ix = mg->Idx[k * 3 + (flip && j ? 3 - j : j)];
+				if (ix >= mg->nVtx) return;
+				const NTVERTEX &v = mg->Vtx[ix];
+				q[j] = P.TransformPoint (_V(v.x, v.y, v.z));
+				VECTOR3 m = P.TransformPoint (_V(v.nx, v.ny, v.nz)) - p0;
+				double l = length (m);
+				if (l > 0.0) n += m / l;
 			}
-		}
-	}
-	// walls along the cut edges (as deep as on the vessel it broke off)
-	std::vector<fracture::Tri> tris;
-	for (DWORD i = 0; i < info.ngroup; i++) {
-		if (cuts[i].on) {
+			addTri (q, n, kept, open);
+		};
+		const PieceCut &cut = cuts[i];
+		if (cut.on) { // (its pieces of the triangles cut)
+			AddTriangles (mg, cut.whole, &P, flip, base, parts);
+			fracture::AddParts (cut.keep, parts, base);
+			for (DWORD k : cut.whole) addOf (k, true, false);
+			for (DWORD k : cut.gone) addOf (k, false, false);
 			for (int kept = 0; kept < 2; kept++) {
-				const std::vector<NTVERTEX> &pc = kept ? cuts[i].keep : cuts[i].lose;
+				const std::vector<NTVERTEX> &pc = kept ? cut.keep : cut.lose;
 				for (size_t k = 0; k + 2 < pc.size(); k += 3) {
-					fracture::Tri t;
-					for (int j = 0; j < 3; j++) t.p[j] = _V(pc[k + j].x, pc[k + j].y, pc[k + j].z);
-					VECTOR3 nm = crossp (t.p[1] - t.p[0], t.p[2] - t.p[0]);
-					if (length (nm) < 1e-12) continue;
-					t.n = unit (nm);
-					if (dotp (t.n, _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz)) < 0.0) t.n = -t.n;
-					t.kept = kept != 0;
-					tris.push_back (t);
+					VECTOR3 q[3];
+					for (int j = 0; j < 3; j++) q[j] = _V(pc[k + j].x, pc[k + j].y, pc[k + j].z);
+					VECTOR3 nm = crossp (q[1] - q[0], q[2] - q[0]);
+					double l = length (nm);
+					if (l < 1e-12) continue;
+					nm /= l;
+					if (dotp (nm, _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz)) < 0.0) nm = -nm;
+					addTri (q, nm, kept != 0, false);
 				}
 			}
+			if (!window) {
+				AddTriangles (mg, cut.whole, &P, flip, fracture::WallPart (true), parts, inset);
+				for (size_t k = 0; k + 2 < cut.keep.size(); k += 3)
+					fracture::AddInside (cut.keep[k], cut.keep[k + 1], cut.keep[k + 2], inset, inside);
+			}
 			continue;
 		}
-		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg) || !dg.edge) continue;
-		for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
-			fracture::Tri t;
-			VECTOR3 n{};
-			for (int j = 0; j < 3; j++) {
-				const NTVERTEX &v = dg.vtx[k + j];
-				t.p[j] = _V(v.x, v.y, v.z);
-				n += _V(v.nx, v.ny, v.nz);
+		const DWORD ntri = dg.nvtx / 3;
+		if (byTri) {
+			std::vector<DWORD> ids[2]; // (plain, charred)
+			for (DWORD k = 0; k < ntri; k++) {
+				if (dg.tri[k] * 3 + 2 >= mg->nIdx) continue;
+				const bool edge = dg.edge && dg.edge[k] > 0.5f;
+				ids[edge].push_back (dg.tri[k]);
+				if (dg.edge) addOf (dg.tri[k], true, edge);
 			}
-			if (length (n) < 1e-9) continue;
-			t.n = unit (n);
-			t.open = dg.edge[k / 3] > 0.5f;
-			tris.push_back (t);
+			AddTriangles (mg, ids[0], &P, flip, base, parts);
+			AddTriangles (mg, ids[1], &P, flip, charred, parts);
+			if (!window)
+				for (auto &d : ids) AddTriangles (mg, d, &P, flip, fracture::WallPart (true), parts, inset);
+			continue;
 		}
+		std::vector<NTVERTEX> own[2];
+		for (DWORD k = 0; k < ntri; k++) {
+			const NTVERTEX *v = dg.vtx + k * 3;
+			const bool edge = dg.edge && dg.edge[k] > 0.5f;
+			own[edge].insert (own[edge].end (), v, v + 3);
+			if (dg.edge) {
+				VECTOR3 q[3], n{};
+				for (int j = 0; j < 3; j++) q[j] = _V(v[j].x, v[j].y, v[j].z), n += _V(v[j].nx, v[j].ny, v[j].nz);
+				addTri (q, n, true, edge);
+			}
+			if (!window) fracture::AddInside (v[0], v[1], v[2], inset, inside);
+		}
+		fracture::AddParts (own[0], parts, base);
+		fracture::AddParts (own[1], parts, charred);
 	}
-	double depth = fracture::WallDepth (hSrc ? oapiGetSize (hSrc) : info.size);
-	std::vector<NTVERTEX> inside; // (of the skin, but not of its windows)
-	for (DWORD i = 0; i < info.ngroup; i++) {
-		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg)) continue;
-		if (dg.hMesh)
-			if (MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group))
-				if (mg->MtrlIdx != (DWORD)-1)
-					if (MATERIAL *m = oapiMeshMaterial (dg.hMesh, mg->MtrlIdx))
-						if (m->diffuse.a < 0.999f) continue;
-		const NTVERTEX *vtx = cuts[i].on ? cuts[i].keep.data() : dg.vtx;
-		size_t nvtx = cuts[i].on ? cuts[i].keep.size() : dg.nvtx;
-		for (size_t k = 0; k + 2 < nvtx; k += 3)
-			fracture::AddInside (vtx[k], vtx[k + 1], vtx[k + 2], 0.15 * depth, inside);
-	}
+	tim.Mark ("skin");
+	// walls along the cut edges (as deep as on the vessel it broke off)
 	std::vector<std::vector<NTVERTEX>> walls;
-	fracture::Walls (tris, depth, 1e-3, serial, walls);
+	fracture::RayFn ray;
+	if (torn && mine) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o + tornOfs, d, reach, 1e-3, mine); };
+	fracture::Walls (tris, depth, 1e-3, serial, walls, ray);
+	torn.reset (); // (done with)
+	tim.Mark ("walls");
 	for (auto &w : walls) fracture::AddParts (w, parts);
 	fracture::AddParts (inside, parts, true);
 	built = std::move (parts);
@@ -2709,20 +2928,21 @@ void VVessel::RenderShadow (ShadowMap &sm)
 	for (auto &rec : meshes)
 		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) {
 			sm.DrawMesh (rec.mesh.get(), model * rec.xf, &rec.grpTransform, &rec.grpVisible);
-			if (rec.walls) {
-				WallTransforms (rec);
-				sm.DrawMesh (rec.walls.get(), model * rec.xf, &wallTf, &wallVis);
+			for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
+				if (!sh->mesh) continue;
+				WallTransforms (rec, sh->group);
+				sm.DrawMesh (sh->mesh.get(), model * rec.xf, &wallTf, &wallVis);
 			}
 		}
 }
 
-void VVessel::WallTransforms (const MeshRec &rec)
+void VVessel::WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group)
 {
 	// the walls move with the groups they are cut in
-	size_t n = rec.wallGroup.size();
+	size_t n = group.size();
 	wallTf.resize (n), wallPrevTf.resize (n), wallVis.resize (n);
 	for (size_t i = 0; i < n; i++) {
-		uint32_t g = rec.wallGroup[i];
+		uint32_t g = group[i];
 		wallTf[i] = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
 		wallPrevTf[i] = g < rec.prevGrpTransform.size() ? rec.prevGrpTransform[g] : wallTf[i];
 		wallVis[i] = g < rec.grpVisible.size() ? rec.grpVisible[g] : 1;

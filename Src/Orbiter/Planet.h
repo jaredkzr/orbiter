@@ -30,6 +30,7 @@
 #include <mutex>
 namespace scatter { class GroundScatter; class Cover; }
 namespace cities { class CityMap; }
+class GroundCeiling;
 namespace sea { class Sea; }
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -275,6 +276,8 @@ public:
 	cities::CityMap *Cities() const;
 	/// the sea (Sea.h; null if the planet has none)
 	sea::Sea *GetSea() const;
+	/// the highest places of its ground, for contacts (GroundCull.h; main thread)
+	GroundCeiling *Ceiling() const;
 	/// The ground under a point for contacts: as ElevationManager::Elevation
 	/// (terrain, decks), but under open water the seabed (normal: up)
 	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0, double under = 1e30) const;
@@ -410,6 +413,7 @@ private:
 	mutable std::unique_ptr<cities::CityMap> cities_;
 	mutable std::once_flag citiesOnce; // (TerrainDetail asks from the client's threads)
 	mutable std::unique_ptr<sea::Sea> sea_;
+	mutable std::unique_ptr<GroundCeiling> ceiling;
 	mutable std::once_flag seaOnce;
 	std::vector<std::pair<Vector,double>> scatterClear;
 	mutable std::unique_ptr<GroundClearing> clearing_; // [basebuilder]

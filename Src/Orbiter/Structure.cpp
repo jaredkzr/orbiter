@@ -5,6 +5,7 @@
 #include "Orbiter.h"
 #include "Config.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -800,6 +801,64 @@ namespace structure {
 		best = -1, bd = 1e30;
 		for (size_t e = 0; e < cells.size(); e++) Try ((int)e);
 		if (best < 0) return parts.empty() ? -1 : 0;
+		return cellPart[best];
+	}
+
+	std::shared_ptr<const PartMap> Model::Map () const
+	{
+		return std::make_shared<const PartMap> (cells, cellPart, cellSize, cellIndex.size() == cells.size() && cellSize > 0.0, parts.empty());
+	}
+
+	PartMap::PartMap (const std::vector<Vector> &_cells, const std::vector<int> &_cellPart, double cs, bool gridded, bool _noParts)
+	: cells (_cells), cellPart (_cellPart), cellSize (cs), noParts (_noParts)
+	{
+		if (!gridded || cells.empty()) return;
+		int hi[3];
+		std::vector<std::array<int,3>> c (cells.size());
+		for (size_t e = 0; e < cells.size(); e++)
+			for (int k = 0; k < 3; k++) {
+				double q = std::floor (cells[e].data[k] / cs);
+				if (std::fabs (q) > 1e5) return;
+				c[e][k] = (int)q;
+				if (!e || c[e][k] < lo[k]) lo[k] = c[e][k];
+				if (!e || c[e][k] > hi[k]) hi[k] = c[e][k];
+			}
+		for (int k = 0; k < 3; k++) n[k] = hi[k] - lo[k] + 1;
+		if ((double)n[0] * n[1] * n[2] > 2e7) return;
+		at.assign ((size_t)n[0] * n[1] * n[2], -1);
+		for (size_t e = 0; e < cells.size(); e++)
+			at[((size_t)(c[e][0] - lo[0]) * n[1] + (c[e][1] - lo[1])) * n[2] + (c[e][2] - lo[2])] = (int)e;
+	}
+
+	int PartMap::PartAt (const Vector &x) const
+	{
+		// (the search of Model::PartAt, its shells clipped to the grid)
+		int best = -1;
+		double bd = 1e30;
+		auto Try = [&](int e) {
+			double d = (cells[e] - x).length2();
+			if (d < bd || (d == bd && e < best)) bd = d, best = e;
+		};
+		const double cs = cellSize;
+		if (!at.empty() && std::fabs (x.x / cs) < 1e5 && std::fabs (x.y / cs) < 1e5 && std::fabs (x.z / cs) < 1e5) {
+			const int c[3] = { (int)std::floor (x.x / cs) - lo[0], (int)std::floor (x.y / cs) - lo[1], (int)std::floor (x.z / cs) - lo[2] };
+			for (int r = 0; r <= NEAR_SHELLS; r++) {
+				for (int i = std::max (c[0] - r, 0); i <= std::min (c[0] + r, n[0] - 1); i++)
+					for (int j = std::max (c[1] - r, 0); j <= std::min (c[1] + r, n[1] - 1); j++) {
+						const int *row = &at[((size_t)i * n[1] + j) * n[2]];
+						if (std::abs (i - c[0]) == r || std::abs (j - c[1]) == r) {
+							for (int k = std::max (c[2] - r, 0); k <= std::min (c[2] + r, n[2] - 1); k++)
+								if (row[k] >= 0) Try (row[k]);
+						} else
+							for (int k : { c[2] - r, c[2] + r })
+								if (k >= 0 && k < n[2] && row[k] >= 0) Try (row[k]);
+					}
+				if (best >= 0 && std::sqrt (bd) <= (r + 0.5) * cs) return cellPart[best];
+			}
+		}
+		best = -1, bd = 1e30;
+		for (size_t e = 0; e < cells.size(); e++) Try ((int)e);
+		if (best < 0) return noParts ? -1 : 0;
 		return cellPart[best];
 	}
 

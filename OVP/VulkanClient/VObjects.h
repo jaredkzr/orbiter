@@ -12,6 +12,9 @@
 #include "Scene.h"
 #include "Clouds.h"
 #include "Particles.h"
+#include "Fracture.h"
+#include <atomic>
+#include <future>
 #include "WaterSpray.h"
 #include <memory>
 #include <vector>
@@ -19,6 +22,7 @@
 #include "VkMesh.h" // (VDebris::built: VkMesh::Part)
 #include "Contrail.h"
 namespace vkscatter { class Gallery; class Field; }
+class TornMap;
 namespace vkcity { class Field; }
 class VESSEL;
 class ShadowMap;
@@ -106,6 +110,8 @@ public:
 	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
 	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
+	/// what is known of its skin for a break-up (null: damage off)
+	std::shared_ptr<TornMap> Torn () const { return torn; }
 	int VisEvent (DWORD msg, DWORD_PTR context) override;
 	MESHHANDLE GetMesh (UINT idx) override;
 
@@ -122,8 +128,10 @@ private:
 		std::vector<Mat4> grpTransform; // animation transforms per group
 		std::vector<Mat4> prevGrpTransform; // ... in the last frame (motion vectors)
 		std::vector<uint8_t> grpVisible;
-		std::unique_ptr<VkMesh> walls;  // along the cuts where parts broke off (Fracture.h)
-		std::vector<uint32_t> wallGroup; // the group each of its parts is cut in
+		/// a mesh made at a break, each part moving with a group
+		struct Shell { std::unique_ptr<VkMesh> mesh; std::vector<uint32_t> group; };
+		Shell walls;                    // along the cuts where parts broke off (Fracture.h)
+		Shell torn;                     // the pieces of the triangles cut, the inside of the skin near the gaps
 		std::vector<Mat4> wallPose;      // (the group transforms they were made for)
 		std::vector<uint8_t> wallWatch;  // (groups at the gaps: made again when they move)
 		std::vector<std::vector<BYTE>> hidden; // per group: oapiGetVesselHiddenTriangles (empty: none)
@@ -135,12 +143,29 @@ private:
 	};
 	void ReadMeshTransform (UINT idx); // [parts]
 	void CutGroups ();
-	void BuildWalls ();
-	bool wallsDirty = false;
+	void BuildWalls (bool skin);
+	/// The walls, made from the triangles at the tear: at a break at once, for
+	/// a new pose on a thread (the old ones stay until they are done)
+	struct WallJob {
+		std::vector<fracture::Tri> tris;
+		std::vector<std::pair<size_t, uint32_t>> srcs;   // (mesh and group of each source)
+		std::vector<Mat4> back;                          // (the vessel's frame -> the group's, unposed)
+		std::vector<std::vector<NTVERTEX>> walls;
+		std::shared_ptr<TornMap> torn;                   // (for the rays; null: among tris)
+		double size; uint32_t seed;
+		std::atomic<bool> done{ false };
+		void Run ();
+	};
+	std::shared_ptr<WallJob> wallJob;
+	std::vector<std::future<void>> wallThreads;       // (wallJob's, and those of jobs dropped meanwhile)
+	void FinishWalls (WallJob &job);
+	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
+	void PrepareTorn ();
+	bool wallsDirty = false, skinDirty = false; // (to be made again: the walls, the torn skin)
 	double wallsBuilt = -1e30;
 	std::vector<Mat4> wallTf, wallPrevTf; // (the walls' group transforms, while drawing)
 	std::vector<uint8_t> wallVis;
-	void WallTransforms (const MeshRec &rec);
+	void WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group);
 	void LoadMeshes ();
 	void InsertMesh (UINT idx);
 	void UpdateAnimations ();
@@ -350,8 +375,12 @@ private:
 	/// its groups cut along the torn surface between the vessel's parts
 	/// (Fracture.h), where they are only partly in it: its pieces of their
 	/// triangles, and the others' (its frame)
-	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; };
+	/// (whole, gone: the triangles all in it, all out of it, by their numbers in the group)
+	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; std::vector<DWORD> whole, gone; };
 	void CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<PieceCut> &cuts);
+	std::shared_ptr<TornMap> torn;   // (WarmSource's: the source vessel's, null if it has none)
+	VECTOR3 tornOfs{};               // (its frame -> the vessel's, for torn: CutPiece)
+	uint64_t mine = 0;               // (its parts: CutPiece)
 	void SourceMeshes (const VESSEL *src);
 	double FireballRadius () const;
 };

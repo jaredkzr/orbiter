@@ -224,6 +224,7 @@ add_library(VulkanClient SHARED
 	Clouds.cpp
 	GroundTracks.cpp
 	Fracture.cpp
+	TornMap.cpp
 	EnvProbe.cpp
 	ViewCamera.cpp
 	Fsr.cpp

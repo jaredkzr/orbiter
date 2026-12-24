@@ -34,6 +34,7 @@
 #include "HullWater.h"
 
 class Elements;
+class PiecePrep;
 class Debris;
 class VesselStack; // [stacks]
 namespace aero { class Model; }
@@ -1288,6 +1289,8 @@ public:
 	// ask current landing target for takeoff/landing clearance
 
 	DWORD DamageVersion () const;
+	DWORD StructureVersion () const { Structure (); return structure_serial; } // (changes when the structure is made again; > 0)
+	std::shared_ptr<const structure::PartMap> PartMap () const { return Structure ().Map (); } // (where its parts lie)
 	// changes when the parts shown change (the number of parts not shown)
 	DWORD HiddenTriangles (UINT mesh, DWORD grp, BYTE *mask, DWORD ntri) const;
 	// for each triangle of a group of a mesh: 0 shown, 1 not shown (its part
@@ -1893,6 +1896,13 @@ private:
 	mutable unsigned hull_gen = 0;               // (counts the hulls made)
 	mutable structure::Model structure_;
 	mutable unsigned structure_gen = (unsigned)-1; // (hull_gen it was made for)
+	mutable DWORD structure_serial = 0;          // (counts the structures made)
+	// the pieces it can break into, made ahead on a thread (PiecePrep.h);
+	// those of an earlier structure, until their threads have stopped
+	mutable std::unique_ptr<PiecePrep> piece_prep;
+	mutable std::vector<std::unique_ptr<PiecePrep>> piece_prep_old;
+	void PreparePieces () const;                 // what can break off next, as it is now
+	std::vector<std::vector<int>> WreckPieces () const; // the pieces Destroy makes, as it is now
 	mutable double structure_emass = -1.0;
 	mutable std::vector<double> structure_thrust; // (each thruster's thrust the joints were designed for)
 	std::vector<std::array<double,6>> module_force; // (the most force a module applied to each part along +-x,y,z: designed for too)

@@ -32,6 +32,7 @@
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
 #include <string>
+#include <memory>
 #include <vector>
 #include <unordered_map>
 #include <cstdint>
@@ -125,6 +126,21 @@ namespace structure {
 		int mesh, group;
 	};
 
+	/// Where the parts lie: the cells of a model's surface, as they were when
+	/// it was made (never changed after: read on any thread)
+	class PartMap {
+	public:
+		PartMap (const std::vector<Vector> &cells, const std::vector<int> &cellPart, double cellSize, bool gridded, bool noParts);
+		int PartAt (const Vector &p) const; ///< (as Model::PartAt)
+	private:
+		std::vector<Vector> cells;
+		std::vector<int> cellPart;
+		double cellSize;
+		bool noParts;
+		int lo[3] = {0,0,0}, n[3] = {0,0,0};
+		std::vector<int> at;        // (the cell in each place of the grid, -1: none; empty: all are searched)
+	};
+
 	/// The structure of a vessel
 	class Model {
 	public:
@@ -162,6 +178,9 @@ namespace structure {
 
 		/// The part nearest to p (vessel frame; -1 if none)
 		int PartAt (const Vector &p) const;
+
+		/// A copy of where the parts lie
+		std::shared_ptr<const PartMap> Map () const;
 
 		/// The part of hull h (-1 if none)
 		int PartOfHull (int h) const { return h >= 0 && h < (int)hullPart.size() ? hullPart[h] : -1; }

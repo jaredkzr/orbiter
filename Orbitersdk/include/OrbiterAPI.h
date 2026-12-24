@@ -2457,6 +2457,7 @@ typedef struct {
 	VECTOR3 ofs;          ///< the mesh's offset in the piece's frame (the group's vertices are its own plus this)
 	MATRIX3 lin;          ///< the mesh's rotation times scale (the group's vertices are lin times its own plus ofs; the identity unless the vessel set a mesh transform)
 	int mesh;             ///< the mesh's index in the vessel it broke off (-1: not known, e.g. from a scenario)
+	const DWORD *tri;  ///< the triangles' numbers in the mesh's group (nvtx / 3 of them)
 } DEBRISGROUP;
 
 #define DEBRIS_ATREST 0x0001 ///< at rest on the ground
@@ -3054,6 +3055,14 @@ OAPIFUNC bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_t
 OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
 
 /**
+ * \brief As oapiGetDebrisGroup, but the triangles only by their numbers in the
+ *   mesh's group (DEBRISGROUP::tri; vtx is NULL): their vertices are read from
+ *   the mesh, placed by DEBRISGROUP::lin and DEBRISGROUP::ofs. Only for groups
+ *   of global meshes (DEBRISGROUP::hMesh).
+ */
+OAPIFUNC bool oapiGetDebrisTriangles (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
+
+/**
  * \brief A number that changes when the parts of a vessel that are shown
  *   change (parts broken off; in the instant replay, by the time shown).
  *   Graphics clients update the triangles they draw when it changes.
@@ -3080,6 +3089,29 @@ OAPIFUNC bool oapiSystemsFailures ();
  * \return number of triangles not shown
  */
 OAPIFUNC DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri);
+
+/// Where a vessel's structural parts lie: a copy, read on any thread
+/// whatever becomes of the vessel (\ref oapiGetVesselPartMap)
+typedef const struct PartMapRef *PARTMAPHANDLE;
+
+/**
+ * \brief A number that changes when a vessel's structure is made again (its
+ *   meshes changed); 0 with the damage model off.
+ */
+OAPIFUNC DWORD oapiGetVesselStructureVersion (OBJHANDLE hVessel);
+
+/**
+ * \brief The places of a vessel's parts, as its structure is now (main thread;
+ *   to be released with oapiReleasePartMap).
+ * \sa oapiPartMapAt
+ */
+OAPIFUNC PARTMAPHANDLE oapiGetVesselPartMap (OBJHANDLE hVessel);
+OAPIFUNC void oapiReleasePartMap (PARTMAPHANDLE hMap);
+
+/**
+ * \brief The part at a point (vessel frame), as VESSEL::GetPartAt; any thread.
+ */
+OAPIFUNC int oapiPartMapAt (PARTMAPHANDLE hMap, const VECTOR3 *pos);
 
 /**
  * \brief Returns an object-specific configuration parameter.

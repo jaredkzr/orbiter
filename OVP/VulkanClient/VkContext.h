@@ -105,6 +105,7 @@ namespace vkc {
 		// BeginFrame acquires a swapchain image; it returns false if none
 		// could be acquired (e.g. the window is minimised). EndFrame presents
 		// the image, or just submits the recorded work if no frame was begun.
+		void CopyInFrame (VkBuffer src, VkDeviceSize srcOffset, VkBuffer dst, VkDeviceSize offset, VkDeviceSize size);
 		VkCommandBuffer Rec ();
 		bool BeginFrame ();
 		void EndFrame ();
@@ -191,6 +192,9 @@ namespace vkc {
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
 		void DestroyBuffer (Buffer &buf);
 		Buffer CreateDeviceBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage, bool shared = false);
+		/// The same, filled by the frame's commands (the queue is not waited
+		/// for): for use by what is recorded after it
+		Buffer CreateFrameBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage);
 		void DestroyImage (Image &img);
 
 		/// Async compute: a queue of another family (or a second one of the

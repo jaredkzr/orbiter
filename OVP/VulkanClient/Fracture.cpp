@@ -2,11 +2,12 @@
 // Licensed under the MIT License
 
 #include "Fracture.h"
-#include "VesselAPI.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <tuple>
 #include <unordered_map>
 
@@ -29,6 +30,44 @@ namespace {
 		int kept = 0, lost = 0;
 		size_t tri = 0; uint32_t a = 0, b = 0; // (a kept triangle with it, and its corners in that triangle's order)
 	};
+	/// Numbers by key, for many keys (open addressing; the numbers in the
+	/// order the keys were first seen)
+	template <class K, class H> class Numbers {
+	public:
+		explicit Numbers (size_t expect)
+		{
+			size_t n = 64;
+			while (n < expect * 2) n *= 2;
+			slot.assign (n, UINT32_MAX);
+		}
+		/// the key's number, a new one if it has none
+		uint32_t Of (const K &k)
+		{
+			for (size_t i = H() (k) * 0x9E3779B97F4A7C15ull >> 20 & (slot.size() - 1); ; i = (i + 1) & (slot.size() - 1)) {
+				if (slot[i] == UINT32_MAX) {
+					slot[i] = (uint32_t)keys.size();
+					keys.push_back (k);
+					if (keys.size() * 2 > slot.size()) Grow ();
+					return (uint32_t)keys.size() - 1;
+				}
+				if (keys[slot[i]] == k) return slot[i];
+			}
+		}
+		size_t size () const { return keys.size(); }
+	private:
+		void Grow ()
+		{
+			slot.assign (slot.size() * 2, UINT32_MAX);
+			for (size_t e = 0; e < keys.size(); e++) {
+				size_t i = H() (keys[e]) * 0x9E3779B97F4A7C15ull >> 20 & (slot.size() - 1);
+				while (slot[i] != UINT32_MAX) i = (i + 1) & (slot.size() - 1);
+				slot[i] = (uint32_t)e;
+			}
+		}
+		std::vector<uint32_t> slot;
+		std::vector<K> keys;
+	};
+	struct Same { size_t operator() (uint64_t k) const { return k ^ k >> 29; } };
 	double Hash01 (uint32_t a, uint32_t seed)
 	{
 		uint32_t h = a * 2654435761u ^ seed * 2246822519u;
@@ -87,20 +126,7 @@ namespace {
 		}
 		static void Test (const Tri &tr, const VECTOR3 &o, const VECTOR3 &d, double eps, double &best)
 		{
-			// (Moeller-Trumbore)
-			VECTOR3 e1 = tr.p[1] - tr.p[0], e2 = tr.p[2] - tr.p[0];
-			VECTOR3 p = crossp (d, e2);
-			double det = dotp (e1, p);
-			if (std::fabs (det) < 1e-12) return;
-			double inv = 1.0 / det;
-			VECTOR3 q = o - tr.p[0];
-			double u = dotp (q, p) * inv;
-			if (u < 0.0 || u > 1.0) return;
-			VECTOR3 qe = crossp (q, e1);
-			double v = dotp (d, qe) * inv;
-			if (v < 0.0 || u + v > 1.0) return;
-			double t = dotp (e2, qe) * inv;
-			if (t > eps && t < best) best = t;
+			RayTriangle (tr.p, o, d, eps, best);
 		}
 		const std::vector<Tri> &tris;
 		double cell;
@@ -161,6 +187,34 @@ namespace {
 	const double CUT_RES = 0.5;
 }
 
+void RayTriangle (const VECTOR3 *tp, const VECTOR3 &o, const VECTOR3 &d, double eps, double &best)
+{
+	// (Moeller-Trumbore)
+	VECTOR3 e1 = tp[1] - tp[0], e2 = tp[2] - tp[0];
+	VECTOR3 p = crossp (d, e2);
+	double det = dotp (e1, p);
+	if (std::fabs (det) < 1e-12) return;
+	double inv = 1.0 / det;
+	VECTOR3 q = o - tp[0];
+	double u = dotp (q, p) * inv;
+	if (u < 0.0 || u > 1.0) return;
+	VECTOR3 qe = crossp (q, e1);
+	double v = dotp (d, qe) * inv;
+	if (v < 0.0 || u + v > 1.0) return;
+	double t = dotp (e2, qe) * inv;
+	if (t > eps && t < best) best = t;
+}
+
+bool Cuttable (MESHHANDLE hm, DWORD g)
+{
+	MESHGROUP *mg = oapiMeshGroup (hm, g);
+	if (!mg || (mg->UsrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE))) return false;
+	if (mg->MtrlIdx != (DWORD)-1)
+		if (MATERIAL *m = oapiMeshMaterial (hm, mg->MtrlIdx))
+			if (m->diffuse.a < 0.999f) return false;
+	return true;
+}
+
 bool CutTriangles ()
 {
 	static int on = -1;
@@ -171,10 +225,39 @@ bool CutTriangles ()
 	return on != 0;
 }
 
-Field::Field (const VESSEL *v, double size, uint32_t seed): v(v), seed(seed)
+namespace {
+	bool TimingOn () { static const bool on = [] { const char *e = getenv ("ORBITER_VK_FRACTURE_LOG"); return e && atoi (e) != 0; } (); return on; }
+	double Ms () { return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count (); }
+}
+
+Timing::Timing (const char *what)
+{
+	if (TimingOn ()) line = what, t0 = last = Ms ();
+}
+
+void Timing::Mark (const char *step)
+{
+	if (line.empty ()) return;
+	double t = Ms ();
+	char c[80];
+	snprintf (c, sizeof (c), " %s=%.1f", step, t - last);
+	line += c, last = t;
+}
+
+Timing::~Timing ()
+{
+	if (!line.empty ()) oapiWriteLogV ("Fracture: %s total=%.1f ms", line.c_str (), Ms () - t0);
+}
+
+Field::Field (OBJHANDLE hVessel, double size, uint32_t seed): map(oapiGetVesselPartMap (hVessel)), seed(seed)
 {
 	cell = std::clamp (size / 25.0, 0.05, 2.0); // (as the structure's: Src/Orbiter/Structure.cpp)
 	h = CUT_RES * cell;
+}
+
+Field::~Field ()
+{
+	oapiReleasePartMap (map);
 }
 
 int Field::PartAt (const VECTOR3 &p) const
@@ -185,15 +268,38 @@ int Field::PartAt (const VECTOR3 &p) const
 		VECTOR3 q = p * f;
 		d += _V(Noise (q, seed + 7 * o + 1), Noise (q, seed + 7 * o + 2), Noise (q, seed + 7 * o + 3)) * a;
 	}
-	return v->GetPartAt (p + d);
+	d += p;
+	return oapiPartMapAt (map, &d);
+}
+
+namespace {
+	/// The grid over a triangle: its divisions (a power of 2: divided in
+	/// halves), its points
+	int Divisions (const NTVERTEX *v, double h)
+	{
+		double emax = std::max ({ length (Pos (v[1]) - Pos (v[0])), length (Pos (v[2]) - Pos (v[1])), length (Pos (v[0]) - Pos (v[2])) });
+		int n = 1;
+		while (n < emax / h && n < 128) n *= 2;
+		return n;
+	}
+	NTVERTEX GridPoint (const NTVERTEX *v, int n, int i, int j)
+	{
+		double u = (double)i / n, w = (double)j / n;
+		return i + j == 0 ? v[0] : Lerp (v[0], Lerp (v[1], v[2], w / (u + w)), u + w);
+	}
+}
+
+void Samples (const NTVERTEX *v, double h, const std::function<void (const VECTOR3 &)> &at)
+{
+	const int n = Divisions (v, h);
+	for (int i = 0; i <= n; i++)
+		for (int j = 0; i + j <= n; j++) at (Pos (GridPoint (v, n, i, j)));
 }
 
 int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const VECTOR3 &)> &side, double h,
 	std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose)
 {
-	double emax = std::max ({ length (Pos (v[1]) - Pos (v[0])), length (Pos (v[2]) - Pos (v[1])), length (Pos (v[0]) - Pos (v[2])) });
-	int n = 1; // (a power of 2: the grid is divided in halves)
-	while (n < emax / h && n < 128) n *= 2;
+	const int n = Divisions (v, h);
 	// the corners of a grid over it, and their sides
 	auto at = [n] (int i, int j) { return i * (n + 1) + j; };
 	std::vector<NTVERTEX> gv ((n + 1) * (n + 1));
@@ -202,8 +308,7 @@ int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const 
 	for (int i = 0; i <= n; i++)
 		for (int j = 0; i + j <= n; j++) {
 			NTVERTEX &x = gv[at (i, j)];
-			double u = (double)i / n, w = (double)j / n;
-			x = i + j == 0 ? v[0] : Lerp (v[0], Lerp (v[1], v[2], w / (u + w)), u + w);
+			x = GridPoint (v, n, i, j);
 			gs[at (i, j)] = side (Pos (x) + ofs) ? 1 : 0;
 			any[gs[at (i, j)]] = true;
 		}
@@ -265,48 +370,130 @@ double WallDepth (double vesselSize)
 	return std::clamp (0.012 * vesselSize, 0.04, 0.4);
 }
 
-void Walls (const std::vector<Tri> &tris, double depth, double weld, uint32_t seed,
-	std::vector<std::vector<NTVERTEX>> &out)
+double WallReach (double vesselSize)
 {
+	return WALL_REACH * WallDepth (vesselSize);
+}
+
+void Walls (const std::vector<Tri> &all, double depth, double weld, uint32_t seed,
+	std::vector<std::vector<NTVERTEX>> &out, const RayFn &ray)
+{
+	Timing tm ("walls");
+	// only the triangles about the cuts: in a cell of a coarse grid with one
+	// kept and one lost, or with one open
+	std::vector<Tri> tris;
+	{
+		VECTOR3 lo = _V(1e30, 1e30, 1e30), hi = -lo;
+		for (const Tri &t : all) for (const VECTOR3 &p : t.p) {
+			lo = _V(std::min (lo.x, p.x), std::min (lo.y, p.y), std::min (lo.z, p.z));
+			hi = _V(std::max (hi.x, p.x), std::max (hi.y, p.y), std::max (hi.z, p.z));
+		}
+		if (all.empty()) return;
+		lo = lo - _V(2, 2, 2) * weld, hi = hi + _V(2, 2, 2) * weld;
+		const int N = 80;
+		const double c = std::max ({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, weld }) / N;
+		std::vector<uint8_t> kinds ((N + 1) * (N + 1) * (N + 1), 0);
+		auto each = [&] (const Tri &t, auto fn) {
+			auto r = [&] (double a, double b, double d, double o, int &i0, int &i1) {
+				i0 = std::clamp ((int)((std::min ({ a, b, d }) - weld - o) / c), 0, N), i1 = std::clamp ((int)((std::max ({ a, b, d }) + weld - o) / c), 0, N);
+			};
+			int x0, x1, y0, y1, z0, z1;
+			r (t.p[0].x, t.p[1].x, t.p[2].x, lo.x, x0, x1), r (t.p[0].y, t.p[1].y, t.p[2].y, lo.y, y0, y1), r (t.p[0].z, t.p[1].z, t.p[2].z, lo.z, z0, z1);
+			for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++)
+				if (fn (kinds[(x * (N + 1) + y) * (N + 1) + z])) return;
+		};
+		for (const Tri &t : all) {
+			const uint8_t k = !t.kept ? 2 : t.open ? 3 : 1;
+			each (t, [k] (uint8_t &x) { x |= k; return false; });
+		}
+		for (const Tri &t : all) {
+			bool use = false;
+			each (t, [&use] (uint8_t &x) { return use = x == 3; });
+			if (use) tris.push_back (t);
+		}
+	}
+	tm.Mark (("near(" + std::to_string (all.size()) + ">" + std::to_string (tris.size()) + ")").c_str());
 	// weld the corners (meshes repeat vertices along seams of normals and
 	// texture coordinates, and groups do not share vertices)
-	std::unordered_map<Key, uint32_t, KeyHash> ids;
+	Numbers<Key, KeyHash> ids (tris.size());
 	std::vector<VECTOR3> pos;
+	std::vector<uint32_t> tear; // (a number from each one's place: the same whichever triangles are given)
 	std::vector<uint32_t> corner (tris.size() * 3);
 	for (size_t t = 0; t < tris.size(); t++)
 		for (int j = 0; j < 3; j++) {
 			const VECTOR3 &p = tris[t].p[j];
 			Key k{ (int64_t)std::floor (p.x / weld + 0.5), (int64_t)std::floor (p.y / weld + 0.5), (int64_t)std::floor (p.z / weld + 0.5) };
-			auto it = ids.emplace (k, (uint32_t)pos.size());
-			if (it.second) pos.push_back (p);
-			corner[t * 3 + j] = it.first->second;
+			uint32_t id = ids.Of (k);
+			if (id == pos.size()) pos.push_back (p), tear.push_back ((uint32_t)(KeyHash() (k) >> 16));
+			corner[t * 3 + j] = id;
 		}
 	// the edges, and the triangles on each side
 	struct Use { uint32_t a, b; size_t tri; }; // (an edge of a triangle, in its order)
 	std::vector<Use> uses;
+	uses.reserve (tris.size() * 3);
 	for (size_t t = 0; t < tris.size(); t++)
 		for (int j = 0; j < 3; j++) {
 			uint32_t a = corner[t * 3 + j], b = corner[t * 3 + (j + 1) % 3];
 			if (a != b) uses.push_back ({ a, b, t });
 		}
 	auto keyOf = [] (uint32_t a, uint32_t b) { return (uint64_t)std::min (a, b) << 32 | std::max (a, b); };
-	std::unordered_map<uint64_t, Edge> edges;
+	std::vector<Edge> edges;
+	std::vector<uint32_t> edgeOf; // (of each use)
 	auto count = [&] () {
-		edges.clear ();
+		edges.clear (), edgeOf.clear ();
+		Numbers<uint64_t, Same> num (uses.size());
 		for (const Use &u : uses) {
-			Edge &e = edges[keyOf (u.a, u.b)];
+			uint32_t i = num.Of (keyOf (u.a, u.b));
+			if (i == edges.size()) edges.emplace_back ();
+			edgeOf.push_back (i);
+			Edge &e = edges[i];
 			if (tris[u.tri].kept) e.kept++, e.tri = u.tri, e.a = u.a, e.b = u.b;
 			else e.lost++;
 		}
 	};
 	count ();
+	tm.Mark ("edges");
 	// edges of one triangle only: other triangles' corners on them (cut
 	// finer there; T-junctions) divide them into the pieces those share
 	{
 		std::vector<size_t> single;
 		for (size_t i = 0; i < uses.size(); i++) {
-			const Edge &e = edges[keyOf (uses[i].a, uses[i].b)];
+			const Edge &e = edges[edgeOf[i]];
 			if (e.kept + e.lost == 1) single.push_back (i);
+		}
+		// (only those near one of the other kind, or open: the others are no
+		// part of a cut, however they are divided)
+		{
+			const double c = 0.05;
+			std::unordered_map<Key, uint8_t, KeyHash> kinds;
+			kinds.reserve (single.size() * 2);
+			auto each = [&] (const Use &u, auto fn) {
+				const VECTOR3 &p = pos[u.a], &q = pos[u.b];
+				const int n = 1 + (int)(length (q - p) / (0.5 * c));
+				for (int k = 0; k <= n; k++) {
+					VECTOR3 x = p + (q - p) * ((double)k / n);
+					Key key{ (int64_t)std::floor (x.x / c), (int64_t)std::floor (x.y / c), (int64_t)std::floor (x.z / c) };
+					if (fn (key)) return;
+				}
+			};
+			for (size_t i : single) {
+				const Tri &t = tris[uses[i].tri];
+				const uint8_t kd = !t.kept ? 2 : t.open ? 3 : 1;
+				each (uses[i], [&] (const Key &k) { kinds[k] |= kd; return false; });
+			}
+			single.erase (std::remove_if (single.begin(), single.end(), [&] (size_t i) {
+				bool near = false;
+				each (uses[i], [&] (const Key &k) {
+					// (its cell and those about it: edges side by side may fall in neighbours)
+					uint8_t s = 0;
+					for (int x = -1; x <= 1 && s != 3; x++) for (int y = -1; y <= 1 && s != 3; y++) for (int z = -1; z <= 1 && s != 3; z++) {
+						auto it = kinds.find ({ k.x + x, k.y + y, k.z + z });
+						if (it != kinds.end()) s |= it->second;
+					}
+					return near = s == 3;
+				});
+				return !near;
+			}), single.end());
 		}
 		std::vector<uint32_t> ends;
 		double len = 0.0;
@@ -366,11 +553,11 @@ void Walls (const std::vector<Tri> &tris, double depth, double weld, uint32_t se
 			}
 		}
 	}
+	tm.Mark ("split");
 	// the cut edges
 	struct Cut { size_t tri; uint32_t a, b; };
 	std::vector<Cut> cuts;
-	for (auto &it : edges) {
-		const Edge &e = it.second;
+	for (const Edge &e : edges) {
 		if (e.kept == 1 && (e.lost > 0 || tris[e.tri].open)) cuts.push_back ({ e.tri, e.a, e.b });
 	}
 	if (cuts.empty()) return;
@@ -391,13 +578,15 @@ void Walls (const std::vector<Tri> &tris, double depth, double weld, uint32_t se
 	// skin's normals do not point out there, or a thin plate)
 	std::unordered_map<uint32_t, double> deep;
 	double reach = WALL_REACH * depth;
-	Grid grid (tris, std::max (reach / 16.0, 4.0 * weld));
+	std::unique_ptr<Grid> grid;
+	if (!ray) grid = std::make_unique<Grid> (all, std::max (reach / 16.0, 4.0 * weld));
 	for (auto &it : inward) {
 		uint32_t id = it.first;
 		const VECTOR3 &d = it.second;
-		double t = grid.RayHit (pos[id], d, reach, weld);
-		deep[id] = t < reach ? std::min (depth * (0.55 + 0.9 * Hash01 (id, seed)), 0.45 * t) : 0.0;
+		double t = ray ? ray (pos[id], d, reach) : grid->RayHit (pos[id], d, reach, weld);
+		deep[id] = t < reach ? std::min (depth * (0.55 + 0.9 * Hash01 (tear[id], seed)), 0.45 * t) : 0.0;
 	}
+	tm.Mark (("rays(" + std::to_string (inward.size()) + ")").c_str());
 	auto bottom = [&] (uint32_t id) { return pos[id] + inward[id] * deep[id]; };
 	for (const Cut &c : cuts) {
 		const Tri &t = tris[c.tri];
@@ -436,19 +625,22 @@ VkMesh::Part WallPart (bool interior)
 	return p;
 }
 
+NTVERTEX InsideVertex (const NTVERTEX &v, double ofs)
+{
+	NTVERTEX w = v;
+	w.nx = -w.nx, w.ny = -w.ny, w.nz = -w.nz;
+	float l = std::sqrt (w.nx * w.nx + w.ny * w.ny + w.nz * w.nz);
+	if (l > 0.0f) { // (a little inward: not on the outside, for depth and shadow rays)
+		float f = (float)ofs / l;
+		w.x += w.nx * f, w.y += w.ny * f, w.z += w.nz * f;
+	}
+	w.tu = w.tv = 0.0f;
+	return w;
+}
+
 void AddInside (const NTVERTEX &a, const NTVERTEX &b, const NTVERTEX &c, double ofs, std::vector<NTVERTEX> &out)
 {
-	for (const NTVERTEX *v : { &a, &c, &b }) {
-		NTVERTEX w = *v;
-		w.nx = -w.nx, w.ny = -w.ny, w.nz = -w.nz;
-		float l = std::sqrt (w.nx * w.nx + w.ny * w.ny + w.nz * w.nz);
-		if (l > 0.0f) { // (a little inward: not on the outside, for depth and shadow rays)
-			float f = (float)ofs / l;
-			w.x += w.nx * f, w.y += w.ny * f, w.z += w.nz * f;
-		}
-		w.tu = w.tv = 0.0f;
-		out.push_back (w);
-	}
+	for (const NTVERTEX *v : { &a, &c, &b }) out.push_back (InsideVertex (*v, ofs));
 }
 
 void AddParts (const std::vector<NTVERTEX> &vtx, std::vector<VkMesh::Part> &parts, bool interior)

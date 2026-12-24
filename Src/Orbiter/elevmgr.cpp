@@ -462,7 +462,7 @@ double ElevationManager::ElevationUnder (double lat, double lng, double alt, int
 		double R = cbody->Size();
 		double slat = sin (lat), clat = cos (lat);
 		for (const Deck &d : ar->decks) {
-			if (d.elev <= e || d.elev > alt + DECK_REACH) continue; // (lower than the ground, or over the thing asking)
+			if (d.elev <= e || d.elev > alt + DECK_REACH || fabs (slat - d.slat) > d.r) continue; // (lower than the ground, or over the thing asking, or away from it in latitude alone)
 			// (great-circle distance to the deck's centre)
 			double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 			if (c < d.cosr) continue;
@@ -484,6 +484,7 @@ double ElevationManager::ElevationUnder (double lat, double lng, double alt, int
 
 ElevationManager::Areas *ElevationManager::Editable ()
 {
+	revision++;
 	return staging ? staging.get () : const_cast<Areas*> (areas.load (std::memory_order_relaxed));
 }
 
@@ -491,7 +492,7 @@ void ElevationManager::AddDeck (double lat, double lng, double radius, double el
 {
 	Deck d;
 	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
-	d.cosr = cos (radius / cbody->Size());
+	d.cosr = cos (radius / cbody->Size()), d.r = radius / cbody->Size() + 1e-9;
 	d.elev = elev;
 	d.owner = owner;
 	Editable ()->decks.push_back (d);
@@ -524,7 +525,7 @@ void ElevationManager::AddDryLand (double lat, double lng, double radius, const 
 {
 	Deck d;
 	d.lng = lng, d.slat = sin (lat), d.clat = cos (lat);
-	d.cosr = cos (radius / cbody->Size());
+	d.cosr = cos (radius / cbody->Size()), d.r = radius / cbody->Size() + 1e-9;
 	d.elev = 0.0;
 	d.owner = owner;
 	Editable ()->dry.push_back (d);
@@ -542,6 +543,7 @@ void ElevationManager::RemoveOwner (const void *owner)
 void ElevationManager::RebuildBase (const Base *old, const Base *nw)
 {
 	if (detailInit && detail) detail->RebuildBase (old, nw);
+	revision++;
 }
 
 void ElevationManager::BeginAreaEdit ()
@@ -553,6 +555,7 @@ void ElevationManager::EndAreaEdit ()
 {
 	if (!staging) return;
 	areas.store (staging.get (), std::memory_order_release);
+	revision++;
 	areaSets.push_back (std::move (staging));
 }
 
@@ -562,7 +565,7 @@ bool ElevationManager::DryLand (double lat, double lng) const
 	if (ar->dry.empty()) return false;
 	const double slat = sin (lat), clat = cos (lat);
 	for (const Deck &d : ar->dry)
-		if (slat * d.slat + clat * d.clat * cos (lng - d.lng) >= d.cosr) return true;   // (within its great-circle radius)
+		if (fabs (slat - d.slat) <= d.r && slat * d.slat + clat * d.clat * cos (lng - d.lng) >= d.cosr) return true;   // (within its great-circle radius)
 	return false;
 }
 
@@ -573,6 +576,7 @@ double ElevationManager::DeckElevation (double lat, double lng) const
 	if (ar->decks.empty() || dataOnly) return e;
 	double slat = sin (lat), clat = cos (lat);
 	for (const Deck &d : ar->decks) {
+		if (fabs (slat - d.slat) > d.r) continue;
 		double c = slat * d.slat + clat * d.clat * cos (lng - d.lng);
 		if (c >= d.cosr) e = std::max (e, d.elev);
 	}

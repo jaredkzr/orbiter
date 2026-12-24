@@ -1345,6 +1345,21 @@ void Context::UpdateBuffer (VkBuffer dst, VkDeviceSize offset, const void *data,
 	if (!size) return;
 	Transient src = AllocTransient (size);
 	memcpy (src.ptr, data, size);
+	CopyInFrame (src.buffer, src.offset, dst, offset, size);
+}
+
+Buffer Context::CreateFrameBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage)
+{
+	Buffer staging = CreateBuffer (size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+	memcpy (staging.mapped, data, size);
+	Buffer buf = CreateBuffer (size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+	CopyInFrame (staging.buffer, 0, buf.buffer, 0, size);
+	DeferDestroy ([this, staging] () mutable { DestroyBuffer (staging); });
+	return buf;
+}
+
+void Context::CopyInFrame (VkBuffer src, VkDeviceSize srcOffset, VkBuffer dst, VkDeviceSize offset, VkDeviceSize size)
+{
 	VkCommandBuffer cmd = Rec ();
 	EndTarget (); // transfers are not allowed inside a rendering scope
 
@@ -1358,8 +1373,8 @@ void Context::UpdateBuffer (VkBuffer dst, VkDeviceSize offset, const void *data,
 	dep.pMemoryBarriers = &mb;
 	vkCmdPipelineBarrier2 (cmd, &dep);
 
-	VkBufferCopy region{ src.offset, offset, size };
-	vkCmdCopyBuffer (cmd, src.buffer, dst, 1, &region);
+	VkBufferCopy region{ srcOffset, offset, size };
+	vkCmdCopyBuffer (cmd, src, dst, 1, &region);
 
 	mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 	mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
