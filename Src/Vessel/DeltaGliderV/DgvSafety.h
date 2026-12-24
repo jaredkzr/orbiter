@@ -1,6 +1,6 @@
-// What can go wrong in the DG-V's cabin, and what is there for it. Cabin faults are simulated only while the control `faults`
-// is on (off as delivered): now and then a blown fuse, something that smoulders behind an access panel, a small hole in the
-// wall. For them: the fuse panel over the airlock with its spares, the access panels, the extinguisher, the tape, oxygen
+// What can go wrong in the DG-V's cabin, and what is there for it. Nothing makes a fault happen yet (what does is to be
+// decided): Fault () is there for it, and for the tests: a blown fuse, something that smoulders behind an access panel, a
+// small hole in the wall. For them: the fuse panel over the airlock with its spares, the access panels, the extinguisher, the tape, oxygen
 // masks. A fault never harms the ship itself. The things' models: DgvSafetyMesh.h, dgv_safety.py; what they do to the
 // air and the power: systems.json (fuses, fires, links, masks).
 #pragma once
@@ -45,7 +45,6 @@ public:
 
 	double Open (int door) const { return door < 5 ? doors.At (door) : modDoor.At (door - 5); }
 	bool Fault (int kind);                              // now: 1 a fuse, 2 smoke, 3 a leak, 0 any of them (false: not here, not now)
-	bool Simulated () const { return On ("faults"); }
 	void Masks ();                                      // the button: down, on, stowed
 	void Draw (DgvDraw &d) const;                       // the display's page
 	bool Get (const std::string &name, double &v) const;   // dgv:safety:<..>: fire, fire_level, leak, charge, spares, smoke, mask, masks, <door's id>
@@ -89,10 +88,8 @@ private:
 	VECTOR3 head = {0, 1.2, 5.2};
 
 	double level = 0, burning = 0, quench = 0;          // how strongly it burns, 0..1; for how long [s]; sprayed for [s]
-	double wait = -1;                                   // [s] of the pilot's time until the next fault
 	unsigned seed = 0;
 	int spares = 4;
-	bool dropped = false;                               // the masks have come down by themselves, for this trouble
 	bool told = false;
 
 	person::Loose mask[5];

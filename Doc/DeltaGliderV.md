@@ -320,8 +320,7 @@ puts it back. It holds 14 seconds of water mist and fills up in its bracket in t
 click on a mask puts it on, one on its rim at the bottom of the view takes it off. Its hose is 1.6 m long. On masks the crew breathes the
 ship's oxygen, and smoke or bad air does not harm them; low pressure still does.
 
-**Cabin faults** are simulated only when asked for: SAF, then SIM on the Cabin MFD (the control `faults`; off as delivered, saved with the flight).
-Then, every 8 to 20 minutes and one at a time, never in a burn, a climb or an entry, and only up to 10x time (which it sets to 1x):
+**Cabin faults** do not occur for now: what causes them is yet to be decided. The ship is ready for these three:
 
 | Fault | What is seen | What helps |
 |---|---|---|
@@ -329,12 +328,12 @@ Then, every 8 to 20 minutes and one at a time, never in a burn, a climb or an en
 | Something burns behind an access panel | smoke from its louvres, then all over the cabin | pull its circuit's fuse (fuse panel: heater, ACCESS 2: fan, ACCESS 3: living module), or open the panel and spray for 2.5 s; then change the blown fuse and let the scrubber clear the air |
 | A hole in the wall, in space | the hiss, louder when near, and specks drawn to it | the tape from the rack, with a click on the hole |
 
-FLT makes a fault now, MSK works the masks; the page says what is wrong and what to do. None of it damages the ship: a fire left alone burns
+On the safety page (SAF) MSK works the masks, and it says what is wrong and what to do. None of it would damage the ship: a fire left alone burns
 its fuse through after four minutes, a hole empties the cabin in hours. Smoke and thin air harm the crew only with Orbiter's
-"Systems failures" option. The masks come down by themselves only while faults are simulated.
+"Systems failures" option.
 
-Saved with the flight: `SAFETY`, `OPEN`, `SYS CTRL` and `SYS SMOKE` lines. Channels: `dgv:safety:<fire, fire_level, leak, charge, spares, wait, smoke, smoke_mod,
-mask, masks_out, hole_x, .., Access1..3>`; to set: `dgv:safety:fault` (0 any, 1 fuse, 2 fire, 3 leak), `dgv:safety:Access1`; controls `faults`, `fuse_<lamps, fan, heater,
+Saved with the flight: `SAFETY`, `OPEN`, `SYS CTRL` and `SYS SMOKE` lines. Channels: `dgv:safety:<fire, fire_level, leak, charge, spares, smoke, smoke_mod,
+mask, masks_out, hole_x, .., Access1..3>`; to set, for tests: `dgv:safety:fault` (0 any, 1 fuse, 2 fire, 3 leak), `dgv:safety:Access1`; controls `fuse_<lamps, fan, heater,
 gas, module, display>` (0 blown, 1 sound, 2 pulled), `fire_at`, `leak`, `patched`, `mask_drop`, `masks`. Tests: `Input.DGVSafety`, `Input.DGVSafetyLoad`, `Systems.*`.
 
 Channels: `dgv:loose:<pen, torch, tool, tape, drink, camera, meal1, meal2, meal3, ext, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.

@@ -27,6 +27,7 @@ Decisions taken here:
 - Round 3 (2026-12-23): built (`DgvComfort`, `dgv_comfort.py`, `make_cabin_music.py`), accepted 2026-12-24. A meal is food eaten ahead
   (`osys::Cabin::Eat`); the camera is a view with `RENDERVIEW_CABIN`; a drop is one `person::Loose` ball whose points the ship moves.
   Found on the way: every thing that moved in the cabin made the ship's hulls and structure anew each frame (`Vessel::Hulls`), fixed.
-- Round 4 (2026-12-24): built (`DgvSafety`, `dgv_safety.py`, `dgv_safety_paint.py`, `make_mask_breath.py`), waits for the user's look. The
+- Round 4 (2026-12-24): built (`DgvSafety`, `dgv_safety.py`, `dgv_safety_paint.py`, `make_mask_breath.py`), waits for the user's look. User 2026-12-24: no faults
+  should occur; what causes one is revisited later (`DgvSafety::Fault` is only called by the tests). The
   systems engine got fuses, smoke and fires, masks and a ship's own alarms (`Doc/Systems.md`); smoke, mist and flames are quads the ship
   lays out itself in `dgvp_smoke.msh`. After it: the full ctest, then the question of the merge.

@@ -1,5 +1,5 @@
 # When something goes wrong in the DeltaGlider V's cabin (DgvSafety.h), in orbit: a blown fuse changed, a fire put out with
-# the extinguisher, another by its fuse, a leak taped over, an oxygen mask put on; the simulation of faults by itself.
+# the extinguisher, another by its fuse, a leak taped over, an oxygen mask put on. None comes by itself.
 # A click lands in the middle of the view (@vc.98), which look () turns.
 
 lua v = vessel.get_focusinterface ()
@@ -18,9 +18,7 @@ lua oapi.set_panel (8)
 wait 60
 
 # as delivered nothing goes wrong
-lua is ("off", ctl ("faults"), 0)
 lua is ("sound", ctl ("fuse_fan"), 1)
-lua is ("no_wait", s ("wait"), -1)
 
 # the fuse panel: opened, a blown fuse changed for a spare, a sound one pulled and put back
 lua look (0, 1.435, 3.95)
@@ -122,14 +120,14 @@ wait 30
 lua is ("masks_stowed", s ("masks_out"), 0)
 lua is ("mask_off", s ("mask"), 0)
 
-# asked for: faults come by themselves, one at a time
-lua v:set_channel ("sys:ctrl:faults", 1)
-wait 5
-lua check ("in_a_while", s ("wait") > 400 and s ("wait") <= 1200, s ("wait"))
+# nothing of the kind comes by itself: a quarter of an hour at 100x
 lua bad = function () local n = 0; for _, f in ipairs ({"lamps", "fan", "heater", "gas", "module", "display"}) do if ctl ("fuse_" .. f) == 0 then n = n + 1 end end; return n + s ("fire") + ctl ("leak") end
-lua before = bad ()
-lua put ("wait", 0.01)
+lua v:set_channel ("sys:ctrl:fuse_heater", 1)
+lua v:set_channel ("sys:ctrl:fuse_fan", 1)
 wait 5
-lua check ("a_fault", bad () > before, bad () .. " after " .. before)
-lua check ("and_the_next", s ("wait") > 400, s ("wait"))
+lua is ("all_well", bad (), 0)
+lua oapi.set_tacc (100)
+wait 450
+lua oapi.set_tacc (1)
+lua is ("still_well", bad (), 0)
 exit

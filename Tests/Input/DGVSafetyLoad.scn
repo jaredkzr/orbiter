@@ -32,8 +32,8 @@ DGV-1:DeltaGliderV
   GEAR 0 0
   PAYLOAD living_module 0
   OPEN Access3 1.0000 1
-  SAFETY 0.2500 99 77 500.0 0.5000 40.0 1
-  SAFETY nan 1 1 1 1 1 1
+  SAFETY 0.2500 99 77 0.5000 40.0
+  SAFETY nan 1 1 1 1
   SAFETY nonsense
   SYS CTRL fire_at 3
   SYS CTRL fuse_display 2

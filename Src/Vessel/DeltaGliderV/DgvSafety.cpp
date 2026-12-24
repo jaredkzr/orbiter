@@ -133,16 +133,7 @@ void DgvSafety::Ship (double simdt, double own)
 {
 	auto &host = ship.Host ();
 	if (!host.Active ()) return;
-	const bool replay = ship.Playback (), focus = oapiGetFocusObject () == ship.GetHandle (), module = On ("module");
-	if (!replay && Simulated () && focus && !host.CrewLocked () && oapiGetTimeAcceleration () <= 10) {
-		if (wait < 0) wait = 60 * (8 + 12 * Random ());
-		// (not in the middle of a climb, an entry or a burn: it waits)
-		const bool busy = ship.GetDynPressure () > 500 || ship.GetThrusterGroupLevel (THGROUP_MAIN) > 0 || ship.GetThrusterGroupLevel (THGROUP_HOVER) > 0;
-		if ((wait = std::max (0.0, wait - own)) == 0 && !busy) {
-			wait = -1;
-			if (Fault (0) && oapiGetTimeAcceleration () > 1) oapiSetTimeAcceleration (1);
-		}
-	}
+	const bool replay = ship.Playback (), module = On ("module");
 	const int at = Fire ();
 	if (at) {
 		if (level <= 0) level = 0.02;                       // (a replay: it has just begun)
@@ -160,10 +151,6 @@ void DgvSafety::Ship (double simdt, double own)
 	const double burns = level * Feed (), leak = Sw ("leak");
 	const struct { const char *id; double v; } derived[] = {{"fire_cab", Module (Fire ()) ? 0 : burns}, {"fire_mod", Module (Fire ()) ? burns : 0}, {"leak_cab", leak > 0 && leak < 4}, {"leak_mod", leak == 4}};
 	for (auto &s : derived) if (Sw (s.id) != s.v) host.SetDerived (s.id, s.v);
-	// the masks come down by themselves, once for each trouble, where faults are simulated
-	const bool bad = Smoke (false) > 0.12 || host.Sys ().Air ().Pressure ("cabin") < 55e3;
-	if (!bad) dropped = false;
-	else if (!dropped && Simulated () && !replay) dropped = true, Put ("mask_drop", 1);
 	if (!On ("mask_drop") && Mask () && !replay) Put ("masks", 0);
 	if (!loose.Out (ext)) charge = std::min (1.0, charge + simdt / REFILL);
 	const double open = On ("mask_drop");
@@ -595,29 +582,27 @@ void DgvSafety::Draw (DgvDraw &d) const
 	const double x = 24, r = d.W - 24;
 	auto row = [&](double y, const char *a, const std::string &v, DWORD col) { d.Text (x, y, a, 22, D::GREY, -1, false), d.Text (r, y, v, 22, col, 1); };
 	char b[96];
-	row (84, "Cabin faults", Simulated () ? "SIMULATED" : "off", Simulated () ? D::AMBER : D::WHITE);
-	d.Line (x, 104, r, 104, D::RGB_ (60, 70, 64), 1.2);
 	const int f = Fire (), l = (int)Sw ("leak");
 	const double s = std::max (Smoke (false), On ("module") ? Smoke (true) : 0);
 	std::snprintf (b, sizeof b, s > 0.12 ? "DENSE" : s > 0.03 ? "SMOKE" : s > 0.004 ? "traces" : "clear");
-	row (138, "Cabin air", b, s > 0.12 ? D::RED : s > 0.03 ? D::AMBER : D::GREEN);
-	row (172, "Heat behind", f ? FIRE_PLACE[f - 1] : "no panel", f ? D::RED : D::GREEN);
-	row (206, "Air loss", l ? SITE[l - 1].place : "none", l ? D::AMBER : D::GREEN);
+	row (88, "Cabin air", b, s > 0.12 ? D::RED : s > 0.03 ? D::AMBER : D::GREEN);
+	row (122, "Heat behind", f ? FIRE_PLACE[f - 1] : "no panel", f ? D::RED : D::GREEN);
+	row (156, "Air loss", l ? SITE[l - 1].place : "none", l ? D::AMBER : D::GREEN);
 	std::string blown;
 	for (auto &q : FUSE_OF) if (const int v = (int)Sw (q.control); v != osys::kFuseSound) blown += (blown.empty () ? "" : ", ") + std::string (q.what) + (v == osys::kFusePulled ? " (pulled)" : "");
-	row (240, "Fuses", blown.empty () ? "all sound" : blown, blown.empty () ? D::GREEN : D::AMBER);
-	row (274, "Spare fuses", std::to_string (spares), spares ? D::GREEN : D::AMBER);
+	row (190, "Fuses", blown.empty () ? "all sound" : blown, blown.empty () ? D::GREEN : D::AMBER);
+	row (224, "Spare fuses", std::to_string (spares), spares ? D::GREEN : D::AMBER);
 	std::snprintf (b, sizeof b, "%.0f %%%s", charge * 100, loose.Out (ext) ? ", out of its bracket" : "");
-	row (308, "Extinguisher", b, charge > 0.3 ? D::GREEN : D::AMBER);
-	row (342, "Oxygen masks", Worn () ? "ON" : On ("mask_drop") ? "down" : "stowed", Worn () ? D::GREEN : D::WHITE);
-	d.Line (x, 362, r, 362, D::RGB_ (60, 70, 64), 1.2);
+	row (258, "Extinguisher", b, charge > 0.3 ? D::GREEN : D::AMBER);
+	row (292, "Oxygen masks", Worn () ? "ON" : On ("mask_drop") ? "down" : "stowed", Worn () ? D::GREEN : D::WHITE);
+	d.Line (x, 312, r, 312, D::RGB_ (60, 70, 64), 1.2);
 	const char *a = "Nothing to do.", *c = "";
 	if (f && s > 0.03) a = "Mask on. Pull the fuse, or open the panel", c = "and spray the fire (right of the airlock).";
 	else if (f) a = "Pull the fuse, or open the panel and spray", c = "(extinguisher: right of the airlock).";
 	else if (l) a = "Take the tape from the rack, go by the hiss,", c = "tape over the hole.";
 	else if (!blown.empty ()) a = "Change or put back the fuse: the panel over", c = "the airlock's door.";
 	else if (s > 0.03) a = "The scrubber clears the smoke: keep it running.";
-	d.Text (x, 396, a, 21, D::WHITE, -1, false), d.Text (x, 424, c, 21, D::WHITE, -1, false);
+	d.Text (x, 346, a, 21, D::WHITE, -1, false), d.Text (x, 374, c, 21, D::WHITE, -1, false);
 }
 
 bool DgvSafety::Get (const std::string &n, double &v) const
@@ -627,7 +612,6 @@ bool DgvSafety::Get (const std::string &n, double &v) const
 	else if (n == "leak") v = Sw ("leak");
 	else if (n == "charge") v = charge;
 	else if (n == "spares") v = spares;
-	else if (n == "wait") v = wait;
 	else if (n == "smoke") v = Smoke (false);
 	else if (n == "smoke_mod") v = Smoke (true);
 	else if (n == "mask") v = Mask ();
@@ -645,7 +629,6 @@ bool DgvSafety::Set (const std::string &n, double v)
 {
 	if (n == "fault") return Fault ((int)v);
 	if (n == "seed") { seed = (unsigned)v | 1; return true; }
-	if (n == "wait") { wait = v; return true; }
 	if (n == "spray") { Spray (v != 0); return true; }
 	for (int i = 0; i < NMOVE; i++) if (n == MOVE[i].id) { if ((Open (i) > 0.5) != (v > 0.5)) Click (i == MASKSL || i == MASKSR || i == MASKP ? (int)BOXES : i); return true; }
 	return false;
@@ -656,17 +639,17 @@ void DgvSafety::Save (FILEHANDLE scn) const
 	doors.Save (scn), modDoor.Save (scn);
 	if (charge >= 1 && spares == SPARE_FUSES && !seed && level <= 0) return;
 	char b[128];
-	std::snprintf (b, sizeof b, "%.4f %d %u %.1f %.4f %.1f %d", charge, spares, seed, wait, level, burning, dropped);
+	std::snprintf (b, sizeof b, "%.4f %d %u %.4f %.1f", charge, spares, seed, level, burning);
 	oapiWriteScenario_string (scn, (char*)"SAFETY", b);
 }
 
 bool DgvSafety::ParseLine (const char *s)
 {
 	if (doors.ParseLine (s) || modDoor.ParseLine (s)) return true;
-	double c, w, l, t;
-	int n, d;
+	double c, l, t;
+	int n;
 	unsigned r;
-	if (std::sscanf (s, " SAFETY %lf %d %u %lf %lf %lf %d", &c, &n, &r, &w, &l, &t, &d) != 7) return false;
-	if (std::isfinite (c) && std::isfinite (w) && std::isfinite (l) && std::isfinite (t)) charge = std::clamp (c, 0.0, 1.0), spares = std::clamp (n, 0, SPARE_FUSES), seed = r, wait = w, level = std::clamp (l, 0.0, 1.0), burning = std::max (0.0, t), dropped = d != 0;
+	if (std::sscanf (s, " SAFETY %lf %d %u %lf %lf", &c, &n, &r, &l, &t) != 5) return false;
+	if (std::isfinite (c) && std::isfinite (l) && std::isfinite (t)) charge = std::clamp (c, 0.0, 1.0), spares = std::clamp (n, 0, SPARE_FUSES), seed = r, level = std::clamp (l, 0.0, 1.0), burning = std::max (0.0, t);
 	return true;
 }

@@ -684,7 +684,7 @@ const Key KEYS[3][8] = {
 	{{"PLY", "Play or stop", OAPI_KEY_P, 'P'}, {"PRV", "Previous piece", OAPI_KEY_B, 'B'}, {"NXT", "Next piece", OAPI_KEY_N, 'N'}, {"VL-", "Softer", OAPI_KEY_S, 'S'}, {"VL+", "Louder", OAPI_KEY_L, 'L'}, {"CAL", "Call the cabin", OAPI_KEY_C, 'C'},
 		{"PHO", "Photographs", OAPI_KEY_F, 'F'}, {"SAF", "Cabin safety", OAPI_KEY_Y, 'Y'}},
 	{{}, {"PRV", "Previous photograph", OAPI_KEY_B, 'B'}, {"NXT", "Next photograph", OAPI_KEY_N, 'N'}, {}, {}, {}, {"BCK", "Back", OAPI_KEY_F, 'F'}, {}},
-	{{"SIM", "Simulate cabin faults", OAPI_KEY_S, 'S'}, {"FLT", "A fault now", OAPI_KEY_N, 'N'}, {"MSK", "Oxygen masks", OAPI_KEY_O, 'O'}, {}, {}, {}, {}, {"BCK", "Back", OAPI_KEY_Y, 'Y'}},
+	{{"MSK", "Oxygen masks", OAPI_KEY_O, 'O'}, {}, {}, {}, {}, {}, {}, {"BCK", "Back", OAPI_KEY_Y, 'Y'}},
 };
 }
 
@@ -709,10 +709,7 @@ bool CabinMfd::ConsumeButton (int bt, int event)
 	if (!(event & PANEL_MOUSE_LBDOWN) || bt > 7 || !KEYS[page][bt].label) return false;
 	if (page == PHOTOS) { if (bt == 6) page = MAIN; else back += bt == 1 ? 1 : -1; }
 	else if (page == SAFETY) {
-		DgvSafety &s = dg->Safety ();
-		if (bt == 0) dg->Host ().SetControl ("faults", s.Simulated () ? 0 : 1);
-		else if (bt == 1) { if (!s.Fault (0)) dg->Notice ("One fault at a time: deal with this one first"); }
-		else if (bt == 2) s.Masks ();
+		if (bt == 0) dg->Safety ().Masks ();
 		else page = MAIN;
 	}
 	else if (bt == 6) page = PHOTOS, back = 0;
