@@ -20,6 +20,7 @@
 #include "Log.h"
 #include "Pane.h" // [panels]
 #include "Panel2D.h" // [panels]
+#include "VCockpit.h"
 
 // =======================================================================
 // Externs
@@ -36,6 +37,15 @@ static bool OverTopPanel ()
 	if (!g_camera || g_camera->IsExternal() || oapiCockpitMode() != COCKPIT_PANELS || !g_pane) return false;
 	Panel2D *p = g_pane->GetPanel2D();
 	return p && p->AttachedTop() && p->ScreenTop() < 120.0;
+}
+
+// The same for a virtual cockpit whose controls stand at the top of the view.
+// The pointer has to reach the very edge there: it works those controls
+static bool OverTopControls (bool corners = false)
+{
+	if (!g_camera || g_camera->IsExternal() || oapiCockpitMode() != COCKPIT_VIRTUAL || !g_pane) return false;
+	const VirtualCockpit *vc = g_pane->GetVC();
+	return vc && vc->ControlAtTop (ui::Px(150), corners);
 }
 
 namespace {
@@ -356,7 +366,7 @@ public:
 	int MenuMode() const {
 		if (prm.MenuMode == 0 && !g_camera->IsExternal() && oapiCockpitMode() != COCKPIT_VIRTUAL && oapiGetHUDMode() != HUD_NONE)
 			return 2;
-		if (prm.MenuMode == 0 && OverTopPanel()) return 2; // [panels]
+		if (prm.MenuMode == 0 && (OverTopPanel() || OverTopControls())) return 2; // [panels]
 		return prm.MenuMode;
 	}
 
@@ -684,12 +694,14 @@ const float OPACITY_NONE = 0.001f;
 void AnimateOpacity(float &animStateOpacity)
 {
 	CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
-	if(prm.InfoMode == 0 && !OverTopPanel()) { // show ([panels] auto-hide over an overhead panel)
+	const bool controls = OverTopControls(true); // (the info boxes stand in the corners)
+	if(prm.InfoMode == 0 && !OverTopPanel() && !controls) { // show ([panels] auto-hide over an overhead panel)
 		animStateOpacity = 1.0f;
 		return;
 	}
 	ImGuiIO& io = ImGui::GetIO();
 	bool show = io.MousePos.y < (ImGui::GetCursorScreenPos().y + ImGui::GetContentRegionAvail().y);
+	if(controls) show = io.MousePos.y >= 0.0f && io.MousePos.y < ui::Px(8);
 	if(show) {
 		if(animStateOpacity < 1.0f) {
 			animStateOpacity += prm.MenuScrollspeed * io.DeltaTime / 3.0f;

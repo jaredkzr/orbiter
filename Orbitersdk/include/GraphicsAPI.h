@@ -1183,6 +1183,15 @@ public:
 	virtual bool clbkReleaseSurface (SURFHANDLE surf) { return false; }
 
 	/**
+	 * \brief A picture from a vessel's outside camera is asked for (oapiRenderView):
+	 *   to be drawn once, with one of the next frames.
+	 * \param spec the camera and its surface
+	 * \return \e true if the client draws such pictures
+	 * \default None, returns \e false.
+	 */
+	virtual bool clbkRenderView (const RENDERVIEWSPEC *spec) { return false; }
+
+	/**
 	 * \brief Return the width and height of a surface
 	 * \param[in] surf surface handle
 	 * \param[out] w surface width

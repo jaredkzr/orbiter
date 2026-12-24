@@ -1,0 +1,5 @@
+{
+  "front": {"crop": [15, 300, 430, 460], "ground": 445, "groundY": -3.05, "refCol": 221, "refU": 0.0, "ppm": 21.1},
+  "side":  {"crop": [455, 300, 945, 460], "ground": 445, "groundY": -3.05, "refCol": 470, "refU": -10.5, "ppm": 24.3},
+  "back":  {"crop": [965, 300, 1376, 460], "ground": 445, "groundY": -3.05, "refCol": 1171, "refU": 0.0, "ppm": 21.1}
+}

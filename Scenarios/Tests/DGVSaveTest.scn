@@ -1,0 +1,30 @@
+BEGIN_DESC
+DeltaGlider V: its systems state saved (switches, stores, temperatures, reactors, doors mid-travel); Scenario.DGVLoadTest loads it and finds every channel as saved
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVSaveTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship SV
+END_FOCUS
+
+BEGIN_SHIPS
+SV:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:0.700 1:1.000
+  SYS CREW 4 0 0 0 0
+END
+SM:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 101.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:0.700 1:1.000
+  PAYLOAD living_module 0
+END
+END_SHIPS

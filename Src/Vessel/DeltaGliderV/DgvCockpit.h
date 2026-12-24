@@ -1,0 +1,172 @@
+// The DG-V's cockpit panel as real parts (Meshes/DeltaGliderV/dgvp.msh, DgvPanel.h), shown in the virtual cockpit
+// mode: its switches, keys, levers and screens, and the clicks on them. Two ways to see it: a page at a time by a camera
+// squarely in front of it, or all of them in their places round the pilot's seat (the same meshes, moved there).
+#pragma once
+#include "Orbitersdk.h"
+#include "DgvDraw.h"
+#include "DgvCameras.h"
+#include "DgvRoam.h"
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+class DeltaGliderV;
+
+class DgvCockpit {
+public:
+	explicit DgvCockpit (DeltaGliderV &ship);
+	~DgvCockpit ();
+	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
+	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left;
+	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach; MODULE: standing in the living
+	// module, if it is aboard, further on; FREE: out of the seat, in the cabin. From both the pilot moves about (DgvRoam)
+	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE, FREE };
+	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
+	void InitSeat (UINT mesh) { seat = mesh; }          // the 3D cockpit's shell: seat, housings
+	bool Load (int id);                                 // clbkLoadVC
+	void Leave ();                                      // another view: the hull's own console again
+	bool Mouse (int id, int event, const VECTOR3 &p);
+	bool Redraw (int id, int event);
+	void VisualCreated (VISHANDLE vis);
+	void VisualDestroyed () { visual = nullptr; }
+	void KeysChanged () { if (shown && oapiGetPause ()) Draw (); }   // new legends on the displays' keys (Step sees them, but not in a pause)
+	bool Shown () const { return shown; }
+	int Touched () const { return touched; }            // tests: which control a click reached ...
+	void TouchOnly (bool on) { touchOnly = on; }        // ... without working it
+	int View () const { return view; }
+	void CabinLight (double level) { cabin = level; }   // the cabin lamps, 0..1: here a lamp of the panel's own
+	void Step (double dt);                              // the parts follow the ship's state
+	bool Free () const { return shown && view >= MODULE; }   // out of the seats
+	bool Keys (char *state);                            // held keys: the way to go
+	void GetUp ();                                      // out of the seat, or back into it
+	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
+	std::string Under (double x, double y);
+	double FreeFor () const { return oapiGetSysTime () - freeAt; }
+	bool Walks () const { return roam.Walks (); }
+	OBJHANDLE LivingModule () const { return roam.Module (); }
+	VECTOR3 Head () const { return EyeAt (); }          // the eye of this view (the ship's frame)
+
+private:
+	// a control as its page's header has it
+	struct Part { const char *name; const VECTOR3 *quad; double travel; int stops; UINT anim = 0; double pos = 0, want = 0, rate = 12; };
+	struct Glass { std::string name; int x0, y0, x1, y1; double scale; };   // a display: its rectangle, texels a page pixel
+	struct Page {
+		UINT mesh = 0, parts0 = 0, ink = 0, tex = 0;    // groups: any one of its own, the lettering; the displays' texture
+		int W = 0, H = 0;
+		std::vector<Part> parts;
+		std::vector<Glass> glass;
+		std::vector<std::pair<std::string, UINT>> lit;  // Lit.. and Lamp.. groups
+		std::vector<int> shown;                         // each: -1 not set yet, 0 hidden, 1 shown
+		std::vector<UINT> side;                         // the plain plate beyond its edges, for the page view on wide screens
+		SURFHANDLE dyn = nullptr;
+	};
+	Page page[NPAGE];
+	int view = MAIN;                                    // the cockpit position: a page, or SEAT
+	int at = MAIN;                                      // the page being worked on: one of those in view
+	UINT seat = 0;
+	bool Seated () const { return view >= SEAT; }       // in the 3D cockpit, all pages in their places
+	bool InView (int p) const { return p == BAR || Seated () || p == view; }
+	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands in this view
+	void Place (int p) const;                           // the page's mesh to its place
+	void Lean ();                                       // seated, looking back: the head goes round its own headrest
+	const VECTOR3 &EyeAt () const;                      // the eye of this view, before it leans
+	bool HasModule () const;
+	double leant = 0;                                   // [m] to the right
+	DgvRoam roam;
+	int pax = 0;                                        // the passenger's seat: front left, front right, the two behind
+	double freeAt = -1e9;
+	VECTOR3 camera = {0, 0, 0}, put = {0, 0, 0}, from = {0, 0, 0};       // the eye now; where it came from, on the way to a new place
+	double glide = 1;
+	struct Sight { VECTOR3 eye, right, up, dir; double tx, ty; };
+	Sight Camera () const;                              // the camera in the ship's frame
+	Sight sight = {};                                   // as the pointer's area was last laid out
+	int gripPage = -1, grip = -1;                       // the control under the hand
+	void PutCamera (double dt);
+	static bool TwoButtons (const char *name);          // a control on which the right button does something of its own
+	bool InReach (int p, int i, double u, double v);    // out of the seat: near enough, and nothing before it
+	void Pointer ();                                    // out of the seat: an area over the whole view, for the pointer's ray
+	struct Pick { DgvRoam::Seen seen; int page = -1, part = -1; double u = 0, v = 0; };
+	Pick At (double x, double y);
+	bool OnQuad (int p, int i, const VECTOR3 &eye, const VECTOR3 &dir, double &u, double &v, double &dist) const;
+	bool Use (const std::string &thing);
+	bool Work (int p, int i, int event, const VECTOR3 &m);   // a control of a page
+	void Top () const;                                  // the area that keeps the menu bar out of the view
+	void StepPage (double dt, bool power);
+	void DrawPage ();
+	void Letters (double lamp);
+	void Ice ();
+	bool lensShown = false;                             // the cabin lamps' lenses (seen from the seat)
+	template <class C, class D, class L> void Setup (Page &p, const C *c, int nc, const D *d, int nd, const L *l, int nl);
+	int Find (const char *name) const;                  // index into the page's parts, -1: not on it
+	bool Has (const std::string &name) const { return Find (name.c_str ()) >= 0; }
+	void Want (const char *name, double pos);
+	void Lit (const std::string &name, bool on);        // the lit part of a key (its bar) or a button (its lamp)
+	void LetGo ();                                      // the hand off everything held
+	int RxMode (int rx) const;                          // the rotary's position: off, cold standby, automatic, power, hot standby
+	bool SetRxMode (int rx, int pos);
+	void Group (UINT mesh, UINT group, bool show);
+	void Hull (bool show);
+	void Press (const std::string &name);
+	void Lever (const std::string &name, double y, bool both);
+	bool Power (const char *load) const;
+	double Sw (const char *control) const;              // a systems control's value (0 without systems)
+	void Alarms ();                                     // the master warning and caution: lit until pressed, again by a new alert
+	void Draw ();                                       // everything on black glass
+	void DrawDisplay (const std::string &name, DgvDraw &d);
+	void DrawAttitude (DgvDraw &d);
+	void DrawTape (DgvDraw &d, double value, double step, const std::string &text);
+	void DrawCompass (DgvDraw &d);
+	void DrawEngines (DgvDraw &d);
+	void DrawSurfaces (DgvDraw &d);
+	// (DgvCockpitPages.cpp)
+	void Window (DgvDraw &d, const char *text, bool on, DWORD col);
+	void DrawReactors (const std::string &name, DgvDraw &d);
+	void DrawRxGauges (int rx, DgvDraw &d);
+	void DrawMasterSystems (DgvDraw &d);
+	void DrawGimbals (DgvDraw &d);
+	void DrawSystems (const std::string &name, DgvDraw &d);
+	void DrawPropellant (DgvDraw &d);
+	void DrawCaution (DgvDraw &d);
+	void DrawStartUp (DgvDraw &d);
+	void DrawDocking (const std::string &name, DgvDraw &d);
+	void DrawProximity (DgvDraw &d);
+	void DrawViewer ();                                 // the external viewer's screen
+	void ViewerKey ();                                  // EXT VIEWER: its page on the right display, or what was there
+
+	DeltaGliderV &ship;
+	bool shown = false, fresh = true, seated = false;   // seated: a position just taken
+	std::string held;                                   // the key held down
+	std::set<std::string> lifted;                       // the open guards
+	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed
+	double zoomAt = 0;
+	bool touchOnly = false;
+	int touched = -1;                                      // the control last taken hold of: page x 1000 + its place on it
+	double gimbalTurn = 0;                                 // (what a held gimbal wheel has yet to turn: whole tenths only)
+	SURFHANDLE viewer = nullptr;                        // the picture on its screen, with what is written over it
+	bool viewerDark = true;
+	int mfdBefore = -1;                                 // the right display's mode before EXT VIEWER
+	std::vector<MGROUP_TRANSFORM*> moves;
+	std::vector<std::unique_ptr<UINT[]>> groups;        // the moves' group lists
+	VISHANDLE visual = nullptr;
+	DgvFonts fonts;
+	double drawnAt = -1;                                // [s] system time
+	bool dark = false;                                  // drawn without power
+	bool powered = true;                                // the avionics' power a step ago
+	double upAt = -1e9;                                 // [s] system time it came on: all lamps lit, the screens' self-test
+	double Awake () const { return oapiGetSysTime () - upAt; }
+	bool AllLamps () const { return held == "KeyLampTest" || Awake () < 1.5; }
+	LightEmitter *flood[4] = {};                        // under the glare shield
+	LightEmitter *fill = nullptr;                       // the cabin lamps' light, from behind the pilot
+	LightEmitter *emer[2] = {};                         // its emergency lamps
+	LightEmitter *room[2] = {};                         // the living module's lamps
+	LightEmitter *read[4] = {}, *wash = nullptr, *suit[2] = {};   // the module's reading lamps; the washroom's; the suit lockers'
+	LightEmitter *lens[4] = {};                         // the two in the ceiling, the airlock's and the nose airlock's, seen from the seat
+	double cabin = 0;
+	double light = 0.4, lightShown = -1, frostShown = -1;                // the PANEL knob
+	double wheelAt = 0, trimAt = 0;
+	std::vector<std::string> seen;                      // the alerts acknowledged
+	bool lampWarn = false, lampCaution = false;
+	VCHUDSPEC hud = {};
+	double gLoad = 1;                                   // smoothed
+};

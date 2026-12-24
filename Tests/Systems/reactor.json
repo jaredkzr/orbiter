@@ -1,0 +1,20 @@
+{"format": 1,
+ "controls": [{"id":"bat","positions":2,"initial":1}, {"id":"rx","positions":2,"initial":0},
+              {"id":"load","positions":2,"initial":1}, {"id":"load2","positions":2,"initial":0},
+              {"id":"big","positions":2,"initial":0}, {"id":"pump","positions":2,"initial":0},
+              {"id":"rad","positions":2,"initial":1}],
+ "electrical": {
+  "buses": [{"id":"main"}],
+  "sources": [{"id":"bat","type":"battery","bus":"main","control":"bat","capacity_Wh":4000,"maxRate":8000,"initial":1.0},
+              {"id":"rx","type":"reactor","bus":"main","control":"rx","heatNode":"core","maxPower":15000,"efficiency":0.25,
+               "startTime":240,"limitTemp":620,"scramTemp":700,"rampTime":5,"thrustLeak":0.001}],
+  "loads": [{"id":"load","bus":"main","control":"load","power":6000,"priority":1},
+            {"id":"load2","bus":"main","control":"load2","power":4000,"priority":2},
+            {"id":"big","bus":"main","control":"big","power":15000,"priority":3},
+            {"id":"pump","bus":"main","control":"pump","power":100,"priority":1}]},
+ "thermal": {
+  "nodes": [{"id":"core","capacity":200000,"initial":500}, {"id":"radiator","capacity":40000,"initial":300}],
+  "radiators": [{"id":"rad","node":"radiator","area":30,"emissivity":0.9,"absorptivity":0.2,"normal":[0,1,0],"control":"rad","stowedFactor":0.1}],
+  "loops": [{"id":"coolant","nodes":["core","radiator"],"G":2000,"pumpLoad":"pump"}]},
+ "presets": {"running": {"bat":1,"rx":1,"pump":1}, "cold": {"bat":0,"rx":0,"pump":0,"load":0}}
+}

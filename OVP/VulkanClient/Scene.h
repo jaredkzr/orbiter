@@ -65,6 +65,7 @@ struct LightSource {
 	double radius = 0.0;    // a point light's source radius [m] (an extended source: a flame; lights.glsl)
 	double sortRange = 0.0; // its reach for the order of the lights (if above range: the range capped)
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
+	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
 };
 constexpr int MAX_LIGHTS = 64; // must match frame.glsl (the nearest; each costs every lit pixel a test: 64 in use ~0.6 ms more than 26 at 1080p, RX 9070 XT)
@@ -254,6 +255,13 @@ public:
 	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0, int markFirst = 0, int markCount = 0)
 	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount, groundMark[0] = markFirst, groundMark[1] = markCount; }
 	float ObjectLight () const { return objLight; }
+	/// Of a cabin (VkMesh::GRP_CABIN): displays, lit legends and lamps that only the cockpit sees follow the camera's exposure, as avionics follow the
+	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
+	float CockpitGain () const { return 0.8f / (7.5e-3f * std::max (displayExposure, 1e-6f)); }
+	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
+	/// The vessel being drawn is seen from its own cockpit (without its GRP_OUTSIDE groups)
+	void SetInside (bool on);
+	void SetCabin (bool on) { objCabin = on, cabinDrawn |= on, displayGain = on ? CockpitGain () : 1.0f; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
 	/// aerodynamic heating glow of subsequent DrawMesh calls: windward
@@ -459,7 +467,7 @@ public:
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
-	bool SunAtLens (float dir[3], double &irr) const;
+	bool SunAtLens (float dir[3], double &irr);
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
@@ -472,6 +480,21 @@ public:
 	VkDescriptorSet FrameSet () const { return inProbe ? probeFrameSet[ctx->FrameIndex()] : frameSet[ctx->FrameIndex()]; }
 	/// rendering the environment probe (not the main view)
 	bool InProbe () const { return inProbe; }
+	/// rendering a vessel's camera picture (RenderView; InProbe is true as well)
+	bool InView () const { return inView; }
+	/// the camera sits in this vessel's cockpit, in the view being drawn
+	bool CockpitOf (OBJHANDLE hVessel) const;
+	/// ... or it is attached to that one (a module in its bay): its cabin's inside belongs to the cockpit's cabin
+	bool CabinOf (const VESSEL *vessel) const;
+	/// A picture from a vessel's outside camera, to be drawn with one of the
+	/// next frames (oapiRenderView); false: not possible
+	bool RequestView (const RENDERVIEWSPEC &spec);
+	/// the surface is released: no picture for it
+	void DropView (const VkTexture *surf);
+	/// Draw the picture asked for longest, if any; never in two frames
+	/// running (the environment probe's turn between: they share their
+	/// uniforms). Outside rendering scopes
+	bool RenderView ();
 	void GpuMark (const char *name) { if (!inProbe) ctx->GpuMark (name); }
 	/// the CPU time of the planets' frame preparation by part [ms] this frame
 	/// (VPlanet::PrepareFrame; the frame-time log's "prep ..." sections)
@@ -486,7 +509,16 @@ public:
 
 private:
 	void CreatePipelines ();
-	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star };
+	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask };
+	// the displays of the cabin the camera is in, drawn in this frame: what
+	// changed on them goes into the reactive mask
+	struct DisplayDraw { VkBuffer vb, ib; uint32_t first, count; int32_t vertexOffset; float modelView[16]; VkTexture *tex; };
+	std::vector<DisplayDraw> displayDraws;
+	VkPipelineLayout displayLayout = VK_NULL_HANDLE;
+	VkPipeline displayMask = VK_NULL_HANDLE;
+	void CreateDisplayMask ();
+	void DrawDisplayMask (); ///< (in the scene's scope with its mask)
+	void KeepDisplays ();    ///< what they show, for the next frame (outside rendering scopes)
 	VkPipeline CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass = false, bool instanced = false, bool impostor = false,
 		MeshShader shader = MeshShader::Mesh);
 	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false);
@@ -519,6 +551,12 @@ private:
 	void BuildLightTiles ();
 	std::unique_ptr<class EnvProbe> probe;
 	bool inProbe = false, probeEnabled = true;
+	// the vessels' cameras
+	std::unique_ptr<class ViewCamera> viewCam;
+	std::vector<RENDERVIEWSPEC> viewAsked;
+	bool inView = false, viewDrawn = false; // (viewDrawn: in the last frame)
+	RENDERVIEWSPEC viewLast = {};           // the last picture's camera,
+	double viewTime = 0.0;                  // and when it was drawn [s, system time]
 	// the prepass's draws of the cities' buildings, kept until the scene's
 	// depth has been copied from it (RenderPrepass: the buildings fading
 	// out are dithered in the colour pass, whole in the prepass)
@@ -706,6 +744,8 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	double lensSun = 1.0;    // how much of the Sun the camera in a cockpit sees past its vessel's walls (eased over a few frames)
+	OBJHANDLE lensShip = nullptr;
 	// ... iterated in the order of Orbiter's object list (vessels by creation,
 	// then debris), not of their handles: the handles are addresses, whose
 	// order changes from run to run (ASLR, a thread's heap) and with unrelated
@@ -732,6 +772,10 @@ private:
 	float objNight = 1.0f; // (SetObjectNight)
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
+	float displayGain = 1.0f; // (SetCabin)
+	bool objCabin = false;
+	bool cabinDrawn = false; // (one was, since the last frame's ray traced visibility)
+	DWORD hiddenGroups = 0x2; // (SetInside)
 	float objHeat[4] = { 0, 0, 0, 0 };
 	uint32_t objOwner = 0;  // VObject::Id of the object being drawn into the prepass
 	float objVel[3] = { 0, 0, 0 }; // and its velocity (global frame)

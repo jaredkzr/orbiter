@@ -97,6 +97,7 @@ struct CFG_LOGICPRM {
 	double PanelScale;			// old-style 2D instrument panel scale
 	double PanelScrollSpeed;	// speed for panel panning [pixel/sec]
 	double WorldAutosaveMin;	// [basebuilder] a world's autosave interval [min] (0: only on exit)
+	int    SystemsFailures;		// [dgv] 0=ship systems give warnings only, 1=neglect can incapacitate the crew
 };
 
 struct CFG_VISUALPRM {

@@ -1,0 +1,36 @@
+BEGIN_DESC
+The satellite of the DeltaGlider V's bay and its own systems: fed by the ship, released, wings out and on the sun, two orbits on its own
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVSatelliteTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship SA
+END_FOCUS
+
+BEGIN_SHIPS
+SA:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 6771000.0 0.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 20.0 30.0 0.0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  PAYLOAD crate_small 0 satellite 1
+END
+OUT:DGV_satellite
+  STATUS Orbiting Earth
+  RPOS 6771000.0 9000.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 0.0 0.0 0.0
+  WINGS 1 0.25 -1
+  SYS BAT bat 2880000
+  SYS CTRL wings 1
+  SYS CTRL radio 1
+END
+END_SHIPS

@@ -1,0 +1,35 @@
+BEGIN_DESC
+The DeltaGlider V lets go of its payloads in orbit: armed, doors open, one after the other; fixed ones stay
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVReleaseTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship RA
+END_FOCUS
+
+BEGIN_SHIPS
+RA:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 6771000.0 0.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 0.0 0.0 0.0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  PAYLOAD crate_small 0 satellite 1 crate_medium 3
+END
+RB:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 6771000.0 5000.0 0.0
+  RVEL 0.0 0.0 7672.0
+  AROT 0.0 0.0 0.0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  PAYLOAD living_module 0 crate_small 3
+END
+END_SHIPS

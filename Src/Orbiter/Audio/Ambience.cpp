@@ -103,12 +103,15 @@ void Ambience::Update (double t, double playT, double dt)
 	// the cabin: its air handling while the camera is in the cockpit
 	if (cockpit) {
 		if (!cabin || !sys.Playing (cabin)) cabin = sys.PlayOn (INTERIOR, CabinFile (), CABIN_P / P_FULL / CABIN_RMS, true);
+		// (as the vessel's systems run it: oapiAudioTune "cabin_level", "cabin_pitch")
+		const VesselSounds::Tune &tune = sys.TuneOf (g_focusobj);
+		if (cabin) sys.SetSound (cabin, CABIN_P / P_FULL / CABIN_RMS * tune.cabinLevel, std::max (0.05, tune.cabinPitch));
 		// now and then a pump, a valve, a fan (one at random, not the last one again)
 		// (on the clock of what is heard: not in a pause, not faster at time acceleration)
 		if (nextEvent < 0.0 || playT < nextEvent - 60.0) nextEvent = playT + 7.0 + 28.0 * Rand ();
 		if (playT >= nextEvent) {
 			FindEvents ();
-			if (!events.empty ()) {
+			if (!events.empty () && tune.cabinLevel > 0.1) { // (a dead ship is silent)
 				int k = (int)(Rand () * events.size ()) % (int)events.size ();
 				if (events.size () > 1 && k == lastEvent) k = (k + 1) % (int)events.size ();
 				lastEvent = k;

@@ -48,14 +48,14 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	VK_CHECK(vkCreateSampler (ctx->device, &sci, nullptr, &nearest));
 
 	const VkDescriptorType CIS = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, STO = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	const VkDescriptorType types[11] = { CIS, CIS, STO, STO, CIS, CIS, STO, STO, STO, STO, CIS };
-	VkDescriptorSetLayoutBinding b[11];
-	for (uint32_t i = 0; i < 11; i++) b[i] = { i, types[i], 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+	const VkDescriptorType types[13] = { CIS, CIS, STO, STO, CIS, CIS, STO, STO, STO, STO, CIS, CIS, STO };
+	VkDescriptorSetLayoutBinding b[13];
+	for (uint32_t i = 0; i < 13; i++) b[i] = { i, types[i], 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 11;
+	lci.bindingCount = 13;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &setLayout));
-	VkDescriptorPoolSize ps[2] = { { CIS, 10 }, { STO, 12 } };
+	VkDescriptorPoolSize ps[2] = { { CIS, 12 }, { STO, 14 } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = 2;
 	pci.poolSizeCount = 2;
@@ -133,11 +133,11 @@ void RTLighting::CreateImages (VkImageView prepass, VkImageView velocity, VkImag
 	extent = ctx->RenderExtent();
 	rawA = CreateImage (VIS_FORMAT);
 	rawL = CreateImage (LIGHT_FORMAT);
-	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT);
+	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT), accN[i] = CreateImage (VK_FORMAT_R8_UNORM);
 	outA = CreateImage (VIS_FORMAT);
 	outL = CreateImage (LIGHT_FORMAT);
 	// all in general layout; the results start fully visible
-	std::vector<VkImage> all = { rawA.image, rawL.image, accA[0].image, accA[1].image, accL[0].image, accL[1].image, outA.image, outL.image };
+	std::vector<VkImage> all = { rawA.image, rawL.image, accA[0].image, accA[1].image, accL[0].image, accL[1].image, accN[0].image, accN[1].image, outA.image, outL.image };
 	ctx->ImmediateSubmit ([&all](VkCommandBuffer cmd) {
 		VkClearColorValue one{{ 1.0f, 1.0f, 1.0f, 1.0f }};
 		VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -182,6 +182,8 @@ void RTLighting::CreateImages (VkImageView prepass, VkImageView velocity, VkImag
 		add (sets[k], 8, false, outA.view, GEN);
 		add (sets[k], 9, false, outL.view, GEN);
 		add (sets[k], 10, true, material, RO);
+		add (sets[k], 11, true, accN[1 - k].view, GEN);
+		add (sets[k], 12, false, accN[k].view, GEN);
 	}
 	vkUpdateDescriptorSets (ctx->device, (uint32_t)wr.size(), wr.data(), 0, nullptr);
 	historyValid = false;
@@ -193,7 +195,7 @@ void RTLighting::DestroyImages ()
 	if (generation == ~0u) return;
 	ctx->WaitIdle ();
 	vkResetDescriptorPool (ctx->device, pool, 0);
-	for (vkc::Image *im : { &rawA, &rawL, &accA[0], &accA[1], &accL[0], &accL[1], &outA, &outL }) ctx->DestroyImage (*im);
+	for (vkc::Image *im : { &rawA, &rawL, &accA[0], &accA[1], &accL[0], &accL[1], &accN[0], &accN[1], &outA, &outL }) ctx->DestroyImage (*im);
 	generation = ~0u;
 }
 
@@ -213,7 +215,7 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	VkCommandBuffer cmd = ctx->Cmd();
 	cur = 1 - cur;
 	Params p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
-		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, aoRadius, aoMaxDist, sunRadius, (float)SHADOWED_LIGHTS,
+		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, (float)SHADOWED_LIGHTS,
 		shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f };
 	historyValid = true;
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;

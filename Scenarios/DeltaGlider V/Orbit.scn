@@ -1,0 +1,49 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: Orbit</h1>
+<p>The DeltaGlider V in a 400 km orbit, every system running and the radiator deployed (D stows it: the reactors then run hot after a day or so, with the bay's power on within hours). Half its hydrogen is left.</p>
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  POS 2.10 215.00 -14.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+  REF AUTO
+END_HUD
+
+BEGIN_MFD Left
+  TYPE Orbit
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Map
+  REF Earth
+END_MFD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 280.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+  RADIATOR 1.0000 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+END
+END_SHIPS

@@ -1,0 +1,46 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The exposure of a vessel's outside camera: the mean light of the picture,
+// what lies more than RANGE stops below its bright parts left out (a sunlit
+// hull before black space is exposed for the hull)
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "viewcam.glsl"
+
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 1) buffer Exposure { float logExposure; };
+
+const int NX = 64, NY = 36, BINS = 64;
+const float LMIN = -26.0, LSTEP = 0.625; // log2 of the light: -26 .. 14
+const float RANGE = 6.0;
+int hist[BINS];
+
+void main ()
+{
+	for (int i = 0; i < BINS; i++) hist[i] = 0;
+	int n = 0;
+	for (int y = 0; y < NY; y++)
+		for (int x = 0; x < NX; x++) {
+			vec3 c = textureLod (scene, (vec2 (x, y) + 0.5) / vec2 (NX, NY), 0.0).rgb;
+			float l = dot (c, vec3 (0.2126, 0.7152, 0.0722));
+			if (!(l > exp2 (LMIN))) continue; // (black, or no number)
+			hist[clamp (int ((log2 (l) - LMIN) / LSTEP), 0, BINS - 1)]++;
+			n++;
+		}
+	float want = pc.maxLog;
+	if (n > 8) {
+		// the bright parts: the 98th percentile of what is lit
+		int top = BINS - 1, seen = 0;
+		for (; top > 0; top--) if ((seen += hist[top]) * 50 >= n) break;
+		float sum = 0.0, cnt = 0.0;
+		for (int i = max (top - int (RANGE / LSTEP), 0); i <= top; i++) {
+			sum += float (hist[i]) * exp2 (LMIN + (float (i) + 0.5) * LSTEP);
+			cnt += float (hist[i]);
+		}
+		want = clamp (log2 (pc.key * cnt / sum), pc.minLog, pc.maxLog);
+	}
+	logExposure = pc.dt < 0.0 ? want : mix (logExposure, want, 1.0 - exp (-3.0 * pc.dt));
+}

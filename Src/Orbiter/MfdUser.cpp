@@ -56,10 +56,11 @@ Instrument_User::Instrument_User (Pane *_pane, INT_PTR _id, const Spec &spec, Ve
 		mfd3 = 0;
 	}
 	mfd->instr = this;
-	mfd->cw = cw;
-	mfd->ch = ch;
 	use_skp_interface = (mfd2 != 0);
 	AllocSurface (IW, IH);
+	MeasureFont ();      // (SetSize could not: the surface was deferred, so cw/ch were still the 10x16 placeholders)
+	mfd->cw = cw;
+	mfd->ch = ch;
 	mfd->RecallStatus();
 }
 
@@ -136,11 +137,12 @@ bool Instrument_User::ReadParams (ifstream &ifs)
 		mfd3 = 0;
 	}
 	mfd->instr = this;
+	use_skp_interface = (mfd2 != 0);
+	AllocSurface (IW, IH);
+	MeasureFont ();
 	mfd->cw = cw;
 	mfd->ch = ch;
 	mfd->ReadStatus ((FILEHANDLE)&ifs);
-	use_skp_interface = (mfd2 != 0);
-	AllocSurface (IW, IH);
 	return true;
 }
 

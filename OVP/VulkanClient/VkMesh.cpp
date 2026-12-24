@@ -337,6 +337,42 @@ void VkMesh::BuildBvh () const
 	}
 }
 
+bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
+{
+	if (boxes.size() != groups.size() || boxVersion != geomVersion) {
+		boxes.assign (groups.size(), { { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } });
+		for (size_t i = 0; i < groups.size(); i++)
+			for (uint32_t k = 0; k < groups[i].nIndex; k++) {
+				const NTVERTEX &v = vtx[groups[i].vertexOffset + idx[groups[i].firstIndex + k]];
+				const float p[3] = { v.x, v.y, v.z };
+				for (int a = 0; a < 3; a++) boxes[i].lo[a] = std::min (boxes[i].lo[a], p[a]), boxes[i].hi[a] = std::max (boxes[i].hi[a], p[a]);
+			}
+		boxVersion = geomVersion;
+	}
+	double t0 = 0.0, t1 = 1e30;
+	for (int a = 0; a < 3; a++) {
+		const double oa = (&o.x)[a], da = (&d.x)[a], lo = boxes[g].lo[a] - 1e-4, hi = boxes[g].hi[a] + 1e-4;
+		if (fabs (da) < 1e-12) { if (oa < lo || oa > hi) return false; continue; }
+		const double ta = (lo - oa) / da, tb = (hi - oa) / da;
+		t0 = std::max (t0, std::min (ta, tb)), t1 = std::min (t1, std::max (ta, tb));
+		if (t0 > t1) return false;
+	}
+	const Group &grp = groups[g];
+	auto at = [&](uint32_t k) { const NTVERTEX &v = vtx[grp.vertexOffset + idx[grp.firstIndex + k]]; return _V(v.x, v.y, v.z); };
+	for (uint32_t k = 0; k + 2 < grp.nIndex; k += 3) { // (Moeller-Trumbore, both sides)
+		const VECTOR3 p0 = at (k), e1 = at (k + 1) - p0, e2 = at (k + 2) - p0, h = crossp (d, e2);
+		const double a = dotp (e1, h);
+		if (fabs (a) < 1e-14) continue;
+		const VECTOR3 s = o - p0;
+		const double u = dotp (s, h) / a;
+		if (u < 0.0 || u > 1.0) continue;
+		const VECTOR3 q = crossp (s, e1);
+		const double v = dotp (d, q) / a;
+		if (v >= 0.0 && u + v <= 1.0 && dotp (e2, q) / a > 0.0) return true;
+	}
+	return false;
+}
+
 bool VkMesh::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const
 {
 	if (!haveBvh) BuildBvh ();

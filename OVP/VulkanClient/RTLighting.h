@@ -49,6 +49,8 @@ public:
 	float exposure = 1.0f;
 	float aoRadius = 4.0f;     // [m]
 	float aoMaxDist = 2000.0f; // [m]
+	static constexpr float CABIN_AO = 0.9f; // [m] the camera in a cabin (VkMesh::GRP_CABIN): its walls are nearer than aoRadius all round
+	bool inCabin = false;
 
 private:
 	void CreateImages (VkImageView prepass, VkImageView velocity, VkImageView material);
@@ -58,7 +60,7 @@ private:
 	vkc::Context *ctx = nullptr;
 	VkExtent2D extent{};
 	uint32_t generation = ~0u;
-	vkc::Image rawA, rawL, accA[2], accL[2], outA, outL;
+	vkc::Image rawA, rawL, accA[2], accL[2], accN[2], outA, outL;
 	int cur = 0;
 	bool historyValid = false;
 	uint32_t frameNo = 0;

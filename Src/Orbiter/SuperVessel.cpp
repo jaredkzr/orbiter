@@ -840,6 +840,7 @@ void SuperVessel::Update (bool force)
 		for (i = 0; i < nv; i++) {
 			ComponentStateVectors (s1, vlist[i].vessel->s1, i);
 			vlist[i].vessel->arot.Set (tmul (vlist[i].rrot, arot));
+			vlist[i].vessel->acc.Set (acc); // (Vessel::GetForceVector: else as it was before docking)
 			vlist[i].vessel->el_valid = false;
 		}
 

@@ -1,0 +1,23 @@
+BEGIN_DESC
+DeltaGlider V and the Systems failures option: the scrubber off in a sealed cabin, at warp. Option off: the CO2 warning, the crew unharmed, the ship flies. Option on (Scenario.DGVFailuresOnTest): the crew incapacitated two minutes after CO2 passes 4 kPa; thrust and the quick start refused
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVFailuresTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship FV
+END_FOCUS
+
+BEGIN_SHIPS
+FV:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:1.000 1:1.000
+  GEAR 0.0000 0
+END
+END_SHIPS

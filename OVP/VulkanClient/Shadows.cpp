@@ -284,7 +284,7 @@ void ShadowMap::DrawMesh (const VkMesh *mesh, const Mat4 &model,
 	bool alphaBound = false;
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
-		if (!grp.nIndex || grp.transparent || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_NOSHADOW))) continue;
+		if (!grp.nIndex || grp.transparent || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_OUTSIDE | VkMesh::GRP_NOSHADOW))) continue;
 		if (groupVisible && g < groupVisible->size() && !(*groupVisible)[g]) continue;
 		Mat4 mvp = (groupTransforms && g < groupTransforms->size()) ? mvp0 * (*groupTransforms)[g] : mvp0;
 		float f[20];
@@ -326,7 +326,7 @@ void ShadowMap::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSi
 	mvp.ToFloat (f);
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
-		if (!grp.nIndex || grp.transparent || !grp.tex || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_NOSHADOW))) continue;
+		if (!grp.nIndex || grp.transparent || !grp.tex || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_OUTSIDE | VkMesh::GRP_NOSHADOW))) continue;
 		f[16] = grp.alphaTest, f[17] = (float)sl.x, f[18] = (float)sl.y, f[19] = (float)sl.z; // (alpha 0: no texels discarded)
 		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, alphaLayout, 0, 1, &grp.tex->set, 0, nullptr);
 		vkCmdPushConstants (cmd, alphaLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20 * sizeof(float), f);

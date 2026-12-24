@@ -1,0 +1,23 @@
+BEGIN_DESC
+DeltaGlider V with the flight recorder on: from cold and dark, a quick start, switches and the gear; Scenario.DGVPlaybackTest plays the recording back and ends with every channel as it was
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVRecordTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship RV
+END_FOCUS
+
+BEGIN_SHIPS
+RV:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:1.000 1:1.000
+  SYS PRESET cold
+END
+END_SHIPS

@@ -1,0 +1,1284 @@
+{
+ "anims": {
+  "bay": [
+   {
+    "angle": -150,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "BayDoorR_h",
+     "BayDoorR_d"
+    ],
+    "parts": [
+     "BayDoorR"
+    ],
+    "ref": [
+     1.2,
+     1.175,
+     0
+    ]
+   },
+   {
+    "angle": 150,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "BayDoorL_h",
+     "BayDoorL_d"
+    ],
+    "parts": [
+     "BayDoorL"
+    ],
+    "ref": [
+     -1.2,
+     1.175,
+     0
+    ]
+   }
+  ],
+  "brake": [
+   {
+    "angle": 40,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "BrakeUpR_w",
+     "BrakeUpL_w"
+    ],
+    "parts": [
+     "BrakeUpR",
+     "BrakeUpL"
+    ],
+    "ref": [
+     0,
+     -0.37,
+     -5.9
+    ]
+   },
+   {
+    "angle": -40,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "BrakeDownR_w",
+     "BrakeDownL_w"
+    ],
+    "parts": [
+     "BrakeDownR",
+     "BrakeDownL"
+    ],
+    "ref": [
+     0,
+     -0.53,
+     -5.9
+    ]
+   }
+  ],
+  "elevonL": [
+   {
+    "angle": 30,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "ElevonL_w"
+    ],
+    "parts": [
+     "ElevonL"
+    ],
+    "range": [
+     -30,
+     30
+    ],
+    "ref": [
+     -4.86,
+     -0.45,
+     -5.9
+    ]
+   }
+  ],
+  "elevonR": [
+   {
+    "angle": 30,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "ElevonR_w"
+    ],
+    "parts": [
+     "ElevonR"
+    ],
+    "range": [
+     -30,
+     30
+    ],
+    "ref": [
+     4.86,
+     -0.45,
+     -5.9
+    ]
+   }
+  ],
+  "gear": [
+   {
+    "angle": 93,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "GearNose_d"
+    ],
+    "parts": [
+     "GearNose"
+    ],
+    "ref": [
+     0,
+     -0.95,
+     7.0
+    ],
+    "t": [
+     0.2,
+     1.0
+    ]
+   },
+   {
+    "angle": -84,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearMainR_h",
+     "GearMainR_d"
+    ],
+    "parts": [
+     "GearMainR"
+    ],
+    "ref": [
+     3.4,
+     -0.55,
+     -0.6
+    ],
+    "t": [
+     0.2,
+     1.0
+    ]
+   },
+   {
+    "angle": 84,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearMainL_h",
+     "GearMainL_d"
+    ],
+    "parts": [
+     "GearMainL"
+    ],
+    "ref": [
+     -3.4,
+     -0.55,
+     -0.6
+    ],
+    "t": [
+     0.2,
+     1.0
+    ]
+   },
+   {
+    "angle": -92,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorNoseR_h"
+    ],
+    "parts": [
+     "GearDoorNoseR"
+    ],
+    "ref": [
+     0.33,
+     -1.375,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   },
+   {
+    "angle": 92,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorNoseL_h"
+    ],
+    "parts": [
+     "GearDoorNoseL"
+    ],
+    "ref": [
+     -0.33,
+     -1.375,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   },
+   {
+    "angle": 100,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorMainInR_h"
+    ],
+    "parts": [
+     "GearDoorMainInR"
+    ],
+    "ref": [
+     0.86,
+     -1.355,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   },
+   {
+    "angle": -100,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorMainInL_h"
+    ],
+    "parts": [
+     "GearDoorMainInL"
+    ],
+    "ref": [
+     -0.86,
+     -1.355,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   },
+   {
+    "angle": -64,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorMainOutR_h"
+    ],
+    "parts": [
+     "GearDoorMainOutR"
+    ],
+    "ref": [
+     2.32,
+     -0.875,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   },
+   {
+    "angle": 64,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "GearDoorMainOutL_h"
+    ],
+    "parts": [
+     "GearDoorMainOutL"
+    ],
+    "ref": [
+     -2.32,
+     -0.875,
+     0
+    ],
+    "t": [
+     0.75,
+     1.0
+    ]
+   }
+  ],
+  "hatch": [
+   {
+    "angle": 110,
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "groups": [
+     "Hatch_h"
+    ],
+    "parts": [
+     "Hatch"
+    ],
+    "ref": [
+     0,
+     1.66,
+     4.78
+    ]
+   }
+  ],
+  "hover": [
+   {
+    "angle": -95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverFwdDoorR_h"
+    ],
+    "parts": [
+     "HoverFwdDoorR"
+    ],
+    "ref": [
+     0.36,
+     -1.357,
+     4.35
+    ]
+   },
+   {
+    "angle": 95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverFwdDoorL_h"
+    ],
+    "parts": [
+     "HoverFwdDoorL"
+    ],
+    "ref": [
+     -0.36,
+     -1.357,
+     4.35
+    ]
+   },
+   {
+    "angle": -95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverAftRDoorR_h"
+    ],
+    "parts": [
+     "HoverAftRDoorR"
+    ],
+    "ref": [
+     0.98,
+     -1.315,
+     -2.9
+    ]
+   },
+   {
+    "angle": 95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverAftRDoorL_h"
+    ],
+    "parts": [
+     "HoverAftRDoorL"
+    ],
+    "ref": [
+     0.26,
+     -1.34,
+     -2.9
+    ]
+   },
+   {
+    "angle": -95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverAftLDoorR_h"
+    ],
+    "parts": [
+     "HoverAftLDoorR"
+    ],
+    "ref": [
+     -0.26,
+     -1.34,
+     -2.9
+    ]
+   },
+   {
+    "angle": 95,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "HoverAftLDoorL_h"
+    ],
+    "parts": [
+     "HoverAftLDoorL"
+    ],
+    "ref": [
+     -0.98,
+     -1.315,
+     -2.9
+    ]
+   }
+  ],
+  "nose": [
+   {
+    "angle": 115,
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "groups": [
+     "NoseRight_h"
+    ],
+    "parts": [
+     "NoseRight"
+    ],
+    "ref": [
+     0.775,
+     -0.45,
+     8.72
+    ]
+   },
+   {
+    "angle": -115,
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "groups": [
+     "NoseLeft_h"
+    ],
+    "parts": [
+     "NoseLeft"
+    ],
+    "ref": [
+     -0.775,
+     -0.45,
+     8.72
+    ]
+   }
+  ],
+  "radiator": [
+   {
+    "angle": 55,
+    "axis": [
+     0,
+     0.0995,
+     0.995
+    ],
+    "groups": [
+     "RadiatorR_d"
+    ],
+    "parts": [
+     "RadiatorR"
+    ],
+    "ref": [
+     0.05,
+     0.811,
+     -4.737
+    ]
+   },
+   {
+    "angle": -55,
+    "axis": [
+     0,
+     0.0995,
+     0.995
+    ],
+    "groups": [
+     "RadiatorL_d"
+    ],
+    "parts": [
+     "RadiatorL"
+    ],
+    "ref": [
+     -0.05,
+     0.811,
+     -4.737
+    ]
+   }
+  ],
+  "retro": [
+   {
+    "angle": 105,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "RetroCoverR_h"
+    ],
+    "parts": [
+     "RetroCoverR"
+    ],
+    "ref": [
+     0.98,
+     -0.655,
+     7.9
+    ]
+   },
+   {
+    "angle": -105,
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "groups": [
+     "RetroCoverL_h"
+    ],
+    "parts": [
+     "RetroCoverL"
+    ],
+    "ref": [
+     -0.98,
+     -0.655,
+     7.9
+    ]
+   }
+  ],
+  "rudderL": [
+   {
+    "angle": 25,
+    "axis": [
+     -0.3651,
+     0.9129,
+     -0.1826
+    ],
+    "groups": [
+     "RudderL_w"
+    ],
+    "parts": [
+     "RudderL"
+    ],
+    "range": [
+     -25,
+     25
+    ],
+    "ref": [
+     -8.0,
+     -0.5,
+     -6.8
+    ]
+   }
+  ],
+  "rudderR": [
+   {
+    "angle": 25,
+    "axis": [
+     0.3651,
+     0.9129,
+     -0.1826
+    ],
+    "groups": [
+     "RudderR_w"
+    ],
+    "parts": [
+     "RudderR"
+    ],
+    "range": [
+     -25,
+     25
+    ],
+    "ref": [
+     8.0,
+     -0.5,
+     -6.8
+    ]
+   }
+  ]
+ },
+ "groups": [
+  "Hull_h",
+  "Hull_d",
+  "Bay_d",
+  "BayDoorR_h",
+  "BayDoorR_d",
+  "BayDoorL_h",
+  "BayDoorL_d",
+  "RadiatorR_d",
+  "RadiatorL_d",
+  "ElevonR_w",
+  "ElevonL_w",
+  "BrakeUpR_w",
+  "BrakeUpL_w",
+  "BrakeDownR_w",
+  "BrakeDownL_w",
+  "FinR_w",
+  "FinL_w",
+  "RudderR_w",
+  "RudderL_w",
+  "EngineBells_d",
+  "NoseRight_h",
+  "NoseLeft_h",
+  "Dock_d",
+  "Hatch_h",
+  "RetroCoverR_h",
+  "RetroCoverL_h",
+  "HoverFwdDoorR_h",
+  "HoverFwdDoorL_h",
+  "HoverAftRDoorR_h",
+  "HoverAftRDoorL_h",
+  "HoverAftLDoorR_h",
+  "HoverAftLDoorL_h",
+  "GearNose_d",
+  "GearMainR_h",
+  "GearMainR_d",
+  "GearMainL_h",
+  "GearMainL_d",
+  "GearDoorNoseR_h",
+  "GearDoorNoseL_h",
+  "GearDoorMainInR_h",
+  "GearDoorMainInL_h",
+  "GearDoorMainOutR_h",
+  "GearDoorMainOutL_h",
+  "Cabin_d",
+  "Glass"
+ ],
+ "hardpoints": {
+  "camera": {
+   "dir": [
+    0,
+    0,
+    1
+   ],
+   "eye": [
+    -0.3,
+    1.3,
+    6.0
+   ]
+  },
+  "dock": {
+   "dir": [
+    0,
+    0,
+    1
+   ],
+   "pos": [
+    0.0,
+    -0.45,
+    8.92
+   ],
+   "up": [
+    0,
+    1,
+    0
+   ]
+  },
+  "hover": [
+   {
+    "dir": [
+     0,
+     -1,
+     0
+    ],
+    "exitRadius": 0.27,
+    "name": "HoverFwd",
+    "pos": [
+     0.0,
+     -1.31,
+     4.35
+    ]
+   },
+   {
+    "dir": [
+     0,
+     -1,
+     0
+    ],
+    "exitRadius": 0.27,
+    "name": "HoverAftR",
+    "pos": [
+     0.62,
+     -1.2975151999999999,
+     -2.9
+    ]
+   },
+   {
+    "dir": [
+     0,
+     -1,
+     0
+    ],
+    "exitRadius": 0.27,
+    "name": "HoverAftL",
+    "pos": [
+     -0.62,
+     -1.2975151999999999,
+     -2.9
+    ]
+   }
+  ],
+  "lights": [
+   {
+    "colour": "green",
+    "name": "NavGreen",
+    "pos": [
+     9.0,
+     1.88,
+     -6.235
+    ]
+   },
+   {
+    "colour": "white",
+    "name": "StrobeR",
+    "pos": [
+     9.0,
+     2.07,
+     -6.8999999999999995
+    ],
+    "strobe": true
+   },
+   {
+    "colour": "red",
+    "name": "NavRed",
+    "pos": [
+     -9.0,
+     1.88,
+     -6.235
+    ]
+   },
+   {
+    "colour": "white",
+    "name": "StrobeL",
+    "pos": [
+     -9.0,
+     2.07,
+     -6.8999999999999995
+    ],
+    "strobe": true
+   },
+   {
+    "colour": "white",
+    "dir": [
+     0,
+     0,
+     1
+    ],
+    "name": "Docking",
+    "pos": [
+     0.5,
+     -0.030000000000000027,
+     8.75
+    ]
+   },
+   {
+    "colour": "white",
+    "dir": [
+     0,
+     0,
+     1
+    ],
+    "name": "LandingR",
+    "on": "gear",
+    "pos": [
+     0.13,
+     -1.6766,
+     7.08
+    ]
+   },
+   {
+    "colour": "white",
+    "dir": [
+     0,
+     0,
+     1
+    ],
+    "name": "LandingL",
+    "on": "gear",
+    "pos": [
+     -0.13,
+     -1.6766,
+     7.08
+    ]
+   }
+  ],
+  "main": [
+   {
+    "dir": [
+     0,
+     0,
+     -1
+    ],
+    "exitRadius": 0.75,
+    "name": "MainR",
+    "pos": [
+     2.2,
+     0.05,
+     -8.45
+    ]
+   },
+   {
+    "dir": [
+     0,
+     0,
+     -1
+    ],
+    "exitRadius": 0.75,
+    "name": "MainL",
+    "pos": [
+     -2.2,
+     0.05,
+     -8.45
+    ]
+   }
+  ],
+  "rcs": [
+   {
+    "dir": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "name": "NoseUpR",
+    "pos": [
+     0.18137133054500176,
+     0.4288632511519479,
+     8.347781670726562
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "name": "NoseUpL",
+    "pos": [
+     -0.18137133054500176,
+     0.4288632511519479,
+     8.347781670726562
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "NoseDownR",
+    "pos": [
+     0.18067590616599638,
+     -1.2581841794840067,
+     8.391592692195967
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "NoseDownL",
+    "pos": [
+     -0.18067590616599638,
+     -1.2581841794840067,
+     8.391592692195967
+    ]
+   },
+   {
+    "dir": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "name": "NoseSideR",
+    "pos": [
+     0.8992286386941672,
+     0.17381965990437237,
+     7.728302780814695
+    ]
+   },
+   {
+    "dir": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "name": "NoseSideL",
+    "pos": [
+     -0.8992286386941672,
+     0.17381965990437237,
+     7.728302780814695
+    ]
+   },
+   {
+    "dir": [
+     0.3396605091514848,
+     0.19980029950087344,
+     0.9190813777040178
+    ],
+    "name": "NoseFwdR",
+    "pos": [
+     0.3735041028555097,
+     0.4525436366578305,
+     8.083026832410937
+    ]
+   },
+   {
+    "dir": [
+     -0.3396605091514848,
+     0.19980029950087344,
+     0.9190813777040178
+    ],
+    "name": "NoseFwdL",
+    "pos": [
+     -0.3735041028555097,
+     0.4525436366578305,
+     8.083026832410937
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TipUpFR",
+    "pos": [
+     7.187668211363698,
+     -0.3310111686586476,
+     -4.6
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TipUpFL",
+    "pos": [
+     -7.187668211363698,
+     -0.3310111686586476,
+     -4.6
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TipUpAR",
+    "pos": [
+     7.187713806178087,
+     -0.3310412987290508,
+     -4.949842000632653
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TipUpAL",
+    "pos": [
+     -7.187713806178087,
+     -0.3310412987290508,
+     -4.949842000632653
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TipDownFR",
+    "pos": [
+     7.187668211363698,
+     -0.5689888313413525,
+     -4.599999999999999
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TipDownFL",
+    "pos": [
+     -7.187668211363698,
+     -0.5689888313413525,
+     -4.599999999999999
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TipDownAR",
+    "pos": [
+     7.188124390004151,
+     -0.5689685469179084,
+     -4.949985330119371
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TipDownAL",
+    "pos": [
+     -7.188124390004151,
+     -0.5689685469179084,
+     -4.949985330119371
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TailUpR",
+    "pos": [
+     3.6993125070815793,
+     -0.3246395480399034,
+     -5.280852567772728
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "name": "TailUpL",
+    "pos": [
+     -3.6993125070815793,
+     -0.3246395480399034,
+     -5.280852567772728
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TailDownR",
+    "pos": [
+     3.699256677438873,
+     -0.5753927664553871,
+     -5.28086063190264
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     -1.0,
+     0.0
+    ],
+    "name": "TailDownL",
+    "pos": [
+     -3.699256677438873,
+     -0.5753927664553871,
+     -5.28086063190264
+    ]
+   },
+   {
+    "dir": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "name": "TailSideR",
+    "pos": [
+     2.8206719223526857,
+     0.5617419094095372,
+     -5.999326346179896
+    ]
+   },
+   {
+    "dir": [
+     -1.0,
+     0.0,
+     0.0
+    ],
+    "name": "TailSideL",
+    "pos": [
+     -2.8206719223526857,
+     0.5617419094095372,
+     -5.999326346179896
+    ]
+   },
+   {
+    "dir": [
+     0.0,
+     0.2599017756896766,
+     -0.9656350589085677
+    ],
+    "name": "TailAftR",
+    "pos": [
+     0.8,
+     0.050000000000000044,
+     -6.9
+    ]
+   },
+   {
+    "dir": [
+     -0.0,
+     0.2599017756896766,
+     -0.9656350589085677
+    ],
+    "name": "TailAftL",
+    "pos": [
+     -0.8,
+     0.050000000000000044,
+     -6.9
+    ]
+   }
+  ],
+  "retro": [
+   {
+    "dir": [
+     0.3401360816544381,
+     0.0,
+     0.9403762257505053
+    ],
+    "exitRadius": 0.12,
+    "name": "RetroR",
+    "pos": [
+     0.7200028795942136,
+     -0.7955435624535141,
+     7.8849266432282334
+    ]
+   },
+   {
+    "dir": [
+     -0.3401360816544381,
+     0.0,
+     0.9403762257505053
+    ],
+    "exitRadius": 0.12,
+    "name": "RetroL",
+    "pos": [
+     -0.7200028795942136,
+     -0.7955435624535141,
+     7.8849266432282334
+    ]
+   }
+  ],
+  "sensors": [
+   {
+    "dir": [
+     0.23512594449346594,
+     0.9259033409982942,
+     0.2956666930079414
+    ],
+    "name": "StarTrackerR",
+    "pos": [
+     0.3088490480745173,
+     0.5621867473761857,
+     7.83992843910862
+    ]
+   },
+   {
+    "dir": [
+     -0.23512594449346594,
+     0.9259033409982942,
+     0.2956666930079414
+    ],
+    "name": "StarTrackerL",
+    "pos": [
+     -0.3088490480745173,
+     0.5621867473761857,
+     7.83992843910862
+    ]
+   }
+  ],
+  "touchdown": [
+   [
+    0,
+    -3.0500000000000003,
+    7.0
+   ],
+   [
+    -3.4,
+    -3.08,
+    -0.6
+   ],
+   [
+    3.4,
+    -3.08,
+    -0.6
+   ]
+  ]
+ },
+ "notes": "generated by build.py from hull.json: the hardpoints as built (thrusters snapped to the skin, both sides), the mesh groups of each animated part"
+}

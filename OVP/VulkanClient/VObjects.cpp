@@ -622,8 +622,9 @@ void VVessel::UpdateAnimations ()
 
 void VVessel::Render (RenderPass pass)
 {
-	bool internal = oapiCameraInternal() && oapiCameraTarget() == hObj;
+	bool internal = scene->CockpitOf (hObj);
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
+	const bool inCabin = scene->CabinOf (vessel);
 	Mat4 mv = scene->ModelView (gpos, grot);
 	scene->Sunlight (gpos);
 	scene->SetObjectGlassGlow (glassGlow);
@@ -657,6 +658,8 @@ void VVessel::Render (RenderPass pass)
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
+		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
+		scene->SetInside (internal);
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
@@ -666,6 +669,8 @@ void VVessel::Render (RenderPass pass)
 		}
 	}
 	static const float noGlow[3] = { 0, 0, 0 };
+	scene->SetCabin (false);
+	scene->SetInside (false);
 	scene->SetObjectGlassGlow (noGlow);
 	scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 	if (pass == RenderPass::Transparent) RenderExhaust ();
@@ -2762,8 +2767,11 @@ double VVessel::LightExit (const LightEmitter *le)
 void VVessel::CollectLights (std::vector<LightSource> &lights)
 {
 	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
-	bool internal = oapiCameraInternal() && oapiCameraTarget() == hObj;
+	bool internal = scene->CockpitOf (hObj);
 	VECTOR3 cam = scene->CameraPos();
+	bool cabin = false;
+	if (internal)
+		for (const MeshRec &rec : meshes) cabin = cabin || (rec.mesh && rec.mesh->IsCabin ());
 	for (DWORD i = 0; i < vessel->LightEmitterCount(); i++) {
 		const LightEmitter *le = vessel->GetLightEmitter (i);
 		if (!le || !le->IsActive()) continue;
@@ -2775,8 +2783,11 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
+		if (inCabin) in *= scene->CockpitGain ();
 		LightSource l{};
 		l.owner = id;
+		l.cabin = inCabin;
 		l.pos = gpos + mul (grot, le->GetPosition());
 		if (le->GetType() == LightEmitter::LT_POINT) {
 			const PointLight *pl = (const PointLight*)le;
@@ -2952,6 +2963,27 @@ namespace {
 		}
 		return found;
 	}
+}
+
+bool VVessel::HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const
+{
+	const VECTOR3 lo = tmul (grot, o - gpos), lf = lo + tmul (grot, d);
+	const VCHUDSPEC *hs = nullptr;
+	const bool hud = scene->Client ()->GetVCHUDSurface (&hs) && hs;
+	for (size_t m = 0; m < meshes.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (!rec.mesh || !(rec.visMode & (MESHVIS_VC | MESHVIS_COCKPIT | MESHVIS_EXTPASS))) continue;
+		for (uint32_t g = 0; g < rec.mesh->nGroup (); g++) {
+			const VkMesh::Group &grp = rec.mesh->GetGroup (g);
+			if (!grp.nIndex || grp.transparent || grp.alphaTest > 0.0f || (grp.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE | VkMesh::GRP_OUTSIDE))) continue;
+			if (g < rec.grpVisible.size() && !rec.grpVisible[g]) continue;
+			if (hud && hs->nmesh == m && hs->ngroup == g) continue;
+			const Mat4 mi = (g < rec.grpTransform.size() ? rec.xf * rec.grpTransform[g] : rec.xf).AffineInverse ();
+			const VECTOR3 a = mi.TransformPoint (lo);
+			if (rec.mesh->GroupBlocks (g, a, mi.TransformPoint (lf) - a)) return true;
+		}
+	}
+	return false;
 }
 
 bool VVessel::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n)
@@ -3562,7 +3594,7 @@ void VVessel::RenderExhaust ()
 	std::uniform_real_distribution<double> uni (0.0, 1.0);
 	std::map<VkTexture*, std::vector<PVtx>> batches;
 	for (DWORD i = 0; i < n; i++) {
-		if (i < plumeExhaust.size() && plumeExhaust[i]) continue;
+		if (i < plumeExhaust.size() && plumeExhaust[i] && !scene->InView ()) continue; // (a vessel's camera: no volumes, the plain flames)
 		double lvl = vessel->GetExhaustLevel (i);
 		if (lvl <= 0.0) continue;
 		EXHAUSTSPEC es;

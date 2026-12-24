@@ -43,9 +43,9 @@ namespace {
 	constexpr uint32_t DDPF_BUMPDUDV = 0x80000;
 
 	// file name suffixes of the additional maps, in MapSlot order
-	const char *const MAP_SUFFIX[MAP_COUNT] = { "norm", "rghn", "metal", "emis", "spec", "refl", "transl", "transm", "detail" };
+	const char *const MAP_SUFFIX[MAP_COUNT] = { "norm", "rghn", "metal", "emis", "spec", "refl", "transl", "transm", "detail", "detnorm" };
 	// maps holding data rather than colours are sampled without sRGB decoding
-	const bool MAP_LINEAR[MAP_COUNT] = { true, true, true, false, false, false, false, false, true };
+	const bool MAP_LINEAR[MAP_COUNT] = { true, true, true, false, false, false, false, false, true, true };
 
 	std::string NativePath (std::string p)
 	{
@@ -223,6 +223,7 @@ void TextureManager::Release (VkTexture *tex)
 	if (!tex || tex == white || !ctx) return;
 	if (--tex->refs > 0) return;
 	if (!tex->name.empty()) cache.erase (tex->name);
+	if (tex->before) Release (tex->before), tex->before = nullptr;
 	vkc::Context *c = ctx;
 	VkDescriptorPool p = pool;
 	c->DeferDestroy ([this, c, p, tex]() {

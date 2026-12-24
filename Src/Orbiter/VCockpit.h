@@ -56,6 +56,7 @@ public:
 	void ShiftHUDPos (const Vector &shift);
 
 	inline const SURFHANDLE GetHUDSurf () const { return hud.surf; }
+	inline double GetHUDAspect () const { return hud.aspect; } // width / height of the surface
 	inline const VCHUDSPEC *GetHUDParams () const { return &hud.spec; /*return (hud.surf ? &hud.spec : NULL);*/ }
 
 	void RedrawHUD ();
@@ -70,6 +71,11 @@ public:
 	bool MFDAt (int x, int y, int &mfd, float &u, float &v, bool unbounded);
 	bool MFDToScreen (int mfd, float u, float v, float &x, float &y);
 	void GetMouseState (int &idx, int &state, Vector &xs) const;
+
+	/// Does a click area (a quadrilateral) stand in the top 'height' pixels of
+	/// the view (its centre; the areas' centres are the anchors "vc.<id>")?
+	/// corners: only if it reaches into the outer fifth of the view, left or right.
+	bool ControlAtTop (double height, bool corners = false) const;
 	inline void SetMouseState (int state) { mstate = state; }
 
 	static bool Read (std::ifstream &ifs);
@@ -101,6 +107,7 @@ private:
 
 	struct {          // HUD parameters
 		VCHUDSPEC spec;             // VC HUD specs
+		double aspect = 1;          // width / height
 		SURFHANDLE surf;            // surface for VC HUD
 		COLORREF col;               // HUD colour
 		BYTE intens;                // HUD intensity

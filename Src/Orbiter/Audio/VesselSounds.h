@@ -80,13 +80,16 @@ public:
 	struct Tune {
 		double engineLevel = 1.0, enginePitch = 1.0, rumble = 1.0, whine = 1.0, crackle = 1.0;
 		double rcsLevel = 1.0, rcsPitch = 1.0, airLevel = 1.0, contactLevel = 1.0;
+		double cabinLevel = 1.0, cabinPitch = 1.0, callouts = 1.0; // (its cabin's air handling; the crew's callouts: 0 off)
 		/// Set by its key (engine_level, engine_pitch, rumble, whine, crackle,
-		/// rcs_level, rcs_pitch, air_level, contact_level); false: no such key
+		/// rcs_level, rcs_pitch, air_level, contact_level, cabin_level,
+		/// cabin_pitch, callouts); false: no such key
 		bool Set (const std::string &key, double value);
 	};
 	/// Animations with a sound: a motor moving them (AUDIO_ANIM_*)
 	enum AnimKind { ANIM_NONE = 0, ANIM_MOTOR = 1, ANIM_DOOR = 2, ANIM_GEAR = 3 };
 	bool TuneVessel (const Vessel *v, const std::string &key, double value);
+	const Tune &TuneOf (const Vessel *v) { return Config (v).tune; }
 	/// Its own sounds, each on or off (AUDIO_SOUND_*: a module playing its
 	/// own in their place); the tune kept
 	enum Sound { SOUND_ENGINES = 0, SOUND_RCS = 1, SOUND_AIR = 2, SOUND_CONTACTS = 3, NSOUND };

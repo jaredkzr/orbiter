@@ -9,6 +9,9 @@
 #include "Log.h"
 #include "Util.h"
 #include "Mesh.h"
+#include "UiAnchor.h"
+#include <algorithm>
+#include <cmath>
 #ifndef _WIN32
 #include "Platform.h"
 #endif
@@ -239,7 +242,20 @@ SURFHANDLE VirtualCockpit::CreateHUDSurface (const VCHUDSPEC *spec, COLORREF col
 {
 	const int HUDSIZE = g_pOrbiter->Cfg()->CfgInstrumentPrm.PanelMFDHUDSize;
 	if (!hud.surf) {
-		hud.surf = gc->clbkCreateSurfaceEx (HUDSIZE, HUDSIZE, OAPISURFACE_SKETCHPAD | OAPISURFACE_TEXTURE);
+		// a square, as documented; a group clearly wider than high gets a surface of its own shape (spec->size: its height)
+		hud.aspect = 1;
+		Mesh *mesh = g_focusobj ? (Mesh*)g_focusobj->GetMeshTemplate (spec->nmesh) : nullptr;
+		if (mesh && spec->ngroup < mesh->nGroup ()) {
+			const GroupSpec *gs = mesh->GetGroup (spec->ngroup);
+			double lo[3] = {1e10, 1e10, 1e10}, hi[3] = {-1e10, -1e10, -1e10};
+			for (DWORD i = 0; i < gs->nVtx; i++) {
+				const double p[3] = {gs->Vtx[i].x, gs->Vtx[i].y, gs->Vtx[i].z};
+				for (int k = 0; k < 3; k++) lo[k] = std::min (lo[k], p[k]), hi[k] = std::max (hi[k], p[k]);
+			}
+			const double h = std::hypot (hi[1] - lo[1], hi[2] - lo[2]);
+			if (gs->nVtx && h > 0 && (hi[0] - lo[0]) / h > 1.5) hud.aspect = std::min (4.0, (hi[0] - lo[0]) / h);
+		}
+		hud.surf = gc->clbkCreateSurfaceEx ((int)(HUDSIZE * hud.aspect + 0.5), HUDSIZE, OAPISURFACE_SKETCHPAD | OAPISURFACE_TEXTURE);
 	}
 	memcpy (&hud.spec, spec, sizeof (VCHUDSPEC));
 	return hud.surf;
@@ -509,6 +525,33 @@ bool VirtualCockpit::ProcessMouse (UINT event, DWORD state, int x, int y)
 		if (idx_mfocus < 0 || !(mstate = state & area[idx_mfocus]->mouse)) return false;
 		return true;
 	}
+}
+
+bool VirtualCockpit::ControlAtTop (double height, bool corners) const
+{
+	if (!g_focusobj || !g_camera) return false;
+	const bool names = uianchor::Enabled ();
+	bool found = false;
+	for (int i = 0; i < narea && (names || !found); i++) {
+		if (area[i]->cmode != Area::CMODE_QUAD) continue;
+		const Vector *p = area[i]->p;
+		const Vector g (g_focusobj->GPos() + mul (g_focusobj->GRot(), (p[0]+p[1]+p[2]+p[3]) * 0.25));
+		double x, y;
+		if (!g_camera->GlobalToViewport (g, x, y)) continue;
+		if (names) uianchor::Set (("vc." + std::to_string (area[i]->id)).c_str(), (float)x, (float)y);
+		const double w = g_pOrbiter->ViewW();
+		if (y < 0 || y >= height || x < 0 || x >= w) continue;
+		if (corners) {
+			bool reaches = false;
+			for (int k = 0; k < 4 && !reaches; k++) {
+				double cx, cy;
+				reaches = g_camera->GlobalToViewport (g_focusobj->GPos() + mul (g_focusobj->GRot(), p[k]), cx, cy) && (cx < 0.2 * w || cx > 0.8 * w);
+			}
+			if (!reaches) continue;
+		}
+		found = true;
+	}
+	return found;
 }
 
 void VirtualCockpit::GetMouseState (int &idx, int &state, Vector &xs) const

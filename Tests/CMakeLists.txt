@@ -65,6 +65,57 @@ add_test(NAME Collision.Geometry COMMAND $<TARGET_FILE:Collision.Geometry>)
 set_tests_properties(Collision.Geometry PROPERTIES TIMEOUT 60)
 
 # [basebuilder] A scenario's BEGIN_BASES section (Src/Orbiter/BaseDoc.h)
+# Ship systems engine (Src/Systems): pure library tests, fixtures in Tests/Systems
+function(add_systems_test name)
+	add_executable(${name} ${name}.cpp)
+	target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/Src/Systems)
+	target_compile_definitions(${name} PRIVATE SYSTEMS_FIXTURES="${CMAKE_SOURCE_DIR}/Tests/Systems")
+	target_compile_definitions(${name} PRIVATE DGV_SYSTEMS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/systems.json"
+		DGV_SATELLITE="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Systems/satellite.json")
+	target_link_libraries(${name} OrbiterSystems Catch2::Catch2WithMain)
+	set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+	add_test(NAME ${name} COMMAND $<TARGET_FILE:${name}>)
+	set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+endfunction()
+add_systems_test(Systems.Description)
+add_systems_test(Systems.Stores)
+add_systems_test(Systems.Satellite)
+add_systems_test(Systems.Electrical)
+add_systems_test(Systems.Thermal)
+add_systems_test(Systems.Cabin)
+add_systems_test(Systems.Alerts)
+add_systems_test(Systems.Ship)
+add_systems_test(Systems.LongRun)
+add_systems_test(Systems.Reactor)
+add_systems_test(Systems.Airlock)
+add_systems_test(Systems.PayloadBay)
+target_compile_definitions(Systems.PayloadBay PRIVATE DGV_PAYLOADS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads")
+# moving about in first person (Src/Person): alone, and in the DeltaGlider V's rooms as they are drawn
+foreach(name Person.Mover Person.Cabin)
+	add_executable(${name} ${name}.cpp)
+	target_include_directories(${name} PRIVATE ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
+	target_compile_definitions(${name} PRIVATE DGV_MESHES="${CMAKE_SOURCE_DIR}/Meshes/DeltaGliderV")
+	target_link_libraries(${name} OrbiterPerson Catch2::Catch2WithMain)
+	set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+	add_test(NAME ${name} COMMAND $<TARGET_FILE:${name}>)
+	set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+endforeach()
+# the vessel-side host helpers (Src/Vessel/Common/SystemsEnv: no Orbiter)
+add_executable(Systems.HostEnv Systems.HostEnv.cpp ${CMAKE_SOURCE_DIR}/Src/Vessel/Common/SystemsEnv.cpp)
+target_include_directories(Systems.HostEnv PRIVATE ${CMAKE_SOURCE_DIR}/Src/Vessel/Common)
+target_link_libraries(Systems.HostEnv Catch2::Catch2WithMain)
+set_target_properties(Systems.HostEnv PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Systems.HostEnv COMMAND $<TARGET_FILE:Systems.HostEnv>)
+set_tests_properties(Systems.HostEnv PROPERTIES TIMEOUT 30)
+
+# [dgv] the DG-V's engine bells: heat and light (no Orbiter)
+add_executable(DGV.Glow DGV.Glow.cpp)
+target_include_directories(DGV.Glow PRIVATE ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
+target_link_libraries(DGV.Glow Catch2::Catch2WithMain)
+set_target_properties(DGV.Glow PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME VesselKit.DGVGlow COMMAND $<TARGET_FILE:DGV.Glow>)
+set_tests_properties(VesselKit.DGVGlow PROPERTIES TIMEOUT 30)
+
 add_executable(Bases.Doc Bases.Doc.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseDoc.cpp)
 target_include_directories(Bases.Doc PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Bases.Doc Catch2::Catch2WithMain)
@@ -571,6 +622,60 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
 	set_tests_properties(Scenario.BlackHoleTest PROPERTIES TIMEOUT 300)
+	# DeltaGlider V: the Systems failures option, off (warnings only) and on (a second run of the same scenario)
+	set_tests_properties(Scenario.DGVFailuresTest PROPERTIES ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=0")
+	add_test(
+		NAME Scenario.DGVFailuresOnTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/Tests/DGVFailuresTest.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVFailuresOnTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=1")
+	# ... its systems saved and loaded (the save test writes the scenario and the values the load test checks)
+	set_tests_properties(Scenario.DGVSaveTest PROPERTIES FIXTURES_SETUP DGVRoundtrip)
+	add_test(
+		NAME Scenario.DGVLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRoundtrip)
+	# ... its payloads, loaded and saved
+	set_tests_properties(Scenario.DGVPayloadTest PROPERTIES FIXTURES_SETUP DGVPayloads)
+	add_test(
+		NAME Scenario.DGVPayloadLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVPayloadRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVPayloadLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVPayloads)
+	# ... recorded and played back
+	set_tests_properties(Scenario.DGVRecordTest PROPERTIES FIXTURES_SETUP DGVRecording)
+	add_test(
+		NAME Scenario.DGVPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVRecord.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRecording)
+	set_tests_properties(Scenario.DGVLoadRecordTest PROPERTIES FIXTURES_SETUP DGVLoadRecording)
+	add_test(
+		NAME Scenario.DGVLoadPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVLoad.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVLoadPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVLoadRecording)
+	# ... crates set down beside it and taken up again: saved, and played back
+	set_tests_properties(Scenario.DGVSetDownTest PROPERTIES FIXTURES_SETUP DGVSetDown)
+	add_test(
+		NAME Scenario.DGVSetDownLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVSetDownRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVSetDownLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVSetDown)
+	add_test(
+		NAME Scenario.DGVSetDownPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVSetDown.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVSetDownPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVSetDown)
+	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system
 	set_tests_properties(Scenario.SystemsTest PROPERTIES TIMEOUT 200)
@@ -841,6 +946,9 @@ if (ORBITER_TEST_EXE)
 		# [relight] the live light model's reference (the lit-sprite shader's twin) and its fixed points
 		add_test(NAME Panels.LightModel COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/PanelKit/lightmodel.py)
 		set_tests_properties(Panels.LightModel PROPERTIES TIMEOUT 120)
+		# [dgv] the DG-V's DgvHull.h is what its hull (hinges.json, Meshes/DeltaGliderV/dgvb.msh) gives
+		add_test(NAME VesselKit.DGVHull COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Utils/VesselKit/DeltaGliderV/blender/dgv_hull_h.py --check)
+		set_tests_properties(VesselKit.DGVHull PROPERTIES TIMEOUT 120)
 	endif()
 	# [panels] the panel test vessel (Tests/Panels/PanelTest; Input.PanelWidgets)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Panels/PanelTest/vessel.def ${ORBITER_BINARY_ROOT_DIR}/TestVessels/PanelTest/vessel.def COPYONLY)
@@ -887,6 +995,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.DestructionTest Scenario.FocusLossTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	# (only the overloaded joints break: a vessel breaks up when its core fails)
 	set_tests_properties(Scenario.JointBreakupTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
+	set_tests_properties(Scenario.DGVBurstTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Shuttle's boosters into the sea at time acceleration, damage model on
 	set_tests_properties(Scenario.SrbSplashTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 
@@ -943,6 +1052,23 @@ if (ORBITER_TEST_EXE)
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Audio.FlybySuperCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioFlybySuper)
+
+		# The DeltaGlider V's cabin (Tests/Audio/DGVCabin.scn): its fans follow the cabin pump
+		# and the scrubber, the reactors' counts click, CALLOUTS switches the crew's voice
+		add_test(
+			NAME "Audio.DGVCabin"
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Audio/DGVCabin.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVCabin PROPERTIES TIMEOUT 120 FIXTURES_SETUP AudioDGVCabin
+			ENVIRONMENT "ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.DGVCabin.wav;ORBITER_AUDIO_VESSELS=0;ORBITER_AUDIO_CALLOUTS=1;ORBITER_AUDIO_RADIO=0;ORBITER_DAMAGE=0")
+		add_test(
+			NAME "Audio.DGVCabinCheck"
+			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DGVCabin.wav" --no-clip
+				--level 1:4.8:all:-80:-66 --level 11:14.8:all:-inf:-100 --level 15.2:19.8:all:-90:-70 --level 23.5:24.8:all:-80:-66
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVCabinCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDGVCabin)
 
 		# The cockpit and the vacuum (Tests/Audio/Cockpit.scn, Script/Tests/AudioCockpit.lua):
 		# a tone on a delta-glider in orbit, 3 s each: from the cockpit (through

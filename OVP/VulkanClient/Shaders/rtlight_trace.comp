@@ -62,6 +62,13 @@ uvec4 Hash4 (uvec3 v)
 	return x;
 }
 
+// four random numbers of a pixel, spread evenly over its frames (a low-discrepancy sequence from a random start:
+// the mean of n frames settles far sooner than with fresh random numbers); salt: another set
+vec4 Rand (ivec2 p, uint salt)
+{
+	return vec4 (Hash4 (uvec3 (p, salt)) + uint (pc.frame) * uvec4 (3679390609u, 3152041523u, 2700274805u, 2313257605u)) / 4294967296.0;
+}
+
 // a ray the traversal can take: finite (NaN or infinite origins and
 // directions can keep the hardware's traversal from ending: the GPU hangs)
 bool RayFinite (vec3 o, vec3 d, float tMax)
@@ -163,8 +170,8 @@ void main ()
 	// is its mean surface; rays start above that, or troughs are in its shade)
 	vec3 oSw;
 	bool swell = SwellBand (o, oSw);
-	vec4 u = vec4 (Hash4 (uvec3 (p, uint (pc.frame)))) / 4294967296.0;
-	vec4 u2 = vec4 (Hash4 (uvec3 (p, uint (pc.frame) + 7919u))) / 4294967296.0;
+	vec4 u = Rand (p, 0u);
+	vec4 u2 = Rand (p, 7919u);
 
 	// sun
 	vec3 Ls = frame.sunDir.xyz;
@@ -223,7 +230,7 @@ void main ()
 		}
 		if (l.dir.w > 2.5) { // a star: towards it over its disc (soft), objects only, far
 			if (dot (N, l.dir.xyz) <= 0.0) continue;
-			vec4 rs = vec4 (Hash4 (uvec3 (p, uint (pc.frame) * 4u + uint (i) + 101u))) / 4294967296.0;
+			vec4 rs = Rand (p, uint (i) + 101u);
 			lv[i] = Occluded (o, InCone (l.dir.xyz, sin (l.att.w), rs.xy), 1e6, MASK_OBJECTS) ? 0.0 : 1.0;
 			continue;
 		}
@@ -241,7 +248,7 @@ void main ()
 		// extended source, a point of its half towards the surface (its
 		// visible side; soft shadows of the size of a flame), not blocked by
 		// its own vessel near it
-		vec4 r = vec4 (Hash4 (uvec3 (p, uint (pc.frame) * 4u + uint (i) + 101u))) / 4294967296.0;
+		vec4 r = Rand (p, uint (i) + 101u);
 		vec3 j = (r.xyz * 2.0 - 1.0) * 0.15;
 		if (rad > 0.0 && dist < 30.0 * rad) { // (farther: about a point; coherent rays)
 			// (a large source - a crash fireball of tens of metres: per pixel

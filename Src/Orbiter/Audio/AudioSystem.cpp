@@ -641,7 +641,7 @@ void System::Step ()
 		if (!replay) {
 			// (the flight's events followed even with the callouts off: the
 			// ground answers them on the radio)
-			callouts.SetMuted (!CalloutsOn ());
+			callouts.SetMuted (!CalloutsOn () || (g_focusobj && TuneOf (g_focusobj).callouts <= 0.0)); // (its crew's own switch)
 			// the flight of the vessel in focus: its moments, said by the crew, answered by the ground
 			FlightSample fs;
 			const bool sampled = SampleFlight (*this, g_focusobj, td.SimT1, td.SimDT, fs);

@@ -231,6 +231,14 @@ DLLEXPORT DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel)
 	return ((Vessel*)hVessel)->DamageVersion();
 }
 
+DLLEXPORT bool oapiSystemsFailures ()
+{
+	// (ORBITER_SYSTEMS_FAILURES=1 or 0: on or off whatever the configuration says)
+	const char *e = getenv ("ORBITER_SYSTEMS_FAILURES");
+	if (e && *e) return atoi (e) != 0;
+	return g_pOrbiter->Cfg()->CfgLogicPrm.SystemsFailures != 0;
+}
+
 DLLEXPORT DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri)
 {
 	return ((Vessel*)hVessel)->HiddenTriangles (mesh, grp, mask, ntri);
@@ -3258,7 +3266,7 @@ DLLEXPORT bool oapiUnregisterMFDMode (int mode)
 
 DLLEXPORT int oapiGetMFDMode (int mfd)
 {
-	return (g_pane->MFD(mfd) ? g_pane->MFD(mfd)->Type() : MFD_NONE);
+	return (g_pane && g_pane->MFD(mfd) ? g_pane->MFD(mfd)->Type() : MFD_NONE); // (no pane: headless)
 }
 
 DLLEXPORT double oapiSetMFDRefreshIntervalMultiplier (int mfd, double multiplier)
@@ -3343,6 +3351,13 @@ DLLEXPORT void oapiVCRegisterMFD (int mfd, const VCMFDSPEC *spec)
 	g_pane->RegisterVCMFD (mfd, spec);
 }
 
+DLLEXPORT bool oapiRenderView (const RENDERVIEWSPEC *spec)
+{
+	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient();
+	if (!gc || !spec || !spec->hVessel || !spec->surf || spec->fov <= 0.0 || spec->fov >= PI) return false;
+	return gc->clbkRenderView (spec);
+}
+
 DLLEXPORT void oapiVCRegisterHUD (const VCHUDSPEC *spec)
 {
 	if (g_pane)
@@ -3418,7 +3433,7 @@ DLLEXPORT int oapiSwitchPanel (int direction)
 
 DLLEXPORT int oapiSetPanel (int panel_id)
 {
-	return g_pane->SelectPanel (panel_id);
+	return g_pane->GetPanelMode () == 3 ? g_pane->RequestVC (panel_id) : g_pane->SelectPanel (panel_id);
 }
 
 DLLEXPORT void oapiSetPanelBlink (VECTOR3 v[4])

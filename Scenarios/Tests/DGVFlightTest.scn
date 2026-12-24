@@ -1,0 +1,36 @@
+BEGIN_DESC
+The DeltaGlider V flies as the Delta-glider does: a take-off from the Cape's SLF within 2 500 m, gear up after lift-off; a second DG-V (tanks a fifth full: the realistic hover lifts 18.6 t on Earth, as the stock DG's) lifts off on its hover engines and opens its nose cone
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVFlightTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GV1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GV1
+  MODE Extern
+  POS 2.60 -20.00 30.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+GV1:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+GV2:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6780000 28.5940000
+  HEADING 330.01
+  PRPLEVEL 0:0.200 1:1.000
+END
+END_SHIPS

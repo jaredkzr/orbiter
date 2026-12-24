@@ -34,6 +34,7 @@ event_relay_2|A small electrical relay clicking inside a spacecraft's avionics b
 warp_decel|A spacecraft's experimental drive decelerating, heard from inside: a low drone falling smoothly in pitch, a faint shimmering harmonic sweeping downward, settling. Subtle science fiction but grounded, no zaps, no voices, no music.|5|1|fade=0.01/0.3,level=-24
 warp_hum|A spacecraft's experimental drive running steadily, heard from inside: a deep, smooth drone, slightly pulsing, with a faint high shimmering harmonic, constant and even. Subtle science fiction but grounded, no zaps, no voices, no music.|20|2|loop=2.0,level=-24
 caution|tone:1200/0.06,0/0.05,1200/0.06,0/0.05,1200/0.06|0|0|level=-20
+count_click|tone:3200-1400/0.012/d,0/0.028|0|0|level=-20
 master_alarm|tone:1000/0.08,1400/0.08,1000/0.08,1400/0.08,1000/0.08,1400/0.08,1000/0.08,1400/0.08|0|0|level=-18
 warp_engage|A spacecraft's experimental drive spooling up, heard from inside: a deep electrical hum rising steadily in pitch, like a large turbine or flywheel accelerating from low to high over three seconds, then holding steady. Smooth, mechanical and electrical, no zaps, no voices, no music.|4|1|fade=0.01/0.3,level=-24
 warp_accel|A spacecraft's experimental drive accelerating, heard from inside: its steady deep hum rising gradually in pitch and growing stronger, one smooth upward sweep, like a turbine winding up. Mechanical and electrical, no zaps, no voices, no music.|5|2|fade=0.01/0.3,level=-24

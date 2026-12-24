@@ -69,6 +69,22 @@ void main ()
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
 	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
+	// (in the dark the light falling on the subject from outside can be many
+	// stops below what its own lamps light: the brightest 2% of the picture,
+	// flames left out, stays within HILIGHT_STOPS of the metered light. Full
+	// below EV100 0, none above 4: by day the subject alone counts)
+	const float HILIGHT_STOPS = 2.5;
+	float dim = clamp ((-14.3 - avg) / 4.0, 0.0, 1.0) * pc.subjectWeight;
+	if (dim > 0.0) {
+		float over = (0.02 + pc.flameFrac) * all, n = 0.0;
+		int top = 0;
+		for (int i = HIST_BINS - 1; i > 0; i--) {
+			n += float (hist.bins[i]);
+			if (n >= over) { top = i; break; }
+		}
+		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		if (top > 0) avg = mix (avg, max (avg, topLog - HILIGHT_STOPS), dim);
+	}
 	// (the picture style: night stays night - the key falls as the metered
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
 	float bias = -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0);

@@ -1,0 +1,1301 @@
+{
+ "format": 1,
+ "_notes": "The DeltaGlider V's systems (M2; drafted and tuned in M1b as Tests/Systems/dgv_nuclear.json). Two bimodal reactors, one per main engine, each on its own main bus; a battery on the essential bus starts them. The two-panel radiator (32 m2 both faces) sheds the reactors' waste heat; stowed it sheds 3 %. rad_switch is the pilot's switch; rad_deployed is set by the ship from the radiator's real position (it takes 50 s and needs hydraulics). Valve loads gate the engines (main_valves: main engines; aux_valves: hover and retro; rcs_valves: the chemical RCS); hydraulics move the gear and doors; rad_lost (the share of the radiator broken off), rx1_lost and rx2_lost (a reactor's pod broken off: it scrams for good) are set by the ship from its lost parts; hud, mfd_l, mfd_r power the instruments. Cabin (M2 tuning in a host-like orbit, any attitude): the cabin is insulated from the hull (4 W/K each side, multilayer insulation); the cabin loop's bypass valve regulates it to the set point + 1 K over an 8 m2 silver-Teflon radiator; the 1.5 kW heater holds it from below. Pilot's reactor controls (M4, all at rest by default): rx?_mode (0 cold standby, 1 automatic, 2 power, 3 hot standby), rx?_scram and rx?_cool (held buttons), rx?_manual with rx?_drums, rx?_mstart, rx?_inhibit; x_feed joins the two cores' coolant, so either one can shed or lend heat through the other; h2_dump (the ship vents its hydrogen); lights: navigation lights, lt_strobe: strobes. Hover stabilisation (the flight computer, on the avionics' power): hov_level (the stick sets the tilt), hov_vs holds the vertical speed hov_set [m/s]. Circuit breakers (cb_...): a load needs its breaker closed as well as its switch; cb_lights serves every light. Payload bay (M5): module is set by the ship while the living module is aboard: it powers the module's ventilation, lights and galley; its air (8.4 m3) joins the cabin's through the airlock while both doors stand open. Airlock: inner_valve and outer_valve are the switches of its two doors (on: the valve evens out the pressure, then the door opens; the ship refuses the second one if that would vent the cabin); set by the ship from them and the doors: lock_vent, lock_mod (the outer valve, to the outside or into the module), open_in, open_out, open_mod (a door open, 0.5 m2), open_through (both, into the module: its fan's way); the store food counts person days of food and water, topped up like o2 from the bay's payloads. cargo_arm1..4: the release keys of the bay's payloads, numbered from the front as loaded; the ship disarms them without bay power. sat_feed1, sat_feed2: set by the ship, a plug for each payload aboard with systems of its own (the satellite), 200 W. Nose airlock: the chamber behind the docking ring (2.6 m3 with the collar out): nose_in and nose_out are the switches of its two hatches, worked as the airlock's; nose_vent, nose_in_open and nose_out_open are set by the ship. The o2_reg load feeds two regulators: oxygen, and nitrogen (store n2: about four fillings of the cabin). cab_vent lets the cabin's air out for work with both hatches open; the regulators stay shut meanwhile; the ship refuses it unless everybody in the cabin has a suit (two), and sets suited while they wear them.",
+ "controls": [
+  {
+   "id": "bat",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rx1",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rx2",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "tie_ab",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "tie_a_ess",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "tie_b_ess",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "avionics",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "lights",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "lt_land",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_dock",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_flood",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_cabin",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "mod_night",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "mod_light",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "mod_emer",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "bay_power",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx_pump",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cab_pump",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cabin_heater",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "o2_reg",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "scrubber",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rad_switch",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "inner_valve",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "outer_valve",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cabin_temp_set",
+   "min": 285,
+   "max": 300,
+   "initial": 294
+  },
+  {
+   "id": "rad_deployed",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rad_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
+   "id": "rx1_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
+   "id": "rx2_lost",
+   "min": 0,
+   "max": 1,
+   "initial": 0
+  },
+  {
+   "id": "main_valves",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "aux_valves",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rcs_valves",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "hydraulics",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "hud",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "mfd_l",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "mfd_r",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rx1_mode",
+   "positions": 4,
+   "initial": 1
+  },
+  {
+   "id": "rx1_scram",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx1_manual",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx1_drums",
+   "min": 0,
+   "max": 1,
+   "initial": 0.5
+  },
+  {
+   "id": "rx1_mstart",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx1_inhibit",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx1_cool",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx2_mode",
+   "positions": 4,
+   "initial": 1
+  },
+  {
+   "id": "rx2_scram",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx2_manual",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx2_drums",
+   "min": 0,
+   "max": 1,
+   "initial": 0.5
+  },
+  {
+   "id": "rx2_mstart",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx2_inhibit",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "rx2_cool",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "x_feed",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "h2_dump",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lt_strobe",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "park_brk",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "hov_level",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "hov_vs",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "hov_set",
+   "min": -50,
+   "max": 50,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_auto",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "gimbal_l_pitch",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_l_yaw",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_r_pitch",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "gimbal_r_yaw",
+   "min": -15,
+   "max": 15,
+   "initial": 0
+  },
+  {
+   "id": "windshield",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "callouts",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "rx_count",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cb_avionics",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_hud",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_mfd_l",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_mfd_r",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_o2",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_scrubber",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_rcs",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_main",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_rx_pump",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_bay",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_aux",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_hydraulics",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_cab_pump",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_heater",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_windshield",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "cb_lights",
+   "positions": 2,
+   "initial": 1
+  },
+  {
+   "id": "module",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lock_vent",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "lock_mod",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "open_in",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "open_out",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "open_mod",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "open_through",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "nose_in",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "nose_out",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "nose_vent",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "nose_in_open",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "nose_out_open",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cab_vent",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "suited",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cargo_arm1",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cargo_arm2",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cargo_arm3",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "cargo_arm4",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "sat_feed1",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "sat_feed2",
+   "positions": 2,
+   "initial": 0
+  }
+ ],
+ "stores": [
+  {
+   "id": "o2",
+   "kind": "o2",
+   "capacity": 60,
+   "initial": 1.0
+  },
+  {
+   "id": "food",
+   "kind": "food",
+   "capacity": 4,
+   "initial": 1.0
+  },
+  {
+   "id": "n2",
+   "kind": "n2",
+   "capacity": 32,
+   "initial": 1.0
+  }
+ ],
+ "electrical": {
+  "buses": [
+   {
+    "id": "main_a"
+   },
+   {
+    "id": "main_b"
+   },
+   {
+    "id": "ess"
+   }
+  ],
+  "ties": [
+   {
+    "a": "main_a",
+    "b": "main_b",
+    "control": "tie_ab"
+   },
+   {
+    "a": "main_a",
+    "b": "ess",
+    "control": "tie_a_ess"
+   },
+   {
+    "a": "main_b",
+    "b": "ess",
+    "control": "tie_b_ess"
+   }
+  ],
+  "sources": [
+   {
+    "id": "bat",
+    "type": "battery",
+    "bus": "ess",
+    "control": "bat",
+    "capacity_Wh": 10000,
+    "maxRate": 8000,
+    "initial": 1.0
+   },
+   {
+    "id": "rx1",
+    "type": "reactor",
+    "bus": "main_a",
+    "control": "rx1",
+    "heatNode": "rx1_core",
+    "lost": "rx1_lost",
+    "maxPower": 15000,
+    "efficiency": 0.25,
+    "startTime": 240,
+    "limitTemp": 620,
+    "scramTemp": 700,
+    "rampTime": 5,
+    "thrustLeak": 0.0005,
+    "modeControl": "rx1_mode",
+    "scramControl": "rx1_scram",
+    "manualControl": "rx1_manual",
+    "drumControl": "rx1_drums",
+    "manualStartControl": "rx1_mstart",
+    "scramInhibitControl": "rx1_inhibit",
+    "coolControl": "rx1_cool",
+    "readyRamp": 1,
+    "readyHeat": 30000,
+    "damageTemp": 750,
+    "coolFlow": 1
+   },
+   {
+    "id": "rx2",
+    "type": "reactor",
+    "bus": "main_b",
+    "control": "rx2",
+    "heatNode": "rx2_core",
+    "lost": "rx2_lost",
+    "maxPower": 15000,
+    "efficiency": 0.25,
+    "startTime": 240,
+    "limitTemp": 620,
+    "scramTemp": 700,
+    "rampTime": 5,
+    "thrustLeak": 0.0005,
+    "modeControl": "rx2_mode",
+    "scramControl": "rx2_scram",
+    "manualControl": "rx2_manual",
+    "drumControl": "rx2_drums",
+    "manualStartControl": "rx2_mstart",
+    "scramInhibitControl": "rx2_inhibit",
+    "coolControl": "rx2_cool",
+    "readyRamp": 1,
+    "readyHeat": 30000,
+    "damageTemp": 750,
+    "coolFlow": 1
+   }
+  ],
+  "loads": [
+   {
+    "id": "avionics",
+    "bus": "ess",
+    "control": "avionics",
+    "power": 800,
+    "heatNode": "avionics",
+    "priority": 1,
+    "breaker": "cb_avionics"
+   },
+   {
+    "id": "o2_reg",
+    "bus": "ess",
+    "control": "o2_reg",
+    "power": 20,
+    "heatNode": "cabin",
+    "priority": 1,
+    "breaker": "cb_o2"
+   },
+   {
+    "id": "scrubber",
+    "bus": "ess",
+    "control": "scrubber",
+    "power": 150,
+    "heatNode": "cabin",
+    "priority": 1,
+    "breaker": "cb_scrubber"
+   },
+   {
+    "id": "rx_pump",
+    "bus": "main_a",
+    "control": "rx_pump",
+    "power": 400,
+    "heatNode": "rx1_core",
+    "priority": 1,
+    "breaker": "cb_rx_pump"
+   },
+   {
+    "id": "cab_pump",
+    "bus": "main_b",
+    "control": "cab_pump",
+    "power": 150,
+    "heatNode": "avionics",
+    "priority": 1,
+    "breaker": "cb_cab_pump"
+   },
+   {
+    "id": "lights",
+    "bus": "main_b",
+    "control": "lights",
+    "power": 200,
+    "heatNode": "cabin",
+    "priority": 2,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "lt_strobe",
+    "bus": "main_b",
+    "control": "lt_strobe",
+    "power": 40,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "lt_land",
+    "bus": "main_b",
+    "control": "lt_land",
+    "power": 400,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "lt_dock",
+    "bus": "main_b",
+    "control": "lt_dock",
+    "power": 150,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "lt_flood",
+    "bus": "main_b",
+    "control": "lt_flood",
+    "power": 120,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "lt_cabin",
+    "bus": "main_b",
+    "control": "lt_cabin",
+    "power": 60,
+    "heatNode": "cabin",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
+    "id": "cabin_heater",
+    "bus": "main_b",
+    "control": "cabin_heater",
+    "power": 1500,
+    "heatNode": "cabin",
+    "priority": 3,
+    "breaker": "cb_heater"
+   },
+   {
+    "id": "windshield",
+    "bus": "main_b",
+    "control": "windshield",
+    "power": 1200,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_windshield"
+   },
+   {
+    "id": "bay_power",
+    "bus": "main_a",
+    "control": "bay_power",
+    "power": 1500,
+    "heatNode": "hull_up",
+    "priority": 4,
+    "breaker": "cb_bay"
+   },
+   {
+    "id": "main_valves",
+    "bus": "main_a",
+    "control": "main_valves",
+    "power": 60,
+    "heatNode": "hull_up",
+    "priority": 1,
+    "breaker": "cb_main"
+   },
+   {
+    "id": "aux_valves",
+    "bus": "main_b",
+    "control": "aux_valves",
+    "power": 60,
+    "heatNode": "hull_up",
+    "priority": 1,
+    "breaker": "cb_aux"
+   },
+   {
+    "id": "rcs_valves",
+    "bus": "ess",
+    "control": "rcs_valves",
+    "power": 40,
+    "heatNode": "hull_up",
+    "priority": 1,
+    "breaker": "cb_rcs"
+   },
+   {
+    "id": "hydraulics",
+    "bus": "main_b",
+    "control": "hydraulics",
+    "power": 300,
+    "heatNode": "hull_up",
+    "priority": 2,
+    "breaker": "cb_hydraulics"
+   },
+   {
+    "id": "hud",
+    "bus": "ess",
+    "control": "hud",
+    "power": 60,
+    "heatNode": "avionics",
+    "priority": 1,
+    "breaker": "cb_hud"
+   },
+   {
+    "id": "mfd_l",
+    "bus": "ess",
+    "control": "mfd_l",
+    "power": 40,
+    "heatNode": "avionics",
+    "priority": 1,
+    "breaker": "cb_mfd_l"
+   },
+   {
+    "id": "mfd_r",
+    "bus": "ess",
+    "control": "mfd_r",
+    "power": 40,
+    "heatNode": "avionics",
+    "priority": 1,
+    "breaker": "cb_mfd_r"
+   },
+   {
+    "id": "x_feed",
+    "bus": "main_a",
+    "control": "x_feed",
+    "power": 200,
+    "heatNode": "rx1_core",
+    "priority": 2
+   },
+   {
+    "id": "module_env",
+    "bus": "main_a",
+    "control": "module",
+    "power": 250,
+    "heatNode": "cabin",
+    "priority": 2,
+    "breaker": "cb_bay"
+   },
+   {
+    "id": "sat_feed1",
+    "bus": "main_a",
+    "control": "sat_feed1",
+    "power": 200,
+    "priority": 4,
+    "breaker": "cb_bay"
+   },
+   {
+    "id": "sat_feed2",
+    "bus": "main_a",
+    "control": "sat_feed2",
+    "power": 200,
+    "priority": 4,
+    "breaker": "cb_bay"
+   }
+  ]
+ },
+ "thermal": {
+  "nodes": [
+   {
+    "id": "cabin",
+    "capacity": 250000,
+    "initial": 294
+   },
+   {
+    "id": "avionics",
+    "capacity": 60000,
+    "initial": 295,
+    "maxTemp": 330
+   },
+   {
+    "id": "rx1_core",
+    "capacity": 300000,
+    "initial": 300
+   },
+   {
+    "id": "rx2_core",
+    "capacity": 300000,
+    "initial": 300
+   },
+   {
+    "id": "radiator",
+    "capacity": 60000,
+    "initial": 290,
+    "convectionArea": 6
+   },
+   {
+    "id": "cab_radiator",
+    "capacity": 20000,
+    "initial": 285
+   },
+   {
+    "id": "hull_up",
+    "capacity": 900000,
+    "initial": 285,
+    "surfaces": [
+     {
+      "area": 60,
+      "absorptivity": 0.3,
+      "emissivity": 0.8,
+      "normal": [
+       0,
+       1,
+       0
+      ]
+     }
+    ],
+    "convectionArea": 60,
+    "aeroShare": 0.2
+   },
+   {
+    "id": "hull_low",
+    "capacity": 900000,
+    "initial": 285,
+    "surfaces": [
+     {
+      "area": 60,
+      "absorptivity": 0.6,
+      "emissivity": 0.85,
+      "normal": [
+       0,
+       -1,
+       0
+      ]
+     }
+    ],
+    "convectionArea": 60,
+    "aeroShare": 0.8
+   }
+  ],
+  "conductors": [
+   {
+    "a": "cabin",
+    "b": "hull_up",
+    "G": 4
+   },
+   {
+    "a": "cabin",
+    "b": "hull_low",
+    "G": 4
+   },
+   {
+    "a": "hull_up",
+    "b": "hull_low",
+    "G": 50
+   },
+   {
+    "a": "rx1_core",
+    "b": "hull_low",
+    "G": 3
+   },
+   {
+    "a": "rx2_core",
+    "b": "hull_low",
+    "G": 3
+   }
+  ],
+  "radiators": [
+   {
+    "id": "rad",
+    "node": "radiator",
+    "area": 32,
+    "emissivity": 0.9,
+    "absorptivity": 0.2,
+    "normal": [
+     0,
+     1,
+     0
+    ],
+    "control": "rad_deployed",
+    "lost": "rad_lost",
+    "stowedFactor": 0.03
+   },
+   {
+    "id": "cab_rad",
+    "node": "cab_radiator",
+    "area": 8,
+    "emissivity": 0.85,
+    "absorptivity": 0.1,
+    "normal": [
+     0,
+     1,
+     0
+    ]
+   }
+  ],
+  "loops": [
+   {
+    "id": "rx1_loop",
+    "nodes": [
+     "rx1_core",
+     "radiator"
+    ],
+    "G": 1500,
+    "pumpLoad": "rx_pump"
+   },
+   {
+    "id": "rx2_loop",
+    "nodes": [
+     "rx2_core",
+     "radiator"
+    ],
+    "G": 1500,
+    "pumpLoad": "rx_pump"
+   },
+   {
+    "id": "x_feed_loop",
+    "nodes": [
+     "rx1_core",
+     "rx2_core"
+    ],
+    "G": 1500,
+    "pumpLoad": "x_feed"
+   },
+   {
+    "id": "cab_loop",
+    "nodes": [
+     "cabin",
+     "avionics",
+     "cab_radiator"
+    ],
+    "G": 400,
+    "pumpLoad": "cab_pump",
+    "regulate": {
+     "node": "cabin",
+     "setControl": "cabin_temp_set",
+     "band": 1
+    }
+   }
+  ],
+  "heaters": [
+   {
+    "node": "cabin",
+    "load": "cabin_heater",
+    "setControl": "cabin_temp_set",
+    "band": 1.0
+   }
+  ],
+  "noseRadius": 1.0
+ },
+ "cabin": {
+  "volumes": [
+   {
+    "id": "cabin",
+    "volume": 8.7,
+    "node": "cabin",
+    "pO2": 21000,
+    "pCO2": 40,
+    "pInert": 80000
+   },
+   {
+    "id": "airlock",
+    "volume": 3,
+    "node": "cabin",
+    "pO2": 21000,
+    "pCO2": 40,
+    "pInert": 80000
+   },
+   {
+    "id": "module",
+    "volume": 8.4,
+    "node": "cabin",
+    "pO2": 21000,
+    "pCO2": 40,
+    "pInert": 80000
+   },
+   {
+    "id": "nose",
+    "volume": 2.6,
+    "node": "cabin",
+    "pO2": 21000,
+    "pCO2": 40,
+    "pInert": 80000
+   }
+  ],
+  "crew": {
+   "volume": "cabin",
+   "count": 1,
+   "suits": "suited"
+  },
+  "regulators": [
+   {
+    "volume": "cabin",
+    "store": "o2",
+    "setpoint": 21000,
+    "maxFlow": 0.005,
+    "load": "o2_reg",
+    "inhibit": "cab_vent"
+   },
+   {
+    "volume": "cabin",
+    "store": "n2",
+    "gas": "inert",
+    "setpoint": 79000,
+    "maxFlow": 0.02,
+    "load": "o2_reg",
+    "inhibit": "cab_vent"
+   }
+  ],
+  "scrubbers": [
+   {
+    "volume": "cabin",
+    "rate": 7e-05,
+    "load": "scrubber"
+   }
+  ],
+  "leaks": [
+   {
+    "volume": "cabin",
+    "area": 4e-09
+   }
+  ],
+  "links": [
+   {
+    "a": "cabin",
+    "b": "airlock",
+    "area": 0.005,
+    "control": "inner_valve"
+   },
+   {
+    "a": "airlock",
+    "b": "outside",
+    "area": 0.005,
+    "control": "lock_vent"
+   },
+   {
+    "a": "airlock",
+    "b": "module",
+    "area": 0.005,
+    "control": "lock_mod"
+   },
+   {
+    "a": "cabin",
+    "b": "airlock",
+    "area": 0.5,
+    "control": "open_in"
+   },
+   {
+    "a": "airlock",
+    "b": "outside",
+    "area": 0.5,
+    "control": "open_out"
+   },
+   {
+    "a": "airlock",
+    "b": "module",
+    "area": 0.5,
+    "control": "open_mod"
+   },
+   {
+    "a": "cabin",
+    "b": "nose",
+    "area": 0.005,
+    "control": "nose_in"
+   },
+   {
+    "a": "nose",
+    "b": "outside",
+    "area": 0.005,
+    "control": "nose_vent"
+   },
+   {
+    "a": "cabin",
+    "b": "nose",
+    "area": 0.4,
+    "control": "nose_in_open"
+   },
+   {
+    "a": "nose",
+    "b": "outside",
+    "area": 0.4,
+    "control": "nose_out_open"
+   },
+   {
+    "a": "cabin",
+    "b": "outside",
+    "area": 0.005,
+    "control": "cab_vent"
+   }
+  ],
+  "fans": [
+   {
+    "a": "cabin",
+    "b": "module",
+    "rate": 0.06,
+    "load": "module_env",
+    "control": "open_through"
+   }
+  ]
+ },
+ "presets": {
+  "running": {
+   "bat": 1,
+   "rx1": 1,
+   "rx2": 1,
+   "tie_ab": 1,
+   "tie_a_ess": 1,
+   "tie_b_ess": 1,
+   "avionics": 1,
+   "lights": 1,
+   "lt_cabin": 1,
+   "rx_pump": 1,
+   "cab_pump": 1,
+   "cabin_heater": 1,
+   "o2_reg": 1,
+   "scrubber": 1,
+   "main_valves": 1,
+   "aux_valves": 1,
+   "rcs_valves": 1,
+   "hydraulics": 1,
+   "hud": 1,
+   "mfd_l": 1,
+   "mfd_r": 1,
+   "rx1_mode": 1,
+   "rx1_scram": 0,
+   "rx1_manual": 0,
+   "rx1_mstart": 0,
+   "rx1_inhibit": 0,
+   "rx1_cool": 0,
+   "rx2_mode": 1,
+   "rx2_scram": 0,
+   "rx2_manual": 0,
+   "rx2_mstart": 0,
+   "rx2_inhibit": 0,
+   "rx2_cool": 0,
+   "x_feed": 0,
+   "h2_dump": 0,
+   "lt_strobe": 1,
+   "hov_level": 0,
+   "hov_vs": 0,
+   "cb_avionics": 1,
+   "cb_hud": 1,
+   "cb_mfd_l": 1,
+   "cb_mfd_r": 1,
+   "cb_o2": 1,
+   "cb_scrubber": 1,
+   "cb_rcs": 1,
+   "cb_main": 1,
+   "cb_rx_pump": 1,
+   "cb_bay": 1,
+   "cb_aux": 1,
+   "cb_hydraulics": 1,
+   "cb_cab_pump": 1,
+   "cb_heater": 1,
+   "cb_windshield": 1,
+   "cb_lights": 1,
+   "windshield": 0
+  },
+  "cold": {
+   "bat": 0,
+   "rx1": 0,
+   "rx2": 0,
+   "tie_ab": 0,
+   "tie_a_ess": 0,
+   "tie_b_ess": 0,
+   "avionics": 0,
+   "lights": 0,
+   "lt_land": 0,
+   "lt_dock": 0,
+   "lt_flood": 0,
+   "lt_cabin": 0,
+   "bay_power": 0,
+   "rx_pump": 0,
+   "cab_pump": 0,
+   "cabin_heater": 0,
+   "o2_reg": 0,
+   "scrubber": 0,
+   "main_valves": 0,
+   "aux_valves": 0,
+   "rcs_valves": 0,
+   "hydraulics": 0,
+   "hud": 0,
+   "mfd_l": 0,
+   "mfd_r": 0,
+   "rad_switch": 0,
+   "rx1_mode": 1,
+   "rx1_scram": 0,
+   "rx1_manual": 0,
+   "rx1_mstart": 0,
+   "rx1_inhibit": 0,
+   "rx1_cool": 0,
+   "rx2_mode": 1,
+   "rx2_scram": 0,
+   "rx2_manual": 0,
+   "rx2_mstart": 0,
+   "rx2_inhibit": 0,
+   "rx2_cool": 0,
+   "x_feed": 0,
+   "h2_dump": 0,
+   "lt_strobe": 0,
+   "hov_level": 0,
+   "hov_vs": 0,
+   "windshield": 0,
+   "cargo_arm1": 0,
+   "cargo_arm2": 0,
+   "cargo_arm3": 0,
+   "cargo_arm4": 0
+  }
+ }
+}

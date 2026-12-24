@@ -17,6 +17,9 @@ layout(set = 0, binding = 7, rgba8) uniform image2D accL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D outA; // filtered (scene shaders)
 layout(set = 0, binding = 9, rgba8) uniform writeonly image2D outL;
 
+layout(set = 0, binding = 11) uniform sampler2D histN;    // the frames in the previous accumulation / 255
+layout(set = 0, binding = 12, r8) uniform image2D accN;       // ... in this frame's
+
 layout(push_constant) uniform Params {
 	vec2 focal;    // projection factors fx, fy
 	vec2 size;     // image size [pixels]

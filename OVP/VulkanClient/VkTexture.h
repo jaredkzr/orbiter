@@ -25,12 +25,14 @@ class VkTexture;
 /// sizes - multiplying the albedo by 0.5 + its colour (0.5: no change; linear, its mips
 /// tend to 0.5: it fades out by itself with distance). For large surfaces mapped once
 /// (no repeat) by a unique texture of some centimetres a texel: the detail gives them
-/// their grain close by (mesh.frag).
-enum MapSlot { MAP_NORM, MAP_RGHN, MAP_METAL, MAP_EMIS, MAP_SPEC, MAP_REFL, MAP_TRANSL, MAP_TRANSM, MAP_DETAIL, MAP_COUNT };
+/// their grain close by (mesh.frag). MAP_DETNORM ("_detnorm"): its relief, a tangent-space
+/// normal map tiled the same way (by its own size), added to the base's normals.
+enum MapSlot { MAP_NORM, MAP_RGHN, MAP_METAL, MAP_EMIS, MAP_SPEC, MAP_REFL, MAP_TRANSL, MAP_TRANSM, MAP_DETAIL, MAP_DETNORM, MAP_COUNT };
 /// TexMaps::flags: the emission map (MAP_EMIS) is lit at night only (a
 /// "_night" map; a mesh group's night texture, TexIdxEx): scaled by the
 /// object's night factor (Scene::SetObjectNight; material.glsl MAP_NIGHT)
 constexpr uint32_t MAP_NIGHT_BIT = 1u << 16; // (above the slots' bits)
+constexpr uint32_t MAP_CABIN_BIT = 1u << 17; // (a draw's flag: a cabin's inside, material.glsl MAP_CABIN)
 
 struct TexMaps {
 	VkTexture *tex[MAP_COUNT] = {};
@@ -51,6 +53,7 @@ public:
 	std::string name;                     // cache key (empty if not cached)
 	int refs = 1;
 	TexMaps *maps = nullptr;              // additional maps, if any
+	VkTexture *before = nullptr;          // a cockpit display: what it showed in the last frame (Scene::KeepDisplays)
 
 	vkc::Target AsTarget () const { return { img.image, img.view, format, { width, height } }; }
 };

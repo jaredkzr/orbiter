@@ -1626,6 +1626,16 @@ typedef struct {
 	DWORD nmesh, ngroup;
 } VCMFDSPEC;
 
+/// A vessel's outside camera (oapiRenderView)
+typedef struct {
+	OBJHANDLE hVessel; ///< the vessel it is mounted on
+	VECTOR3 pos;       ///< its place [m], vessel frame
+	VECTOR3 dir;       ///< where it looks, vessel frame
+	VECTOR3 up;        ///< the picture's upper side, vessel frame
+	double fov;        ///< angle from the picture's lower to its upper edge [rad]
+	SURFHANDLE surf;   ///< the picture's surface; its size is the picture's
+} RENDERVIEWSPEC;
+
 #define MFD_SHOWMODELABELS       0x0001
 #define MFD_TRANSPARENT_WHEN_OFF 0x0002
 
@@ -2318,8 +2328,17 @@ typedef union {
 #define VMSG_DOCKREFUSED       0x0003 ///< docking refused: prm is the vessel's docking port index, context a pointer to a DOCKREFUSEDINFO
 #define VMSG_PARTLOST          0x0004 ///< a structural part broke off: prm is the part's index, context a pointer to a PARTLOSTINFO
 #define VMSG_SPLASHDOWN        0x0005 ///< the vessel came down on the water: context a pointer to its WATERSTATE (entry speed, peak acceleration)
+#define VMSG_CHANNEL_GET       0x0006 ///< a channel's value asked for (oapiVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if known
+#define VMSG_CHANNEL_SET       0x0007 ///< a channel set (oapiSetVesselChannel on a module vessel): context a pointer to a VESSELCHANNEL; return 1 if set
+#define VMSG_ACTION            0x0008 ///< an action run (oapiVesselAction on a module vessel): context the action's name (const char*); return 1 if run
 #define VMSG_USER              0x1000 ///< base index for user-defined messages
 //@}
+
+/// \brief A channel of a module vessel (VMSG_CHANNEL_GET/SET)
+typedef struct {
+	const char *name;  ///< channel name
+	double value;      ///< the value (GET: written by the vessel; SET: the value to set)
+} VESSELCHANNEL;
 
 /**
  * \brief Why two docking ports did not capture each other (VMSG_DOCKREFUSED)
@@ -3038,6 +3057,13 @@ OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
  * \sa oapiGetVesselHiddenTriangles
  */
 OAPIFUNC DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel);
+
+/**
+ * \brief Whether the "Systems failures" option is on (fork addition): ships with
+ *   systems (power, heat, cabin air) can then incapacitate their crew; off, they
+ *   only warn. ORBITER_SYSTEMS_FAILURES=1 or 0 overrides the configuration.
+ */
+OAPIFUNC bool oapiSystemsFailures ();
 
 /**
  * \brief The triangles of a group of a vessel's mesh not to be drawn (their
@@ -5032,7 +5058,9 @@ OAPIFUNC void oapiAudioAnimation (OBJHANDLE hVessel, UINT anim, int kind, double
 /**
  * \brief Tunes a vessel's own sounds: factors (1: as usual) on
  *   "engine_level", "engine_pitch", "rumble", "whine", "crackle",
- *   "rcs_level", "rcs_pitch", "air_level", "contact_level". (Also in
+ *   "rcs_level", "rcs_pitch", "air_level", "contact_level", "cabin_level"
+ *   and "cabin_pitch" (its cabin's air handling, heard in the cockpit: 0 is
+ *   silence); "callouts" 0 switches its crew's callouts off. (Also in
  *   Config/Sound/<class>.cfg, as "key = value" lines.)
  * \return false: no such key
  */
@@ -7314,11 +7342,14 @@ OAPIFUNC void oapiSetDefRCSDisplay (int mode);
 OAPIFUNC int oapiSwitchPanel (int direction);
 
 	/**
-	* \brief Switch to a different instrument panel in 2-D panel cockpit mode.
-	* \param panel_id panel identifier (>=0)
+	* \brief Switch to a different instrument panel in 2-D panel cockpit mode, or to a different
+	*  position in virtual cockpit mode.
+	* \param panel_id panel identifier, or virtual cockpit position (as passed to clbkLoadVC) (>=0)
 	* \return panel_id if the panel was set successfully, or -1 if failed (camera not in 2-D panel
 	*  cockpit mode, or requested panel does not exist for the current vessel)
-	* \note This function has no effect if the current view is not in 2-D panel cockpit mode.
+	* \note In virtual cockpit mode the position changes at the end of the frame's cockpit update, so that
+	*  clbkVCMouseEvent may call this function; the return value then does not tell if the position exists.
+	* \note This function has no effect in the generic cockpit and in external views.
 	* \sa oapiSwitchPanel
 	*/
 OAPIFUNC int oapiSetPanel (int panel_id);
@@ -7852,6 +7883,21 @@ OAPIFUNC int oapiGetMFDModeSpecEx (char *name, MFDMODESPECEX **spec = 0);
 	* \sa \ref mfdidentifier "MFD Identifiers"
 	*/
 OAPIFUNC void       oapiVCRegisterMFD (int mfd, const VCMFDSPEC *spec);
+
+	/**
+	* \brief A picture of the surroundings from an outside camera of a vessel, for a display.
+	* \param spec the camera (see RENDERVIEWSPEC)
+	* \return \e false if the graphics client cannot draw such pictures.
+	* \note The picture is drawn once, with one of the next frames, and is on the surface from
+	*  then on: call this again for each new picture, and only while it is seen. A picture asked
+	*  for again before it was drawn replaces the first. A client may draw them in every other
+	*  frame only.
+	* \note The camera sets its exposure by itself. The vessel is seen from outside, also while
+	*  the user sits in its cockpit.
+	* \note The surface must be a render target (OAPISURFACE_RENDERTARGET). To write over the
+	*  picture, copy it to another surface first: a picture replaces all that was on its own.
+	*/
+OAPIFUNC bool       oapiRenderView (const RENDERVIEWSPEC *spec);
 
 	/**
 	* \brief Define an active area in a virtual cockpit. Active areas can be repainted. This function is

@@ -747,6 +747,18 @@ void Instrument::SetSize (const Spec &spec, bool defer_alloc)
 	}
 }
 
+void Instrument::MeasureFont ()
+{
+	if (!gc || !surf || !mfdfont[0]) return;
+	oapi::Sketchpad *skp = gc->clbkGetSketchpad (surf);
+	if (skp) {
+		skp->SetFont (mfdfont[0]);
+		DWORD charsize = skp->GetCharSize();
+		if (charsize) { cw = HIWORD(charsize); ch = LOWORD(charsize); }
+		gc->clbkReleaseSketchpad (skp);
+	}
+}
+
 void Instrument::AllocSurface (DWORD w, DWORD h)
 {
 	if (!gc) return;

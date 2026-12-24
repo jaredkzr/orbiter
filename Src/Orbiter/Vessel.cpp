@@ -1122,7 +1122,7 @@ void Vessel::InitSupervessel (bool isprimary)
 	if (attach_status.pname) {
 		Vessel *prnt = g_psys->GetVessel (attach_status.pname, true);
 		if (prnt)
-			prnt->AttachChild (this, prnt->GetAttachmentFromIndex (false, attach_status.pi), GetAttachmentFromIndex (true, attach_status.ci), false);
+			prnt->AttachChild (this, prnt->GetAttachmentFromIndex (false, attach_status.pi), GetAttachmentFromIndex (true, attach_status.ci), false, true);
 		delete []attach_status.pname;
 		attach_status.pname = 0;
 	}
@@ -3267,16 +3267,18 @@ void Vessel::SetAttachmentParams (AttachmentSpec *as, const Vector &pos, const V
 	}
 }
 
-bool Vessel::AttachChild (Vessel *child, AttachmentSpec *as, AttachmentSpec *asc, bool allow_loose)
+bool Vessel::AttachChild (Vessel *child, AttachmentSpec *as, AttachmentSpec *asc, bool allow_loose, bool joined)
 {
-	// (payloads in the vessel's dynamics: the joint velocity conserves momentum)
+	// (payloads in the vessel's dynamics: the joint velocity conserves momentum.
+	// Not for a scenario's: the saved velocity is the joint one, and while the
+	// ships are made their global velocities are not all known yet)
 	Vector vc (child->GVel()), vp (GVel());
 	if (!child->AttachToParent (this, as, asc, allow_loose)) return false;
 	if (attached_mass) {
 		UpdateMass();
 		double mc = 0.0, I[3][3] = {{0,0,0},{0,0,0},{0,0,0}};
 		child->AccumulatePayload (Vector(0,0,0), Matrix(1,0,0, 0,1,0, 0,0,1), mc, I);
-		if (mass > 0.0) AddVelocity ((vc - vp) * (mc / mass));
+		if (mass > 0.0 && !joined) AddVelocity ((vc - vp) * (mc / mass));
 	}
 	as->mate = child;
 	as->mate_attach = asc;
@@ -5141,8 +5143,9 @@ void Vessel::DesignEngineLoads (bool always) const
 const structure::Model &Vessel::Structure () const
 {
 	const std::vector<collision::Hull> &h = Hulls();
-	// (made again when the hulls or the empty mass change, unless damaged)
-	if (!part_lost.empty() || (structure_gen == hull_gen && structure_emass == emass)) return structure_;
+	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
+	// whose stores are used up changes its empty mass a little every step)
+	if (!part_lost.empty() || (structure_gen == hull_gen && fabs (structure_emass - emass) <= 0.01 * structure_emass)) return structure_;
 	structure_gen = hull_gen;
 	structure_emass = emass;
 

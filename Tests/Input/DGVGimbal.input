@@ -1,0 +1,57 @@
+# The DeltaGlider V's gimbal panel (Src/Vessel/DeltaGliderV/DgvGimbalPanel.cpp) on the head-up display: the tag opens it, manual
+# keeps the engines where they are, a dot dragged moves both engines or one, Centre, Auto; the cross and Alt+G shut and open it.
+# (Tests/Input/DGVGimbal.scn; offsets in pixels are for the offscreen picture, 2560 x 1440: 15 degrees are about 63.)
+lua v = vessel.get_focusinterface ()
+lua is = function (name, a, b, d) check (name, math.abs (a - b) <= (d or 0), string.format ("%.3f, expected %.3f", a, b)) end
+lua set = function (n) return v:get_channel ("sys:ctrl:gimbal_" .. n) end
+lua at = function (n) return v:get_channel ("dgv:gimbal_" .. n) end
+lua open = function () return v:get_channel ("dgv:gimbal_panel") end
+wait 10
+key F8
+wait 20
+lua is ("shut_at_first", open (), 0)
+click "@ui:GIMBAL AUTO"
+wait 5
+lua is ("opened", open (), 1)
+lua is ("auto", set ("auto"), 1)
+
+# in auto the dots cannot be dragged
+drag "@ui:Left engine" "@ui:Left engine+30,-30"
+wait 5
+lua is ("auto_holds", set ("l_yaw"), 0)
+
+click "@ui:Manual"
+wait 5
+lua is ("manual", set ("auto"), 0)
+lua is ("taken_over", set ("l_pitch"), at ("l_pitch"), 0.06)
+
+# both together, then one alone; no further than the ring
+drag "@ui:Left engine" "@ui:Left engine+30,-30"
+wait 60
+lua is ("right", set ("l_yaw"), 7, 0.8)
+lua is ("up", set ("l_pitch"), 7, 0.8)
+lua is ("right_engine_too", set ("r_yaw"), set ("l_yaw"))
+lua is ("the_bell_followed", at ("r_yaw"), set ("r_yaw"), 0.01)
+click "@ui:Both together"
+wait 3
+drag "@ui:Right engine" "@ui:Right engine+-150,0"
+wait 5
+lua is ("to_the_ring", set ("r_yaw"), -15, 0.1)
+lua is ("left_engine_stayed", set ("l_yaw"), 7, 0.8)
+
+click "@ui:Centre"
+wait 5
+lua is ("centred", math.abs (set ("l_yaw")) + math.abs (set ("l_pitch")) + math.abs (set ("r_yaw")) + math.abs (set ("r_pitch")), 0)
+click "@ui:Auto"
+wait 5
+lua is ("auto_again", set ("auto"), 1)
+
+click "@ui:x"
+wait 5
+lua is ("shut", open (), 0)
+keydown Left Alt
+key G
+keyup Left Alt
+wait 5
+lua is ("alt_g", open (), 1)
+exit

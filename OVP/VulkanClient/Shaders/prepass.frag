@@ -41,6 +41,6 @@ void main()
 	outVelocity = (vClip.xy / vClip.w - vPrevClip.xy / max(vPrevClip.w, 1e-6)) * 0.5;
 
 	Material m = SurfaceMaterial(n, vPosView, vUV, uint(pp.maps.x + 0.5), pp.pbr);
-	float refl = pp.maps.y > 0.5 ? 0.0 : m.reflectivity;
+	float refl = pp.maps.y > 0.5 || (uint(pp.maps.x + 0.5) & MAP_CABIN) != 0u ? 0.0 : m.reflectivity;
 	outMaterial = vec4(OctEncode(m.N), m.rough, refl);
 }

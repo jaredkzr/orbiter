@@ -1,0 +1,215 @@
+{
+  "name": "DeltaGliderV",
+  "mesh": "DeltaGliderV/dgv",
+  "decalTexture": "DeltaGliderV/dgv_decal",
+  "notes": [
+    "Concept 6 with concept 3's cockpit (out/concept/dgv_hull/pick6/a.png, turnaround_c): one blended body.",
+    "Orbiter frame: x right, y up, z forward; metres; origin at the centre of mass.",
+    "body: the blended body's numbers (body.py says what each shapes): plan form, cabin and body panels, keel, wing thickness, engine swellings, rings and columns of the skins.",
+    "Parts are modelled closed (doors, petals, hatch, radiator, covers) with the gear DOWN and its doors open; an animation's angle turns its parts from the modelled state to the other end (right hand about the axis, in the numbers as given).",
+    "An animation names parts: a part's mesh groups are labelled <Part>_<atlas key> (textured) or <Part> (plain materials) - turn every group whose label is the part's name or starts with it and an underscore.",
+    "Hardpoints: positions [m], directions unit vectors. A thruster's dir is the way its exhaust leaves (thrust is opposite)."
+  ],
+  "body": {
+    "noseTip": 10.5,
+    "te": -6.9,
+    "chineY": -0.45,
+    "plan": {
+      "noseK": 0.1,
+      "chineZ": 8.7,
+      "chineW": 0.8,
+      "chineSlope": 0.4,
+      "wingZ": 3.6,
+      "wingW": 2.75,
+      "wingSlope": 0.714,
+      "kinkK": 0.8,
+      "tipX": 8.1,
+      "tipK": 0.5,
+      "edgeZ": [3.0, 7.2, 8.7],
+      "edgeR": [0.3, 0.2, 0.25],
+      "capPower": 0.6
+    },
+    "cabin": {
+      "deck": [0.33, 8.7, 0.3],
+      "deckDrop": [7.5, 2.0],
+      "front": [0.66, 7.6, 0.8, 0.0, 0.15],
+      "quarter": [0.801, 7.3, 0.75, 0.66, 0.65],
+      "paneK": 0.06,
+      "baseK": 0.1,
+      "roofY": 1.72,
+      "crownY": 1.5,
+      "stepZ": 3.3,
+      "stepSlope": 0.1375,
+      "stepK": 0.15,
+      "aftZ": -2.65,
+      "aftY": 1.05,
+      "aftSlope": 0.1,
+      "aftRise": 0.7,
+      "aftK": 0.1,
+      "deckX": 1.45,
+      "flankZ": [3.1, 5.0],
+      "aftFlankZ": [-2.8, -2.15],
+      "footMax": [2.9, 2.7],
+      "lensP": [4.0, 3.0, 3.5],
+      "shelf": [0.03, 0.04]
+    },
+    "keel": {
+      "depth": 0.92,
+      "nose": [0.78, 8.7, 0.2],
+      "aft": [0.35, 0.168],
+      "shelf": [0.03, 0.05],
+      "footMax": 2.82,
+      "sideZ": [4.5, 7.2],
+      "sideTan": [0.55, 1.5],
+      "sideK": 0.3,
+      "blendK": [0.6, 0.15],
+      "lensZ": [7.2, 8.4],
+      "lensP": 2.5
+    },
+    "wing": {"rootX": 3.0, "rootT": 0.55, "tipT": 0.17, "aft": 0.6, "teT": 0.12, "chineZ": [3.0, 7.0], "chineT": 0.35},
+    "pod": {"x": 2.2, "y": 0.05, "R": 0.88, "z0": -2.2, "z1": -4.4, "power": 0.8, "blendK": 0.6, "tail": 0.88},
+    "blendZ": [3.0, 7.5],
+    "blendK": [1.2, 0.15],
+    "tipRings": [0, 0.015, 0.05, 0.1, 0.17, 0.26, 0.37, 0.5, 0.65, 0.8, 0.95, 1.12, 1.3, 1.46, 1.63, 1.8],
+    "rings": [[7.8, 0.14], [5.5, 0.09], [-2.0, 0.16], [-3.0, 0.05], [-3.4, 0.08], [-5.0, 0.12], [-5.9, 0.15], [-6.9, 0.25]],
+    "columns": [48, 36],
+    "hingeZ": -5.9
+  },
+  "windows": {
+    "recess": 0.03,
+    "radius": 0.06,
+    "front": [[0.06, 6.5], [0.54, 6.5], [0.58, 7.0], [0.06, 7.0]],
+    "quarter": [[0.63, 6.5], [0.78, 6.5], [0.84, 7.0], [0.69, 7.0]],
+    "portholes": [{"pos": [1.1, 1.0, 5.6], "r": 0.07, "size": [0.34, 0.28]}, {"pos": [1.2, 1.0, 4.9], "r": 0.07, "size": [0.34, 0.28]}],
+    "eye": [-0.3, 1.3, 6.0],
+    "floor": 0.02
+  },
+  "bay": {"z": [-2.1, 2.9], "halfWidth": 1.0, "hingeX": 1.2, "floor": -0.6, "doorThickness": 0.06, "frames": 6},
+  "radiator": {"z": [-6.7, -2.78], "x": [0.05, 1.4], "thickness": 0.06},
+  "fin": {"root": {"le": [8.0, -0.5, -3.9], "chord": 3.6, "t": 0.18}, "tip": {"le": [9.0, 2.0, -6.3], "chord": 1.7, "t": 0.1}, "rudderChord": 0.7},
+  "engines": {"closeOut": 0.34, "throatZ": -7.22, "throatR": 0.2, "exitZ": -8.45, "exitR": 0.75, "bands": [-7.6, -7.95, -8.25, -8.42]},
+  "nose": {"petalThickness": 0.05, "dock": {"pos": [0, -0.45, 8.92], "dir": [0, 0, 1], "up": [0, 1, 0], "ringOuter": 0.55, "ringInner": 0.42, "base": 8.7}},
+  "hatch": {"pos": [0, 1.7, 5.2], "size": [0.84, 0.84], "radius": 0.16, "hingeZ": 4.78},
+  "gear": {
+    "nose": {
+      "axle": [0, -2.72, 7.0],
+      "pivot": [0, -0.95, 7.0],
+      "wheel": 0.33,
+      "tyre": 0.2,
+      "track": 0.17,
+      "well": {"x": [-0.33, 0.33], "z": [4.86, 7.32], "top": -0.5}
+    },
+    "main": {
+      "axle": [3.4, -2.7, -0.6],
+      "pivot": [3.4, -0.55, -0.6],
+      "wheel": 0.38,
+      "tyre": 0.22,
+      "track": 0.19,
+      "well": {"x": [0.86, 3.62], "z": [-1.03, -0.17], "split": 2.32, "topBody": -0.46, "topWing": -0.3}
+    }
+  },
+  "hover": {
+    "doors": [
+      {"name": "HoverFwd", "pos": [0, -1.37, 4.35], "size": [0.72, 0.9]},
+      {"name": "HoverAftR", "pos": [0.62, -1.37, -2.9], "size": [0.72, 0.9]},
+      {"name": "HoverAftL", "pos": [-0.62, -1.37, -2.9], "size": [0.72, 0.9]}
+    ],
+    "nozzleR": 0.27,
+    "depth": 0.5
+  },
+  "retro": {"pos": [0.85, -0.85, 7.9], "size": [0.52, 0.36], "dir": [0.34, 0, 0.94], "nozzleR": 0.12},
+  "rcs": {
+    "r": 0.055,
+    "depth": 0.12,
+    "notes": "right-hand side and centre thrusters; x > 0 ones are mirrored to the left. dir: the exhaust's",
+    "thrusters": [
+      {"name": "NoseUp", "pos": [0.2, 0.6, 8.4], "dir": [0, 1, 0]},
+      {"name": "NoseDown", "pos": [0.2, -1.3, 8.4], "dir": [0, -1, 0]},
+      {"name": "NoseSide", "pos": [0.8, 0.15, 7.7], "dir": [1, 0, 0]},
+      {"name": "NoseFwd", "pos": [0.4, 0.5, 8.1], "dir": [0.34, 0.2, 0.92]},
+      {"name": "TipUpF", "pos": [7.2, 0.0, -4.6], "dir": [0, 1, 0]},
+      {"name": "TipUpA", "pos": [7.2, 0.0, -4.95], "dir": [0, 1, 0]},
+      {"name": "TipDownF", "pos": [7.2, -0.9, -4.6], "dir": [0, -1, 0]},
+      {"name": "TipDownA", "pos": [7.2, -0.9, -4.95], "dir": [0, -1, 0]},
+      {"name": "TailUp", "pos": [3.7, 0.0, -5.3], "dir": [0, 1, 0]},
+      {"name": "TailDown", "pos": [3.7, -0.9, -5.3], "dir": [0, -1, 0]},
+      {"name": "TailSide", "pos": [2.83, 0.57, -6.0], "dir": [1, 0, 0]},
+      {"name": "TailAft", "pos": [0.8, 0.05, -6.9], "dir": [0, 0.26, -0.966]}
+    ]
+  },
+  "anims": {
+    "bay": [
+      {"parts": ["BayDoorR"], "ref": [1.2, 1.175, 0], "axis": [0, 0, 1], "angle": -150},
+      {"parts": ["BayDoorL"], "ref": [-1.2, 1.175, 0], "axis": [0, 0, 1], "angle": 150}
+    ],
+    "radiator": [
+      {"parts": ["RadiatorR"], "ref": [0.05, 0.811, -4.737], "axis": [0, 0.0995, 0.995], "angle": 55},
+      {"parts": ["RadiatorL"], "ref": [-0.05, 0.811, -4.737], "axis": [0, 0.0995, 0.995], "angle": -55}
+    ],
+    "nose": [
+      {"parts": ["NoseRight"], "ref": [0.775, -0.45, 8.72], "axis": [0, 1, 0], "angle": 115},
+      {"parts": ["NoseLeft"], "ref": [-0.775, -0.45, 8.72], "axis": [0, 1, 0], "angle": -115}
+    ],
+    "hatch": [{"parts": ["Hatch"], "ref": [0, 1.66, 4.78], "axis": [1, 0, 0], "angle": 110}],
+    "gear": [
+      {"parts": ["GearNose"], "ref": [0, -0.95, 7.0], "axis": [1, 0, 0], "angle": 93, "t": [0.2, 1.0]},
+      {"parts": ["GearMainR"], "ref": [3.4, -0.55, -0.6], "axis": [0, 0, 1], "angle": -84, "t": [0.2, 1.0]},
+      {"parts": ["GearMainL"], "ref": [-3.4, -0.55, -0.6], "axis": [0, 0, 1], "angle": 84, "t": [0.2, 1.0]},
+      {"parts": ["GearDoorNoseR"], "ref": [0.33, -1.375, 0], "axis": [0, 0, 1], "angle": -92, "t": [0.75, 1.0]},
+      {"parts": ["GearDoorNoseL"], "ref": [-0.33, -1.375, 0], "axis": [0, 0, 1], "angle": 92, "t": [0.75, 1.0]},
+      {"parts": ["GearDoorMainInR"], "ref": [0.86, -1.355, 0], "axis": [0, 0, 1], "angle": 100, "t": [0.75, 1.0]},
+      {"parts": ["GearDoorMainInL"], "ref": [-0.86, -1.355, 0], "axis": [0, 0, 1], "angle": -100, "t": [0.75, 1.0]},
+      {"parts": ["GearDoorMainOutR"], "ref": [2.32, -0.875, 0], "axis": [0, 0, 1], "angle": -64, "t": [0.75, 1.0]},
+      {"parts": ["GearDoorMainOutL"], "ref": [-2.32, -0.875, 0], "axis": [0, 0, 1], "angle": 64, "t": [0.75, 1.0]}
+    ],
+    "elevonR": [{"parts": ["ElevonR"], "ref": [4.86, -0.45, -5.9], "axis": [1, 0, 0], "angle": 30, "range": [-30, 30]}],
+    "elevonL": [{"parts": ["ElevonL"], "ref": [-4.86, -0.45, -5.9], "axis": [1, 0, 0], "angle": 30, "range": [-30, 30]}],
+    "brake": [
+      {"parts": ["BrakeUpR", "BrakeUpL"], "ref": [0, -0.37, -5.9], "axis": [1, 0, 0], "angle": 40},
+      {"parts": ["BrakeDownR", "BrakeDownL"], "ref": [0, -0.53, -5.9], "axis": [1, 0, 0], "angle": -40}
+    ],
+    "rudderR": [{"parts": ["RudderR"], "ref": [8.0, -0.5, -6.8], "axis": [0.3651, 0.9129, -0.1826], "angle": 25, "range": [-25, 25]}],
+    "rudderL": [{"parts": ["RudderL"], "ref": [-8.0, -0.5, -6.8], "axis": [-0.3651, 0.9129, -0.1826], "angle": 25, "range": [-25, 25]}],
+    "retro": [
+      {"parts": ["RetroCoverR"], "ref": [0.98, -0.655, 7.9], "axis": [0, 0, 1], "angle": 105},
+      {"parts": ["RetroCoverL"], "ref": [-0.98, -0.655, 7.9], "axis": [0, 0, 1], "angle": -105}
+    ],
+    "hover": [
+      {"parts": ["HoverFwdDoorR"], "ref": [0.36, -1.357, 4.35], "axis": [0, 0, 1], "angle": -95},
+      {"parts": ["HoverFwdDoorL"], "ref": [-0.36, -1.357, 4.35], "axis": [0, 0, 1], "angle": 95},
+      {"parts": ["HoverAftRDoorR"], "ref": [0.98, -1.315, -2.9], "axis": [0, 0, 1], "angle": -95},
+      {"parts": ["HoverAftRDoorL"], "ref": [0.26, -1.34, -2.9], "axis": [0, 0, 1], "angle": 95},
+      {"parts": ["HoverAftLDoorR"], "ref": [-0.26, -1.34, -2.9], "axis": [0, 0, 1], "angle": -95},
+      {"parts": ["HoverAftLDoorL"], "ref": [-0.98, -1.315, -2.9], "axis": [0, 0, 1], "angle": 95}
+    ]
+  },
+  "atlases": {
+    "h": {
+      "texture": "DeltaGliderV/dgv_hull",
+      "size": 2048,
+      "normalSize": 1024,
+      "charts": {"hull*": 100, "nose*": 150, "fair*": 130, "base": 100, "swh_*": 300}
+    },
+    "w": {"texture": "DeltaGliderV/dgv_wing", "size": 2048, "normalSize": 1024, "charts": {"fin*": 150, "elev*": 150, "brk*": 130, "rud*": 150, "sww_*": 300}},
+    "d": {
+      "texture": "DeltaGliderV/dgv_detail",
+      "size": 2048,
+      "charts": {
+        "rad*": 150,
+        "bay*": 110,
+        "doorin": 96,
+        "bell*": 150,
+        "dock*": 300,
+        "tyre*": 200,
+        "noseIn": 100,
+        "bulk": 150,
+        "well*": 80,
+        "duct*": 80,
+        "hatchIn": 200,
+        "swd_*": 300,
+        "*": 120
+      }
+    }
+  },
+  "surfaces": {"elevon": [4.86, 7.6], "brake": [3.4, 4.8], "gap": 0.025}
+}

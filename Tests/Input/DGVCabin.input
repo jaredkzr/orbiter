@@ -1,0 +1,164 @@
+# Out of the DeltaGlider V's seat, in orbit (DgvRoam.h): getting up, floating with the keys, a wall that stops the head,
+# and a click on what is in reach: a switch of the panel, a cup that floats, a bed (the table goes first), a drawer, the
+# inner door, which does not shut on the pilot, a passenger's seat, and back. A click lands in the middle of the view
+# (@vc.98, the area over it), which look () turns to a place in the ship.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua eye = function () return ch ("dgv:eye_x"), ch ("dgv:eye_y"), ch ("dgv:eye_z") end
+lua look = function (x, y, z) local a, b, c = eye (); x, y, z = x - a, y - b, z - c; oapi.set_cameracockpitdir (-math.atan2 (x, z), math.atan2 (y, math.sqrt (x*x + z*z))) end
+wait 10
+key F8
+wait 20
+lua is ("vc", oapi.cockpit_mode (), COCKPIT.VIRTUAL)
+lua oapi.set_panel (5)
+wait 30
+lua is ("seated", ch ("dgv:view"), 5)
+
+# up, by the key
+keydown Left Alt
+key W
+keyup Left Alt
+wait 60
+lua is ("up", ch ("dgv:view"), 8)
+lua is ("floats", ch ("dgv:on_foot"), 0)
+
+# aft with W, then into the wall
+lua look (0, 1.0, 4.0)
+wait 3
+keydown W
+wait 45
+keyup W
+wait 50
+lua local x, y, z = eye (); check ("moves", z < 4.6 and z > 3.8, string.format ("z %.2f", z))
+lua look (3, 1.6, 4.3)
+wait 3
+keydown W
+wait 200
+keyup W
+wait 50
+lua local x, y, z = eye (); check ("wall", x > 0.6 and x < 1.4, string.format ("x %.2f", x))
+
+# a switch of the docking page (its nose hatch's), standing beside it
+lua oapi.set_panel (5)
+wait 60
+lua oapi.set_panel (8)
+wait 60
+lua look (-0.28, 1.12, 5.25)
+wait 3
+keydown W
+wait 36
+keyup W
+wait 50
+lua look (-0.8087, 0.4431, 5.7072)
+wait 5
+click @vc.98
+wait 5
+lua is ("switch", ch ("sys:ctrl:nose_in"), 1)
+click @vc.98
+wait 5
+lua is ("switch_back", ch ("sys:ctrl:nose_in"), 0)
+
+# nearer to the panel: the right button works a control as from the seat (it shuts a guard and switches back); beside one
+# it only turns the head
+lua look (-0.1, 1.2, 6.2)
+wait 3
+keydown W
+wait 22
+keyup W
+wait 50
+lua look (0.2832, 0.6687, 6.3473)
+wait 5
+click @vc.98
+wait 5
+lua is ("guard_lifts", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98
+wait 5
+lua is ("guarded_switch", ch ("sys:ctrl:h2_dump"), 1)
+click @vc.98 right
+wait 5
+lua is ("right_button_shuts", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98
+wait 5
+lua is ("the_guard_was_shut", ch ("sys:ctrl:h2_dump"), 0)
+click @vc.98 right
+wait 5
+
+# the living module: a cup, the bed and the table, a drawer
+lua oapi.set_panel (7)
+wait 60
+lua is ("module", ch ("dgv:view"), 7)
+lua look (-0.16, 0.25, 0.98)
+wait 5
+click @vc.98
+wait 20
+lua is ("cup_floats", ch ("on:CupB"), 1)
+lua look (0.80, 0.80, 0.90)
+wait 5
+click @vc.98
+wait 5
+lua is ("bed", ch ("on:BedR"), 1)
+lua check ("bed_waits", ch ("at:BedR") == 0 and ch ("at:Table") > 0, "the table has not started")
+wait 640
+lua is ("bed_down", ch ("at:BedR"), 1)
+lua is ("other_bed", ch ("at:BedL"), 0)
+lua look (0, 0.6, 2.1)
+wait 3
+keydown W
+wait 40
+keyup W
+wait 50
+lua look (0.39, 0.10, 2.60)
+wait 5
+click @vc.98
+wait 60
+lua is ("drawer", ch ("at:Drawer3"), 1)
+click @vc.98
+wait 60
+lua is ("drawer_shut", ch ("at:Drawer3"), 0)
+
+# the airlock's inner door does not shut on the one in it; from the cabin it does
+lua look (0, 0.7, 3.7)
+wait 3
+keydown W
+wait 104
+keyup W
+wait 50
+lua local x, y, z = eye (); check ("in_door", z > 3.45 and z < 4.05, string.format ("z %.2f", z))
+lua look (0.56, 0.72, 3.87)
+wait 5
+click @vc.98
+wait 5
+lua is ("door_waits", ch ("sys:ctrl:inner_valve"), 1)
+lua oapi.set_panel (8)
+wait 60
+lua look (0, 1.0, 4.3)
+wait 3
+keydown W
+wait 36
+keyup W
+wait 50
+lua look (-0.36, 0.7, 3.78)
+wait 5
+click @vc.98
+wait 5
+lua is ("door", ch ("sys:ctrl:inner_valve"), 0)
+
+# a passenger's seat, up again, and the pilot's
+lua look (-0.62, 0.5, 4.60)
+wait 5
+click @vc.98
+wait 60
+lua is ("passenger", ch ("dgv:view"), 6)
+keydown Left Alt
+key W
+keyup Left Alt
+wait 60
+lua is ("up_again", ch ("dgv:view"), 8)
+keydown Left Alt
+key W
+keyup Left Alt
+wait 60
+lua is ("pilot", ch ("dgv:view"), 5)
+exit

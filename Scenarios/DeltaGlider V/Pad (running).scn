@@ -1,0 +1,43 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: Pad (running)</h1>
+<p>The DeltaGlider V on the Shuttle Landing Facility at Cape Canaveral with every system running: both reactors on, buses powered, cabin air and heat in hand. Full main thrust takes it off in under 2 km: hold the stick back, the nose comes up from about 93 m/s; let go once it climbs. The elevons and rudders fly it, not the RCS. With full tanks it is too heavy to hover on Earth.</p><p>Keys: G gear, K nose cone, U top hatch, D radiator, Ctrl+B airbrake, Alt+B bay doors, Alt+R retro covers, Alt+Q quick start.</p>
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  POS 2.10 215.00 -10.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Surface
+END_HUD
+
+BEGIN_MFD Left
+  TYPE Surface
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Map
+  REF Earth
+END_MFD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS

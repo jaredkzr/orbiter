@@ -1,0 +1,24 @@
+BEGIN_DESC
+DeltaGlider V: the pilot's reactor controls: modes, cross-feed, emergency cooling, hydrogen dump, manual drums and start, scram and scram inhibit, back to automatic in fast time
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVReactorTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship RV
+END_FOCUS
+
+BEGIN_SHIPS
+RV:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:1.000 1:1.000
+  GEAR 0.0000 0
+  SYS PRESET running
+END
+END_SHIPS

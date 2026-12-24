@@ -1,0 +1,37 @@
+BEGIN_DESC
+Take-off and landing of the DeltaGlider V with the heaviest load and those that put its centre of mass furthest forward and aft
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVPayloadFlightTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship FA
+END_FOCUS
+
+BEGIN_SHIPS
+FA:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+  PAYLOAD hydrogen_tank 0 hydrogen_tank 2 crate_small 4
+END
+FB:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6818482 28.5958040
+  HEADING 330.01
+  PRPLEVEL 0:0.050 1:1.000
+  PAYLOAD hydrogen_tank 0 hydrogen_tank 2
+END
+FC:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6811925 28.5948040
+  HEADING 330.01
+  PRPLEVEL 0:0.050 1:1.000
+  PAYLOAD crate_small 4
+END
+END_SHIPS

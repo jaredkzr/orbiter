@@ -1,0 +1,32 @@
+BEGIN_DESC
+The DeltaGlider V's nose airlock: in orbit out through the docking hatch and back; the cabin vented with suits on
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVNoseLockTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship NO
+END_FOCUS
+
+BEGIN_SHIPS
+NO:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 100.0 51982.6685767396
+  AROT 0 0 0
+  PRPLEVEL 0:0.200 1:1.000
+  GEAR 0.0000 0
+  SYS PRESET running
+END
+NG:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:0.500 1:1.000
+  SYS PRESET running
+  SYS CREW 3 0 0 0 0
+END
+END_SHIPS

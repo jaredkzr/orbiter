@@ -655,7 +655,7 @@ void Vessel::FRecorder_PlayEvent ()
 				}
 			} else if (!_stricmp (s, "DETACH")) {
 				double v;
-				int res = sscanf (s+7, "%d%lf", &id, &v);
+				int res = sscanf (s+7, "%d%*[, ]%lf", &id, &v); // (written with a comma)
 				if (res < 2) v = 0.0;
 				AttachmentSpec *as = GetAttachmentFromIndex (false, id);
 				if (as) DetachChild (as, v);
@@ -734,7 +734,16 @@ void Vessel::FRecorder_PlayEvent ()
 
 void Vessel::FRecorder_CheckEnd ()
 {
-	if (td.SimT1 > frec[nfrec-1].simt) { // reached end of playback list
+	if (!nfrec || td.SimT1 > frec[nfrec-1].simt) { // reached end of playback list
+		// (a vessel removed while the recording ran ends before the others: they play on)
+		const double end = nfrec ? frec[nfrec-1].simt : -1e10;
+		for (DWORD i = 0; i < g_psys->nVessel(); i++) {
+			const Vessel *v = g_psys->GetVessel(i);
+			if (v != this && v->bFRplayback && v->nfrec && v->frec[v->nfrec-1].simt > end && v->frec[v->nfrec-1].simt >= td.SimT1) {
+				FRecorder_EndPlayback();
+				return;
+			}
+		}
 		g_pOrbiter->EndPlayback();
 		//FRecorder_EndPlayback();
 		//g_pOrbiter->SNote()->ClearNote();

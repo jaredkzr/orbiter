@@ -1,0 +1,290 @@
+# The DeltaGlider V's four cockpit pages (DgvCockpit.h) with the mouse, in orbit:
+# a switch, a key, a guarded switch, a breaker, a momentary button, the scram,
+# a rotary, the page changes, and the menu bar out of the way of the top row.
+# A control's anchor is vc.<100 + its place in the page's CONTROL table
+# (Src/Vessel/DeltaGliderV/DgvPanel*.h)>: a panel exported anew may shift them.
+
+lua v = vessel.get_focusinterface ()
+lua ctl = function (c) return v:get_channel ("sys:ctrl:" .. c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+wait 10
+key F8
+wait 20
+lua is ("vc", oapi.cockpit_mode (), COCKPIT.VIRTUAL)
+
+# Main: LEVEL (the key's lamp follows its control)
+waitfor @vc.120
+lua is ("level_off", ctl ("hov_level"), 0)
+click @vc.120
+wait 3
+lua is ("level_on", ctl ("hov_level"), 1)
+click @vc.120
+wait 3
+lua is ("level_off_again", ctl ("hov_level"), 0)
+
+# the crew's call-outs, on until switched off
+lua is ("callouts_on", ctl ("callouts"), 1)
+click @vc.115
+wait 3
+lua is ("callouts_off", ctl ("callouts"), 0)
+
+# the outside cameras on the right display: EXT VIEWER opens the page, its keys choose the camera, pictures are taken
+# only while the page is open (by the clock: enough frames for a fast computer)
+lua cam = function (c) return v:get_channel ("dgv:" .. c) end
+lua is ("camera_off", cam ("camera"), 0)
+click @vc.162
+wait 60
+lua is ("belly_camera", cam ("camera"), 2)
+lua check ("pictures_taken", cam ("pictures") > 2, "no pictures")
+click @vc.142
+wait 3
+lua is ("tail_camera", cam ("camera"), 4)
+click @vc.162
+wait 10
+lua n = cam ("pictures")
+wait 20
+lua is ("pictures_end", cam ("pictures"), n)
+
+# Systems, above: a switch, a breaker, the cabin temperature
+keydown Left Ctrl
+key Up
+keyup Left Ctrl
+wait 10
+waitfor @vc.143
+click @vc.127
+wait 3
+lua is ("main_valves_shut", ctl ("main_valves"), 0)
+click @vc.127
+wait 3
+lua is ("main_valves_open", ctl ("main_valves"), 1)
+# the airlock's doors, open to the living module: each shuts and opens by its switch (the refusals: DGVAirlockTest)
+click @vc.141
+wait 3
+lua is ("inner_shut", ctl ("inner_valve"), 0)
+click @vc.142
+wait 3
+lua is ("outer_shut", ctl ("outer_valve"), 0)
+click @vc.141
+wait 3
+lua is ("inner_open", ctl ("inner_valve"), 1)
+click @vc.142
+wait 3
+lua is ("outer_open", ctl ("outer_valve"), 1)
+click @vc.122
+wait 3
+lua is ("breaker_open", ctl ("cb_hydraulics"), 0)
+lua is ("breaker_cuts_pump", v:get_channel ("sys:load:hydraulics"), 0)
+click @vc.122
+wait 3
+lua is ("breaker_closed", v:get_channel ("sys:load:hydraulics"), 1)
+click @vc.138+14,0
+wait 3
+lua is ("cabin_temp_up", ctl ("cabin_temp_set"), 297)
+
+# the dump is guarded: the first click only lifts the guard; the right button shuts it and the valve
+click @vc.132
+wait 15
+lua is ("dump_guarded", ctl ("h2_dump"), 0)
+click @vc.131
+wait 3
+lua is ("dump_open", ctl ("h2_dump"), 1)
+click @vc.132 right
+wait 15
+lua is ("dump_shut", ctl ("h2_dump"), 0)
+
+# Reactors, to the right: core cooling while it is held, the scram
+keydown Left Ctrl
+key Right
+keyup Left Ctrl
+wait 10
+waitfor @vc.124
+move @vc.102
+down left
+wait 3
+lua is ("cooling_held", ctl ("rx1_cool"), 1)
+up left
+wait 3
+lua is ("cooling_let_go", ctl ("rx1_cool"), 0)
+lua is ("rx1_runs", v:get_channel ("sys:rx:rx1"), 2)
+click @vc.101
+wait 10
+lua is ("rx1_scram", v:get_channel ("sys:rx:rx1"), 3)
+lua is ("rx2_runs", v:get_channel ("sys:rx:rx2"), 2)
+
+# Docking, below: the bay's power, a payload armed and released (the living module in slot 1 is fixed), the hatch
+keydown Left Ctrl
+key Down
+keyup Left Ctrl
+wait 10
+waitfor @vc.120
+click @vc.112
+wait 3
+lua is ("bay_power", ctl ("bay_power"), 1)
+click @vc.113
+wait 3
+lua is ("module_not_armed", ctl ("cargo_arm1"), 0)
+click @vc.116
+wait 3
+lua is ("release_needs_arming", cam ("payloads"), 2)
+click @vc.115
+wait 3
+lua is ("satellite_armed", ctl ("cargo_arm2"), 1)
+click @vc.116
+wait 3
+lua is ("satellite_released", cam ("payloads"), 1)
+lua is ("disarmed_after", ctl ("cargo_arm2"), 0)
+# PAYLOAD BAY: the window shows the load in flight and changes nothing
+click @vc.121
+waitfor "@ui:Bay from above"
+click "@ui:Cargo run"
+wait 2
+click "@ui:Apply"
+wait 3
+lua is ("no_loading_in_flight", cam ("payloads"), 1)
+key Escape
+wait 3
+lua is ("window_shut", cam ("payload_window"), 0)
+lua n = cam ("pictures")
+click @vc.105
+wait 60
+lua is ("nose_camera", cam ("camera"), 1)
+lua check ("viewer_pictures", cam ("pictures") > n + 2, "no pictures on the external viewer")
+click @vc.104
+wait 5
+lua n = cam ("pictures")
+wait 20
+lua is ("viewer_off", cam ("pictures"), n)
+click @vc.110
+wait 60
+lua check ("hatch_opens", v:get_channel ("dgv:hatch") > 0, "the top hatch stays shut")
+
+# the page keys under every page (vc.900 on): Reactors, whose pump switch is there then
+waitfor @vc.903
+click @vc.903
+wait 10
+click @vc.122
+wait 3
+lua is ("page_key_reactors", ctl ("rx_pump"), 0)
+click @vc.122
+wait 3
+lua is ("rx_pump_on", ctl ("rx_pump"), 1)
+
+# the engine gimbals beside it: AUTO holds the wheels; in manual a click is a tenth of a degree, linked engines go together
+lua near = function (name, a, b, d) check (name, math.abs (a - b) <= d, string.format ("%.3f, expected %.3f", a, b)) end
+click @vc.127
+wait 3
+lua is ("gimbal_auto_holds", ctl ("gimbal_l_yaw"), 0)
+click @vc.125
+wait 3
+lua is ("gimbal_manual", ctl ("gimbal_auto"), 0)
+lua yaw, pitch = ctl ("gimbal_l_yaw"), ctl ("gimbal_l_pitch")
+click @vc.127+10,0
+wait 3
+lua near ("gimbal_yaw_click", ctl ("gimbal_l_yaw"), yaw + 0.1, 0.001)
+lua near ("gimbal_linked", ctl ("gimbal_r_yaw"), yaw + 0.1, 0.001)
+click @vc.130
+wait 3
+click @vc.128+0,-10
+wait 3
+lua near ("gimbal_pitch_click", ctl ("gimbal_r_pitch"), pitch + 0.1, 0.001)
+lua near ("gimbal_separate", ctl ("gimbal_l_pitch"), pitch, 0.001)
+click @vc.131
+wait 3
+lua near ("gimbal_centred", math.abs (ctl ("gimbal_l_yaw")) + math.abs (ctl ("gimbal_r_yaw")) + math.abs (ctl ("gimbal_r_pitch")) + math.abs (ctl ("gimbal_l_pitch")), 0, 0.001)
+click @vc.130
+wait 3
+click @vc.125
+wait 3
+lua is ("gimbal_auto_again", ctl ("gimbal_auto"), 1)
+
+# the pilot's seat: every page in its place, its controls' anchors 200 apart (Main 100, Systems 300, Docking 500,
+# Reactors 700), worked while the pilot looks at them
+lua look = function (yaw, pitch) oapi.set_cameracockpitdir (math.rad (-yaw), math.rad (pitch)) end
+click @vc.904
+wait 10
+waitfor @vc.120
+click @vc.120
+wait 3
+lua is ("seat_main", ctl ("hov_level"), 1)
+lua look (0, -45)
+wait 5
+click @vc.327
+wait 3
+lua is ("seat_systems", ctl ("main_valves"), 0)
+click @vc.327
+wait 3
+lua is ("seat_systems_back", ctl ("main_valves"), 1)
+lua look (62, -28)
+wait 5
+click @vc.722
+wait 3
+lua is ("seat_reactors", ctl ("rx_pump"), 0)
+click @vc.722
+lua look (-62, -28)
+wait 5
+click @vc.503
+wait 3
+lua is ("seat_docking", ctl ("lt_flood"), 1)
+
+# the passenger's seat, left of the pilot's: nothing is in reach there; nobody boards in flight
+lua oapi.set_panel (6)
+wait 60
+lua check ("passenger_view", vessel.get_focusinterface():get_cameraoffset ().z < 5, "the eye is not in the passenger's seat")
+lua is ("nobody_aboard", v:get_channel ("dgv:passengers"), 0)
+lua check ("no_boarding", not v:set_channel ("dgv:passengers", 3) and v:get_channel ("dgv:passengers") == 0, "passengers boarded in orbit")
+lua oapi.set_panel (5)
+wait 10
+
+# standing in the living module: day or night, lamps, emergency lamps on its wall. A click lands in the
+# middle of the view (@vc.98), turned to a key's place in the ship
+lua at = function (x, y, z) local e = function (a) return v:get_channel ("dgv:eye_" .. a) end; x, y, z = x - e ("x"), y - e ("y"), z - e ("z"); look (math.deg (math.atan2 (x, z)), math.deg (math.atan2 (y, math.sqrt (x*x + z*z)))) end
+lua oapi.set_panel (7)
+wait 120
+lua check ("module_view", vessel.get_focusinterface():get_cameraoffset ().z < 2, "the eye is not in the living module")
+lua at (-0.600, 0.640, 1.905)
+wait 25
+click @vc.98
+wait 3
+lua is ("module_lights", ctl ("mod_light"), 0)
+lua at (-0.465, 0.640, 1.905)
+wait 25
+click @vc.98
+wait 3
+lua is ("module_emergency", ctl ("mod_emer"), 1)
+lua at (-0.735, 0.640, 1.905)
+wait 25
+click @vc.98
+wait 3
+lua is ("module_night", ctl ("mod_night"), 1)
+lua oapi.set_panel (5)
+wait 10
+
+# the nose airlock on the Docking page: the inner hatch opens; the outer one, out of its guard, is refused with the nosecone shut
+lua oapi.set_panel (2)
+wait 30
+waitfor @vc.122
+click @vc.122
+wait 3
+lua is ("nose_inner_on", ctl ("nose_in"), 1)
+click @vc.122
+wait 3
+lua is ("nose_inner_off", ctl ("nose_in"), 0)
+click @vc.124
+wait 30
+click @vc.123
+wait 3
+lua is ("nose_outer_refused", ctl ("nose_out"), 0)
+lua oapi.set_panel (5)
+wait 10
+
+# and back to a page by its key
+lua look (0, -30)
+wait 25
+click @vc.900
+wait 10
+lua check ("page_key_view", math.abs (vessel.get_focusinterface():get_cameradefaultdirection ().y) > 0.1, "still in the seat")
+waitfor @vc.115
+click @vc.115
+wait 3
+lua is ("page_key_main", ctl ("callouts"), 1)
+exit
