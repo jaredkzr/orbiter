@@ -14,6 +14,7 @@ PASSENGERS = [(sx * .62, -.09, z) for z in (-.52, -1.20) for sx in (-1, 1)]
 A3 = lambda *p: np.array (p, float)
 def unit (v): return v / np.linalg.norm (v)
 
+HERO = None          # dgv_cabin: draws cushions, straps, screws and plates of the pages seat, lock and nose its own way
 # ---------------------------------------------------------------- solids
 
 AT = np.zeros (3)          # what is drawn next stands this much further on
@@ -68,7 +69,9 @@ ease = lambda n: [(-1 if s < 0 else 1) * (1 - (1 - abs (s)) ** 1.9) for s in np.
 class Pad:
 	"""a stuffed cushion on a frame (z: outwards): w x l, h high at its middle, sewn across at the places `sew` along y; `hollow`: sunk along the middle"""
 	def __init__ (s, fr, w, l, h, sew=(), depth=.012, hollow=0.0, m=5.0, e=2.6, round=.16): s.round = round; s.fr, s.w, s.l, s.h, s.sew, s.depth, s.hollow, s.m, s.e = fr, w, l, h, sew, depth, hollow, m, e
+	on = None
 	def hgt (s, x, y):
+		if s.on: return float ((s.on (x, y)[0] - s.fr.o) @ s.fr.z) + s.sunk (x, y)
 		u, v = min (1, abs (2 * x / s.w)), min (1, abs (2 * y / s.l)); k = ((1 - u ** s.m) * (1 - v ** s.m)) ** (1 / s.e); return k * (s.h - s.hollow * (1 - u * u) - s.depth * sum (math.exp (-abs ((y - q) / .0075) ** 1.3) for q in s.sew))
 	def at (s, x, y, up=0.0): return s.fr (x, y, s.hgt (x, y) + up)
 	thin = 1.0          # (fewer rows on seats seen from further off)
@@ -78,14 +81,17 @@ class Pad:
 		if a <= 0 or b <= 0: return x, y
 		return math.copysign (s.w / 2 - r + r * a * math.sqrt (1 - b * b / 2), x), math.copysign (s.l / 2 - r + r * b * math.sqrt (1 - a * a / 2), y)
 	def make (s, g, piping=None, nu=17, nv=23):
+		if HERO: return HERO.pad (s, g, piping)
 		nu, nv = (int (n * Pad.thin) // 2 * 2 + 1 for n in (nu, nv))
 		ys = sorted ({round (q * s.l / 2, 5) for q in ease (nv)} | {round (q + d, 5) for q in s.sew for d in (-.022, -.013, -.007, -.003, 0, .003, .007, .013, .022) if abs (q + d) < s.l / 2}); xs = [q * s.w / 2 for q in ease (nu)]
 		grid (g, [[s.fr (*s.out (x, y), s.hgt (x, y)) for x in xs] for y in ys], 'lip', s.fr.z)
 		if piping: f = loop (s.w, s.l, min (s.w, s.l) * s.round, 6); tube (piping, [s.fr (x, y, .003) for x, y in f (0)], .0042, 'rubber', 7, closed=True)
 def screw (g, p, n, r=.0045, cls='stud'):
+	if HERO: return HERO.screw (g, p, n, r)
 	n = unit (np.array (n, float)); u = unit (np.cross (n, (.3, .5, .8))); turned (g, Fr (p, u, np.cross (n, u), n), [(r, 0), (r * .88, r * .35), (r * .5, r * .55)], cls, 10)
 def belt (g, P, N, w, t=.0024):
 	"""webbing along the points P, lying with its back to -N"""
+	if HERO: return HERO.belt (g, P, N, w)
 	P = [np.array (p, float) for p in P]; R = []
 	for i in range (len (P)): d = unit (P[min (len (P) - 1, i + 1)] - P[max (0, i - 1)]); n = unit (np.array (N[i], float)); s = unit (np.cross (d, n)); n = np.cross (s, d); n = n if n @ N[i] > 0 else -n; R.append ([P[i] + s * w / 2, P[i] + s * (w / 2 - .003) + n * t, P[i] - s * (w / 2 - .003) + n * t, P[i] - s * w / 2])
 	solid (g, R, 'lip')
@@ -183,16 +189,17 @@ class Shell:
 				j = (i + 1) % N; q = [a[i], b[i], b[j], a[j]]; n = np.cross (q[1] - q[0], q[2] - q[0]) + np.cross (q[2] - q[0], q[3] - q[0]); to = (a[i] + b[j]) / 2 - np.array (c); to[1] = 0; to = unit (to) + (A3 (0, -1.5, 0) if outward_down else 0); emit (g, m, q if n @ to < 0 else q[::-1], 'plate')
 
 	# ---------------------------------------------------------------- the seat
-	def seat (s, at, pilot=True):
+	def seat (s, at, pilot=True, lean=12, head=True):
 		AT[:] = at; FLOOR_ = FLOOR - at[1]; Pad.thin = 1.0 if pilot else .6
 		def part (k): nonlocal C, Dk, T, B, P; B, T, C, Dk, _, P = s.use (k if pilot else 'Pax')
-		C = Dk = T = B = P = None; part ('Pan'); t1, t2 = math.radians (5), math.radians (12)
+		C = Dk = T = B = P = None; part ('Pan'); t1, t2 = math.radians (5), math.radians (lean)
 		pan = Fr ((0, .468, 5.415), (1, 0, 0), (0, math.sin (t1), math.cos (t1)), (0, math.cos (t1), -math.sin (t1))); bk = Fr ((0, .50, 5.165), (1, 0, 0), (0, math.cos (t2), -math.sin (t2)), (0, math.sin (t2), math.cos (t2)))
+		if HERO: HERO.shells (s, pan, bk, part, lambda: (B, T, P, C, Dk), pilot)
 		# shells
-		slab (B, pan, .53, .50, -.045, .004, 'plate', .05, .012, 4, 6, low=True, caps=(1, 1)); part ('Back'); f = Fr (bk (0, .31, 0), bk.x, bk.y, -bk.z); slab (B, f, .53, .66, -.004, .050, 'plate', .07, .022, 4, 6, low=False, caps=(1, 1))
-		slab (B, Fr (bk (0, .30, -.050), bk.x, bk.y, -bk.z), .34, .44, -.001, .012, 'plate', .04, .005)          # (a raised panel on its back)
+		slab (B, pan, .53, .50, -.045, .004, 'plate', .05, .012, 4, 6, low=True, caps=(1, 1)); part ('Back'); f = Fr (bk (0, .31, 0), bk.x, bk.y, -bk.z); HERO or slab (B, f, .53, .66, -.004, .050, 'plate', .07, .022, 4, 6, low=False, caps=(1, 1))
+		HERO or slab (B, Fr (bk (0, .30, -.050), bk.x, bk.y, -bk.z), .34, .44, -.001, .012, 'plate', .04, .005)          # (a raised panel on its back)
 		for x in (-.145, .145):
-			for y in (-.19, .19): screw (P, f (x, y - .01, .062), -bk.z, .006)
+			for y in (-.19, .19): HERO or screw (P, f (x, y - .01, .062), -bk.z, .006)
 		part ('Pan')
 		for sx in (-1, 1):          # hinge plates
 			slab (T, Fr ((sx * .262, .500, 5.185), (0, 0, 1), (0, 1, 0), (sx, 0, 0)), .10, .15, 0, .010, 'plate', .035, .003); turned (P, Fr ((sx * .272, .490, 5.185), (0, 0, 1), (0, 1, 0), (sx, 0, 0)), [(.022, 0), (.021, .004), (.017, .006), (.010, .006), (.008, .003)], 'steel')
@@ -205,7 +212,7 @@ class Shell:
 		if pilot: solid (B, [f (.41, .39, FLOOR_ + .10), f (.425, .405, .43)], 'plate', (0, 0))          # (the column that rises out of it)
 		tube (P, smooth ([(-.12, .425, 5.66), (-.12, .415, 5.70), (-.10, .413, 5.713), (.10, .413, 5.713), (.12, .415, 5.70), (.12, .425, 5.66)], 4), .007, 'steel', 8)          # (the bar that frees the slides)
 		# cushions
-		part ('Pan'); s.pan = Pad (Fr (pan (0, .0, .002), pan.x, pan.y, pan.z), .385, .47, .060, (-.075, .035, .135), .010, .010); s.pan.make (C, P); part ('Back'); s.bk = Pad (Fr (bk (0, .328, .002), bk.x, bk.y, bk.z), .385, .585, .056, (-.17, -.08, .01, .10, .19), .010, .010); s.bk.make (C, P, nv=27)
+		part ('Pan'); s.pan = Pad (Fr (pan (0, .0, .002), pan.x, pan.y, pan.z), .385, .47, .060, (-.075, .035, .135), .010, .010); s.pan.make (C, P); part ('Back'); s.bk = Pad (Fr (bk (0, .328, .002), bk.x, bk.y, bk.z), .385, .585, .056, (-.17, -.08, .01, .10, .19), .010, .010); s.bk.back = True; s.bk.make (C, P, nv=27)
 		for sx in (-1, 1):
 			part ('Pan'); q = Pad (Fr (pan (sx * .228, 0, 0), pan.x, pan.y, pan.z), .088, .47, .098, (), m=3.6, e=2.1, round=.30); q.make (Dk, P, 11, 17)
 			if sx > 0: s.bol = q
@@ -213,8 +220,8 @@ class Shell:
 			Pad (Fr (bk (sx * .226, .275, 0), unit (bk.x + bk.z * -.18 * sx), bk.y, unit (bk.z + bk.x * .18 * sx)), .092, .47, .112, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 17)
 			Pad (Fr (bk (sx * .215, .568, 0), bk.x, bk.y, bk.z), .082, .108, .070, (), m=3.6, e=2.1, round=.30).make (Dk, P, 11, 11)
 		# headrest on its two posts
-		h = Fr (bk (0, .755, -.012), bk.x, bk.y, bk.z); slab (B, Fr (h.o, h.x, h.y, -h.z), .27, .175, -.004, .036, 'plate', .06, .018, 6, 10); Pad (h, .205, .165, .080, (), hollow=.012, m=3.4, round=.26).make (C, P, 23, 21)
-		for sx in (-1, 1): Pad (Fr (h (sx * .121, 0, -.002), unit (h.x - h.z * .35 * sx), h.y, unit (h.z + h.x * .35 * -sx)), .062, .165, .088, (), m=3.2, e=2.1, round=.40).make (Dk, P, 15, 21); tube (P, [bk (sx * .065, .55, -.026), bk (sx * .065, .70, -.026)], .0075, 'chrome', 12); turned (P, Fr (bk (sx * .065, .640, -.026), bk.x, bk.z, bk.y), [(.016, -.004), (.016, .006), (.013, .009), (.008, .009)], 'black', 16)
+		h = Fr (bk (0, .755, -.012), bk.x, bk.y, bk.z); HERO and head and HERO.headrest (s, h, C, Dk, B, P); HERO or slab (B, Fr (h.o, h.x, h.y, -h.z), .27, .175, -.004, .036, 'plate', .06, .018, 6, 10); HERO or Pad (h, .205, .165, .080, (), hollow=.012, m=3.4, round=.26).make (C, P, 23, 21)
+		for sx in (-1, 1): HERO or Pad (Fr (h (sx * .121, 0, -.002), unit (h.x - h.z * .35 * sx), h.y, unit (h.z + h.x * .35 * -sx)), .062, .165, .088, (), m=3.2, e=2.1, round=.40).make (Dk, P, 15, 21); head and tube (P, [bk (sx * .065, .55, -.026), bk (sx * .065, .70, -.026)], .0075, 'chrome', 12); turned (P, Fr (bk (sx * .065, .640, -.026), bk.x, bk.z, bk.y), [(.016, -.004), (.016, .006), (.013, .009), (.008, .009)], 'black', 16)
 		s.harness (bk, part); part ('Pan')
 		for sx in (-1, 1): s.arm (sx, pilot)
 		AT[:] = 0; Pad.thin = 1.0; s.use ()
@@ -273,6 +280,7 @@ class Shell:
 			r = Fr ((sx * .765, .40, BACK + .007), f.x, f.y, f.z)
 			for i in range (7): slab (T, Fr (r (0, -.075 + i * .024, 0), f.x, f.y, f.z), .34, .011, -.001, .002, 'plate', .005, .0012, 1, 3)          # (an air grille)
 	def floor (s):
+		if HERO: return HERO.floor (s)
 		for x0, x1 in ((-.335, .335), (.341, 1.36), (-1.36, -.341)):
 			for z0, z1 in ((3.93, 4.62), (4.626, 5.30), (5.306, 5.915 if abs (x0 + x1) < .1 else 6.00)) + (((6.006, 6.68),) if abs (x0 + x1) > .1 else ()):          # (ahead of the pilot's seat the deck is lowered: dgv_nose)
 				if abs (x0 + x1) > .1 and z0 > 5.3: x0, x1 = (.341, 1.12 if z0 < 6 else .86) if x0 > 0 else (-1.12 if z0 < 6 else -.86, -.341)
@@ -286,7 +294,7 @@ class Shell:
 			for k in (0, 1): c = np.polyfit (zs, P[:, k], 2); P[:, k] = np.polyval (c, zs)          # (a fair curve, whatever the cloth does)
 			P[:, 2] = zs; P = list (P); n = [unit (sum (n))] * 12
 			ends = lambda i, d: [W[i][0] + n[i] * .004 + A3 (0, 0, d * .024), P[i] - n[i] * .018 + A3 (0, 0, d * .021), P[i] - n[i] * .004 + A3 (0, 0, d * .010)]
-			tube (s.parts, smooth (ends (0, -1) + P[1:-1] + ends (11, 1)[::-1], 4), .0105, 'steel', 12)
+			tube (s.parts, HERO.rail (W, P, n) if HERO else smooth (ends (0, -1) + P[1:-1] + ends (11, 1)[::-1], 4), .0105, 'steel', 14 if HERO else 12)
 			for i, d in ((0, -.024), (4, 0), (7, 0), (11, .024)):
 				w = W[i][0] + A3 (0, 0, d); u = unit (np.cross (n[i], (0, 1, 0))); f = Fr (w, u, np.cross (n[i], u), n[i]); turned (s.parts, f, [(.026, -.002), (.026, .003), (.023, .006), (.012, .006)] + ([(.0085, .008), (.0085, float ((P[i] - w) @ n[i]))] if d == 0 else []), 'frame', 20)
 				for a in (.6, .6 + 2 * math.pi / 3, .6 + 4 * math.pi / 3): screw (s.parts, f (.0185 * math.cos (a), .0185 * math.sin (a), .006), n[i], .0032)
@@ -313,6 +321,7 @@ class Shell:
 			H = [s.roof (x, z) for x in np.linspace (-X (z) + .02, X (z) - .02, 21)]; P = np.array ([h[0] for h in H]); N = np.array ([unit (sum (h[1] for h in H[max (0, i - 2):i + 3])) for i in range (21)]); s.band (P, N, .020, .010, (0,), 4)
 	def plate_on (s, g, surf, w, l, h, cls='plate', r=.02, b=.003, screws=.017, puff=0.0):
 		"""a panel that follows a surface: surf (x, y) gives its place and way out, x and y from -.5 to .5; w x l its size [m]; puff: stuffed, so much higher at its middle"""
+		if HERO: return HERO.plate_on (s, g, surf, w, l, h, cls, r, b, screws, puff)
 		f = loop (w, l, r, 4); q = f (0); pts = []
 		for i in range (len (q)):          # (its straight edges in short pieces, to follow the bend)
 			a, c = np.array (q[i]), np.array (q[(i + 1) % len (q)]); k = max (1, int (np.linalg.norm (c - a) / .045)); pts += [(a + (c - a) * t / k, i, t / k) for t in range (k)]
@@ -344,7 +353,7 @@ class Shell:
 		return at
 	def overhead (s):
 		"""the pod over the pilot: two air outlets, two reading lamps, the loudspeaker; a grab handle on either side of it"""
-		p, n = s.roof (0, 5.86); z = unit (A3 (0, 0, 1) - n * n[2]); f = Fr (p, np.cross (n, z), z, n); slab (s.body, f, .46, .27, -.05, .030, 'plate', .05, .010, 4, 6); slab (s.trim, Fr (f (0, 0, .030), f.x, f.y, f.z), .150, .150, -.002, .003, 'plate', .02, .002)
+		p, n = s.roof (0, 5.86); z = unit (A3 (0, 0, 1) - n * n[2]); f = Fr (p, np.cross (n, z), z, n); slab (s.body, f, .46, .27, -.05, .030, 'trim' if HERO else 'plate', .05, .010, 4, 6); slab (s.trim, Fr (f (0, 0, .030), f.x, f.y, f.z), .150, .150, -.002, .003, 'plate', .02, .002)
 		for i in range (8): slab (s.trim, Fr (f (0, -.056 + i * .016, .033), f.x, f.y, f.z), .118, .007, -.001, .0022, 'plate', .003, .001, 1, 2)
 		for sx in (-1, 1):
 			c = f (sx * .150, .058, .030); g = Fr (c, f.x, f.y, f.z); turned (s.parts, g, [(.034, -.002), (.034, .004), (.031, .007), (.026, .007), (.024, .003)], 'frame', 28); d = unit (f.z + f.y * -.35 - f.x * sx * .25); e = Fr (c + f.z * .004, unit (np.cross (f.y, d)), unit (np.cross (d, np.cross (f.y, d))), d)
@@ -354,7 +363,7 @@ class Shell:
 			c = f (sx * .150, -.062, .030); g = Fr (c, f.x, f.y, f.z); turned (s.parts, g, [(.028, -.002), (.028, .008), (.025, .012), (.020, .012), (.018, .004)], 'frame', 28); turned (s.parts, g, [(.0185, 0), (.017, .0055), (.010, .0075), (.002, .0080)], 'white', 24)          # (a reading lamp)
 			for x, y in ((.200, .105), (.200, -.105)): screw (s.parts, f (sx * x, y, .030), f.z, .0045)
 			q = [s.roof (sx * .345, z) for z in (5.98, 5.70)]; m = unit (q[0][1] + q[1][1]); a, b = q[0][0], q[1][0]; k = unit (b - a)          # (the handle)
-			tube (s.parts, smooth ([a - m * .004, a + m * .026, a + m * .036 + k * .004, a + m * .044 + k * .016, a + m * .046 + k * .034, b + m * .046 - k * .034, b + m * .044 - k * .016, b + m * .036 - k * .004, b + m * .026, b - m * .004], 5), .0085, 'steel', 12)
+			tube (s.parts, HERO.bent ([a - m * .004, a + m * .046, b + m * .046, b - m * .004], .026) if HERO else smooth ([a - m * .004, a + m * .026, a + m * .036 + k * .004, a + m * .044 + k * .016, a + m * .046 + k * .034, b + m * .046 - k * .034, b + m * .044 - k * .016, b + m * .036 - k * .004, b + m * .026, b - m * .004], 5), .0085, 'steel', 12)
 			for c in (a, b): u = unit (np.cross (m, k)); turned (s.parts, Fr (c, u, np.cross (m, u), m), [(.022, -.004), (.022, .003), (.019, .006), (.009, .006)], 'frame', 20)
 	def lamps (s):
 		g = Grp ('LampCabin', 'cabinlamp'); g.uvq = {}
@@ -365,10 +374,11 @@ class Shell:
 			i = len (g.v); g.v += [unplace (f (a, b, .0036)) for a, b in ((-.047, -.127), (.047, -.127), (.047, .127), (-.047, .127))]; c = [np.array (v) for v in (f (-.047, -.127), f (.047, -.127), f (.047, .127))]; k = [i, i + 1, i + 2, i + 3]; g.f.append ((k if np.cross (c[1] - c[0], c[2] - c[0]) @ n < 0 else k[::-1], CLS['lens'], 0, 0))
 			for j, t in zip (range (4), ((0, 0), (1, 0), (1, 1), (0, 1))): g.uvq[i + j] = t
 
-def seat_page (bvh):
+def seat_page (bvh, wall=None):
+	global HERO; import dgv_cabin; HERO = dgv_cabin.Hero ()
 	p = Page ('seat'); s = Shell (bvh); p.places, p.dyn, p.inkn, p.cells = [], None, None, []
 	s.wing ('rx'); s.wing ('dock'); s.under (); s.seat (PILOT)
-	for q in PASSENGERS: s.seat (q, False)
-	s.door (); s.floor (); s.rails (); s.ribs (); s.overhead (); s.sides (); s.lamps ()
+	for q in PASSENGERS: s.seat (q if q[2] > -1 else (q[0], q[1], q[2] + .06), False, 12 if q[2] > -1 else 0, q[2] > -1)          # (the rear pair upright, against the bulkhead, and low: the racks above them must stay in reach)
+	s.door (); s.floor (); s.rails (); s.overhead (); s.sides (); s.lamps ()
 	for n in [n for n, g in p.groups.items () if not g.f]: del p.groups[n]
-	return p
+	HERO = None; return dgv_cabin.adopt (p)

@@ -90,7 +90,8 @@ def atlas (Q, arts):
 	base ('key keysm', '#414347', .46, 0, .15, .05, .04)          # moulded, matt
 	base ('collar', '#292a2d', .46, 0, .08, .05, .03); base ('bezel', '#3c3e44', .42, 0, .15, .05, .03); base ('steelb', '#4b5662', .44, 0, .13, .04, .03)
 	base ('grip', '#3b3c40', .48, 0, .15, .06, .05); base ('knob', '#2c2d30', .47, 0, .13, .05, .04); base ('rubber', '#0e0e0f', .22, 0, .25, .1); base ('dark', '#0b0b0c', .25); base ('black', '#060607', .3)
-	base ('steel', '#a9abad', .56, .65, 0, .06, .05); base ('chrome', '#eceded', .72, .70, 0, .03, .04); base ('alu', '#c4c6c9', .56, .6, 0, .03, .03); base ('wheel', '#b2b3b4', .50, .55, .06, .08, .05)
+	base ('steel', '#8f9295', .52, .70, 0, .06, .05); base ('chrome', '#c6c7c9', .66, .80, 0, .04, .05)          # (screws and slots; the bright nickel of toggles and nuts)
+	base ('alu', '#c4c6c9', .56, .6, 0, .03, .03); base ('wheel', '#b2b3b4', .50, .55, .06, .08, .05)
 	base ('guard redh', '#a5211a', .56, 0, .05, .05, .05); base ('gkey', '#5c201c', .50, 0, .13, .05, .04); base ('lip', '#4a4b50', .33, 0, .0, .06, .03); base ('lens', '#050506', .7); base ('white', '#e8e8e4', .5, 0, .03, .02)
 	base ('frame', '#686a70', .42, 0, .03, .04, .03); base ('stud', '#7d7f83', .55, .6); base ('seal', '#0c0c0d', .30, 0, .02, .04)
 	base ('lampr', '#4d100d', .68, 0, .0, .03); base ('lampa', '#5e4312', .68, 0, .0, .03); base ('jewel', '#0f3a1b', .85)
@@ -159,7 +160,8 @@ def wear (P, tri):
 	on = nd.binary_erosion (np.abs (hm) < .2); up = np.clip (hm, 0, 5); d1 = np.clip (nd.gaussian_filter (up, 1.6) * .9, 0, 1); d2 = np.clip (nd.gaussian_filter (up, 6) * .5, 0, 1); low = np.clip (nd.shift (nd.gaussian_filter (up, 2.5), (-3 * sy, 0)), 0, 1)
 	ch, bg = fbm (W, 14, 4, 5)[:H], fbm (W, 160, 4, 4)[:H]; rgb = np.zeros ((H, W, 3), np.float32); al = np.zeros ((H, W), np.float32)
 	def over (c, a): nonlocal rgb, al; a = np.clip (a, 0, 1) * on; q = a + al * (1 - a); rgb = np.where (q[..., None] > 1e-4, (hexc (c) * a[..., None] + rgb * (al * (1 - a))[..., None]) / np.maximum (q, 1e-4)[..., None], hexc (c)); al = q
-	over ('#1a1a1b', .16 * d2 * np.clip (.8 + .5 * bg, 0, 1.3)); over ('#8d8878', .24 * d1 * np.clip (.5 + .6 * ch, 0, 1) + .14 * low * np.clip (.4 + .7 * ch, 0, 1))
+	over ('#0e0e0f', .50 * np.clip (nd.gaussian_filter (up, 1.0) * .8, 0, 1))          # (the shadow where a part meets its plate)
+	over ('#1a1a1b', .22 * d2 * np.clip (.8 + .5 * bg, 0, 1.3)); over ('#8d8878', .24 * d1 * np.clip (.5 + .6 * ch, 0, 1) + .14 * low * np.clip (.4 + .7 * ch, 0, 1))
 	im = Image.new ('L', (W * 3, H * 3), 0); d = ImageDraw.Draw (im); r = rng (11)
 	def scr (px, py, an, L, c): k = r.uniform (-.15, .15); d.line ([((px + L * t * math.cos (an + k * t)) * sx * 3, (py - y0 + L * t * math.sin (an + k * t)) * sy * 3) for t in np.linspace (0, 1, 7)], fill=int (c), width=1)
 	for i in range (170 if hh > 100 else 14): scr (r.uniform (0, 1920), r.uniform (y0, P['foot']), r.normal (.5, .9), r.gamma (2., 11), r.uniform (60, 200))
@@ -254,7 +256,7 @@ def main ():
 		save ('dgvp_dock_view', Image.new ('RGB', (8, 8)), 'color')          # (the external viewer's, before its first picture)
 	if 'small' in what:
 		c, n, s = lining (); save ('dgvp_lining', u8 (c), 'color'); save ('dgvp_lining_norm', u8 (n), 'normal'); save ('dgvp_lining_rghn', u8 (s), 'gray'); save ('dgvp_lining_metal', Image.new ('L', (64, 64), 0), 'gray'); save ('dgvp_lit', u8 (lit ()), 'color'); save ('dgvp_hud', Image.new ('RGB', (64, 64)), 'color')
-		r = fbm (512, 200, 4, 31); q = fbm (512, 30, 4, 32); save ('dgvp_glass', Image.new ('RGB', (64, 64), (255, 255, 255)), 'color'); save ('dgvp_glass_rghn', u8 (.90 - .05 * np.clip (r, 0, 1) - .03 * np.clip (q, 0, 1)), 'gray'); save ('dgvp_glass_metal', Image.new ('L', (64, 64), 0), 'gray')
+		r = fbm (512, 200, 4, 31); q = fbm (512, 30, 4, 32); save ('dgvp_glass', Image.new ('RGB', (64, 64), (255, 255, 255)), 'color'); save ('dgvp_glass_rghn', u8 (.94 - .025 * np.clip (r, 0, 1) - .015 * np.clip (q, 0, 1)), 'gray'); save ('dgvp_glass_metal', Image.new ('L', (64, 64), 0), 'gray')
 	if 'seat' in what:
 		c, n, s = pads (); save ('dgvp_seat', u8 (c), 'color'); save ('dgvp_seat_norm', u8 (n), 'normal'); save ('dgvp_seat_rghn', u8 (s), 'gray'); save ('dgvp_seat_metal', Image.new ('L', (64, 64), 0), 'gray')
 		y, x = np.mgrid[0:256, 0:128]; g = .80 + .20 * np.exp (-((x / 127 - .5) ** 2 * 6 + (y / 255 - .5) ** 2 * 5)) - .05 * ((x % 8 < 1) | (y % 8 < 1)); save ('dgvp_seat_lamp', u8 (g[..., None] * hexc ('#fff3de')), 'color')

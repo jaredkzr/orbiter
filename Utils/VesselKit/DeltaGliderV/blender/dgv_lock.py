@@ -20,16 +20,9 @@ MOVES = {'IN_BACK': (0, 0, -.112), 'IN_SLIDE': (-.70, 0, 0), 'OUT_BACK': (0, 0, 
 
 def ring (d, o, n=8): return [(x, y + d['y']) for x, y in loop (d['w'] + 2 * o, d['h'] + 2 * o, d['r'] + o, n) (0)]
 def wall (g, d, z, side, cls='plate'):
-	"""an end wall with the door's opening, seen from `side`"""
-	q = ring (d, .012); mid = d['y']; k = len (q); m = {}
-	def edge (p):          # from the opening's middle through p, out to the wall's edge
-		dx, dy = p[0], p[1] - mid; t = min ((X / abs (dx)) if dx else 9e9, ((TOP - mid) / dy) if dy > 0 else ((LOW - mid) / dy) if dy < 0 else 9e9); return (dx * t, mid + dy * t)
-	q = sorted (q, key=lambda p: math.atan2 (p[1] - mid, p[0])); cor = [(sx * X, y) for sx in (1, -1) for y in (TOP, LOW)]; ang = lambda p: math.atan2 (p[1] - mid, p[0])
-	for i in range (k):
-		a, b = q[i], q[(i + 1) % k]; A, B = edge (a), edge (b); P = [a, b, B] + [c for c in cor if (ang (c) - ang (a)) % (2 * math.pi) < (ang (b) - ang (a)) % (2 * math.pi) and c not in (A, B)] + [A]
-		P = [A3 (x, y, z) for x, y in P]
-		from dgv_seat import emit
-		n = np.cross (P[1] - P[0], P[2] - P[0]); emit (g, m, P if n[2] * side < 0 else P[::-1], cls)
+	"""an end wall with the door's opening, seen from `side`: one moulding"""
+	import dgv_cabin_kit as K
+	K.panel (g, K.Flat (Fr ((0, 0, z), (1, 0, 0), (0, 1, 0), (0, 0, side))), [(-X, LOW), (X, LOW), (X, TOP), (-X, TOP)], cls, h=.0015, b=.0012, r=.004, holes=[ring (d, .016)], step=.25, cut=.3, rim=.0035, drop=.012)
 
 class Lock:
 	def __init__ (s):
@@ -56,7 +49,7 @@ class Lock:
 		for a, b in zip (R, R[1:]):
 			for i in range (len (a)):
 				j = (i + 1) % len (a); q = [a[i], b[i], b[j], a[j]]; n = np.cross (q[1] - q[0], q[3] - q[0]) + np.cross (q[2] - q[1], q[3] - q[1]); mid = sum (q) / 4; to = mid - core[[i, j]].mean (0) if out else (c - mid) * (1, 1, 0); emit (g, m, q if n @ to < 0 else q[::-1], 'plate')
-	def leaf (s, B, P, d, z0, z1, face, hinge):
+	def leaf (s, B, P, d, z0, z1, face, hinge, signs=()):
 		"""a door's leaf from z0 to z1; `face`: the side with its handle's lever (both have one); its window; seal"""
 		w, h = d['w'] + .004, d['h'] + .004; mid = Fr ((0, d['y'], (z0 + z1) / 2)); t = (z1 - z0) / 2
 		slab (B, mid, w, h, -t, t, 'plate', d['r'] + .002, .006, 3, 8, low=True, caps=(1, 1))
@@ -70,9 +63,10 @@ class Lock:
 			hx = hinge * (w / 2 - .090) * sd; q = Fr (f (hx, W - .30, .0065), f.x, f.y, f.z); slab (P, q, .062, .150, -.004, .007, 'frame', .014, .003); turned (P, Fr (q (0, .030, .007), f.x, f.y, f.z), [(.019, 0), (.0185, .012), (.013, .014), (.013, .034), (.010, .036)], 'steel', 24)
 			e = -1 if hx > 0 else 1; tube (P, smooth ([q (0, .030, .033), q (e * .020, .030, .037), q (e * .060, .029, .038), q (e * .120, .026, .038), q (e * .142, .025, .036)], 5), [.0105] * 6 + [.0098] * 14 + [.0085], 'steel', 14)
 			for x, y in ((-.021, -.063), (.021, -.063), (-.021, .063), (.021, .063)): screw (P, q (x, y, .007), f.z, .0035)
+		from dgv_seat import HERO as H; H.leaf_signs (P, d, z0, z1, signs)
 		rg = [A3 (x, y, (z0 + z1) / 2) for x, y in [(x, y + d['y']) for x, y in loop (w + .008, h + .008, d['r'] + .006, 8) (0)]]; tube (P, rg, .0090, 'rubber', 10, closed=True)
 	def chamber (s):
-		W, T, P = s.walls, s.trim, s.parts
+		W, T, P = s.walls, s.trim, s.parts; from dgv_seat import HERO as H; H.lock_signs (s, IN, OUT, ZF, ZA, X, BAYZ)
 		wall (W, IN, ZF, -1); wall (W, OUT, ZA, 1)
 		for sx in (1, -1): grid (W, [[A3 (sx * X, y, z) for z in np.linspace (ZA, ZF, 4)] for y in np.linspace (LOW, TOP, 6)], 'plate', (-sx, 0, 0))
 		xs = np.linspace (-X, X, 7); grid (W, [[A3 (x, TOP, z) for z in (ZA, ZF)] for x in xs], 'plate', (0, -1, 0)); grid (W, [[A3 (x, LOW, z) for z in (ZA, ZF)] for x in xs], 'plate', (0, 1, 0))
@@ -100,7 +94,7 @@ class Lock:
 				for a in (-1, 1):
 					for b in (-1, 1): screw (P, r (a * (L / 2 - .075), b * ((y1 - y0) / 2 - .025), .012), f.z, .0055)
 				if y1 < .7: slab (P, Fr (r (0, (y1 - y0) / 2 - .10, .015), f.x, f.y, f.z), .11, .034, 0, .010, 'frame', .012, .003); slab (P, Fr (r (0, (y1 - y0) / 2 - .10, .025), f.x, f.y, f.z), .085, .014, -.004, .004, 'steel', .005, .002)          # (their latches)
-			e = lambda y, h: f (.0, y, h); tube (P, smooth ([e (.70, .012), e (.70, .052), e (.725, .062), e (1.125, .062), e (1.15, .052), e (1.15, .012)], 5), .0125, 'steel', 12)          # a grab rail upright
+			e = lambda y, h: f (.0, y, h); tube (P, H.bent ([e (.70, .004), e (.70, .062), e (1.15, .062), e (1.15, .004)], .028), .0125, 'steel', 14)          # a grab rail upright
 			for y in (.70, 1.15): turned (P, Fr (e (y, .015), f.x, f.y, f.z), [(.028, 0), (.028, .005), (.022, .008), (.012, .008)], 'frame', 20)
 			for z in (ZA + .035, ZF - .035): tube (P, [A3 (sx * (X - .035), y, z) for y in (LOW + .01, TOP - .01)], .013, 'steel', 10)          # (pipes in its corners)
 		# beside each door, on the chamber's side, its valve: a wheel on a body
@@ -111,13 +105,15 @@ class Lock:
 			g = Fr (f (0, .080, .030), f.x, f.y, f.z); turned (P, g, [(.050, 0), (.050, .016), (.046, .020), (.040, .020), (.038, .014)], 'frame', 36, (0, 0)); turned (P, g, [(.0385, .0145), (.01, .0150)], 'lens', 36)          # (and its gauge)
 			for a in (-1, 1):
 				for b in (-1, 1): screw (P, f (a * .068, b * .133, .030), f.z, .005)
-			tube (P, smooth ([f (0, -.15, .012), f (0, -.20, .012), f (.02, -.24, .012), f (.10, -.26, .012), f (.10, -1.10, .012)], 5), .009, 'steel', 10)
+			tube (P, H.bent ([f (0, -.145, .012), f (0, -.235, .012), f (.10, -.235, .012), f (.10, -1.10, .012)], .035), .009, 'steel', 12)
+			for y in (-.40, -.75): slab (P, Fr (f (.10, y, 0), f.x, f.y, f.z), .044, .016, -.001, .023, 'black', .006, .003)          # (its clips)
 		# a lamp across the ceiling
 		f = Fr ((0, TOP, zm), (1, 0, 0), (0, 0, -1), (0, -1, 0)); slab (T, f, 1.06, .16, -.001, .016, 'plate', .02, .005); a, b = .49, .055; i = len (s.lamp.v); q = [f (-a, -b, .0175), f (a, -b, .0175), f (a, b, .0175), f (-a, b, .0175)]; s.lamp.v += [unplace (p) for p in q]; n = np.cross (q[1] - q[0], q[2] - q[0]); k = [i, i + 1, i + 2, i + 3]; s.lamp.f.append ((k if n[1] > 0 else k[::-1], CLS['lens'], 0, 0))
 		for j, t in enumerate (((0, 0), (0, 1), (1, 1), (1, 0))): s.lamp.uvq[i + j] = t
 
 def lock_page ():
+	import dgv_seat, dgv_cabin; dgv_seat.HERO = dgv_cabin.Hero ()
 	p = Page ('lock'); s = Lock (); p.places, p.dyn, p.inkn, p.cells = [], None, None, []
 	IN['win'], OUT['win'] = .330, .420
-	s.chamber (); s.leaf (s.inb, s.inp, IN, BACK - .036, BACK + .014, 1, 1); s.leaf (s.outb, s.outp, OUT, BAYZ - .010, BAYZ + .040, 1, -1)
-	return p
+	s.chamber (); s.leaf (s.inb, s.inp, IN, BACK - .036, BACK + .014, 1, 1, ('AIRLOCK', 'CABIN')); s.leaf (s.outb, s.outp, OUT, BAYZ - .010, BAYZ + .040, 1, -1, ('PAYLOAD BAY', 'AIRLOCK'))
+	dgv_seat.HERO = None; return dgv_cabin.adopt (p)
