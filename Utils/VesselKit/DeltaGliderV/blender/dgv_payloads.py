@@ -344,7 +344,7 @@ def satellite (M):
 		for sx in (1, -1):
 			for sy, yy in ((1, y1 - .06), (-1, y0 + .06)):          # two thrusters to a corner: a heat shield, the valve, a drawn nozzle
 				h = Fr (A3 (sx * .405, yy, z - s * .012), X, Y, Z * s); slab (al, h, .098, .082, 0, .004, 'plate', .008, .0012, 1, 4); fast (M, [h (a, b, .004) for a in (-.042, .042) for b in (-.034, .034)], Z * s, 'torx', .0085); slab (mi, h, .066, .046, .003, .020, 'plate', .008, .003, 2, 4)
-				for a in (-.017, .017): turned (M ('copper'), on (h, a, 0, .0195), [(.0085, 0), (.0085, .0050), (.0044, .0095), (.0062, .0180), (.0092, .0275), (.0120, .0420), (.0113, .0420), (.0080, .0260), (.0040, .0130), (0, .0120)], 'plate', 20, (0, 0)); turned (dk, on (h, a, 0, .0195), [(.0098, .0004), (.0108, .0010), (.0108, .0040), (.0098, .0046)], 'plate', 18, (0, 0))
+				for a in (-.017, .017): turned (M ('nozzle'), on (h, a, 0, .0195), [(.0085, 0), (.0085, .0050), (.0044, .0095), (.0062, .0180), (.0092, .0275), (.0120, .0420), (.0113, .0420), (.0080, .0260), (.0040, .0130), (0, .0120)], 'plate', 20, (0, 0)); turned (dk, on (h, a, 0, .0195), [(.0098, .0004), (.0108, .0010), (.0108, .0040), (.0098, .0046)], 'plate', 18, (0, 0))
 				tube (mi, smooth ([h (0, .020, .012), h (0, sy * -.055, .012), h (-sx * .030, sy * -.095, .006)], 6), .0032, 'plate', 8)
 	# the wings, folded (WING below): a drive in the body's side, a yoke that stands up along it, three panels to and fro
 	for sx in (1, -1):
@@ -466,7 +466,7 @@ def tank (M):
 	for z in (za, (za + zb) / 2, zb, z0 - .20, z1 + .20):          # seams, taped over
 		k = 1.0 if zb <= z <= za else float (np.interp (min (z0 - z, z - z1), [d for _, d in pr], [k for k, _ in pr])); q = .017; s0 = 0 if zb < z < za else 0; kk = lambda zz: 1.0 if zb <= zz <= za else float (np.interp (min (z0 - zz, zz - z1), [d for _, d in pr], [k_ for k_, _ in pr])); solid (ta, [ring_ (kk (z + q), z + q, .0008), ring_ (kk (z + q), z + q * .96, .0022), ring_ (k, z, .0026), ring_ (kk (z - q), z - q * .96, .0022), ring_ (kk (z - q), z - q, .0008)], 'plate', (0, 0))
 	for a in np.arange (8) * math.pi / 4 + .26:          # lengthwise ones too, over the domes
-		n_ = unit (at_ (a, 1, 0, .05) - at_ (a, 1, 0)); t_ = unit (np.cross (Z, n_)); [ribbon (ta, [at_ (a, k_, zz, .0008) for k_, zz in P_], t_, .030, .0008) for P_ in ([(k_, z0 - d) for k_, d in pr[3:]] + [(1.0, z) for _, z in puff] + [(k_, z1 + d) for k_, d in pr[:2:-1]],)]
+		n_ = unit (at_ (a, 1, 0, .05) - at_ (a, 1, 0)); t_ = unit (np.cross (Z, n_)); [ribbon (ta, [at_ (a, k_, zz, .0008) for k_, zz in P_], t_, .030, .0008) for P_ in ([(k_, z0 - d) for k_, d in pr] + [(1.0, z) for _, z in puff] + [(k_, z1 + d) for k_, d in pr[::-1]],)]
 	fast (M, [at_ (a, 1, z, .003) for z in (za - .09, zb + .09, (za + zb) / 2 + .10, (za + zb) / 2 - .10) for a in (0, .06, math.pi, math.pi + .06)], X, 'eyelet') if 0 else None
 	for u in (.585, 1.415):          # the two hoops with their feet, on the bay's rails; bolts
 		z = FRONT - u; g = al; R0, R1 = [ring_ (1, z + s * .035, .030) for s in (1, -1)], [ring_ (1, z + s * .035, -.01) for s in (1, -1)]; Rb = [ring_ (1, z + s * .032, .033) for s in (1, -1)]; solid (g, [R1[0], R0[0], Rb[0], Rb[1], R0[1], R1[1]], 'plate', (0, 0)); solid (mi, [ring_ (1, z + .010, .012), ring_ (1, z + .010, .035), ring_ (1, z - .010, .035), ring_ (1, z - .010, .012)], 'plate', (0, 0))
