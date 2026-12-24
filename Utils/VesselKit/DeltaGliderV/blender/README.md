@@ -117,6 +117,14 @@ Behind the panes the pressure shell is opened and a plain cabin stands inside (`
 lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and exported last.
 `dgv_build.down_view ()` gives the pilot's view over the nose (17 degrees below the horizon).
 
+The radiator's panels move in steps (`dgv_build.radiator_motion`), written as `links` in `hinges.json` like the
+jacks: the outer panel is as wide as the inner one and swings round under its raised edge, which at the open
+angle of 42 degrees stands only 0.69 m over the deck. So the inner panel lifts to 82 degrees, the outer one swings
+out, and both settle to 42. Timing alone cannot clear the well's floor.
+
+`dgv_hull_h.py` leaves the engine bells out when it measures the moments of inertia: they are open sheets, and
+the raster would count their empty insides as solid.
+
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
@@ -131,14 +139,14 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     out/assetvenv/bin/python dgv_detail_tex.py <work> <Orbiter dir>/Textures
 
 Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 218 texels a metre) and `dgvb_low`
-(the heat shield, doors, panels, radiators, wells and engine bells, 192 texels a metre; the wells at 0.55
+(the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55
 of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
 along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
 islands are nested by their outlines (not their boxes) at the densest scale that fits; the scale found is
 remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks and
 reactors keep plain materials without a texture.
 
-A third atlas, `dgvb_mech` (4096², 380 texels a metre), holds the machinery and the cabin. A part and its
+A third atlas, `dgvb_mech` (4096², 316 texels a metre), holds the machinery and the cabin. A part and its
 mirror image share their texels (not the tyres: lettering); parts under 28 mm use a swatch of their finish.
 Its normal map is 4096² too, for the rounded edges and the lettering (22 MB; `NORM_DIV = 2` in
 `dgv_mech_paint.py` makes it 5.6 MB). The two skin atlases' normal maps are 4096² as well (22 MB each). All `dgvb_*` files together: 128 MB, mipmaps included.

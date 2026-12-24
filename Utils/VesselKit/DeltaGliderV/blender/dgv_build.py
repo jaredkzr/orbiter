@@ -11,7 +11,7 @@ moving part carries its hinge as object properties (dgv_anim, dgv_ref, dgv_axis,
 
 Design numbers are in Orbiter's frame: x right, y up, z forward, metres, origin at the centre of mass."""
 
-import math, os, sys
+import json, math, os, sys
 import dgv_nosevessel as NV
 import bpy, bmesh
 import numpy as np
@@ -355,7 +355,7 @@ def cut_bay (bm, col):
 			L.box ('BayFrame', col, 'inner', (min (s * b['half'], s * b['hinge']), b['floor'], z - 0.04), (max (s * b['half'], s * b['hinge']), min (yh - 0.08, 1.17), z + 0.04))
 	L.join ([o for o in col.objects if o.name.startswith ('BayFrame')], 'BayFrames')
 
-RAD = dict (z0=-6.75, z1=-2.75, x0=0.03, x1=1.06, t=0.04, open=42)
+RAD = dict (z0=-6.75, z1=-2.75, x0=0.03, x1=1.06, t=0.04, open=42, lift=82, up=(0.0, 0.40), out=(0.30, 0.82), down=(0.80, 1.0))
 
 def cut_radiator (bm, col):
 	"""the V radiator on the aft deck: each side is a panel hinged at the centre line (the skin itself)
@@ -384,6 +384,21 @@ def cut_radiator (bm, col):
 				if first: L.hinge (ob, 'radiator', (xa, ym, zm), ax, r['open'], toward=(0, 1, 0))
 				else: L.hinge (ob, 'radiator', Vector ((xb, ym, zm)) - n * (r['t'] + 0.008), ax, 180, toward=(0, -1, 0), parent='Radiator1' + side + '_a')
 	return area
+
+def radiator_motion (col):
+	"""the panels' way from folded to open. The outer panel is as wide as the inner one and swings round under its
+	raised edge: at the open angle (42 degrees) that edge stands .69 m over the deck, and the outer panel would go .34 m
+	through the well's floor whatever the timing. So the inner panel first lifts to `lift`, the outer one swings out
+	below it, then both settle to `open`. The ends are the hinges' own angles; written as steps, as the jacks' are"""
+	r = RAD
+	obs = [o for o in col.all_objects if o.get ("dgv_anim") == 'radiator' and "dgv_chain" not in o]
+	step = lambda o, t, deg: {'ref': list (o["dgv_ref"]), 'axis': list (o["dgv_axis"]), 't': [round (q, 4) for q in t], 'deg': [round (q, 3) for q in deg]}
+	def lift (o):
+		k = o["dgv_angle"] / r['open']
+		return [step (o, r['up'], (0.0, r['lift'] * k)), step (o, r['down'], (0.0, (r['open'] - r['lift']) * k))]
+	done = {}
+	for o in obs: done[o.name] = lift (bpy.data.objects[o["dgv_parent"]]) + [step (o, r['out'], (0.0, o["dgv_angle"]))] if "dgv_parent" in o else lift (o)
+	for o in obs: o["dgv_chain"] = json.dumps (done[o.name])
 
 def cut_hatch (bm, col):
 	surf = L.Surf (bm)
@@ -1135,6 +1150,7 @@ def build (stage=99, save=True, merge=True):
 	for o in [refob] + POD_REF:
 		me = o.data; bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
 	POD_REF.clear ()
+	radiator_motion (col)
 	cameras ()
 	if save: bpy.ops.wm.save_as_mainfile (filepath=os.path.join (HERE, 'dgv.blend'))
 	return INFO

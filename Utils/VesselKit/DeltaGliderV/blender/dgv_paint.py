@@ -518,7 +518,7 @@ def paint (A, S):
 	gl = np.maximum (gl, line (psd, .0014))
 	fj = line (sf, .0012) * hullc * (y < .55) * smoothstep (-3.2, -3.4, z); gl = np.maximum (gl, fj * .8)
 	# a rounded edge on every panel, tiles a hair out of plane with each other
-	Rr = np.choose (kind, (.01, .011, .045, .008, .008, .02)).astype (np.float32); Rd = np.choose (kind, (.0, .0016, .0026, .0006, .0006, .001)).astype (np.float32)
+	Rr = np.choose (kind, (.01, .011, .045, .008, .008, .02)).astype (np.float32); Rd = np.where (white & (kind == TILEK), .0010, np.choose (kind, (.0, .0016, .0017, .0006, .0006, .001))).astype (np.float32)
 	relief = -Rd * (1.0 - np.clip (gd / Rr, 0, 1)) ** 2 * clear
 	tilt = np.choose (kind, (.0, .0075, .0, .0025, .0, .0)).astype (np.float32)
 	relief += tilt * ((F['h2'] - .5) * 2 * np.clip (F['ca'], -.15, .15) + (F['h3'] - .5) * 2 * np.clip (F['cb'], -.15, .15)) * clear
@@ -557,7 +557,8 @@ def paint (A, S):
 	# the gaps: each stretch of them filled a little differently
 	fill = hash01 (np.floor (F['a'] / .2), np.floor (F['b'] / .2), kind, 9)
 	gk = gl * np.choose (kind, (.0, .27, .34, .42, .55, .7)).astype (np.float32) * (.78 + .44 * fill)
-	A.put (white, (92, 92, 94), np.clip (gk, 0, 1)); A.dent (white, -.0017, gl); A.smooth[white] -= .25 * gl[white]
+	A.put (white, (92, 92, 94), np.clip (gk, 0, 1)); A.dent (white, -.0010, gl)          # (shallow: under a very low sun steep gaps glint as bright dashes)
+	A.smooth[white] -= .25 * gl[white]
 	A.put (white, (190, 191, 191), .45 * dots); A.dent (white, -.00018, dots); A.smooth[white] -= .22 * dots[white]
 	if grille.any ():
 		v = grille > 0; A.put (v, (196, 197, 196)); A.rgb[v] *= np.clip (.12 + 1.1 * (grille[v] - .15), .10, 1.0)[:, None]; A.dent (v, .010, np.clip (grille - .15, 0, 1)); A.smooth[v] = .35
@@ -727,9 +728,10 @@ def paint (A, S):
 		A.rgb[b & (z > eng['throat'] - 0.01)] = (10, 10, 11)
 
 	if edge_.any ():
-		mid = np.abs (A.dep / thick - .52) < .17
-		A.put (edge_, (134, 139, 131)); A.mat (edge_, .38, .1); A.put (edge_ & mid, (14, 14, 15)); A.smooth[edge_ & mid] = .22; A.dent (edge_ & mid, .002)
-		lipm = doors & (A.dep > .0004) & (A.dep < .0052) & (sd < .02); dk_ = np.isin (c, (TPS, TPS2)); A.put (lipm & ~dk_, S['skin']); A.put (lipm & dk_, (40, 40, 42)); A.put (edge_ & dk_ & ~mid & ~lipm, (84, 87, 83)); A.smooth[lipm] = .5; A.metal[lipm] = 0          # (the coat runs round the edge; one texel wide, so nothing that contrasts: it would show as a dashed line)
+		# (the edge is five or six texels high and lies aslant on them: every band fades over a texel, else it looks like a twisted rope)
+		mid = smoothstep (.17 * thick + .9 * tm, .17 * thick - .9 * tm, np.abs (A.dep - .52 * thick)); dk_ = np.isin (c, (TPS, TPS2)); eb_ = np.where (dk_[:, None], np.float32 ((58, 60, 59)), np.float32 ((134, 139, 131)))
+		A.put (edge_, (134, 139, 131)); A.rgb[edge_] = eb_[edge_]; A.mat (edge_, .38, .1); A.put (edge_, (16, 16, 17), mid); A.smooth[edge_] -= .14 * mid[edge_]; A.dent (edge_, .0008, mid)
+		lipm = doors & (A.dep > .0004) & (A.dep < .0052) & (sd < .02); A.put (lipm & ~dk_, S['skin']); A.put (lipm & dk_, (40, 40, 42)); A.smooth[lipm] = .5; A.metal[lipm] = 0          # (the coat runs round the edge; one texel wide, so nothing that contrasts: it would show as a dashed line)
 		radm = edge_ & np.isin (A.g, [i for i, q in enumerate (A.names) if q.startswith ('Radiator')]); radm |= lipm & np.isin (A.g, [i for i, q in enumerate (A.names) if q.startswith ('Radiator')]); A.put (radm, (66, 68, 68))          # (the radiators' thin edge: one even member)
 
 	# ---- light use. Round the thrusters: a faint tan ring and a breath of it down the airflow
