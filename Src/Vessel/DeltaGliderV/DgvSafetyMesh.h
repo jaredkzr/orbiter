@@ -47,7 +47,7 @@ const int NMASK = 5;
 const person::Vec MASK_HOOK[NMASK] = {{-0.0950, 1.6360, 4.6100}, {-0.0950, 1.6360, 4.4900}, {0.0950, 1.6360, 4.6100}, {0.0950, 1.6360, 4.4900}, {-0.3000, 1.3486, 6.2347}}, MASK_EYE = {0.0000, 0.0620, 0.0040};
 inline const std::vector<person::Ball> MASK_SHAPE = {{{0.0000, 0.0000, 0.0000}, 0.0440}, {{0.0000, -0.0980, 0.0340}, 0.0260}, {{0.0000, -0.0600, 0.0360}, 0.0140}};
 const double MASK_GYR = 0.050, MASK_BOUNCE = 0.18, HOSE_R = 0.0032;
-const int HOSE_RINGS = 17;
+const int HOSE_RINGS = 25;
 
 // dgvp_smoke.msh: groups and how many quads; a vertex x = -1.75 + 0.125 i, y > 0: right, z > 0: down
 const unsigned G_SMOKE = 0, G_MIST = 1, G_FLAME = 2;

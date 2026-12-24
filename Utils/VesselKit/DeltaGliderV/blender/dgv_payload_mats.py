@@ -55,9 +55,9 @@ def paint (on, put, save, u8, P):
 	one = lambda n: np.ones ((n, n), np.float32); grey = lambda c, f: hexc (c) * f[..., None]
 	tint = lambda a, b, t: a + (b - a) * t[..., None]
 
-	if on ('paint'):          # 32 cm: powder coat on metal: an even skin with its fine orange peel, wiped, a few hairlines
-		n, mm = 1024, .3125; peel = fbm (n, 6, 2, 401) * .0035 + fbm (n, 2.4, 1, 402) * .0010; hair = blur (lines (n, 46, 403, 90), .55); wipe = fbm (n, 170, 3, 404, ax=(.5, 1.6)); speck = (blur (np.random.default_rng (405).random ((n, n)).astype (np.float32), .9) > .755).astype (np.float32)
-		put ('dgvl_paint', grey ('#cfcfcc', .985 + .008 * fbm (n, 260, 3, 406) + .006 * fbm (n, 3, 2, 407) - .05 * hair - .10 * blur (speck, .6)), *slopes (peel - .004 * hair, mm), .53 + .035 * wipe - .12 * hair, 0 * one (n))
+	if on ('paint'):          # 32 cm: powder coat on metal: an even skin with its fine orange peel, wiped
+		n, mm = 1024, .3125; peel = fbm (n, 6, 2, 401) * .0035 + fbm (n, 2.4, 1, 402) * .0010; wipe = fbm (n, 170, 3, 404, ax=(.5, 1.6)); speck = (blur (np.random.default_rng (405).random ((n, n)).astype (np.float32), .9) > .755).astype (np.float32)
+		put ('dgvl_paint', grey ('#cfcfcc', .985 + .008 * fbm (n, 260, 3, 406) + .006 * fbm (n, 3, 2, 407) - .10 * blur (speck, .6)), *slopes (peel, mm), .53 + .045 * wipe, 0 * one (n))
 	if on ('panel'):          # 32 cm: the skin of a honeycomb panel: embossed film over glass cloth, the cells under it just to be felt
 		n, mm = 1024, .3125; x, y = grid (n); k = n / 304; X, Y = x / k, y / k          # (a weave of 304 threads)
 		w = np.sin (X * math.pi) * np.sin (Y * math.pi); w = np.abs (w) ** .7 * np.sign (w); warp = fbm (n, 40, 2, 411) * .25 + 1; w2, h2 = n / 32, n / 36          # (cells 10 x 8.9 mm)
@@ -65,11 +65,11 @@ def paint (on, put, save, u8, P):
 		cell = blur (S01 (.36, .50, hexd (x, y)).astype (np.float32), 1.6); h = .012 * w * warp + .009 * cell + .02 * fbm (n, 90, 3, 412) * .3
 		put ('dgvl_panel', grey ('#d2d1cc', .985 + .012 * w + .006 * fbm (n, 200, 3, 413) + .008 * fbm (n, 2.5, 1, 414)), *slopes (h, mm), .36 + .03 * fbm (n, 140, 3, 415, ax=(.6, 1.4)) + .02 * w, 0 * one (n))
 	if on ('anod'):          # 25 cm: clear anodised, satin: a fine grain that runs along u, handled
-		n, mm = 1024, .244; b = fbm (n, 40, 3, 421, ax=(.05, 7)); g = fbm (n, 2, 1, 422); d = fbm (n, 150, 3, 423); sc = blur (lines (n, 70, 424, 40, .35), .5)
-		put ('dgvl_anod', grey ('#bfc1c4', .97 + .016 * b + .012 * g + .012 * d + .10 * sc), *slopes (.0016 * b + .0018 * g - .004 * sc, mm), .50 + .025 * b + .05 * d - .10 * sc, .30 - .03 * d)
+		n, mm = 1024, .244; b = fbm (n, 40, 3, 421, ax=(.05, 7)); g = fbm (n, 2, 1, 422); d = fbm (n, 150, 3, 423); sc = blur (lines (n, 70, 424, 40, .02), .5)
+		put ('dgvl_anod', grey ('#bfc1c4', .97 + .016 * b + .012 * g + .012 * d + .04 * sc), *slopes (.0016 * b + .0018 * g - .004 * sc, mm), .50 + .025 * b + .05 * d - .10 * sc, .30 - .03 * d)
 	if on ('alu'):          # 40 cm: conversion-coated aluminium in the open: milled, a faint gold cast here and there, rubbed
-		n, mm = 1024, .39; b = fbm (n, 50, 3, 311, ax=(.05, 7)); d = fbm (n, 200, 4, 312); g = fbm (n, 2.2, 1, 313); sc = blur (lines (n, 110, 3, 34, .5), .5)
-		c = tint (hexc ('#b9bbbe'), hexc ('#bdb9ae'), np.clip (.4 + .3 * d, 0, 1)) * (.96 + .018 * b + .012 * g + .08 * sc)[..., None]; put ('dgvl_alu', c, *slopes (.0022 * b + .002 * g - .005 * sc, mm), .52 + .03 * b + .07 * d - .10 * sc, .80 - .05 * d)
+		n, mm = 1024, .39; b = fbm (n, 50, 3, 311, ax=(.05, 7)); d = fbm (n, 200, 4, 312); g = fbm (n, 2.2, 1, 313); sc = blur (lines (n, 110, 3, 34, .02), .5)
+		c = tint (hexc ('#b9bbbe'), hexc ('#bdb9ae'), np.clip (.4 + .3 * d, 0, 1)) * (.96 + .018 * b + .012 * g + .04 * sc)[..., None]; put ('dgvl_alu', c, *slopes (.0022 * b + .002 * g - .005 * sc, mm), .52 + .03 * b + .07 * d - .10 * sc, .80 - .05 * d)
 	if on ('fabric'):          # 12.8 cm: a wool blend in 2/2 twill, two tones of yarn
 		n, mm = 1024, .125; x, y = grid (n); p = 8; i, j = (x // p).astype (int), (y // p).astype (int); u, v = (x % p + .5) / p * 2 - 1, (y % p + .5) / p * 2 - 1; over = ((i + j) % 4) < 2; r = np.random.default_rng (431); N = n // p
 		jit = fbm (n, 14, 2, 432); across, along = np.where (over, v, u), np.where (over, u, v); arch = np.sqrt (np.clip (1 - (across * .94) ** 2, 0, 1)); ends = np.where (over, ((i + j) % 4) * 1.0 + (u + 1) / 2, ((j - i) % 4 if False else (i + j) % 4 - 2) * 1.0 + (v + 1) / 2) / 2; bow = np.sqrt (np.clip (1 - (ends * 2 - 1) ** 2 * .75, 0, 1)); h = .30 * arch * bow
@@ -83,16 +83,21 @@ def paint (on, put, save, u8, P):
 		n, mm = 512, .125; x, y = grid (n); rib = 16; k = (y // rib).astype (int) % 2; v = (y % rib + .5) / rib * 2 - 1; ph = ((x + np.where (k, 1, -1) * v * 9) % 10.667) / 10.667; yarn = np.sin (ph * math.pi) ** .8; edge = np.clip ((1 - np.abs (v)) * 5, 0, 1); h = .22 * yarn * (.45 + .55 * edge)
 		put ('dgvl_web', grey ('#cbccce', .74 + .24 * yarn * (.6 + .4 * edge) + .03 * fbm (n, 3, 2, 451)), *(a * .8 for a in slopes (blur (h, .6), mm)), .24 + .10 * yarn, 0 * one (n))
 	if on ('loop'):          # 5 cm: the soft half of hook and loop
-		n, mm = 512, .098; f = blur (lines (n, 5200, 461, 7, None, 1, (90, 255)), .55); f = f / f.max (); g = fbm (n, 10, 3, 462); put ('dgvl_loop', grey ('#c6c7ca', .58 + .55 * f + .06 * g), *(a * .7 for a in slopes (.30 * f + .06 * g, mm)), .10 + .04 * f, 0 * one (n))
+		n, mm = 512, .098; im = Image.new ('L', (3 * n, 3 * n)); q = ImageDraw.Draw (im); r = np.random.default_rng (461); m = 128          # (loops of a millimetre, one every .4 mm, lying all ways)
+		for i in r.permutation (m * m):
+			u, v = ((i % m + r.uniform (0, 1)) * n / m, (i // m + r.uniform (0, 1)) * n / m); w, h, a, c = r.uniform (5, 9), r.uniform (5, 9), r.uniform (0, 360), int (r.uniform (120, 255))
+			for x in (u, u + n, u + 2 * n):
+				for y in (v, v + n, v + 2 * n): q.arc ((x - w / 2, y - h / 2, x + w / 2, y + h / 2), a, a + 250, c, 1)
+		f = blur (np.asarray (im, np.float32)[n:2 * n, n:2 * n] / 255, .5); g = fbm (n, 12, 3, 462); put ('dgvl_loop', grey ('#c6c7ca', .74 + .30 * f + .03 * g), *(a * .6 for a in slopes (.12 * f + .03 * g, mm)), .07 + .03 * f, 0 * one (n))
 	if on ('poly'):          # 20 cm: moulded plastic with a spark-eroded grain, rubbed smoother in places
-		n, mm = 1024, .195; g = fbm (n, 3.4, 2, 471); d = fbm (n, 170, 3, 472); sc = blur (lines (n, 60, 473, 40), .55); rub = S01 (.35, 1.3, d); put ('dgvl_poly', grey ('#c8c9ca', .965 + .022 * g + .012 * d + .10 * sc), *slopes (.007 * g * (1 - .5 * rub) - .003 * sc, mm), .36 + .10 * rub + .02 * g - .06 * sc, 0 * one (n))
+		n, mm = 1024, .195; g = fbm (n, 3.4, 2, 471); d = fbm (n, 170, 3, 472); rub = S01 (.35, 1.3, d); put ('dgvl_poly', grey ('#c8c9ca', .970 + .012 * g + .006 * d), *slopes (.007 * g * (1 - .5 * rub), mm), .36 + .10 * rub + .02 * g, 0 * one (n))
 	if on ('pouch'):          # 25 cm: laminated foil, crumpled softly
 		n, mm = 1024, .244; m = S01 (-.4, .9, fbm (n, 200, 2, 485)); h = crumple (n, mm, 70, .16, 483, 5) + crumple (n, mm, 500, .13, 484, 1.8) * (.2 + .8 * m); dx, dy = slopes (h, mm); f = blur (np.abs (nd.laplace (crumple (n, mm, 500, .13, 484, 1.2), mode='wrap')), .8); f = np.clip (f / np.percentile (f, 99), 0, 1)
 		put ('dgvl_pouch', grey ('#c4c6c9', .97 + .02 * fbm (n, 150, 3, 486) + .05 * f * m), dx, dy, .62 + .05 * fbm (n, 120, 3, 487) - .06 * f * m, .42 * one (n))
 		half = lambda v: (v[::2, ::2] + v[1::2, ::2] + v[::2, 1::2] + v[1::2, 1::2]) / 4; put ('dgvl_film', *(half (v) for v in (grey ('#c4c6c9', .97 + .02 * fbm (n, 150, 3, 486) + .05 * f * m), dx, dy, .62 - .06 * f * m, .06 * one (n))))          # (the same for the cabin: its lamps give metal no gloss, only a dark face)
 	if on ('case'):          # 25 cm: rotomoulded polyethylene: a pebbled skin, scuffed
-		n, mm = 1024, .244; g = fbm (n, 7, 2, 491); peb = blur (np.maximum (0, .55 - np.abs (g)), .8); d = fbm (n, 170, 3, 492); sc = blur (lines (n, 150, 493, 46), .6)
-		put ('dgvl_case', grey ('#c8c8c5', .95 - .07 * peb + .02 * d + .16 * sc), *slopes (-.045 * peb - .010 * sc + .02 * d * .1, mm), .34 + .04 * d + .05 * (1 - peb) - .06 * sc, 0 * one (n))
+		n, mm = 1024, .244; g = fbm (n, 7, 2, 491); peb = blur (np.maximum (0, .55 - np.abs (g)), .8); d = fbm (n, 170, 3, 492); sc = blur (lines (n, 900, 493, 12, .5), 1.2)
+		put ('dgvl_case', grey ('#c8c8c5', .95 - .07 * peb + .02 * d + .05 * sc), *slopes (-.045 * peb - .004 * sc + .02 * d * .1, mm), .34 + .04 * d + .05 * (1 - peb) - .06 * sc, 0 * one (n))
 	if on ('blanket'):          # 50 cm: woven glass cloth over the insulation, quilted, drawn in at the seams
 		n, mm = 1024, .488; x, y = grid (n); k = n // 4; X, Y = (x % k) / k * 2 - 1, (y % k) / k * 2 - 1; ex, ey = 1 - np.abs (X), 1 - np.abs (Y); e = np.minimum (ex, ey); puff = np.clip (e * 2.6, 0, 1) ** .6; near = np.exp (-e * 7)
 		wob = fbm (n, 70, 2, 501); pk = np.where (ex < ey, np.sin (Y * 40 + 5 * wob), np.sin (X * 40 + 5 * wob)) * near * np.clip (e * 14, 0, 1); cr = (crumple (n, mm, 140, .09, 502, 3) + crumple (n, mm, 900, .06, 503, 1.5)) * np.clip (e * 5, 0, 1)
@@ -106,6 +111,8 @@ def paint (on, put, save, u8, P):
 		for f in (.22, .5, .78): tab |= (np.abs (X - a * f) < 7) & ((Y < 7) | (Y > b - 6)) & (np.abs ((X - a * f)) > 1.5)
 		kap = tint (hexc ('#3b3226'), hexc ('#2a241d'), np.clip (.5 + fbm (n, 60, 3, 522), 0, 1)); blue = hexc ('#0d1426') * (1 + .10 * t + .05 * fbm (n, 260, 3, 523))[..., None]; c = tint (kap, blue, cell); met = np.clip (np.maximum (fin, bus) * cell, 0, 1); c = tint (c, hexc ('#8d9096'), met); c = np.where (tab[..., None], hexc ('#b7b5ae'), c)
 		h = .16 * blur (cell, .9) + .08 * blur (tab.astype (np.float32), .8); dx, dy = slopes (h, mm); r = np.random.default_rng (524).normal (0, .006, (2, 12, 6)); dx, dy = dx + r[0][cj % 12, ci % 6] * cell, dy + r[1][cj % 12, ci % 6] * cell; half = lambda v: (v[::2, ::2] + v[1::2, ::2] + v[::2, 1::2] + v[1::2, 1::2]) / 4; put ('dgvl_solar', *(half (v) for v in (c, dx, dy, .86 * cell + .40 * (1 - cell), np.maximum (.35 * met, tab * .7))))          # (painted at twice its size)
+	if on ('chrome'):          # 10 cm: a mirror's coat (a material without maps of its own is no metal at all)
+		n = 64; put ('dgvl_chrome', grey ('#e7e7e7', one (n)), 0 * one (n), 0 * one (n), .93 * one (n), .85 * one (n))
 	if on ('grip'):          # 16 cm: the floor's cover: hard rubber with low studs, trodden
 		n, mm = 1024, .156; x, y = grid (n); k = 64; X, Y = (x + (y // k % 2) * k / 2) % k - k / 2, y % k - k / 2; q = np.hypot (X, Y); bump = S01 (17, 13, q); g = fbm (n, 3, 2, 333); d = fbm (n, 260, 4, 331)
 		put ('dgvl_grip', grey ('#8e9094', .93 + .05 * bump - .07 * S01 (22, 17, q) * (1 - bump) + .015 * d + .02 * g), *slopes (.45 * blur (bump, 1.6) + .010 * g, mm), .27 + .11 * bump + .02 * d, 0 * one (n))
@@ -163,11 +170,10 @@ def parts (save, u8, P, nd, Image, ImageDraw):
 	piece (n, hexc ('#6d5b42'), a * np.clip ((78 - np.maximum (np.abs (X), np.abs (Y))) / 6, 0, 1), None, .5)
 	for i in range (4):          # rub marks of boots and cases; scratches
 		n = 'scuff%d' % i; X, Y, p = at (n); a = np.zeros_like (X); env = np.clip ((76 - np.abs (X)) / 14, 0, 1) * np.clip ((38 - np.abs (Y)) / 8, 0, 1)
-		for _ in range (5): t, b, l, u0, w_ = r.normal (.1, .16), r.uniform (-22, 22), r.uniform (14, 46), r.normal (0, 22), r.uniform (.8, 5); u, v = (X - u0) * math.cos (t) + (Y - b) * math.sin (t), (Y - b) * math.cos (t) - (X - u0) * math.sin (t); f = np.exp (-(v / w_) ** 2) * np.clip ((l - np.abs (u)) / l * 2, 0, 1); a = np.maximum (a, f * np.clip (.5 + .8 * noise[3][:, :][(np.clip (v * 6 + 700, 0, 2047)).astype (int), (np.clip (u * 1.2 + 900, 0, 2047)).astype (int)], 0, 1))
-		piece (n, hexc ('#26241f'), np.clip (.42 * a * env * (.8 + .5 * nz (n, 10, i)), 0, .6), None, .42)
-		n = 'scratch%d' % i; x, y, w, t, wm, hm = PART[n]; im = Image.new ('L', (w * 3, t * 3)); q = ImageDraw.Draw (im)
-		for _ in range (16): a, l, u, v = r.normal (.15, .5), r.exponential (170) + 40, r.normal (w * 1.5, w * .42), r.normal (t * 1.5, t * .4); b = a + r.normal (0, .1); q.line ([(u, v), (u + l * math.cos (a), v + l * math.sin (a)), (u + l * (math.cos (a) + math.cos (b)), v + l * (math.sin (a) + math.sin (b)))], fill=int (r.uniform (60, 255)), width=int (r.integers (2, 5)))
-		s_ = np.asarray (im.resize ((w, t), Image.BOX), np.float32) / 255; X, Y, p = at (n); s_ = s_ * np.clip ((78 - np.abs (X)) / 14, 0, 1) * np.clip ((39 - np.abs (Y)) / 8, 0, 1) * np.clip (.7 + .7 * nz (n, 40, i), 0, 1); piece (n, hexc ('#8f9092') if i % 2 else hexc ('#4b4a48'), s_ * .75, -.05 * s_, .35)
+		for _ in range (5): t, b, l, u0, w_ = r.normal (.1, .16), r.uniform (-22, 22), r.uniform (14, 46), r.normal (0, 22), r.uniform (.8, 5); u, v = (X - u0) * math.cos (t) + (Y - b) * math.sin (t), (Y - b) * math.cos (t) - (X - u0) * math.sin (t); f = np.exp (-(v / w_) ** 2) * np.clip ((l - np.abs (u)) / l * 2, 0, 1); a = np.maximum (a, f * np.clip (.6 + .5 * noise[10][:, :][(np.clip (v * 6 + 700, 0, 2047)).astype (int), (np.clip (u * 1.2 + 900, 0, 2047)).astype (int)], 0, 1))
+		piece (n, hexc ('#26241f'), np.clip (.24 * a * env * (.8 + .3 * nz (n, 10, i)), 0, .3), None, .42)
+		n = 'scratch%d' % i; X, Y, p = at (n); R = (150, 220, 180, 260)[i]; q = np.hypot (X - 12 * i + 18, Y + R) - R; t = X / 60          # what a cloth leaves: an arc of fine streaks, more to be felt in the gloss than seen
+		a = np.clip (1 - (q / 24) ** 2, 0, 1) * np.clip ((74 - np.abs (X)) / 40, 0, 1) * np.clip ((38 - np.abs (Y)) / 10, 0, 1); st = noise[3][(np.clip (q * 14 + 900 + 97 * i, 0, 2047)).astype (int), (np.clip (t * 60 + 700, 0, 2047)).astype (int)]; piece (n, hexc ('#8f9092') if i % 2 else hexc ('#4b4a48'), a * np.clip (.05 + .05 * st, 0, .14), None, .30)
 	n = 'track'; X, Y, p = at (n); u = (X / 25.4) % 1 * 25.4 - 12.7; q = np.hypot (u, Y); slot = np.minimum (q - 9.6, np.abs (Y) - 5.2); o = aa (slot, p); c = hexc ('#a9abad') * (.97 + .03 * nz (n, 10) + .03 * np.sin (Y * 9))[..., None]; c = c * (1 - .35 * np.exp (-np.maximum (slot, 0) / .5) * (1 - o))[..., None]; c = c + (hexc ('#101113') * (1 + .5 * (np.abs (Y) < 1.2))[..., None] - c) * o[..., None]          # a seat track: a slot with a round every inch
 	piece (n, c, 1.0, -2.2 * S01 (.35, -.35, slot) + .5 * S01 (15.8, 14.6, np.abs (Y)), .52 * (1 - o) + .2 * o, .45 * (1 - o))
 	n = 'zip'; X, Y, p = at (n); k = X / 2.083; f = np.abs ((k % 1) - .5); side = np.where (np.floor (k) % 2 == 0, 1.0, -1.0); te = aa (np.maximum (np.abs (Y - side * .9) - 1.9, (f - .36) * 2.083), p); c = np.zeros ((*X.shape, 3)) + hexc ('#2a2c30') * (.9 + .15 * np.sin (Y * 9))[..., None]; c = c + (hexc ('#77797c') - c) * te[..., None]; piece (n, c, 1.0, 1.0 * te + .25 * np.exp (-((np.abs (Y) - 4.2) / .5) ** 2), .22 + .25 * te, .3 * te)

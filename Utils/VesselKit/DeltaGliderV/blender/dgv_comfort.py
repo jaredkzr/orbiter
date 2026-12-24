@@ -10,7 +10,7 @@ import math
 import numpy as np
 import dgv_payloads as D
 from dgv_payloads import *
-D.MATS.update ({'coat': ((.030, .020, .060), .9, 80, 0, None, 1), 'mealtag': ((1, 1, 1), .1, 12, 0, 'dgvl_comfort', None), 'photo': ((.80, .80, .78), .12, 14, .10, 'dgvl_photo', None), 'audio': ((.02, .02, .02), .3, 40, 1, 'dgvl_audio', None),
+D.MATS.update ({'coat': ((.016, .013, .030), .9, 80, 0, None, 1), 'mealtag': ((1, 1, 1), .1, 12, 0, 'dgvl_comfort', None), 'photo': ((.80, .80, .78), .12, 14, .10, 'dgvl_photo', None), 'audio': ((.02, .02, .02), .3, 40, 1, 'dgvl_audio', None),
 	'camscreen': ((.02, .02, .02), .3, 40, 1, 'dgvl_camera', None), 'drop': ((.10, .13, .15), .55, 250, 0, None, None), 'foilbag': T ('pouch', '#b9bcbf', .8, .8, 45), 'rice': T ('poly', '#d8c49a', .15, .15, 20), 'sauce': T ('poly', '#8a4a22', .15, .5, 60), 'berry': T ('poly', '#5a2033', .1, .5, 60), 'leaf': T ('poly', '#5d7034', .1, .3, 30)})
 D.ALPHA.update (mealtag=.998, drop=.42)
 F0 = Fr ((0, 0, 0), X, Y, Z)
@@ -40,7 +40,7 @@ def meal (M, colour, row):
 	"""a packet: foil, a label; Shut: its top as sealed. Open: torn off, a spoon in it; Food: what is still in it"""
 	fo = M ('foilbag'); f = Fr ((0, 0, 0), X, Z, Y); fb = Fr ((0, 0, 0), -X, Z, -Y); [Pad (q, MW - .006, MH, .0135, m=4.2, e=2.1).make (fo, None, 17, 21) for q in (f, fb)]; slab (fo, f, MW, MH - .004, -.0006, .0006, 'plate', .003, .0003, 1, 3, low=True, caps=(1, 1))          # (its welded sides)
 	for k in range (3): [slab (fo, Fr ((0, s * .0006, -MH / 2 - .0008 + .0026 * k), X, Z, Y * s), MW - .004, .0012, -.0001, .0005, 'plate', .0004, .0002, 1, 1) for s in (1, -1)]
-	slab (fo, Fr ((0, 0, -MH / 2 + .0015), X, Z, Y), MW - .002, .012, -.0007, .0007, 'plate', .002, .0003, 1, 2, low=True, caps=(1, 1)); slab (M (colour), Fr ((0, .0124, -.004), X, Z, Y), .054, .078, 0, .0012, 'plate', .004, .0003, 1, 4); quad (M ('mealtag'), Fr ((0, .0136, -.004), X, Z, Y), .050, .074, (row / 3, 0, (row + 1) / 3, 1), .0003)
+	slab (fo, Fr ((0, 0, -MH / 2 + .0015), X, Z, Y), MW - .002, .012, -.0007, .0007, 'plate', .002, .0003, 1, 2, low=True, caps=(1, 1)); slab (M (colour), Fr ((0, .0124, -.001), X, Z, Y), .054, .072, 0, .0012, 'plate', .004, .0003, 1, 4); quad (M ('mealtag'), Fr ((0, .0136, -.001), X, Z, Y), .0465, .0688, (row / 3, 0, (row + 1) / 3, 1), .0003)
 	print_ (M, 'inv%d' % (7 if row < 2 else 12), Fr ((0, -.0132, -.004), -X, Z, -Y), w=.046, out=.0006); slab (M ('polyw'), Fr ((0, -.0122, -.004), X, Z, -Y), .050, .022, 0, .0012, 'plate', .002, .0003, 1, 3)
 	slab (M ('foilbag', 'Shut'), Fr ((0, 0, MH / 2 + .004), X, Z, Y), MW - .002, .018, -.0007, .0007, 'plate', .002, .0003, 1, 2, low=True, caps=(1, 1)); slab (M (colour, 'Shut'), Fr ((0, 0, MH / 2 + .0055), X, Z, Y), MW - .0015, .0050, -.0010, .0010, 'plate', .0008, .0003, 1, 1, low=True, caps=(1, 1)); [slab (M ('foilbag', 'Shut'), Fr ((0, s * .0006, MH / 2 - .001 + .0022 * k), X, Z, Y * s), MW - .004, .0011, 0, .0005, 'plate', .0004, .0002, 1, 1) for s in (1, -1) for k in range (2)]
 	n = 32; rag = np.random.default_rng (row + 11).normal (0, .0007, n); mouth = lambda k, dz, e=0.0, r=0.0: [A3 ((MW * .43 - e) * math.cos (a), (.0125 - e) * math.sin (a) * k, MH / 2 - .010 + dz + r * (.0014 * math.sin (5 * a) + rag[i])) for i, a in enumerate (np.arange (n) * 2 * math.pi / n)]
@@ -75,7 +75,7 @@ def rack (M):
 	f = Fr (RACK, X, Y, Z); backplate (M, f, .400, .158)
 	for id, (x, _) in PLACE.items ():
 		w = .108 if id == 'camera' else .068; slab (M ('velcro'), on (f, x, 0, .0080), w * .84, .100, 0, .0022, 'plate', .004, .0009, 1, 4)
-		if id != 'camera': [elastic (M, f, x, v, w, (.0325, .0146, .0345, 3.2), .012) for v in (-.030, .026)]; continue
+		if id != 'camera': [elastic (M, f, x, v, w, (.0325, .0123, .0345, 3.2), .012) for v in (-.0455, .0435)]; continue
 		k = w / 2          # (a clip at either end: its lens is free)
 		for s in (1, -1): ribbon (M ('strap'), [f (x + s * a, -.018, c) for a, c in smooth ([(-k - .010, .0095), (-k - .003, .0100), (-k - .002, .0268), (-k + .008, .0465), (-k + .022, .0465)], 6)], Y, .013, .0014); slab (M ('webbing'), Fr (f (x - s * (k + .009), -.018, .0092), X, Y, Z), .009, .015, 0, .0020, 'plate', .001, .0005, 1, 2); slab (M ('dark'), Fr (f (x - s * (k - .017), -.018, .0466), X, Y, Z), .010, .013, 0, .0022, 'plate', .002, .0006, 1, 3)
 	piece (M, 'smudge1', on (f, .05, 0, .0086), .22, .12); return audio (M, Fr (A3 (-.655, 1.113, WALL), -X, Y, Z))

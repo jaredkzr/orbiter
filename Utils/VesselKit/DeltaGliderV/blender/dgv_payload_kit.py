@@ -18,8 +18,8 @@ from dgv_payload_labels import LABELS, LSW, LSH
 S.unplace = lambda q: tuple (float (v) for v in q)          # (dgv_seat draws on the panel's page: here straight into the ship)
 
 # a texture's mean colour (linear): a material is given by the colour one is to see
-MEAN = {'paint': (.603, .603, .583), 'panel': (.624, .618, .585), 'anod': (.487, .498, .516), 'alu': (.452, .450, .435), 'fabric': (.445, .455, .465), 'nylon': (.558, .564, .570), 'web': (.472, .477, .488), 'loop': (.233, .236, .244), 'poly': (.535, .541, .547), 'pouch': (.520, .532, .550), 'film': (.520, .532, .550), 'case': (.499, .499, .483), 'grip': (.230, .238, .252)}
-SIZE = {'paint': .32, 'panel': .32, 'anod': .25, 'alu': .40, 'fabric': .128, 'nylon': .128, 'web': .064, 'loop': .05, 'poly': .20, 'pouch': .25, 'film': .25, 'case': .25, 'grip': .16}
+MEAN = {'paint': (.603, .603, .583), 'panel': (.624, .618, .585), 'anod': (.487, .498, .516), 'alu': (.452, .450, .435), 'fabric': (.445, .455, .465), 'nylon': (.558, .564, .570), 'web': (.472, .477, .488), 'loop': (.423, .428, .442), 'poly': (.535, .541, .547), 'pouch': (.520, .532, .550), 'film': (.520, .532, .550), 'case': (.499, .499, .483), 'grip': (.230, .238, .252), 'chrome': (.799, .799, .799)}
+SIZE = {'paint': .32, 'panel': .32, 'anod': .25, 'alu': .40, 'fabric': .128, 'nylon': .128, 'web': .064, 'loop': .05, 'poly': .20, 'pouch': .25, 'film': .25, 'case': .25, 'grip': .16, 'chrome': .10}
 def lin (h): return tuple ((lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) (int (h[i:i + 2], 16) / 255) for i in (1, 3, 5))
 def T (tex, colour, k=1.0, spec=.12, power=15): return tuple (round (a / b, 4) for a, b in zip (lin (colour), MEAN[tex])), spec, power, 0, 'dgvl_' + tex, SIZE[tex] * k
 # name: diffuse, specular, power, emission, texture, one repeat of it [m]
@@ -29,14 +29,15 @@ MATS = {
 	'locker': T ('paint', '#dedcd6', 1, .16, 22), 'top': T ('paint', '#b4babe', .8, .2, 30), 'grip': T ('grip', '#7c7f84', 1, .1, 10), 'gripdark': T ('grip', '#44464a', 1, .1, 10), 'case': T ('case', '#8b8674', 1, .1, 12), 'casedark': T ('case', '#46494e', .7, .1, 12), 'slate': T ('paint', '#67717c'), 'poly': T ('poly', '#a6a8aa'), 'polyw': T ('poly', '#d6d5d0'),
 	'seat': T ('fabric', '#75828f', 1, .08, 8), 'seat2': T ('fabric', '#4d5966', 1, .08, 8), 'webbing': T ('web', '#3f444b', 1, .08, 8), 'strap': T ('web', '#a88a52', 1, .08, 8), 'velcro': T ('loop', '#3f4c60', 1, .03, 6), 'linen': T ('fabric', '#cbc8bf', .6, .05, 8), 'bag': T ('nylon', '#54687e', 1, .05, 8), 'bagw': T ('nylon', '#d5d3cc', 1.6, .05, 8), 'canvas': T ('fabric', '#c9c6bd', .7, .05, 8), 'felt': T ('loop', '#a6a8a9', .8, .05, 8), 'duct': T ('fabric', '#8f9397', .35, .2, 20), 'kraft': T ('fabric', '#a58a62', .5, .05, 8), 'knurl': T ('grip', '#2b2d30', .22, .3, 25),
 	'suit': T ('nylon', '#dedbd3', 1.4, .08, 10),
-	'rail': T ('paint', '#35609c', .6, .4, 40), 'pouch': T ('pouch', '#c9cbcd', 1, .7, 50), 'rubber': T ('poly', '#1d1e20', .6, .1, 12), 'foodpack': T ('pouch', '#c0a880', 1, .5, 30), 'cable': T ('poly', '#d8d6cf', .4), 'nozzle': T ('anod', '#4a4540', .5, .4, 30), 'copper': ((.55, .30, .17), .8, 60, 0, None, 1),
-	'glass': ((.02, .022, .026), .9, 80, 0, None, 1), 'clear': ((.75, .82, .86), .9, 90, 0, None, 1), 'gold': ((.80, .52, .14), 1, 110, 0, None, 1), 'mirror': ((.16, .17, .18), 1, 120, 0, None, 1), 'water': ((.10, .13, .15), .55, 250, 0, None, None), 'redglass': ((.16, .012, .010), .8, 60, 0, None, 1),
+	'rail': T ('paint', '#35609c', .6, .4, 40), 'pouch': T ('pouch', '#c9cbcd', 1, .7, 50), 'rubber': T ('poly', '#1d1e20', .6, .1, 12), 'foodpack': T ('pouch', '#c0a880', 1, .5, 30), 'cable': T ('poly', '#d8d6cf', .4), 'nozzle': T ('anod', '#4a4540', .5, .4, 30), 'copper': T ('alu', '#b9774f', .5, .5, 40), 'mli': T ('pouch', '#cfd1d4', 2, .8, 45), 'void': T ('poly', '#0c0d0e', 1, .05, 6), 'osr0': T ('chrome', '#dfe2ee', 1, .9, 90), 'osr1': T ('chrome', '#cdd3e4', 1, .9, 90), 'osr2': T ('chrome', '#d9d6e6', 1, .9, 90), 'lens': ((.030, .018, .055), .9, 80, 0, None, 1),
+	'glass': ((.02, .022, .026), .9, 80, 0, None, 1), 'clear': ((.75, .82, .86), .9, 90, 0, None, 1), 'gold': T ('chrome', '#d8a64a', 1, .9, 90), 'mirror': T ('chrome', '#dfe1e3', 1, .9, 90), 'water': ((.10, .13, .15), .55, 250, 0, None, None), 'redglass': ((.16, .012, .010), .8, 60, 0, None, 1),
 	'emer': ((.16, .012, .010), 0, 0, (1, .07, .04), None, 1), 'lamp': ((.02, .02, .02), 0, 0, 1, 'dgvp_seat_lamp', None), 'night': ((.02, .02, .02), 0, 0, .35, 'dgvp_seat_lamp', None), 'decal': ((1, 1, 1), .1, 12, 0, 'dgvl_decal', None), 'print': ((1, 1, 1), .1, 12, 0, 'dgvl_labels', None), 'parts': ((1, 1, 1), .3, 25, 0, 'dgvl_parts', None), 'wear': ((1, 1, 1), .1, 12, 0, 'dgvl_parts', None),
 	'screen': ((.02, .02, .02), .3, 40, 1, 'dgvl_screen', None),
 }
+TRUE_METAL = True          # the cabin's lamps make highlights (meshshade.glsl CabinHighlights). False: a renderer whose lamps light only a surface's colour
 def indoors ():
-	"""for what stands in the cabin: its lamps light only a surface's colour (no gloss), so bare metal and foil would be black there"""
-	MATS.update ({'milled': T ('anod', '#bfc0c1', .5, .5, 40), 'alu': T ('anod', '#b0b2b4', 1, .5, 30), 'pouch': T ('film', '#c9cbcd', 1, .7, 50), 'foodpack': T ('film', '#c0a880', 1, .5, 30)})
+	"""for what stands in the cabin: without highlights from its lamps bare metal and foil would be black there, so they are given matt finishes"""
+	if not TRUE_METAL: MATS.update ({'milled': T ('anod', '#bfc0c1', .5, .5, 40), 'alu': T ('anod', '#b0b2b4', 1, .5, 30), 'pouch': T ('film', '#c9cbcd', 1, .7, 50), 'foodpack': T ('film', '#c0a880', 1, .5, 30)})
 ALPHA = {'wear': .9985, 'parts': .998, 'decal': .9979, 'print': .9978, 'clear': .16, 'water': .42}          # (the others are opaque; drawn in this order: wear, fasteners, lettering, glass)
 X, Y, Z = A3 (1, 0, 0), A3 (0, 1, 0), A3 (0, 0, 1)
 
@@ -203,12 +204,11 @@ def front (M, part, f, w, h, pull_=(0, .1), patches=(), latches=None, tag=None, 
 	pull (M, part, on (f, *pull_, .0104)); [loops (M, part, on (f, x, y, .0104), a, b) for x, y, a, b in patches]
 	if tag: print_ (M, tag, f, *(tag_at or (0, 0)), .0104, part=part)
 	x, y = pull_; piece (M, 'smudge%d' % (wear % 2), on (f, x + .02 * (wear % 3 - 1), y - .012, .0104, .3 * wear), min (.20, h * .9, w * .5), min (.16, h * .8), part=part, flip=bool (wear & 1))
-	if wear % 2: piece (M, 'scratch%d' % (wear % 4), on (f, -w * .22, -h * .24, .0104, .4), min (.13, h * .7), part=part, out=.0005)
 def drinkpouch (M, part, o, x, y, z, w, h, c, name=None, both=False):
 	"""a drink pouch lying at o (x across, y towards its straw, z up): laminated foil, welded edges, a label, a fitment with its clamp and straw"""
 	p = Pad (Fr (o, x, y, z), w - .010, h - .012, .026, m=3.6, e=2.0); p.make (M ('pouch', part), None, 11, 13); slab (M ('pouch', part), Fr (o, x, y, z), w, h, -.0005, .0009, 'plate', .008, .0004, 1, 4, low=True, caps=(1, 1))
 	n = {'orange': 'juice', 'olive': 'lemon', 'red': 'tea'}.get (c, 'coffee') if name is None else name; a, b, cc, d, _ = LABELS[n]; lw, lh = w * .60, w * .60 * d / cc; lh = min (lh, h * .74); lw = lh * cc / d; U, V = np.linspace (-.5, .5, 7), np.linspace (.5, -.5, 7)
-	sheet (M ('print', part), [[p.at (u * lw, v * lh - h * .02, .0004) for u in U] for v in V], [[((a + cc * (u + .5)) / LSW, (b + d * (.5 - v)) / LSH) for u in U] for v in V], z)
+	sheet (M ('print', part), [[p.at (u * lw, v * lh - h * .02, .0008) for u in U] for v in V], [[((a + cc * (u + .5)) / LSW, (b + d * (.5 - v)) / LSH) for u in U] for v in V], z)
 	e = Fr (o + y * (h / 2 - .003), x, y, z); slab (M ('polyw', part), e, .030, .016, -.0045, .0055, 'plate', .003, .0018, 2, 3, low=True, caps=(1, 1)); q = smooth ([o + y * (h / 2) + z * .0006, o + y * (h / 2 + .024) + z * .0010, o + y * (h / 2 + .046) + z * .008, o + y * (h / 2 + .066) + z * .024], 6); tube (M ('polyw', part), q, .0030, 'plate', 12, (1, 1))
 	s = Fr (o + y * (h / 2 + .021) + z * .001, x, y, z); slab (M ('orange', part), s, .021, .0075, -.0048, .0052, 'plate', .002, .0010, 2, 3, low=True, caps=(1, 1)); slab (M ('orange', part), Fr (s (.0135, 0, .0008), x, y, z), .010, .0062, -.0030, .0030, 'plate', .002, .0010, 1, 3, low=True, caps=(1, 1))
 def pouch (M, part, o, x, y, z, w, h, c): drinkpouch (M, part, o, x, y, z, w, h, c)

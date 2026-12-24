@@ -48,7 +48,7 @@ def paint (save, P):
 	t ('waste', 0, 34, 'WET WASTE', 50); t ('waste', 0, 84, 'SEAL BAG, CLOSE LID', 28, ink, False); t ('potable', 0, 34, 'POTABLE WATER', 46); t ('potable', 0, 84, 'FILTER DUE  90 DAYS', 28, ink, False)
 	for n, a, b, c in (('table', 'TABLE', 'FOLD LEG FIRST', 'MAX 40 kg AT 1 g'), ('bunk', 'BERTH', 'STRAPS CLOSED BEFORE BURN', 'MAX 120 kg AT 3 g')): back (n, paper, 7); rect (n, 0, 0, 14, 130, blue); t (n, 28, 30, a, 32); t (n, 28, 68, b, 26, ink, False); t (n, 28, 102, c, 26, ink, False)
 	t ('load', 150, 30, 'MAX 25 kg', 40, ink, True, 'mm'); t ('load', 150, 68, 'AT 3 g', 26, ink, False, 'mm')
-	back ('med', white, 14); rect ('med', 118, 40, 182, 220, red); rect ('med', 60, 98, 240, 162, red); t ('med', 150, 262, 'MEDICAL', 44, red, True, 'mm'); t ('tools', 200, 40, 'TOOLS', 60, ink, True, 'mm'); t ('tools', 200, 92, 'AND SPARES', 34, ink, False, 'mm')
+	back ('med', white, 14); rect ('med', 36, 14, 264, 242, green); rect ('med', 124, 46, 176, 210, white); rect ('med', 68, 102, 232, 154, white); t ('med', 150, 270, 'MEDICAL', 42, ink, True, 'mm'); t ('tools', 200, 40, 'TOOLS', 60, ink, True, 'mm'); t ('tools', 200, 92, 'AND SPARES', 34, ink, False, 'mm')
 	t ('warmer', 0, 34, 'OFF', 28); [t ('warmer', a, 34, s, 28, ink, True, 'mm') for a, s in ((180, '45'), (300, '65'), (420, '80'))]; t ('warmer', 520, 34, '°C', 28, ink, False, 'mm'); t ('warmer', 280, 76, 'FOOD WARMER', 26, ink, False, 'mm')
 	t ('tap', 0, 45, 'HOT', 38, red); t ('tap', 150, 45, 'COLD', 38, blue); t ('tap', 440, 45, '25 - 250 ml', 34, ink, False, 'rm')
 	n = 'exting'; back (n, white, 0); rect (n, 0, 0, 560, 104, red); t (n, 280, 52, 'FIRE EXTINGUISHER', 50, white, True, 'mm'); t (n, 280, 136, 'WATER MIST   1.3 l', 38, ink, True, 'mm')
