@@ -112,6 +112,13 @@ void Cabin::Flow(Vol* a, Vol* b, double area, double dt, const Environment& env)
 	else { if (b) take(b, dO2, dCO2, dIn); give(a, dO2, dCO2, dIn); }
 }
 
+double Cabin::Eat(double personDays)
+{
+	const double got = stores && personDays > 0 ? stores->Draw(stores->FindKind("food"), personDays) : 0;
+	fed += got;
+	return got;
+}
+
 void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const NumFn& control, const BoolFn& loadPowered)
 {
 	if (!(dt > 0) || vols.empty()) return;
@@ -130,7 +137,9 @@ void Cabin::Step(double dt, const Environment& env, const NumFn& temp, const Num
 			v.nO2 = std::max(0.0, v.nO2 - crew * kO2PerPersonDay / kDay * dt / kMolarO2);
 			v.nCO2 += crew * kCO2PerPersonDay / kDay * dt / kMolarCO2;
 		}
-		stores->Draw(stores->FindKind("food"), crew * dt / kDay);
+		const double eaten = crew * dt / kDay, ahead = std::min(fed, eaten);
+		fed -= ahead;
+		if (eaten > ahead) stores->Draw(stores->FindKind("food"), eaten - ahead);
 	}
 	for (auto& r : desc.regulators) {
 		int i = Index(r.volume);

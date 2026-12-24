@@ -1634,7 +1634,9 @@ typedef struct {
 	VECTOR3 up;        ///< the picture's upper side, vessel frame
 	double fov;        ///< angle from the picture's lower to its upper edge [rad]
 	SURFHANDLE surf;   ///< the picture's surface; its size is the picture's
+	DWORD flags;       ///< 0, or RENDERVIEW_CABIN
 } RENDERVIEWSPEC;
+#define RENDERVIEW_CABIN 0x1 ///< a camera in the cabin: while the user sits in this vessel's virtual cockpit it sees that, not the hull from outside
 
 #define MFD_SHOWMODELABELS       0x0001
 #define MFD_TRANSPARENT_WHEN_OFF 0x0002
@@ -5096,6 +5098,12 @@ OAPIFUNC bool oapiAudioEvent (OBJHANDLE hVessel, const char *event);
  */
 OAPIFUNC const char *oapiAudioMusic ();
 /**
+ * \brief Keeps the music that follows the flight silent for a while: something else plays
+ *   (a vessel's own music in its cabin). Call it again and again while it does.
+ * \param seconds for so long from now [s, real time]
+ */
+OAPIFUNC void oapiAudioMusicHold (double seconds);
+/**
  * \brief A lightning flash: its thunder (the channel's N-waves, heard as
  *   their sound arrives; graphics clients post their storms' flashes).
  * \param hPlanet the planet whose air it is in
@@ -7894,7 +7902,7 @@ OAPIFUNC void       oapiVCRegisterMFD (int mfd, const VCMFDSPEC *spec);
 	*  for again before it was drawn replaces the first. A client may draw them in every other
 	*  frame only.
 	* \note The camera sets its exposure by itself. The vessel is seen from outside, also while
-	*  the user sits in its cockpit.
+	*  the user sits in its cockpit (unless RENDERVIEW_CABIN is set).
 	* \note The surface must be a render target (OAPISURFACE_RENDERTARGET). To write over the
 	*  picture, copy it to another surface first: a picture replaces all that was on its own.
 	*/

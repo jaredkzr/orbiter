@@ -23,7 +23,7 @@ public:
 	vkc::Target Depth () const { return { depth.image, depth.view, ctx->depthFormat, size }; }
 	/// Meter the picture drawn and put it on a surface. dt: time since the
 	/// last one [s]; < 0: another camera (its exposure adapts at once)
-	void Develop (const vkc::Target &surf, float dt);
+	void Develop (const vkc::Target &surf, float dt, bool cabin = false);   // cabin: a camera in the cabin, exposed for what is bright: the view through a window
 
 private:
 	vkc::Context *ctx = nullptr;

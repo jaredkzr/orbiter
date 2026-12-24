@@ -13,6 +13,7 @@ import math, os, sys
 import numpy as np
 HERE = os.path.dirname (os.path.abspath (__file__)); sys.path.insert (0, HERE)
 import dgv_payloads as D
+import dgv_comfort as K
 from dgv_payloads import *
 F0 = Fr ((0, 0, 0), X, Y, Z)
 WALL = 3.909          # the bulkhead's face, its way out ahead
@@ -84,12 +85,21 @@ def main ():
 	v = lambda q: '{%s}' % ', '.join ('%.4f' % float (a) for a in q)
 	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', '// The small things in the cabin and the rack on its bulkhead (Meshes/DeltaGliderV/loose_*.msh, dgvp_rack.msh). Written by', '// Utils/VesselKit/DeltaGliderV/blender/dgv_loose.py. Do not edit by hand.', '', '#pragma once', '#include "Loose.h"', '', 'namespace dgvloose {', '']
 	rows = []; tris = lambda M: sum (len (g.f) for g in M.g.values ())
+	row = lambda id, name, balls, gyr, bounce, home: rows.append ('	{"%s", "%s", {%s}, %.3f, %.2f, %s},' % (id, name, ', '.join ('{%s, %.4f}' % (v (c), r) for c, r in balls), gyr, bounce, v (home)))
 	for id, name, fn, x, off in THINGS:
 		M = D.Mesh (id); balls, gyr, bounce = fn (M); ids, _, _ = D.export (M, os.path.join ('..', 'loose_' + id), A3 (0, 0, 0), True)
-		dy = -.006 + (-.012 if id == 'tape' else 0); home = RACK + A3 (x, dy, FACE + off)
 		if id == 'torch': o += ['const unsigned LENS = %d;                  // (of loose_torch.msh: its glowing face)' % ids['Lens_night'], 'const person::Vec BEAM = {0, 0, 0.060};    // where its light leaves it, along its z', '']
-		rows.append ('	{"%s", "%s", {%s}, %.3f, %.2f, %s},' % (id, name, ', '.join ('{%s, %.4f}' % (v (c), r) for c, r in balls), gyr, bounce, v (home)))
-	o += ['// a thing: its balls and radius of gyration, how it bounces, where it is kept (its z up the wall, y out of it)', 'struct Kind { const char *id, *name; std::vector<person::Ball> shape; double gyr, bounce; person::Vec home; };', 'inline const std::vector<Kind> KIND = {'] + rows + ['};', '']
+		row (id, name, balls, gyr, bounce, RACK + A3 (x, -.006 + (-.012 if id == 'tape' else 0), FACE + off))
+	part = lambda ids, n: '{%s}' % ', '.join (str (i) for k, i in sorted (ids.items (), key=lambda e: e[1]) if k.startswith (n + '_')); tex = lambda texs, n: texs['DeltaGliderV/%s.dds' % n] + 1
+	M = D.Mesh ('camera'); q = K.camera (M); _, texs, _ = D.export (M, os.path.join ('..', 'loose_camera'), A3 (0, 0, 0), True); row ('camera', 'camera', *q, K.home ('camera')); extra = ['const unsigned CAMERA_TEX = %d;           // (of loose_camera.msh, 1-based: its screen)' % tex (texs, 'dgvl_camera')]
+	gs = []
+	for id, name, colour, k in K.MEALS: M = D.Mesh (id); q = K.meal (M, colour, k); ids, _, _ = D.export (M, os.path.join ('..', 'loose_' + id), A3 (0, 0, 0), True); row (id, name, *q, K.home (id)); gs.append ('{%s, %s, %s}' % tuple (part (ids, n) for n in ('Shut', 'Open', 'Food')))
+	extra += ['inline const std::vector<unsigned> MEAL_GROUP[3][3] = {%s};      // of loose_meal1..3.msh: its top as sealed, torn open, the food' % ', '.join (gs)]
+	M = D.Mesh ('comfort'); a1 = K.rack (M); ids, t1, _ = D.export (M, os.path.join ('..', 'dgvp_comfort'), A3 (0, 0, 0), True); n1 = len (ids); M = D.Mesh ('board'); a2 = K.board (M); ids, t2, _ = D.export (M, os.path.join ('..', 'dgvp_board'), A3 (0, 0, 0), True)
+	extra += ['// the audio panels, in the cabin (dgvp_comfort.msh) and in the living module (dgvp_board.msh, with the photo board): their keys, speakers, textures', 'const unsigned COMFORT_GROUPS = %d, BOARD_GROUPS = %d, AUDIO_TEX[2] = {%d, %d}, PHOTO_TEX = %d;' % (n1, len (ids), tex (t1, 'dgvl_audio'), tex (t2, 'dgvl_audio'), tex (t2, 'dgvl_photo')),
+		'const person::Vec AUDIO_KEY[2][6] = {{%s}, {%s}}, SPEAKER[2] = {%s, %s}, BOARD = %s;' % (', '.join (map (v, a1[0])), ', '.join (map (v, a2[0])), v (a1[1]), v (a2[1]), v (K.BOARD)), 'inline const std::vector<unsigned> CARD[6] = {%s};     // the photographs on the board' % ', '.join (part (ids, 'Card%d' % i) for i in range (6)), '']
+	M = D.Mesh ('water'); K.drop (M); D.export (M, os.path.join ('..', 'loose_water'), A3 (0, 0, 0), True)
+	o += ['// a thing: its balls and radius of gyration, how it bounces, where it is kept (its z up the wall, y out of it; the camera: z out of it)', 'struct Kind { const char *id, *name; std::vector<person::Ball> shape; double gyr, bounce; person::Vec home; };', 'inline const std::vector<Kind> KIND = {'] + rows + ['};', ''] + extra
 	M = D.Mesh ('rack'); rack (M); ceiling (M); ids, _, _ = D.export (M, os.path.join ('..', 'dgvp_rack'), A3 (0, 0, 0), True); g = [ids[k] for k in ('LampL_night', 'LampR_night', 'ShutL_dark', 'ShutR_dark', 'DeadL_casedark', 'DeadR_casedark')]; at = [v (q (s)) for q in (pod_lamp, pod_vent) for s in (-1, 1)]
 	o.append ('const unsigned RACK_GROUPS = %d;' % len (ids)); o.append ('const unsigned LAMP[2] = {%d, %d}, SHUT[2] = {%d, %d}, DEAD[2] = {%d, %d};      // (of the rack: the pod\'s lamps lit, its outlets shut, its lamps out; left, right)' % tuple (g)); o.append ('const person::Vec LAMP_AT[2] = {%s, %s}, VENT_AT[2] = {%s, %s}, POD_DOWN = %s;' % (*at, v (PZ)))
 	o.append ('const person::Vec HOOK = %s;       // the mascot hangs from here' % v (HOOK + DOWN * .0125)); o.append ('const double CORD = %.3f;                 // [m] its cord (loose_cord.msh: from 0 down)' % CORD); o += ['', '} // namespace dgvloose', '']

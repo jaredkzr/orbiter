@@ -5,6 +5,7 @@
 #include "Orbitersdk.h"
 #include "DgvLooseMesh.h"
 #include "Solids.h"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,14 @@ public:
 	void PutBack () { if (held >= 0) Return (held); }
 
 	int Find (const char *id) const;                    // "capybara" too
-	bool Out (int i) const { return thing[i].out; }
+	bool Out (int i) const { return thing[i].out || away[i]; }   // not in the rack
+	person::Loose &Thing (int i) { return thing[i]; }
+	UINT Mesh (int i) const { return mesh[i]; }
+	void Lay (int i, const person::Pose &at);           // out of the hand into a place of its own: it stays there until it is taken
+	void Call (int i, const std::string &name) { called[i] = name; }   // its name in the words for a click
+	bool OverHeld (const VECTOR3 &eye, const VECTOR3 &dir) const;   // a ray meets what the hand holds
+	const person::Field &Around () const { return field; }   // what the ship's frame does to loose things now
+	std::function<void (int)> stowed;                   // told when a thing is put back
 	VECTOR3 At (int i) const { return _V(thing[i].pose.t.x, thing[i].pose.t.y, thing[i].pose.t.z); }
 	const char *Name (int i) const;
 	int Count () const { return (int)thing.size (); }
@@ -44,6 +52,9 @@ private:
 	void Put (bool all);
 	VESSEL4 &ship;
 	std::vector<person::Loose> thing;                   // KIND, then the mascot
+	std::vector<char> away;                             // laid somewhere (Lay)
+	std::vector<std::string> called;
+	person::Field field;
 	std::vector<person::Pose> put;
 	std::vector<UINT> mesh;
 	UINT rack = 0, cord = 0;

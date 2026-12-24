@@ -63,6 +63,8 @@ public:
 	void Update (double dt, bool menu);
 	/// A critical moment: silence for a while
 	void Alarm ();
+	/// Something else plays: silence for so long from now [s] (oapiAudioMusicHold)
+	void Hold (double seconds) { hold = seconds; }
 	void Clear ();
 	music::Mood Current () const { return mood; }
 
@@ -77,7 +79,7 @@ private:
 	System &sys;
 	SourcePtr<MusicSynth> synth;
 	music::Mood mood = music::SILENT, candidate = music::SILENT;
-	double since = 0.0, alarm = 0.0, off = 0.0;
+	double since = 0.0, alarm = 0.0, off = 0.0, hold = 0.0;
 	BodyRef focus;               // (another vessel in focus: the critical moment past)
 };
 

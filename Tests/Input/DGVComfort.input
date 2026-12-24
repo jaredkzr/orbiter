@@ -1,0 +1,82 @@
+# Comfort in the DeltaGlider V's cabin, in orbit (DgvComfort.h): music and the call by the panel's keys, a meal opened and
+# eaten, the camera's photograph kept in Photos/ and on the board, drops of water from the pouch and the galley's tap.
+# A click lands in the middle of the view (@vc.98), which look () turns; what the hand holds is to
+# the lower right of it.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua cc = function (c) return ch ("dgv:cabin:" .. c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua eye = function () return ch ("dgv:eye_x"), ch ("dgv:eye_y"), ch ("dgv:eye_z") end
+lua look = function (x, y, z) local a, b, c = eye (); x, y, z = x - a, y - b, z - c; oapi.set_cameracockpitdir (-math.atan2 (x, z), math.atan2 (y, math.sqrt (x*x + z*z))) end
+lua at = function (n) return ch ("dgv:loose:" .. n .. ":x"), ch ("dgv:loose:" .. n .. ":y"), ch ("dgv:loose:" .. n .. ":z") end
+wait 10
+key F8
+wait 20
+lua oapi.set_panel (8)
+wait 60
+
+# music
+lua is ("silent", cc ("playing"), 0)
+lua v:set_channel ("dgv:cabin:press", 1)
+wait 10
+lua is ("plays", cc ("playing"), 1)
+lua is ("first_piece", cc ("track"), 0)
+lua v:set_channel ("dgv:cabin:press", 2)
+wait 5
+lua is ("next_piece", cc ("track"), 1)
+lua v:set_channel ("dgv:cabin:press", 4)
+wait 5
+lua is ("louder", cc ("volume"), 4)
+lua v:set_channel ("dgv:cabin:press", 5)
+wait 5
+lua is ("call", cc ("call"), 1)
+
+# a meal: from the rack, opened, one bite
+lua is ("full", cc ("meal1:bites"), 4)
+lua food = cc ("food")
+lua look (at ("meal1"))
+wait 5
+click @vc.98
+wait 60
+lua is ("meal_in_hand", ch ("dgv:loose:meal1:held"), 1)
+click @vc.98+0.55,0.41h
+wait 3
+lua is ("opened", cc ("meal1:open"), 1)
+click @vc.98+0.55,0.41h
+wait 3
+lua is ("a_bite", cc ("meal1:bites"), 3)
+lua local d = food - cc ("food"); check ("from_the_store", d > 0.08 and d < 0.09, string.format ("%.4f person days", d))
+
+# the camera: one photograph
+lua look (at ("camera"))
+wait 5
+click @vc.98
+wait 60
+lua is ("camera_in_hand", ch ("dgv:loose:camera:held"), 1)
+lua look (-1.25, 1.35, 5.0)
+wait 40
+click @vc.98
+wait 30
+lua is ("one_photo", cc ("photos"), 1)
+lua is ("still_in_hand", ch ("dgv:loose:camera:held"), 1)
+
+# saved (DGVComfortLoad reads such lines); the picture is on the disc
+lua is ("saved", oapi.save_scenario ("Tests/DGVComfortSaved", "Saved by Input.DGVComfort"), true)
+lua local f = io.open ("Scenarios/Tests/DGVComfortSaved.scn"); saved = f and f:read ("*a") or ""; if f then f:close () end
+lua check ("audio_line", saved:find ("AUDIO 1 1 4 0") ~= nil, tostring (saved:match ("AUDIO [^\n]*")))
+lua check ("meal_line", saved:find ("MEAL 0 3 1 0") ~= nil, tostring (saved:match ("MEAL [^\n]*")))
+lua check ("fed_line", saved:find ("FED 0%.08") ~= nil, tostring (saved:match ("FED [^\n]*")))
+lua picture = (saved:match ("PHOTO ([^|\n]*)|") or ""):gsub ("%s+$", ""); local f = io.open ("Photos/" .. picture .. ".jpg", "rb"); local n = f and string.len (f:read ("*a")) or 0; if f then f:close () end; check ("picture_file", n > 20000, picture .. ": " .. n .. " bytes")
+lua if picture ~= "" then os.remove ("Photos/" .. picture .. ".jpg") end
+
+# water off the galley's tap: drops that hang there
+lua is ("dry", cc ("drops"), 0)
+lua v:do_action ("use:Tap")
+wait 250
+lua check ("drops", cc ("drops") >= 1 and cc ("drops") <= 10 and cc ("drop_size") > 0.008 and cc ("drop_size") < 0.05, cc ("drops") .. " of up to " .. cc ("drop_size"))
+lua v:do_action ("use:Tap")
+lua v:set_channel ("dgv:cabin:press", 1)
+wait 5
+lua is ("stopped", cc ("playing"), 0)
+exit

@@ -683,6 +683,99 @@
   ],
   "voice": "crew"
  },
+ "Cabin Entry": {
+  "takes": [
+   {
+    "heard": "Everyone to your seats, please. We are about to enter the atmosphere.",
+    "seed": 1
+   }
+  ],
+  "text": "Everyone to your seats, please. We are about to enter the atmosphere.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
+ "Cabin Landed": {
+  "takes": [
+   {
+    "heard": "We have landed. You may leave your seats.",
+    "seed": 1
+   }
+  ],
+  "text": "We have landed. You may leave your seats.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
+ "Cabin Landing": {
+  "takes": [
+   {
+    "heard": "Seatbelts, please. We are landing shortly.",
+    "seed": 1
+   }
+  ],
+  "text": "Seat belts, please. We are landing shortly.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
+ "Cabin Meal": {
+  "takes": [
+   {
+    "heard": "Dinner is ready in the living module.",
+    "seed": 1
+   }
+  ],
+  "text": "Dinner is ready in the living module.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
+ "Cabin Seat Belts": {
+  "takes": [
+   {
+    "heard": "Seat belts, please. We are leaving shortly.",
+    "seed": 1
+   }
+  ],
+  "text": "Seat belts, please. We are leaving shortly.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
+ "Cabin Stay Seated": {
+  "takes": [
+   {
+    "heard": "Please stay in your seats. The engines are running.",
+    "seed": 3
+   }
+  ],
+  "text": "Please stay in your seats. The engines are running.",
+  "tried": [
+   1,
+   2,
+   3
+  ],
+  "voice": "crew"
+ },
+ "Cabin Weightless": {
+  "takes": [
+   {
+    "heard": "You may leave your seats now. Mind the things that float?",
+    "seed": 1
+   }
+  ],
+  "text": "You may leave your seats now. Mind the things that float.",
+  "tried": [
+   1
+  ],
+  "voice": "crew"
+ },
  "Cargo Deployed": {
   "takes": [
    {

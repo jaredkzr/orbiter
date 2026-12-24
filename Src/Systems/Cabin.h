@@ -26,6 +26,10 @@ public:
 	const std::string& CrewNode() const { return crewNode; }
 	int CrewCount() const { return crew; }
 	void SetCrewCount(int n) { crew = n < 0 ? 0 : n; }
+	// A meal by hand [person days]: out of the store now, and that much less of what the crew eat by themselves. Returns what there was
+	double Eat(double personDays);
+	double Fed() const { return fed; }       // eaten ahead [person days]
+	void SetFed(double personDays) { fed = personDays > 0 && personDays < 1e3 ? personDays : 0; }
 	void SetGas(const std::string& vol, double pO2, double pCO2, double pInert); // at the volume's current temperature
 	const std::vector<std::string>& VolumeIds() const { return ids; }
 	// exact state for save lines
@@ -47,6 +51,7 @@ private:
 	std::vector<std::string> ids;
 	std::vector<Vol> vols;
 	int crew = 0, crewVol = -1;
+	double fed = 0;
 	std::string crewNode;
 };
 

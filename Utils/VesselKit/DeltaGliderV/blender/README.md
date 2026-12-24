@@ -217,6 +217,10 @@ are modelled drawn down; the ship folds them up by moving their points (DgvFit).
     blender -b --factory-startup -P dgv_capybara.py -- <work>    # the mascot in full (furry) and its pictures: <work>/capybara.blend
     blender -b --factory-startup -P dgv_capybara_game.py -- <work>   # the light mesh, and the maps baked from the full one
 
+`dgv_loose.py` also builds what is in `dgv_comfort.py`: the camera, the meals, a drop of water, the second rack with its audio panel
+(`dgvp_comfort.msh`) and the photo board (`dgvp_board.msh`). `dgv_comfort_paint.py` paints their labels and the blank `dgvl_photo`,
+`dgvl_audio` and `dgvl_camera`, which the ship draws over (DgvComfort).
+
 `dgv_loose.py` writes `Meshes/DeltaGliderV/loose_*.msh`, `dgvp_rack.msh` and `Src/Vessel/DeltaGliderV/DgvLooseMesh.h` (each thing's
 balls for the collisions, its place, the pod's lamps and outlets). `dgv_capybara_game.py` writes `loose_capybara.msh` and
 `<work>/dgvl_capybara*.png`; `Utils/BlenderMsh/ddsenc.py` makes the textures of them (colour, `_norm` as normal, `_rghn` and `_metal` as gray).

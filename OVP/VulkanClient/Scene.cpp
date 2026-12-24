@@ -3253,13 +3253,13 @@ void Scene::RenderProbe ()
 
 bool Scene::CockpitOf (OBJHANDLE hVessel) const
 {
-	return !inView && oapiCameraInternal () && oapiCameraTarget () == hVessel;
+	return (!inView || viewCabin) && oapiCameraInternal () && oapiCameraTarget () == hVessel;
 }
 
 bool Scene::CabinOf (const VESSEL *vessel) const
 {
 	if (CockpitOf (vessel->GetHandle ())) return true;
-	if (inView || !oapiCameraInternal ()) return false;
+	if ((inView && !viewCabin) || !oapiCameraInternal ()) return false;
 	const OBJHANDLE ship = oapiCameraTarget ();
 	for (DWORD i = 0, n = vessel->AttachmentCount (true); i < n; i++)
 		if (ship && vessel->GetAttachmentStatus (vessel->GetAttachmentHandle (true, i)) == ship) return true;
@@ -3325,7 +3325,7 @@ bool Scene::RenderView ()
 	proj[0] = (float)(viewH / (tanAperture * viewW)), proj[5] = (float)(-1.0 / tanAperture), proj[11] = 1.0f, proj[14] = (float)nearPlane;
 	jitter[0] = jitter[1] = 0.0f;
 	cloudsActive = false;
-	inProbe = inView = true;
+	inProbe = inView = true, viewCabin = (spec.flags & RENDERVIEW_CABIN) != 0;
 
 	// its shadows: a map about the vessel (the traced ones belong to the main view's pixels)
 	if (rtl && rtl->Enabled ()) {
@@ -3361,11 +3361,11 @@ bool Scene::RenderView ()
 	// (another camera, or none for a while: its exposure is there at once)
 	const double now = oapiGetSysTime ();
 	const bool cut = viewLast.surf != spec.surf || now - viewTime > 1.0 || length (viewLast.pos - spec.pos) > 0.5 || dotp (unit (viewLast.dir), unit (spec.dir)) < 0.9;
-	viewCam->Develop (surf->AsTarget (), cut ? -1.0f : (float)(now - viewTime));
+	viewCam->Develop (surf->AsTarget (), cut ? -1.0f : (float)(now - viewTime), viewCabin);
 	viewLast = spec, viewTime = now;
 
 	// restore the main view
-	inProbe = inView = false;
+	inProbe = inView = viewCabin = false;
 	camPos = sCamPos, camRot = sCamRot, view = sView;
 	memcpy (proj, sProj, sizeof(proj));
 	jitter[0] = sJit[0], jitter[1] = sJit[1];

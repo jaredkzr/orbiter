@@ -283,7 +283,32 @@ They are saved with the flight (`SEAT`, `VISORS`, `SHADES`, `KNEE` lines). Chann
 [rad], `dgv:fit:visor:L`, `:R`, `dgv:fit:shade:<L0, L1, L2, M, R2, R1, R0>` (0 up .. 1 down; 0 the rearmost), `dgv:knee:open`, `:list`; to read:
 `dgv:knee:items`, `:done`, `:tick:<n>`. Tests: `Input.DGVFit`, `Input.DGVFitLoad`.
 
-Channels: `dgv:loose:<pen, torch, tool, tape, drink, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
+**Meals.** The rack on the rear wall's other side holds three meals and the camera. A click takes a packet in hand; a click on the packet
+in the hand opens it, and each further one is a bite (four). The food locker of the living module's galley hands out the same meals.
+Its warmer (open the door, click inside, shut the door) has one hot in half a minute, with a chime; out of it, it cools. An empty packet
+put back in the rack is a new meal while there is food aboard. A meal is a third of a person's day of food, taken from the stores as it is
+eaten, and the crew then use that much less by themselves. Nobody has to eat by hand, and nothing happens to who does not.
+
+**Water.** A click on the drink pouch in the hand is a sip; without weight it squeezes out a drop, and the galley's tap gives off drops too.
+They hang and wobble, run together when they meet, and split when poked; a small one close to the eye is drunk. They dry
+up in time, and with weight they fall and are gone. The pouch holds ten sips: the tap or its place in the rack fills it.
+
+**The camera** shows on its screen what it sees. With it in the hand a click anywhere takes a photograph; a click on the camera itself lets go of it,
+one on its place in the rack puts it back. Zoom out or in as usual: closer than its own lens it follows the eye. Photographs are
+saved as `Photos/<ship> <date> <time>.jpg` (1440 x 960); the last six are on the board in the living module, with place and date, and
+on the Cabin MFD.
+
+**Music and the call.** An audio panel under the rack, and another under the photo board, plays four pieces: previous, play or stop,
+next, softer, louder. The sound comes from the panel it was started on, and through a shut hatch only its low notes do. It needs
+the avionics' power and air to carry it; Orbiter's own music waits meanwhile. CALL speaks to the cabin: what the pilot says
+fits the flight (seat belts, engines running, weightless, dinner, entry, landing, landed).
+The **Cabin MFD** (mode key K) has the same keys, PHO for the photographs, and shows the food aboard and the meals.
+
+They are saved with the flight (`AUDIO`, `MEAL`, `SIPS`, `FED`, `PHOTO` lines; drops are not). Channels: `dgv:cabin:<playing, track, volume, call, photos, drops,
+drop_size, sips, food>`, `dgv:cabin:meal<1..3>:<bites, open, temp, warmer>`; to set: `dgv:cabin:press` 0 to 5 (the panel's keys in
+their order), `dgv:cabin:shoot`. Tests: `Input.DGVComfort`, `Input.DGVComfortLoad`, `Systems.Cabin`.
+
+Channels: `dgv:loose:<pen, torch, tool, tape, drink, camera, meal1, meal2, meal3, capybara>:<x, y, z, out, held>`, `dgv:pod_lamp_l`, `_r`, `dgv:pod_vent_l`, `_r`.
 
 The menu bar keeps out of both; the pointer at the screen's upper edge brings it back. Over Systems, Docking and Reactors
 the info boxes in the corners hide too.

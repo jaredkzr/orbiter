@@ -325,3 +325,12 @@ Nose Cone Closed|Nose cone closed.
 Radiator Deployed|Radiator deployed.
 Radiator Stowed|Radiator stowed.
 Retro Doors Open|Retro doors open.
+
+# the DeltaGlider V's intercom: the pilot to the cabin, by its CALL key (DgvComfort.cpp)
+Cabin Seat Belts|Seat belts, please. We are leaving shortly.
+Cabin Stay Seated|Please stay in your seats. The engines are running.
+Cabin Weightless|You may leave your seats now. Mind the things that float.
+Cabin Meal|Dinner is ready in the living module.
+Cabin Entry|Everyone to your seats, please. We are about to enter the atmosphere.
+Cabin Landing|Seat belts, please. We are landing shortly.
+Cabin Landed|We have landed. You may leave your seats.

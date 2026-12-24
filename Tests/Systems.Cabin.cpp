@@ -158,3 +158,24 @@ TEST_CASE("dt zero is a no-op", "[systems][cabin]")
 	CHECK(r.cab.PCO2("cabin") == p);
 	CHECK(r.cab.Pressure("airlock") > 100000);
 }
+
+TEST_CASE("a meal by hand is food eaten ahead", "[systems][cabin]")
+{
+	std::string js = Ship();
+	const std::string at = "\"stores\":[";
+	js.insert(js.find(at) + at.size(), R"({"id":"food","kind":"food","capacity":10,"initial":1},)");
+	Rig a(js), b(js);
+	auto food = [](Rig& r) { return r.stores.Mass(r.stores.Find("food")); };
+	CHECK(b.cab.Eat(1.0 / 3) == Approx(1.0 / 3));
+	CHECK(food(b) == Approx(food(a) - 1.0 / 3));
+	CHECK(b.cab.Fed() == Approx(1.0 / 3));
+	a.Run(4 * 3600, 60); b.Run(4 * 3600, 60);              // 2 crew, 4 h: a third of a person day
+	CHECK(food(b) == Approx(food(a)));                     // nobody eats twice
+	CHECK(b.cab.Fed() == Approx(0).margin(1e-9));
+	a.Run(3600, 60); b.Run(3600, 60);
+	CHECK(food(b) == Approx(food(a)));
+	CHECK(b.cab.Eat(100) < 10);                            // no more than there is
+	CHECK(food(b) == Approx(0).margin(1e-9));
+	b.cab.SetFed(-1);
+	CHECK(b.cab.Fed() == 0);
+}

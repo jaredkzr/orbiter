@@ -20,3 +20,11 @@ Decisions taken here:
 - Saved with the flight: where every loose thing is, seat, visors, pod, meals, photos' names.
 - Tests: `Person.Loose` unit test, an input test for each round, replays unaffected.
 - Gate: the user sees the capybara, and each round, before the next is called done.
+
+## Status
+
+- Rounds 1 and 2: done, seen by the user.
+- Round 3 (2026-12-23): built (`DgvComfort`, `dgv_comfort.py`, `make_cabin_music.py`), waits for the user's look. A meal is food eaten ahead
+  (`osys::Cabin::Eat`); the camera is a view with `RENDERVIEW_CABIN`; a drop is one `person::Loose` ball whose points the ship moves.
+  Found on the way: every thing that moved in the cabin made the ship's hulls and structure anew each frame (`Vessel::Hulls`), fixed.
+- Round 4: not begun.

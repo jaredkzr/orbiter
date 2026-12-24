@@ -1,0 +1,20 @@
+# A saved flight with music, a meal in the warmer, another half eaten and a pouch half empty (DGVComfort writes such lines);
+# numbers out of range are brought within it, a photograph that is gone and lines that make no sense change nothing.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua cc = function (c) return ch ("dgv:cabin:" .. c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+wait 10
+lua is ("track", cc ("track"), 2)
+lua is ("volume", cc ("volume"), 6)
+lua is ("playing", cc ("playing"), 0)
+lua check ("in_the_warmer", cc ("meal1:warmer") == 1 and ch ("dgv:loose:meal1:out") == 1 and cc ("meal1:temp") > 30, string.format ("%.1f", cc ("meal1:temp")))
+lua is ("eaten", cc ("meal2:bites"), 1)
+lua check ("meal3_untouched", cc ("meal3:bites") == 4 and cc ("meal3:temp") < 30, "the nan line")
+lua is ("sips", cc ("sips"), 4)
+lua is ("no_photos", cc ("photos"), 0)
+lua local t = cc ("meal1:temp"); T0 = t
+wait 100
+lua check ("warms", cc ("meal1:temp") > T0 + 0.1, string.format ("%.1f from %.1f", cc ("meal1:temp"), T0))
+exit

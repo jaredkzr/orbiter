@@ -33,7 +33,7 @@ void Music::Clear ()
 {
 	synth.reset ();
 	mood = candidate = SILENT;
-	since = alarm = off = 0.0;
+	since = alarm = off = hold = 0.0;
 	focus = BodyRef ();
 }
 
@@ -141,9 +141,9 @@ void Music::Update (double dt, bool menu)
 	}
 	const BodyRef fr = sys.GetWorld ().Ref (g_focusobj);
 	if (fr != focus) focus = fr, alarm = 0.0;
-	alarm = std::max (0.0, alarm - dt);
+	alarm = std::max (0.0, alarm - dt), hold = std::max (0.0, hold - dt);
 	const Situation s = Observe (menu);
-	const Mood m = alarm > 0.0 ? SILENT : MoodFor (s);
+	const Mood m = alarm > 0.0 || hold > 0.0 ? SILENT : MoodFor (s);
 	if (m != candidate) candidate = m, since = 0.0;
 	else since += dt;
 	// (a new situation holds a moment first; silence and the menu at once)

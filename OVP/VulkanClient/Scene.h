@@ -554,7 +554,7 @@ private:
 	// the vessels' cameras
 	std::unique_ptr<class ViewCamera> viewCam;
 	std::vector<RENDERVIEWSPEC> viewAsked;
-	bool inView = false, viewDrawn = false; // (viewDrawn: in the last frame)
+	bool inView = false, viewCabin = false, viewDrawn = false; // (viewDrawn: in the last frame)
 	RENDERVIEWSPEC viewLast = {};           // the last picture's camera,
 	double viewTime = 0.0;                  // and when it was drawn [s, system time]
 	// the prepass's draws of the cities' buildings, kept until the scene's
