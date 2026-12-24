@@ -25,7 +25,7 @@ D.ALPHA.update (tint=.86, fitlabel=.998)
 SIDE = {'0': ((1.198, 1.127, 4.550), (1.262, 1.162, 3.974), (1.265, .891, 4.857), (1.346, .934, 4.284)), '1': ((1.056, 1.108, 5.347), (1.148, 1.152, 4.776), (1.091, .858, 5.650), (1.208, .915, 5.084)),
 	'2': ((.476, 1.249, 6.410), (.852, 1.151, 5.953), (.501, .921, 6.904), (.861, .892, 6.359))}
 MID = ((-.396, 1.263, 6.444), (.396, 1.263, 6.444), (-.421, .924, 6.953), (.421, .924, 6.953))
-IN, OVER, PLEATS, DEEP = .030, .013, 13, .0085          # the cloth: so far inside the pane, past its edge, its folds and half their depth
+IN, OVER, PLEATS, DEEP = .030, .013, 20, .0045          # the cloth: so far inside the pane, past its edge, its folds and half their depth
 def panes ():
 	"""name, corners, way in: L0 L1 L2 M R2 R1 R0"""
 	m = lambda q: [A3 (-p[0], *p[1:]) for p in (q[1], q[0], q[3], q[2])]; out = [('L' + k, m (SIDE[k])) for k in '012'] + [('M', [A3 (*p) for p in MID])] + [('R' + k, [A3 (*p) for p in SIDE[k]]) for k in '210']; r = []
@@ -36,17 +36,19 @@ def panes ():
 	return r
 def shade (M, n, q, w):
 	"""drawn down, as modelled: at (u, t) of its corners' quadrangle, u across, t down, and d inside the pane"""
-	a, b, c, d = q; P = lambda u, t, e=0.0: (a + (b - a) * u) * (1 - t) + (c + (d - c) * u) * t + w * e; g = M ('shade', n); k = 2 * PLEATS; U = np.linspace (0, 1, 5); hi = lambda i: IN + (DEEP if i % 2 else -DEEP)
+	a, b, c, d = q; P = lambda u, t, e=0.0: (a + (b - a) * u) * (1 - t) + (c + (d - c) * u) * t + w * e; g = M ('shade', n); k = 2 * PLEATS; U = (0, .5, 1); hi = lambda i: IN + (DEEP if i % 2 else -DEEP)
 	w_ = float (np.linalg.norm (b - a)) / MATS['shade'][5]; l_ = math.hypot (float (np.linalg.norm (c + d - a - b)) / 2 / k, 2 * DEEP) / MATS['shade'][5]
 	for i in range (k):          # each facet with corners of its own: sharp folds; the weave runs on over them. Both its sides
 		for to in (w, -w): sheet (g, [[P (u, (i + e) / k, hi (i + e)) for u in U] for e in (0, 1)], [[(u * w_, (i + e) * l_) for u in U] for e in (0, 1)], to)
-	H = float (np.linalg.norm ((c + d - a - b) / 2)); W = float (np.linalg.norm ((c - d + a - b) / 2)); y = lambda m: 1 + m / H; bar_ = [(-.004, -.011), (.008, -.011), (.011, -.007), (.011, .009), (.008, .013), (-.001, .013), (-.004, .009)]
-	solid (M ('anod', n + 'bar'), [[P (u, y (m), IN + e * k_) for m, e in bar_] for u, k_ in ((.010, .7), (.014, 1), (.25, 1), (.5, 1), (.75, 1), (.986, 1), (.990, .7))], 'plate', (1, 1)); s = .030 / W          # its lower bar, and the tab one pulls it by
+	H = float (np.linalg.norm ((c + d - a - b) / 2)); W = float (np.linalg.norm ((c - d + a - b) / 2)); y = lambda m: 1 + m / H; e0 = .0225 / min (float (np.linalg.norm (b - a)), float (np.linalg.norm (d - c))); bar_ = [(-.004, -.011), (.008, -.011), (.011, -.007), (.011, .009), (.008, .013), (-.001, .013), (-.004, .009)]
+	solid (M ('anod', n + 'bar'), [[P (u, y (m), IN + e * k_) for m, e in bar_] for u, k_ in ((e0, .7), (e0 + .004, 1), (.25, 1), (.5, 1), (.75, 1), (.996 - e0, 1), (1 - e0, .7))], 'plate', (1, 1)); s = .030 / W          # its lower bar, and the tab one pulls it by
 	solid (M ('strap', n + 'bar'), [[P ((.10 if n == 'M' else .5) + v * s, y (m), IN + e) for m, e in ((.003, .0125), (.003, .0145), (.009, .0195), (.018, .0225), (.030, .0235), (.0305, .0220), (.018, .0210), (.010, .0178))] for v in (-.5, -.46, 0, .46, .5)], 'plate', (1, 1))
 	x = unit (b - a); up = unit (a + b - c - d); up = unit (up - x * (up @ x)); L = float (np.linalg.norm (b - a)); f = Fr ((a + b) / 2 + up * .013 + w * .040, x, up, w); slab (M ('grey'), f, L - .03, .032, -.018, .018, 'plate', .010, .007, 3, 4, low=True, caps=(1, 1)); q = Fr (f (0, 0, 0), np.cross (w, up), up, w)          # the case over it
 	slab (M ('rubber'), Fr (f (0, -.0152, .004), x, w, -up), L - .05, .012, 0, .0012, 'plate', .003, .0004, 1, 2); fast (M, [f (a, .002, .018) for a in np.linspace (-L / 2 + .06, L / 2 - .06, max (2, round (L / .22)))], w, 'torx', .0070, up=up)
 	for s in (-1, 1): e_ = Fr (f (s * (L / 2 - .017), 0, -.001), x, up, w); slab (M ('dark'), e_, .014, .036, -.018, .0212, 'plate', .006, .0040, 2, 3, low=True, caps=(1, 1)); fast (M, [e_ (0, 0, .0212)], w, 'torx', .0085, up=up); slab (M ('anod'), on (e_, -s * .0125, .0, .0185), .010, .024, 0, .0022, 'plate', .002, .0007, 1, 2)
-	for s in (-1, 1): slab (M ('dark'), Fr (f (s * (L / 2 - .017), 0, -.001), x, up, w), .012, .036, -.018, .021, 'plate', .008, .006, 3, 5, low=True, caps=(1, 1)); screw (M ('alu'), f (s * (L / 2 - .017), 0, .020), w, .0036)
+	for i, (p0, p1) in enumerate (((a, c), (b, d))):          # a channel down each side of the pane that the folds' ends run in, a stop at its foot
+		o = unit ((b - a) if i == 0 else (a - b)); y_ = unit (p1 - p0); o = unit (o - y_ * (o @ y_)); prof = ((-.0040, IN - .014), (-.0040, IN + .0070), (-.0030, IN + .0080), (.0195, IN + .0080), (.0205, IN + .0076), (.0205, IN + .0066), (.0195, IN + .0062), (-.0012, IN + .0062), (-.0012, IN - .014))
+		solid (M ('grey'), [[p + o * u + w * e for u, e in prof] for p in (p0, p1 + y_ * .012)], 'plate', (0, 0)); slab (M ('dark'), Fr (p1 + y_ * .012 + o * .0048 + w * (IN + .001), o, w, y_), .0200, .034, -.004, .003, 'plate', .003, .0010, 1, 3, low=True, caps=(1, 1))
 
 # ---------------------------------------------------------------- the visors
 

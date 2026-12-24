@@ -100,7 +100,7 @@ def rack (M):
 	for _, n, _, x, o in THINGS:
 		w = {'pen': .022, 'torch': .034, 'multitool': .044, 'tape': .070, 'drink': .080}[n]; slab (M ('velcro'), on (f, x, -.006, .0080), w * .9, .104, 0, .0022, 'plate', .004, .0009, 1, 4)
 		if n == 'tape': continue
-		for v in ((-.050, .024) if n != 'drink' else (-.036,)): elastic (M, f, x, v, w * (.72 if n == 'pen' else 1), {'pen': (.0056, .0092, .027, 2), 'torch': (.0170 if v < 0 else .0192, .0172 if v < 0 else .0192, .040, 2), 'multitool': (.0166, .0100, .0315, 5), 'drink': (.0385, .0158, .036, 2.8)}[n], .010 if n == 'pen' else .013)
+		for v in ((-.050, .024) if n != 'drink' else (-.0565,)): elastic (M, f, x, v, w * (.72 if n == 'pen' else 1), {'pen': (.0056, .0092, .027, 2), 'torch': (.0170 if v < 0 else .0192, .0172 if v < 0 else .0192, .040, 2), 'multitool': (.0166, .0100, .0315, 5), 'drink': (.0385, .0100, .036, 2.8)}[n], .010 if n == 'pen' else .013)
 	q = f (.046, .034, .0085); turned (M ('anod'), Fr (q, X, Y, Z), [(.0095, 0), (.0095, .0012), (.0085, .0022), (.0045, .0026)], 'plate', 28); tube (M ('milled'), smooth ([q + Z * .001, q + Z * .022, q + Z * .028 + Y * .003, q + Z * .030 + Y * .010], 6), .0032, 'plate', 14)          # (the tape hangs on a hook)
 	print_ (M, 'tools', wallf (f (-.062, .0745, .0085), Z), w=.050); piece (M, 'smudge1', on (f, .05, .0, .0086), .20, .13)
 

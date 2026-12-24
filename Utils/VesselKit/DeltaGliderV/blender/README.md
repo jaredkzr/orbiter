@@ -213,6 +213,8 @@ stand off its true curve; each script sets its own, so lower it for things held 
 tiling materials and `dgvl_parts` (PART: fasteners, stitching, zips, seat track, wear, as decals with a normal map); `dgv_payload_labels.py` the
 printed labels (LABELS). Paint a few with their names: `dgv_payload_paint.py out/payload/tex Textures foil,labels`.
 Run `dgv_payloads.py`, `dgv_loose.py`, `dgv_safety.py`, `dgv_fittings.py` and `dgv_lockers.py` again after a change to the kit's shapes or MATS.
+A material without maps of its own is no metal in the game, whatever its specular colour (a mirror: `chrome`). `TRUE_METAL` in the kit:
+False gives metal and foil in the cabin matt finishes, for a renderer whose lamps make no highlights.
 
 ## The fittings
 

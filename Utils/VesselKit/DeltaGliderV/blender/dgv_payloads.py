@@ -157,7 +157,7 @@ def module_in (M):
 		f = R (s * .60, .560, .010); slab (st, f, .22, .17, 0, .010, 'plate', .012, .0022, 2, 5); [latch (M, 'Body', on (f, a, b, .010), .0075) for a in (-.094, .094) for b in (-.069, .069)]
 		for i in range (3): plug (M, on (f, -.052 + .052 * i, .022, .010), .0165, 'blue' if s > 0 and i == 2 else 'orange' if s < 0 and i == 0 else None)
 		print_ (M, 'power' if s > 0 else 'data', f, 0, -.037, .010, .062); q = R (s * .855, .74, .010); slab (M ('polyw'), q, .034, .52, 0, .013, 'plate', .006, .003, 2, 4); fast (M, [q (0, y, .013) for y in (-.23, -.08, .08, .23)], Z, 'torx', .0066); slab (M ('polyw'), R (s * .776, .560, .010), .136, .024, 0, .0095, 'plate', .004, .0022, 2, 3)
-	print_ (M, 'table', R (-.330, .240, .010)); print_ (M, 'bunk', R (.330, .240, .010)); piece (M, 'smudge0', R (.30, .44, .010), .30, .24); piece (M, 'smudge1', R (-.02, .955, .010), .52, .13); piece (M, 'scuff1', R (-.31, -.27, .010), .20, .10); piece (M, 'scuff3', R (.24, -.33, .010), .22, .11); piece (M, 'scratch0', R (-.35, .62, .010)); piece (M, 'scratch3', R (.60, .30, .010))
+	print_ (M, 'table', R (-.330, .240, .010)); print_ (M, 'bunk', R (.330, .240, .010)); piece (M, 'smudge0', R (.30, .44, .010), .30, .24); piece (M, 'smudge1', R (-.02, .955, .010), .52, .13); piece (M, 'scuff1', R (-.31, -.27, .010), .20, .10); piece (M, 'scuff3', R (.24, -.33, .010), .22, .11)
 	o = R (0, .700, .010); [bagbox (M, on (o, sx_ * .1225, 0), .232, .268, .115, tag='inv4' if sx_ > 0 else 'inv15', straps=(-.066, .066)) for sx_ in (1, -1)]; print_ (M, 'med', on (o, .1225, .098, .1165), w=.030, out=.004)
 	# ---- the living end, both sides: benches with lockers, back cushions, reading lamps, nets
 	zc, L = (ZA + zb) / 2 + .005, zb - ZA - .02; x1 = IX - .012; wa = M ('white')
@@ -201,7 +201,7 @@ def module_in (M):
 		g = M ('anod', p); [box (g, (s * (tw + .0012), ty - .008, a + .045), (s * (tw + .0075), ty + .0135, b - .06), .003, .0022) for s in (1, -1)]          # (its rails, for clamps)
 	print_ (M, 'table', Fr (A3 (0, ty - .0115, (zm + ze) / 2), -X, Z, -Y), part='TableB', w=.11); T = lambda z: Fr (A3 (0, ty + .010, z), X, Z, Y)
 	for s in (1, -1): loops (M, 'TableA', on (T ((za + zm) / 2), s * .150, 0), .028, .46); loops (M, 'TableB', on (T ((zm + ze) / 2), s * .150, 0), .028, .44)
-	piece (M, 'smudge0', on (T (.42), .04, .02, 0, .8), .34, .30, 'TableA'); piece (M, 'stain', on (T (.24), -.05, .0), part='TableA'); piece (M, 'scratch2', on (T (.50), -.02, .06, 0, .3), .22, .11, 'TableA', out=.0005); piece (M, 'smudge1', on (T (1.08), -.03, .0, 0, 2.4), .36, .32, 'TableB'); piece (M, 'scratch1', on (T (.86), .05, .0, 0, 1.1), .20, .10, 'TableB', out=.0005)
+	piece (M, 'smudge0', on (T (.42), .04, .02, 0, .8), .34, .30, 'TableA'); piece (M, 'stain', on (T (.24), -.05, .0), part='TableA'); piece (M, 'smudge1', on (T (1.08), -.03, .0, 0, 2.4), .36, .32, 'TableB')
 	for q, z in (('TableA', za + .11), ('TableA', zm - .11), ('TableB', zm + .11), ('TableB', ze - .11)):
 		tube (M ('webbing', q), [A3 (x, ty + .0128, z) for x in np.linspace (-tw + .014, tw - .014, 5)], .0024, 'plate', 8)
 		for e in (1, -1): h = Fr (A3 (e * (tw - .012), ty + .010, z), X, Z, Y); turned (M ('dark', q), h, [(.0085, 0), (.0085, .0016), (.0060, .0024), (.0045, .0052), (.0062, .0062), (.0062, .0075), (.0040, .0085)], 'plate', 18)
@@ -262,7 +262,7 @@ def module_in (M):
 	c = A3 (xg + .19, -.153, (zb + zw) / 2); tr = Fr (c, Z, X, Y); slab (M ('milled'), tr, .30, .22, 0, .003, 'plate', .02, .001); hoop (M ('milled'), tr, .312, .232, .024, [(0, .020), (.001, .0212), (.0035, .0205), (.0060, .006), (.0090, .002)], 6); [Pad (Fr (c + ((x0_ + x1_) / 2, .004, (z0_ + z1_) / 2), Z, X, Y), z1_ - z0_, x1_ - x0_, .026, m=4, e=2.2).make (M (k), None, 11, 11) for k, x0_, z0_, x1_, z1_ in (('foodpack', -.098, -.138, -.002, .02), ('pouch', .006, -.138, .098, -.02), ('foodpack', .006, -.012, .098, .138), ('pouch', -.098, .028, -.002, .138))]; box (st, c + (-.11, -.141, -.14), c + (.11, -.101, .14), .02, .006)
 	box (dk, (xg + .060, IB + .004, zb + .01), (IX - .01, IB + .075, ZF - .006), .004, .002); box (tp, (xg, .205, zb), (IX - .004, .237, ZF - .003), .012, .004, 4); hoop (al, wallf (A3 (xg + .0004, .221, (zb + ZF - .003) / 2), -X), ZF - .003 - zb - .004, .026, .004, [(0, -.001), (0, .0012), (.0010, .0022), (.0030, .0022), (.0040, .001)], 2)
 	top = Fr (A3 (.636, .237, 2.365), Z, X, Y)          # (the work top: marked by use; a raised edge at the wall keeps crumbs in)
-	piece (M, 'scratch0', on (top, -.10, -.06, 0, .5), .26, .13); piece (M, 'scratch2', on (top, .06, .04, 0, -.7), .22, .11); piece (M, 'stain', on (top, .10, -.11), .14, .14); piece (M, 'smudge1', on (top, -.05, -.16), .55, .20); strip (M, 'dust', A3 (IX - .030, .2371, zb + .02), A3 (IX - .030, .2371, ZF - .02), -X, Y, .05)
+	piece (M, 'stain', on (top, .10, -.11), .14, .14); piece (M, 'smudge1', on (top, -.05, -.16), .55, .20); strip (M, 'dust', A3 (IX - .030, .2371, zb + .02), A3 (IX - .030, .2371, ZF - .02), -X, Y, .05)
 	z0, z1, z2 = zb + .012, 2.395, ZF - .012; g = lambda y, z: wallf (A3 (xg + .026, y, z), -X)
 	for i, (a, b, y0, y1) in enumerate (((z1 + .004, z2, -.42, -.12), (z1 + .004, z2, -.11, .035), (z1 + .004, z2, .045, .190), (z0, z1 - .004, .045, .190))):
 		q = move ('Drawer%d' % (i + 1), 'Open the drawer', 'Close the drawer', 0, (0, 0, 0), (-1, 0, 0), .32, .6); w, h = b - a - .008, y1 - y0 - .006
@@ -326,6 +326,23 @@ def cradle (M, x, z0, z1, b=-.55, t=-.50):
 	for s in (1, -1): box (M ('alu'), (s * (x - .045), b, z0), (s * (x + .045), t, z1), .006, .004)
 WY = -.20, .533          # the satellite's wings: heights of the hinges below (drive, panels 1-2) and above (yoke, panels 2-3)
 WING_X = .528, .560          # the yoke; the first panel's back
+def radiator (M, f, x, y, nx, ny):
+	"""second surface mirrors, tile by tile on a white panel: no two lie quite alike, so each mirrors another piece of the sky"""
+	p, r = .0665, np.random.default_rng (nx * 10 + ny); w, h = nx * p + .030, ny * p + .030; c = Fr (f (x, y, 0), f.x, f.y, f.z); slab (M ('white'), c, w, h, -.004, .010, 'plate', .012, .0024, 2, 4); fast (M, [c (a, b, .010) for a, b in frame_line (w, h, .0075, .145)], f.z, 'torx', .0085)
+	for i in range (nx * ny): u, v = ((i % nx) - (nx - 1) / 2) * p, ((i // nx) - (ny - 1) / 2) * p; a, b = r.normal (0, .012, 2); grid (M ('osr%d' % r.integers (0, 3)), [[c (u + j * .0322, v + k * .0322, .0114 + max (-.0009, min (.0009, (a * j + b * k) * .0322))) for j in (-1, 1)] for k in (-1, 1)], 'plate', f.z)
+def instruments (M, f):
+	"""what looks out ahead: a telescope in its hood, a flat antenna, mirrors for ranging lasers, a wide camera, the plugs for its tests on the ground"""
+	an, dk, wh, z = M ('anod'), M ('anodark'), M ('white'), f.z; t = on (f, .190, .160, .0); quilt (M, 'foil', on (t, 0, 0, -.003), .290, .290, .0135, tape=True, buttons=.24, m=12, n=(11, 11))
+	turned (wh, t, [(.122, .004), (.122, .060), (.1205, .062), (.1135, .062), (.1120, .0605)], 'plate', 72, (0, 0)); turned (an, t, [(.131, .004), (.131, .0125), (.1295, .0140), (.1220, .0140)], 'plate', 72, (0, 0)); fast (M, [t (.1265 * math.cos (a), .1265 * math.sin (a), .0140) for a in np.arange (16) * math.pi / 8 + .1], z, 'torx', .0075)
+	turned (M ('void'), t, [(.1120, .0605), (.1120, .0500), (.1000, .0485), (.1110, .0470), (.1100, .0350), (.0960, .0335), (.1080, .0320), (.1060, .0180), (.0900, .0165), (.0900, .0140)], 'plate', 56, (0, 0)); turned (dk, t, [(.0905, .0165), (.0900, .0195), (.0850, .0200), (.0840, .0130)], 'plate', 56, (0, 0)); turned (M ('lens'), t, [(.0845, .0135), (.0700, .0165), (.0450, .0200), (.0200, .0216), (.0, .0220)], 'plate', 48, (0, 1))
+	c = on (f, -.265, -.280, 0); slab (wh, c, .172, .172, 0, .0110, 'plate', .008, .0016, 2, 4); fast (M, [c (a, b, .0110) for a in (-.078, .078) for b in (-.078, .078)], z, 'torx', .0085)
+	for a in (-.036, .036):
+		for b in (-.036, .036): slab (M ('gold'), on (c, a, b), .056, .056, .010, .0118, 'plate', .002, .0004, 1, 2); turned (M ('milled'), on (c, a + .014, b), [(.0032, .0116), (.0030, .0132), (0, .0136)], 'plate', 12)
+	c = on (f, -.075, -.285, 0); slab (an, c, .132, .132, 0, .0120, 'plate', .010, .0020, 2, 4); fast (M, [c (a, b, .0120) for a in (-.058, .058) for b in (-.058, .058)], z, 'torx', .0085)
+	for a in (-.037, 0, .037):
+		for b in (-.037, 0, .037): q = on (c, a, b, 0, a * 20 + b * 9); turned (dk, q, [(.0165, .0116), (.0165, .0134), (.0150, .0140), (.0140, .0126)], 'plate', 24, (0, 0)); [solid (M ('osr%d' % k), [[q (.0143 * math.cos (g), .0143 * math.sin (g), .0128) for g in (k * 2.0944, k * 2.0944 + 1.0472, k * 2.0944 + 2.0944)], [q (0, 0, .0085)] * 3], 'plate', (0, 0)) for k in range (3)]
+	c = on (f, .075, -.285, 0); slab (dk, c, .088, .088, 0, .0140, 'plate', .010, .0022, 2, 4); fast (M, [c (a, b, .0140) for a in (-.036, .036) for b in (-.036, .036)], z, 'torx', .0085); turned (wh, c, [(.034, .013), (.034, .040), (.033, .0415), (.030, .0415), (.0285, .0400)], 'plate', 40, (0, 0)); turned (M ('void'), c, [(.0285, .0400), (.0220, .0230), (.0200, .0225)], 'plate', 36, (0, 0)); turned (M ('lens'), c, [(.0205, .0220), (.0150, .0255), (.0080, .0275), (0, .0282)], 'plate', 30, (0, 1))
+	c = on (f, .235, -.285, 0); slab (an, c, .150, .092, 0, .0060, 'plate', .008, .0014, 1, 4); fast (M, [c (a, b, .0060) for a in (-.068, .068) for b in (-.039, .039)], z, 'torx', .0075); [plug (M, on (c, a, .006, .0055), .0135, k) for a, k in ((-.043, 'red'), (0, 'blue'), (.043, None))]
 def satellite (M):
 	fo, al, dk, wh, mi, an = M ('foil'), M ('alu'), M ('dark'), M ('white'), M ('milled'), M ('anod'); u = lambda v: FRONT - v; za, zb = u (.45), u (1.55); zc = (za + zb) / 2; x, y0, y1 = .485, -.285, .605; yc, hy = (y0 + y1) / 2, y1 - y0
 	box (M ('rubber'), (-x + .014, y0 + .014, zb + .029), (x - .014, y1 - .014, za - .029), .02, .01, 2)
@@ -341,8 +358,10 @@ def satellite (M):
 		for z in (za - .015, zb + .015): box (al, (-.48, y - .015, z - .015), (.48, y + .015, z + .015), .005, .0025, 2)
 	fast (M, [A3 (a, y1 + .015, z) for a in np.arange (-.44, .45, .088) for z in (za - .015, zb + .015)], Y, 'torx', .0095, up=Z)
 	for z, s in ((za, 1), (zb, -1)):          # ends: radiators of mirrored tiles, star trackers, thrusters
-		f = Fr (A3 (0, .16, z - s * .016), X, Y, Z * s); slab (M ('blanket'), Fr (f (0, 0, -.012), X, Y, Z * s), .93, .85, 0, .0125, 'plate', .02, .004, 2, 4); slab (wh, f, .60, .52, 0, .010, 'plate', .012, .0024, 2, 4)
-		[grid (M ('mirror'), [[f (-.245 + .070 * j + a * .0335, -.21 + .070 * i + c * .0335, .0106) for a in (-1, 1)] for c in (-1, 1)], 'plate', Z * s) for i in range (7) for j in range (8)]; fast (M, [f (a, b, .010) for a, b in frame_line (.60, .52, .010, .145)], Z * s, 'torx', .0095)
+		f = Fr (A3 (0, .16, z - s * .016), X, Y, Z * s); [quilt (M, 'mli', Fr (f (i * .3105, j * .2130, -.012), X, Y, Z * s), .3075, .4230, .0125, nv=2, tape=False, buttons=.155, m=10, n=(9, 11)) for i in (-1, 0, 1) for j in (-1, 1)]          # silver blankets in six fields, their joints taped
+		[strip (M, 'tapekapton', f (i * .15525, -.424, .0004), f (i * .15525, .424, .0004), X, Z * s, .026) for i in (-1, 1)]; strip (M, 'tapekapton', f (-.464, 0, .0002), f (.464, 0, .0002), Y, Z * s, .026)
+		if s > 0: radiator (M, f, -.185, .090, 6, 7); instruments (M, f)
+		else: radiator (M, f, 0, 0, 8, 7)
 		for sx in (1, -1):
 			for sy, yy in ((1, y1 - .06), (-1, y0 + .06)):          # two thrusters to a corner: a heat shield, the valve, a drawn nozzle
 				h = Fr (A3 (sx * .405, yy, z - s * .012), X, Y, Z * s); slab (al, h, .098, .082, 0, .004, 'plate', .008, .0012, 1, 4); fast (M, [h (a, b, .004) for a in (-.042, .042) for b in (-.034, .034)], Z * s, 'torx', .0085); slab (mi, h, .066, .046, .003, .020, 'plate', .008, .003, 2, 4)
@@ -385,7 +404,7 @@ def satellite (M):
 	for z in (u (.52), u (1.48)):
 		box (al, (-.665, -.55, z - .04), (.665, -.505, z + .04), .008, .004); fast (M, [A3 (a, -.505, z + b) for a in (-.63, -.59, .59, .63) for b in (-.024, .024)], Y, 'hexa', .015, up=Z)
 		for s in (1, -1): tube (al, [A3 (s * .62, -.51, z), A3 (s * .46, y0 - .01, z)], .018, 'plate', 18); tube (al, [A3 (s * .12, -.51, z), A3 (s * .46, y0 - .01, z)], .013, 'plate', 14); [box (mi, (s * a - .026, -.508, z - .024), (s * a + .026, -.478, z + .024), .005, .003, 2) for a in (.615, .125)]; box (mi, (s * .46 - .030, y0 - .034, z - .026), (s * .46 + .030, y0 - .012, z + .026), .005, .003, 2)
-	label (M, 'arrow', (-.40, .16, za - .0145), Z, .12); label (M, 'arrow', (.40, .16, zb + .0145), -Z, .12)
+	label (M, 'arrow', (.405, .16, za - .0145), Z, .10); label (M, 'arrow', (.40, .16, zb + .0145), -Z, .12)
 def crate (M, id):
 	big = id == 'crate_medium'; u0, u1, hw, b, t = (.05, 1.95, .85, -.55, .65) if big else (.06, .94, .62, -.55, .40); z0, z1 = FRONT - u0, FRONT - u1; ca, al, dk, mi, an = M ('case'), M ('alu'), M ('dark'), M ('milled'), M ('anod'); e = .020; lid = t - (.21 if big else .18); y_, zm = (b + .06 + lid) / 2, (z0 + z1) / 2
 	box (ca, (-hw + e, b + .06, z1 + e), (hw - e, lid - .006, z0 - e), .03, .012, 5); box (M ('rubber'), (-hw + e + .006, lid - .02, z1 + e + .006), (hw - e - .006, lid + .02, z0 - e - .006), .025, .004); box (ca, (-hw + e, lid + .006, z1 + e), (hw - e, t - .012, z0 - e), .03, .014, 5)
