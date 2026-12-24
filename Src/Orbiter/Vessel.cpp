@@ -5023,6 +5023,7 @@ const std::vector<collision::Hull> &Vessel::Hulls () const
 	// (made again when the meshes change)
 	bool valid = hulls_valid && hull_crc == mesh_crc && hull_meshofs.size() == nmesh && hull_meshlin.size() == nmesh;
 	for (UINT i = 0; valid && i < nmesh; i++) {
+		if (meshlist[i] && (!(meshlist[i]->vismode & MESHVIS_EXTERNAL) || meshlist[i]->collide == 1)) continue; // (not in the hulls: a thing adrift in the cabin)
 		if (!meshlist[i] || hull_meshofs[i].dist2 (MakeVector (meshlist[i]->meshofs)) > 0.0) valid = false;
 		else for (int k = 0; k < 9; k++) if (hull_meshlin[i].data[k] != meshlist[i]->meshlin.data[k]) { valid = false; break; } // [parts]
 	}
@@ -7361,6 +7362,11 @@ bool Vessel::LoadVC (int id) const
 		return ((VESSEL2*)modIntf.v)->clbkLoadVC (id);
 	else
 		return false;
+}
+
+bool Vessel::CycleCockpit () const
+{
+	return modIntf.v && modIntf.v->Version() >= 2 && ((VESSEL3*)modIntf.v)->clbkGeneric (VMSG_COCKPITCYCLE, 0, 0) == 1;
 }
 
 bool Vessel::VCRedrawEvent (int id, int event, SURFHANDLE surf) const

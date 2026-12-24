@@ -5,6 +5,7 @@
 #include "Description.h"
 #include "Stores.h"
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -22,10 +23,17 @@ public:
 	double PCO2(const std::string& vol) const;
 	double PInert(const std::string& vol) const;
 	double Pressure(const std::string& vol) const;
+	double Smoke(const std::string& vol) const;                    // 0 clear .. 1 dense
+	bool SetSmoke(const std::string& vol, double density);
+	double FireHeat(const std::string& node) const;                // W from what burns, by the last step
 	double CrewHeat() const;                 // W, into the crew volume's thermal node
 	const std::string& CrewNode() const { return crewNode; }
 	int CrewCount() const { return crew; }
 	void SetCrewCount(int n) { crew = n < 0 ? 0 : n; }
+	// A meal by hand [person days]: out of the store now, and that much less of what the crew eat by themselves. Returns what there was
+	double Eat(double personDays);
+	double Fed() const { return fed; }       // eaten ahead [person days]
+	void SetFed(double personDays) { fed = personDays > 0 && personDays < 1e3 ? personDays : 0; }
 	void SetGas(const std::string& vol, double pO2, double pCO2, double pInert); // at the volume's current temperature
 	const std::vector<std::string>& VolumeIds() const { return ids; }
 	// exact state for save lines
@@ -37,7 +45,7 @@ public:
 	static constexpr double kHeatPerPerson = 100;    // W
 
 private:
-	struct Vol { VolumeDesc d; double nO2 = 0, nCO2 = 0, nInert = 0, T = 294; };
+	struct Vol { VolumeDesc d; double nO2 = 0, nCO2 = 0, nInert = 0, T = 294, smoke = 0; };   // smoke: density x volume [m³]
 	int Index(const std::string& id) const;
 	double P(const Vol& v, double n) const { return n * kR * v.T / v.d.volume; }
 	void Flow(Vol* a, Vol* b, double area, double dt, const Environment& env); // b == nullptr: outside
@@ -47,6 +55,8 @@ private:
 	std::vector<std::string> ids;
 	std::vector<Vol> vols;
 	int crew = 0, crewVol = -1;
+	double fed = 0;
+	std::map<std::string, double> fireHeat;
 	std::string crewNode;
 };
 

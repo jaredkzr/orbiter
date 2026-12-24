@@ -69,6 +69,7 @@ public:
 	// --- screenshots ---
 	bool clbkSaveSurfaceToImage (SURFHANDLE surf, const char *fname,
 		oapi::ImageFileFormat fmt, float quality = 0.7f) override;
+	bool SaveSurface (const VkTexture *t, const char *fname, bool png, float quality);
 	bool clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality) override; // [creator]
 
 	// --- particle streams ---

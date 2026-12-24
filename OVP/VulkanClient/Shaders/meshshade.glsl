@@ -37,6 +37,30 @@ vec3 Environment (vec3 d)
 	return col;
 }
 
+// the highlights of a cabin's lamps on its inside (V: towards the eye; F0, rough: the surface's): a lamp is a panel or
+// a strip, not a point, so its highlight is as wide as it looks from there
+vec3 CabinHighlights (vec3 posView, vec3 N, vec3 V, vec3 F0, float rough, vec4 vis)
+{
+	const float SIZE = 0.12; // [m] a lamp's half width
+	vec3 sum = vec3 (0.0);
+	int n = int (frame.lightCount.x);
+	for (int i = 0; i < n; i++) {
+		LocalLight l = frame.lights[i];
+		if (l.dir.w > 2.5 || l.spot.w > -0.5) continue;
+		vec3 L = l.pos.xyz - posView;
+		float d = length (L);
+		if (d > l.pos.w || d < 1e-4) continue;
+		L /= d;
+		if (dot (N, L) <= 0.0) continue;
+		float x = 1.0 - pow (d / l.pos.w, 4.0);
+		float a = min (1.0 / max (l.att.x + l.att.y * d + l.att.z * d * d, 1e-4), 1.0) * x * x;
+		if (l.dir.w > 1.5) a *= smoothstep (l.spot.x, l.att.w, dot (-L, l.dir.xyz));
+		if (i < 4) a *= vis[i];
+		if (a > 0.0) sum += l.col.rgb * a * SpecularBRDF (N, V, L, F0, sqrt (min (rough * rough + 0.5 * SIZE / max (d, SIZE), 1.0)));
+	}
+	return sum * PI;
+}
+
 // share of the ambient light (buildings on the night side: the terrain's)
 float ambientShare = 1.0;
 
@@ -97,7 +121,8 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	amb *= outside;
 	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv, cabin)) * aoDirect);
-	if (cabin) col += diffuse * CabinBounce(vPosView) * ao;
+	const vec3 bounce = cabin ? CabinBounce(vPosView) : vec3(0.0);
+	if (cabin) col += diffuse * bounce * ao + CabinHighlights(vPosView, N, V, F0, rough, lv) * reflTint * aoDirect;
 	col += diffuse * PlanetLight(N) * (rv.z * outside); // sunlight reflected by the planet nearby
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
@@ -116,7 +141,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
 		// by its lamps as a surface facing the reflection's way; the rougher the
 		// surface, the more of its wide reflection is walls, not windows
-		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * LocalLighting(vPosView, R, vec4(1.0), true);
+		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * (LocalLighting(vPosView, R, vec4(1.0), true) + bounce); // (away from the lamps: walls lit by walls)
 		// screen-space reflections where they found the reflected surface
 		// (prepass geometry only)
 		if (draw.maps.y < 0.5 && !cabin) {

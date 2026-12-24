@@ -1994,6 +1994,11 @@ DLLEXPORT const char *oapiAudioMusic ()
 	return as ? audio::music::Name (as->GetMusic ().Current ()) : "silent";
 }
 
+DLLEXPORT void oapiAudioMusicHold (double seconds)
+{
+	if (audio::System *as = Audio ()) as->GetMusic ().Hold (seconds);
+}
+
 DLLEXPORT const ATMCONST *oapiGetPlanetAtmConstants (OBJHANDLE hPlanet)
 {
 	return ((Planet*)hPlanet)->AtmParams ();

@@ -115,21 +115,21 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	};
 	// 0. regulated loops set their bypass valves (heaters at their current duty, as last step)
 	therm.PlanLoops(dt, env,
-		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		[&](const std::string& node) { return elec.LoadHeat(node) + cabin.FireHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control,
 		[&](const std::string& load) { return elec.LoadPowered(load); });
 	// 1. heaters plan their duty from everything else's heat (last step's loads, crew)
 	therm.PlanHeaters(dt, env,
-		[&](const std::string& node) { return elec.LoadHeat(node, isHeater) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		[&](const std::string& node) { return elec.LoadHeat(node, isHeater) + cabin.FireHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control,
 		[&](const std::string& load) { return elec.LoadPowered(load); },
 		[&](const std::string& load) {
-			for (auto& l : desc.loads) if (l.id == load) return (l.control.empty() || control(l.control) != 0) && (l.breaker.empty() || control(l.breaker) != 0);
+			for (auto& l : desc.loads) if (l.id == load) return (l.control.empty() || control(l.control) != 0) && (l.breaker.empty() || control(l.breaker) != 0) && (l.fuse.empty() || control(l.fuse) == kFuseSound);
 			return false;
 		});
 	// 2. reactors: at long steps, the electric output whose waste heat ends the step on the derate line
 	PlanReactors(dt, env,
-		[&](const std::string& node) { return elec.LoadHeat(node) - elec.ReactorWaste(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		[&](const std::string& node) { return elec.LoadHeat(node) - elec.ReactorWaste(node) + cabin.FireHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control);
 	// 3. power: a heater's load draws its planned duty; every other load runs full
 	elec.Step(dt, env, control, [&](const std::string& load) { return isHeater(load) ? therm.HeaterDuty(load) : 1.0; },
@@ -138,7 +138,7 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 	std::map<std::string, double> before;
 	for (auto& s : desc.sources) if (s.type == SourceType::Reactor) before[s.id] = therm.Temp(s.heatNode);
 	therm.Step(dt, env,
-		[&](const std::string& node) { return elec.LoadHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
+		[&](const std::string& node) { return elec.LoadHeat(node) + cabin.FireHeat(node) + (node == crewNode ? cabin.CrewHeat() : 0.0); },
 		control,
 		[&](const std::string& load) { return elec.LoadPowered(load); });
 
@@ -158,11 +158,15 @@ void ShipSystems::Step(double simt, double dt, const Environment& env)
 		in.suited = !desc.crew.suits.empty() && control(desc.crew.suits) != 0;
 		in.pO2 = cabin.PO2(desc.crew.volume); in.pCO2 = cabin.PCO2(desc.crew.volume);
 		in.pressure = cabin.Pressure(desc.crew.volume);
+		in.masked = !desc.crew.masks.empty() && control(desc.crew.masks) != 0;
+		in.smoke = cabin.Smoke(desc.crew.volume);
 		for (auto& v : desc.volumes) if (v.id == desc.crew.volume) in.cabinTemp = therm.Temp(v.node);
 	}
 	for (auto& b : desc.buses) in.buses.push_back({b.id, elec.BusPowered(b.id), elec.BusDemand(b.id) > 0});
 	for (auto& id : elec.BatteryIds()) in.batteries.push_back({id, elec.BatterySoc(id)});
 	in.shedLoads = elec.ShedLoads();
+	in.blownLoads = elec.BlownLoads();
+	for (auto& a : desc.alarms) if (control(a.control) != 0) in.alarms.push_back({a.id, a.warning ? AlertLevel::Warning : AlertLevel::Caution, a.text});
 	int o2 = stores.FindKind("o2"), h2 = stores.FindKind("h2"), n2 = stores.FindKind("n2");
 	if (n2 >= 0 && stores.Capacity(n2) > 0) in.n2Fraction = stores.Mass(n2) / stores.Capacity(n2);
 	if (o2 >= 0 && stores.Capacity(o2) > 0) in.o2Fraction = stores.Mass(o2) / stores.Capacity(o2);
@@ -258,6 +262,7 @@ std::vector<std::string> ShipSystems::SaveLines() const
 		double o2, co2, in, T;
 		cabin.GetMoles(v, o2, co2, in, T);
 		out.push_back("SYS GAS " + v + " " + Num(o2) + " " + Num(co2) + " " + Num(in) + " " + Num(T));
+		if (cabin.Smoke(v) > 0) out.push_back("SYS SMOKE " + v + " " + Num(cabin.Smoke(v)));
 	}
 	out.push_back("SYS CREW " + std::to_string(cabin.CrewCount()) + " " + std::to_string((int)alerts.Crew()) + " " +
 		Num(alerts.ImpairTimer()) + " " + Num(alerts.IncapTimer()) + " " + Num(alerts.ClearTimer()));
@@ -323,6 +328,7 @@ bool ShipSystems::ParseLine(const std::string& line)
 		if (v < 0 || v > 1) return false;
 		return therm.SetHeaterDuty(id, v);
 	}
+	if (kind == "SMOKE") return ReadNum(in, v) && AtEnd(in) && cabin.SetSmoke(id, v);
 	if (kind == "GAS") {
 		double o2, co2, inert, T;
 		if (!ReadNum(in, o2) || !ReadNum(in, co2) || !ReadNum(in, inert) || !ReadNum(in, T) || !AtEnd(in)) return false;

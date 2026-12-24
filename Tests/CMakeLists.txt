@@ -91,7 +91,7 @@ add_systems_test(Systems.Airlock)
 add_systems_test(Systems.PayloadBay)
 target_compile_definitions(Systems.PayloadBay PRIVATE DGV_PAYLOADS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads")
 # moving about in first person (Src/Person): alone, and in the DeltaGlider V's rooms as they are drawn
-foreach(name Person.Mover Person.Cabin)
+foreach(name Person.Mover Person.Cabin Person.Loose)
 	add_executable(${name} ${name}.cpp)
 	target_include_directories(${name} PRIVATE ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
 	target_compile_definitions(${name} PRIVATE DGV_MESHES="${CMAKE_SOURCE_DIR}/Meshes/DeltaGliderV")
@@ -1069,6 +1069,22 @@ if (ORBITER_TEST_EXE)
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Audio.DGVCabinCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDGVCabin)
+
+		# Its cabin player, heard through open hatches and through a shut one
+		add_test(
+			NAME "Audio.DGVMusic"
+			COMMAND ${ORBITER_TEST_EXE} "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Audio/DGVMusic.scn" "--fixedstep=0.02"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVMusic PROPERTIES TIMEOUT 120 FIXTURES_SETUP AudioDGVMusic
+			ENVIRONMENT "ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.DGVMusic.wav;ORBITER_AUDIO_VESSELS=0;ORBITER_AUDIO_CALLOUTS=0;ORBITER_AUDIO_RADIO=0;ORBITER_DAMAGE=0")
+		add_test(
+			NAME "Audio.DGVMusicCheck"
+			COMMAND ${AUDIO_ANALYZE} "${ORBITER_BINARY_ROOT_DIR}/Audio.DGVMusic.wav" --no-clip
+				--level 2:7.8:all:-66:-52 --level 13:19.8:all:-78:-62 --level 21.5:23.8:all:-inf:-100
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Audio.DGVMusicCheck PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED AudioDGVMusic)
 
 		# The cockpit and the vacuum (Tests/Audio/Cockpit.scn, Script/Tests/AudioCockpit.lua):
 		# a tone on a delta-glider in orbit, 3 s each: from the cockpit (through
@@ -2333,12 +2349,19 @@ if (ORBITER_TEST_EXE)
 			set_property(TEST Damage.${test_name} PROPERTY ENVIRONMENT "${_env}")
 		endif()
 		set_property(TEST Damage.${test_name} APPEND PROPERTY ENVIRONMENT "ORBITER_DAMAGE=1")
+		get_test_property(Scenario.${test_name} FIXTURES_REQUIRED _fixtures) # (a kit ship's generated meshes)
+		if (_fixtures)
+			set_property(TEST Damage.${test_name} PROPERTY FIXTURES_REQUIRED "${_fixtures}")
+		endif()
 	endforeach()
 	# (its DG on the Moon loses its nose against the boulder and rests there,
 	# damaged: hull-vertex ground contacts and its piece settling against it
 	# make each step slow - some 130 s for its 45 s)
 	if (TEST Damage.ScatterCollisionTest)
 		set_tests_properties(Damage.ScatterCollisionTest PROPERTIES TIMEOUT 300)
+	endif()
+	if (TEST Damage.DGVFlightTest) # (56 s on an idle machine)
+		set_tests_properties(Damage.DGVFlightTest PROPERTIES TIMEOUT 150)
 	endif()
 endif()
 

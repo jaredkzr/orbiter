@@ -35,7 +35,8 @@
 // Each mouse or key event takes a frame. A position is "x,y" [pixels],
 // "@anchor", "@a->@b*f" (from a towards b, f times the distance), quoted
 // if it has spaces ("@ui:Brighton Beach"), each
-// with an optional offset "+dx,dy". A position that cannot be resolved
+// with an optional offset "+dx,dy" [pixels] or "+dx,dyh" (of the window's
+// height: "+0.1,-0.02h", the same place at any size). A position that cannot be resolved
 // (the element is not drawn) holds the script until it can, or fails the
 // test after the timeout.
 //

@@ -217,6 +217,7 @@ void Parse(const json& j, Description& d)
 		l.bus = Str(o, w, "bus"); buses.Need(w, "bus", l.bus);
 		l.control = Str(o, w, "control"); controls.Need(w, "control", l.control, true);
 		l.breaker = Str(o, w, "breaker"); controls.Need(w, "breaker", l.breaker, true);
+		l.fuse = Str(o, w, "fuse"); controls.Need(w, "fuse", l.fuse, true);
 		l.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", l.heatNode, true);
 		l.power = NumMin(o, w, "power", 0, 0, false, true); l.priority = Int(o, w, "priority", 1, 0, 1000);
 		d.loads.push_back(l);
@@ -284,6 +285,7 @@ void Parse(const json& j, Description& d)
 		d.crew.volume = Str(*c, w, "volume"); volumes.Need(w, "volume", d.crew.volume);
 		d.crew.count = Int(*c, w, "count", 0, 0, 1000);
 		d.crew.suits = Str(*c, w, "suits"); controls.Need(w, "suits", d.crew.suits, true);
+		d.crew.masks = Str(*c, w, "masks"); controls.Need(w, "masks", d.crew.masks, true);
 	}
 	for (size_t i = 0; i < Arr(cb, "regulators", "cabin").size(); i++) {
 		const json& o = cb["regulators"][i]; std::string w = "cabin." + At("regulators", i);
@@ -300,7 +302,7 @@ void Parse(const json& j, Description& d)
 		const json& o = cb["scrubbers"][i]; std::string w = "cabin." + At("scrubbers", i);
 		ScrubberDesc s; s.volume = Str(o, w, "volume"); volumes.Need(w, "volume", s.volume);
 		s.load = Str(o, w, "load"); loads.Need(w, "load", s.load, true);
-		s.rate = NumMin(o, w, "rate", 0, 0, false, true);
+		s.rate = NumMin(o, w, "rate", 0, 0, false, true); s.filter = NumMin(o, w, "filter", 0, 0, false);
 		d.scrubbers.push_back(s);
 	}
 	for (size_t i = 0; i < Arr(cb, "leaks", "cabin").size(); i++) {
@@ -328,6 +330,21 @@ void Parse(const json& j, Description& d)
 		f.control = Str(o, w, "control"); controls.Need(w, "control", f.control, true);
 		f.rate = NumMin(o, w, "rate", 0, 0, false, true);
 		d.fans.push_back(f);
+	}
+	for (size_t i = 0; i < Arr(cb, "fires", "cabin").size(); i++) {
+		const json& o = cb["fires"][i]; std::string w = "cabin." + At("fires", i);
+		FireDesc f; f.volume = Str(o, w, "volume"); volumes.Need(w, "volume", f.volume);
+		f.control = Str(o, w, "control"); controls.Need(w, "control", f.control);
+		f.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", f.heatNode, true);
+		f.smoke = NumMin(o, w, "smoke", 0, 0, false); f.o2 = NumMin(o, w, "o2", 0, 0, false); f.heat = NumMin(o, w, "heat", 0, 0, false);
+		d.fires.push_back(f);
+	}
+	for (size_t i = 0; i < Arr(cb, "alarms", "cabin").size(); i++) {
+		const json& o = cb["alarms"][i]; std::string w = "cabin." + At("alarms", i);
+		AlarmDesc a; a.id = Str(o, w, "id", true); a.text = Str(o, w, "text");
+		a.control = Str(o, w, "control"); controls.Need(w, "control", a.control);
+		a.warning = Int(o, w, "warning", 0, 0, 1) != 0;
+		d.alarms.push_back(a);
 	}
 
 	if (const json* p = Find(j, "presets")) {

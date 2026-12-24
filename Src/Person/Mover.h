@@ -27,6 +27,7 @@ public:
 	const Vec &Speed () const { return speed; }
 	bool Walking () const { return walking; }
 	double Height () const { return high; }             // walking: the eye over the feet
+	void Push (const Vec &by) { if (!walking) speed = {speed.x + by.x, speed.y + by.y, speed.z + by.z}; }   // floating: something pushed it [m/s]
 	void Step (double dt, const Wish &wish);
 
 private:

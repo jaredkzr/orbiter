@@ -6,6 +6,7 @@ Used by the DeltaGlider V to move about its cabin (`Src/Vessel/DeltaGliderV/DgvR
 |---|---|
 | `Solids` | bodies of triangles with places that change (doors); `Space`: the two questions a mover asks (a ray, a ball) |
 | `Mover` | a head that floats, or walks with a body under it: steps, climbing, stooping under low ceilings. Takes a `Wish`, gives `Eye ()` |
+| `Loose` | small things that fly, tumble, bounce, hang on a cord or are held, in a frame that speeds up and turns (`Field`) |
 | `Things` | boxes on bodies that can be used, found by a ray within reach |
 
 The user (a ship) fills `Solids` from its meshes, moves the doors, turns keys into a `Wish`, puts the camera at the eye and

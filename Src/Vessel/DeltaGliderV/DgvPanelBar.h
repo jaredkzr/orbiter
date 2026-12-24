@@ -25,7 +25,7 @@
 
 namespace dgvbar {
 
-const UINT NGRP = 16;
+const UINT NGRP = 18;
 const UINT G_Parts = 0;
 const UINT G_Face_strip = 1;
 const UINT G_KeyPageMain = 2;
@@ -33,15 +33,17 @@ const UINT G_KeyPageSys = 3;
 const UINT G_KeyPageDock = 4;
 const UINT G_KeyPageRx = 5;
 const UINT G_KeyPageSeat = 6;
-const UINT G_LitKeyPageMain = 7;
-const UINT G_LitKeyPageSys = 8;
-const UINT G_LitKeyPageDock = 9;
-const UINT G_LitKeyPageRx = 10;
-const UINT G_LitKeyPageSeat = 11;
-const UINT G_Wear = 12;
-const UINT G_Ink = 13;
-const UINT G_SideParts = 14;
-const UINT G_SideFace_strip = 15;
+const UINT G_KeyChecklist = 7;
+const UINT G_LitKeyPageMain = 8;
+const UINT G_LitKeyPageSys = 9;
+const UINT G_LitKeyPageDock = 10;
+const UINT G_LitKeyPageRx = 11;
+const UINT G_LitKeyPageSeat = 12;
+const UINT G_LitKeyChecklist = 13;
+const UINT G_Wear = 14;
+const UINT G_Ink = 15;
+const UINT G_SideParts = 16;
+const UINT G_SideFace_strip = 17;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 0;     // (no displays)
@@ -58,8 +60,9 @@ const Control CONTROL[] = {
 	{"KeyPageDock", G_KeyPageDock, {0.00000, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.03770, 0.69674, 6.40466}, {0.03770, 0.69674, 6.40466}, {-0.03770, 0.68251, 6.40031}, {0.03770, 0.68251, 6.40031}}, 0},
 	{"KeyPageRx", G_KeyPageRx, {0.08531, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.04762, 0.69674, 6.40466}, {0.12301, 0.69674, 6.40466}, {0.04762, 0.68251, 6.40031}, {0.12301, 0.68251, 6.40031}}, 0},
 	{"KeyPageSeat", G_KeyPageSeat, {0.17062, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.13293, 0.69674, 6.40466}, {0.20832, 0.69674, 6.40466}, {0.13293, 0.68251, 6.40031}, {0.20832, 0.68251, 6.40031}}, 0},
+	{"KeyChecklist", G_KeyChecklist, {0.31248, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.27478, 0.69674, 6.40466}, {0.35018, 0.69674, 6.40466}, {0.27478, 0.68251, 6.40031}, {0.35018, 0.68251, 6.40031}}, 0},
 };
-const int NCONTROL = 5;
+const int NCONTROL = 6;
 
 struct Display { const char *name; UINT group; int x0, y0, x1, y1; };
 const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)
@@ -73,8 +76,9 @@ const LitGroup LIT[] = {
 	{"LitKeyPageDock", G_LitKeyPageDock},
 	{"LitKeyPageRx", G_LitKeyPageRx},
 	{"LitKeyPageSeat", G_LitKeyPageSeat},
+	{"LitKeyChecklist", G_LitKeyChecklist},
 };
-const int NLIT = 5;
+const int NLIT = 6;
 
 // what lies beyond the page, for the flat view: hidden in the 3D cockpit
 const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_strip};

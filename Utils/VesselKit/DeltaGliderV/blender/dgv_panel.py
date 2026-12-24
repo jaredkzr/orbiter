@@ -18,6 +18,7 @@ import dgv_panel_kit as kit
 from dgv_panel_kit import *
 import orbiter_msh as om
 import dgv_seat, dgv_lock, dgv_nose
+import dgv_cabin, dgv_cabin_uv
 
 # ---------------------------------------------------------------- the Main page
 
@@ -31,7 +32,7 @@ def LIP ():
 
 def main_page ():
 	p = Page ('main', 436); C = p.C
-	C.loft (rr (1, 434, 1919, 1083), [(0, -14), (0, -13.9)], 'black', 'black'); C.bar (LIP (), 0, 1920, 'lip', .5, 1, False)
+	C.loft (rr (1, 434, 1919, 1083), [(0, -14), (0, -13.9)], 'black', 'black');
 	p.plate (1, 441, 1919, 513.5, 'strip')
 	for b in ((3, 517, 352, 1083), (355, 517, 781, 906), (355, 909, 781, 1083), (784, 517, 1138, 1083), (1141, 517, 1565, 906), (1141, 909, 1565, 1083), (1568, 517, 1917, 1083)): p.plate (*b)
 	for i, (x, y) in enumerate (((340, 529), (12, 1066), (340, 1066), (367, 1065), (769, 1065), (795, 1072), (1127, 1072), (1153, 1065), (1553, 1065), (1905, 529), (1580, 1072), (1905, 1066))): p.screw (x, y, 5.0, (25, 60, 110, 155)[i % 4])
@@ -141,12 +142,12 @@ def surround (page):
 	# the lining: holes that are no panes shut, every vertex moved in, the panes' edges drawn back under the frames
 	def foot (L, p):          # the nearest point of the outline
 		a, b = L, np.roll (L, -1, 0) - L; t = np.clip (((p - a) * b).sum (1) / (b * b).sum (1), 0, 1); q = a + b * t[:, None]; return q[np.linalg.norm (q - p, axis=1).argmin ()]
-	def rounded (L):          # an outline without its needless points, its corners rounded, 3 cm
+	def rounded (L, rad=.03, n=6):          # an outline without its needless points, its corners rounded, 3 cm
 		N = len (L); keep = [i for i in range (N) if np.linalg.norm (np.cross (L[i] - L[i - 1], L[(i + 1) % N] - L[i])) > .03 * np.linalg.norm (L[i] - L[i - 1]) * np.linalg.norm (L[(i + 1) % N] - L[i])]
 		q = L[keep]; N = len (q); R = []
 		for i in range (N):
-			a, b = q[i - 1] - q[i], q[(i + 1) % N] - q[i]; la, lb = np.linalg.norm (a), np.linalg.norm (b); r = min (.03, la * .4, lb * .4); p0, p1 = q[i] + a / la * r, q[i] + b / lb * r
-			R += [(1 - t) ** 2 * p0 + 2 * t * (1 - t) * q[i] + t * t * p1 for t in np.linspace (0, 1, 6)]
+			a, b = q[i - 1] - q[i], q[(i + 1) % N] - q[i]; la, lb = np.linalg.norm (a), np.linalg.norm (b); r = min (rad, la * .4, lb * .4); p0, p1 = q[i] + a / la * r, q[i] + b / lb * r
+			R += [(1 - t) ** 2 * p0 + 2 * t * (1 - t) * q[i] + t * t * p1 for t in np.linspace (0, 1, n)]
 		return np.array (R)
 	soft = [rounded (L) for L, c, n in panes]
 	cut = lambda v: v.co.z < Z0 + 1e-3 or v.co.z > Z1 - 1e-3 or v.co.y < Y0 + 1e-3
@@ -193,13 +194,21 @@ def surround (page):
 	bm.normal_update (); bad = [f for f in bm.faces if f.calc_area () > 1e-9 and f.normal.dot (was[f]) < .3]
 	bmesh.ops.delete (bm, geom=[f for f in bad if abs (f.calc_center_median ().y - 1.14) < .03 and 4.5 < f.calc_center_median ().z < 4.75], context='FACES_ONLY'); bad = [f for f in bad if f.is_valid]
 	print ('lining: %d faces still turned' % len (bad), [tuple (round (c, 2) for c in f.calc_center_median ()) for f in bad][:12])
-	g = Grp ('Surround', 'lining'); g.tile = TILE; m = {}
+	g = Grp ('Surround', 'reveal'); g.tile = TILE; m = {}
 	def face (g, m, ps, cls, to):          # (seen from `to`: in the vessel's left-handed frame the cross product then points away)
 		ps = [np.array (p, float) for p in ps]; n = np.cross (ps[1] - ps[0], ps[2] - ps[0]); ps = ps if n @ np.array (to) < 0 else ps[::-1]
 		q = [g._i (m, unplace (p)) for p in ps]
 		if len (set (q)) == len (q): g.f.append ((q, CLS[cls], 0, 0))
-	for f in bm.faces: face (g, m, [v.co[:] for v in f.verts], 'lip', (f.normal * sg)[:])
 	bm.normal_update (); bvh = BVHTree.FromBMesh (bm)
+	W_ = dgv_cabin.Wall (bvh); page.wall = W_
+	def behind (v):          # (nowhere nearer than 17 mm behind the panels' surface)
+		q = v.co - v.normal * sg * .012; x, y = q.x, q.y - dgv_cabin.CY
+		if 3.9 < q.z < 7 and q.y > .42: t = math.degrees (math.atan2 (y, abs (x))); r = math.hypot (x, y); k = max (1, (W_.r (t, q.z) + .017) / r); q = Vector ((x * k, dgv_cabin.CY + y * k, q.z))
+		return q[:]
+	for _ in range (3):          # (fine enough to follow the bend towards the windscreen)
+		e = [e for e in bm.edges if e.calc_length () > .10 and max (v.co.y for v in e.verts) > 1.1]; bmesh.ops.subdivide_edges (bm, edges=e, cuts=1); bmesh.ops.triangulate (bm, faces=[f for f in bm.faces if len (f.verts) > 3])
+	bm.normal_update ()
+	for f in bm.faces: face (g, m, [behind (v) for v in f.verts], 'lip', (f.normal * sg)[:])          # (the ground behind the panels: seen in their joints)
 	def wall (p, s):          # where a line from p to the side meets the lining
 		r = bvh.ray_cast (Vector ((s * min (abs (p[0]), .3), max (p[1], Y0 + .012), p[2])), Vector ((s, 0, 0))); return (r[0].x if r[0] is not None else s * 1.2) + s * .03
 	at = lambda x, y, hh: np.array (ORIGIN) + (np.array ((1., 0, 0)) * (x - 960) * S * 1e-3 + np.array (V_AXIS) * (540 - y) * S * 1e-3 + np.array (W_AXIS) * hh * 1e-3) * PS
@@ -207,19 +216,10 @@ def surround (page):
 		for s in (1, -1):
 			for a, b in zip (rows, rows[1:]):
 				q = [np.array ((s * a[0], a[1], a[2])), np.array ((s * b[0], b[1], b[2]))]; w = [np.array ((wall (p, s), p[1], p[2])) for p in q]; face (g, {}, [q[0], w[0], w[1], q[1]], 'lip', to)
-	# the deck from the glare shield to the windscreen, and the slope beside the panel: both fall away outwards, under the side panes
-	low = min ((p for L, c, n in panes if c[2] > 6 and c[0] > .3 for p in L), key=lambda p: p[1] - .3 * p[0])[1] - .065; xs = np.linspace (0, 1, 9); fall = lambda t: (lambda q: q * q * (3 - 2 * q)) (min (1.0, t / .8))          # (the slope hides the deck's far edge, in the frame's shadow, from the seat)
-	sill = lambda z: low + .13 * max (0, min (z, 6.9) - 6.55) - max (0, z - 6.9) * .35          # (the deck's outer edge: along under the side window's frame)
-	def out (p, t, s): return np.array ((s * p[0] + (wall ((0, min (p[1], low), p[2]), s) - s * p[0]) * t, p[1], p[2]))
 	def field (rows, s, to):
 		mk = {}
 		for a, b in zip (rows, rows[1:]):
 			for i in range (len (a) - 1): face (g, mk, [a[i], b[i], b[i + 1], a[i + 1]], 'lip', to)
-	top, x0 = at (960, 434, 4), at (1914, 540, 0)[0]; ZY = [(top[2], top[1])] + [(6.60, .972), (6.75, .912), (6.90, .855), (7.05, .795), (7.25, .70), (7.41, .62)]
-	for s in (1, -1):
-		field ([[np.array ((s * x0 * q, y, z)) for q in (0, .5, 1)] + [out ((x0, y + (min (y, sill (z)) - y) * fall (t), z), t, s) for t in xs[1:]] for z, y in ZY], s, (0, 1, 0))
-		base = at (960, 1083, 0); slope = V_AXIS[2] / V_AXIS[1]
-		field ([[out ((x0 - .004, y, base[2] + .006 + (y - base[1]) * slope), t, s) for t in xs for y in [base[1] + (top[1] + (min (top[1], low) - top[1]) * fall (t) - base[1]) * k]] for k in (-.9, -.45, 0, .17, .33, .5, .67, .83, 1)], s, W_AXIS)
 	FL = dgv_seat.FLOOR; under = at (960, 1083, -1.5); sheet ([under, (0, under[1] - .004, 6.70)], (0, -1, 0)); # the footwell, under the panel: its front wall with the way into the nose, down to the lowered deck
 	NX, ND = dgv_nose.DX, dgv_nose.DECK; hole = dgv_nose.circle (dgv_nose.HR + .02, 32); hx = .60; box = [(hx, FL), (hx, under[1]), (-hx, under[1]), (-hx, FL), (-NX, FL), (-NX, ND), (NX, ND), (NX, FL)]
 	for s in (1, -1): face (g, {}, [np.array ((s * hx, y, 6.70)) if k else np.array ((wall ((s * hx, y, 6.70), s), y, 6.70)) for y, k in ((under[1], 0), (under[1], 1), (FL, 1), (FL, 0))], 'lip', (0, 0, -1))
@@ -239,36 +239,9 @@ def surround (page):
 	from mathutils.geometry import tessellate_polygon
 	pts = ring + door
 	for t in tessellate_polygon ([[Vector ((p[0], p[1], 0)) for p in q] for q in (ring, door[::-1])]): face (g, mk, [pts[t[0]], pts[t[1]], pts[t[2]]] if max (t) < len (ring) else [(ring + door[::-1])[k] for k in t], 'lip', (0, 0, 1))
-	for A, cA, nA in panes:          # the posts between two side panes, and beside the windscreen's middle one: cloth from the one frame to the other
-		for B, cB, nB in panes:
-			if cA[2] < 6 and cB[2] < cA[2] and cA[0] * cB[0] > 0 or cA[2] > 6 and cB[2] > 6 and abs (cA[0]) < .1 < abs (cB[0]):
-				P2, Q2 = rounded (A), rounded (B); fine = [P2[i] + (P2[(i + 1) % len (P2)] - P2[i]) * t for i in range (len (P2)) for t in np.linspace (0, 1, 6, False)]; near = [(p, foot (Q2, p)) for p in fine]; ds = [np.linalg.norm (p - q) for p, q in near]; i0 = [i for i in range (len (ds)) if ds[i] < min (ds) * 1.12]; mids = np.array ([(near[i][0] + near[i][1]) / 2 for i in i0]); c0 = mids.mean (0)
-				e = np.linalg.svd (mids - c0)[2][0]; e = e if e[1] > 0 else -e; no = nA + nB; no /= np.linalg.norm (no); w = np.cross (e, no); w /= np.linalg.norm (w); hw = min (ds) / 2 - .042; k = (mids - c0) @ e
-				w = w if w @ (cB - cA) > 0 else -w; row = lambda t, zA, fA, zB, fB: (c0 + e * t + no * zA - w * hw * fA, c0 + e * t + no * zB + w * hw * fB)
-				L2 = [row (k.min () - .07, .034, 1, .034, 1), row (k.min () - .02, .042, 1, .042, 1), row (k.max () + .02, .042, 1, .042, 1), row (k.max () + .08, .034, 1.7, .045, 1.3), row (k.max () + .13, .022, 2.2, .034, 1.6)]          # (its ends sink into the lining)
-				if cA[2] > 6: L2 = [row (k.min () - .03, .036, 1, .036, 1), row (k.min () + .02, .044, 1, .044, 1), row (k.max () - .02, .044, 1, .044, 1), row (k.max () + .03, .036, 1, .036, 1)]
-				for a, b in zip (L2, L2[1:]): face (g, {}, [a[0], b[0], b[1], a[1]], 'lip', nA)
-	# frames
-	F = Grp ('SurroundFrame', 'parts'); F.dens = PS          # (drawn in the vessel's size: as many texels a metre there as before)
-	PR = [(-.010, .002, 'seal'), (-.0105, .007, 'seal'), (-.006, .012, 'seal'), (.002, .013, 'seal'), (.034, .040, 'frame'), (.036, .046, 'frame'), (.039, .049, 'frame'), (.066, .049, 'frame'), (.070, .047, 'frame'), (.071, .030, 'frame')]
 	for L, c, n in panes:
 		if c[2] > 6: frost (page, rounded (L), n)
-		R = rounded (L); N = len (R); M = []
-		for i in range (N):
-			a, b = R[i] - R[i - 1], R[(i + 1) % N] - R[i]; t = a / np.linalg.norm (a) + b / np.linalg.norm (b); mm = np.cross (t, n); mm /= np.linalg.norm (mm); M.append (mm if mm @ (R[i] - c) > 0 else -mm)
-		M = np.array (M); rings = [R + M * o + n * d for o, d, k in PR]; mm = {}
-		for k in range (len (PR) - 1):
-			(o0, d0, _), (o1, d1, cl) = PR[k], PR[k + 1]
-			for i in range (N): j = (i + 1) % N; face (F, mm, [rings[k][i], rings[k + 1][i], rings[k + 1][j], rings[k][j]], cl, -M[i] * (d1 - d0) + n * (o1 - o0))
-		# its screws, 9 cm apart
-		C = R + M * .0535 + n * .049; ln = np.linalg.norm (np.roll (C, -1, 0) - C, axis=1); tot = ln.sum (); ns = round (tot / .09); cum = np.concatenate ([[0], np.cumsum (ln)])
-		for k in range (ns):
-			s = (k + .5) * tot / ns; i = min (N - 1, int (np.searchsorted (cum, s, 'right')) - 1); p = C[i] + (C[(i + 1) % N] - C[i]) * ((s - cum[i]) / ln[i]); u = np.cross (n, (.3, .5, .8)); u /= np.linalg.norm (u); w = np.cross (n, u)
-			rg = [[p + (u * math.cos (a) + w * math.sin (a)) * r + n * z for a in np.arange (10) * math.pi / 5] for r, z in ((.0052, 0), (.0046, .0016), (.0026, .0024))]; mk = {}
-			for a, b in zip (rg, rg[1:]):
-				for i in range (10): face (F, mk, [a[i], b[i], b[(i + 1) % 10], a[(i + 1) % 10]], 'stud', (a[i] - p) + n * .003)
-			face (F, mk, rg[2], 'stud', n)
-	page.lining = bvh; bm.free ()
+	page.lining = bvh; lin = dgv_cabin.Lining (page, bvh, panes, rounded); dgv_cabin.shield (page, lin, None); bm.free ()
 
 # ---------------------------------------------------------------- the pages that fill the screen
 
@@ -365,6 +338,7 @@ def bar_page ():
 	for x0, x1 in ((-SIDE, -6), (1926, 1920 + SIDE)): p.plate (x0, 1084, x1, 1126, 'strip').pre = 'Side'          # (beyond the page: not in the 3D cockpit)
 	for x in (14, 1906): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
 	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
+	p.key ('KeyChecklist', 1590, 1091, 150, 28, 'CHECKLIST', 12, KEYW)          # (the kneeboard: DgvKnee)
 	p.t (508, 1109.2, 'PAGE SELECT', 12, an='r'); p.finish ()
 	for g in p.groups.values (): g.v = [(x, y, h + BAR_H) for x, y, h in g.v]
 	up = lambda q: (q[0], q[1], q[2] - BAR_H * 1e-3); p.controls = [(n, g, up (v), a, t, [up (c) for c in q], st) for n, g, v, a, t, q, st in p.controls]; return p
@@ -387,8 +361,9 @@ W1 = (1, 1, 1); K0 = (0, 0, 0)
 MATS = {
 	'face_plate': ((.43, .44, .51), 1, .18, 25, 0, 'dgvp_plate'), 'face_slate': ((.265, .33, .40), 1, .18, 25, 0, 'dgvp_plate'), 'face_strip': ((.085, .088, .096), 1, .18, 25, 0, 'dgvp_plate'),
 	'parts': (W1, 1, .18, 25, 0, 'dgvp'), 'lining': (W1, 1, .05, 10, 0, 'dgvp_lining'), 'lit': ((.02, .02, .02), 1, .1, 20, 1, 'dgvp_lit'),
-	'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'view': (K0, 1, 0, 0, 1, 'dgvp_%s_view'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
+	'reveal': ((.16, .165, .175), 1, .05, 10, 0, 'dgvp_lining'), 'dyn': (K0, 1, 0, 0, 1, 'dgvp_%s_dyn'), 'view': (K0, 1, 0, 0, 1, 'dgvp_%s_view'), 'mfd': (K0, 1, 0, 0, 0, None), 'wear': (W1, .998, .05, 10, 0, 'dgvp_%s_wear'), 'ink': (W1, .998, .10, 20, 0, 'dgvp_%s_ink'),
 	'pads': ((.40, .42, .46), 1, .12, 12, 0, 'dgvp_seat'), 'padsdark': ((.13, .135, .15), 1, .14, 14, 0, 'dgvp_seat'), 'belt': ((.62, .57, .42), 1, .06, 10, 0, 'dgvp_lining'), 'cabinlamp': ((.02, .02, .02), 1, 0, 0, 1, 'dgvp_seat_lamp'),
+	'cabhard': (W1, 1, .18, 25, 0, 'dgvp_hard'), 'cabsoft': (W1, 1, .08, 12, 0, 'dgvp_soft'),
 	'frost': (W1, .5, .04, 10, 0, 'dgvp_frost'), 'hud': (K0, 1, 0, 0, 1, 'dgvp_hud'), 'glass': ((.03, .035, .04), .10, .9, 80, 0, 'dgvp_glass'),
 }
 def material (name, page):
@@ -405,15 +380,18 @@ def arrays (names):
 	"""every group's triangles: positions (Orbiter), corner normals, class, edge, drawing place"""
 	out = {}
 	for name in names:
-		g = Grp.all[name]; V = np.array ([O (*p) for p in g.v]); tri, cl, ed, ink = [], [], [], []
+		g = Grp.all[name]; V = np.array ([O (*p) for p in g.v]); tri, cl, ed, ink = [], [], [], []; cab = g.mat in dgv_cabin_uv.CAB; X = getattr (g, 'x', {}); xs = []
 		for fi, (q, c, e, w) in enumerate (g.f):
 			for k in range (1, len (q) - 1): tri.append ((q[0], q[k], q[k + 1])); cl.append (c); ed.append (e); ink.append (w)
+			if cab:
+				x = X.get (fi)
+				for k in range (1, len (q) - 1): xs.append ((x[0], [x[1][i] for i in (0, k, k + 1)], [x[2][i] for i in (0, k, k + 1)]) if x else (-1, [(0., 0.)] * 3, [(0., .5)] * 3))
 		T = np.array (tri); P = V[T]; n = -np.cross (P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); a = np.linalg.norm (n, axis=1); ok = a > 1e-12
 		T, P, n, a = T[ok], P[ok], n[ok], a[ok]; cl = np.array (cl)[ok]; ed = np.array (ed)[ok]; ink = np.array (ink)[ok]; n /= a[:, None]
 		# corner normals: by area over the faces of the vertex that turn less than 42 degrees from this one (flats stay flat)
 		inc = [[] for _ in V]
 		for t, (i, j, k) in enumerate (T): inc[i].append (t); inc[j].append (t); inc[k].append (t)
-		N = np.zeros ((len (T), 3, 3)); cs = math.cos (math.radians (42))
+		N = np.zeros ((len (T), 3, 3)); cs = math.cos (math.radians (getattr (g, 'smooth', 42)))
 		for t in range (len (T)):
 			for c in range (3):
 				f = np.array (inc[T[t, c]]); w = (n[f] @ n[t] > cs) * a[f]; s = (n[f] * w[:, None]).sum (0); N[t, c] = s / np.linalg.norm (s)
@@ -423,6 +401,7 @@ def arrays (names):
 		elif hasattr (g, 'tile'):          # (cloth: laid flat along the nearest axis of the ship, repeating)
 			Q = place (P); a = np.abs (turn (n)).argmax (1); u = np.where (a[:, None] == 0, Q[..., 2], Q[..., 0]); v = np.where (a[:, None] == 1, -Q[..., 2], -Q[..., 1]); tl = np.stack ([u, v], -1) / g.tile
 		out[name] = dict (V=V, T=T, k=getattr (g, 'dens', 1.0), cap=getattr (g, 'cap', 150), P=P, n=n, N=N, cls=cl, edge=ed, ink=ink, pl=pl, uv=tl if g.uvq is None else np.array ([[g.uvq[i] for i in t] for t in T]))
+		if cab: ok_ = np.flatnonzero (ok); out[name].update (ch=np.array ([x[0] for x in xs])[ok_], cuv=np.array ([x[1] for x in xs], float)[ok_], ad=np.array ([x[2] for x in xs], float)[ok_], first=np.zeros (len (T), bool), uv=np.zeros ((len (T), 3, 2)))
 	return out
 
 def flat (P, d):
@@ -605,8 +584,10 @@ def tell (p, m): print ('%s: %d groups, %d triangles, most vertices %d, displays
 def main (work, out=None):
 	to = lambda *d: out or os.path.join (ROOT, *d)
 	built = []
-	for fn, key, mesh, hd, ns in PAGES: p = fn (built[0][0].lining) if key == 'seat' else fn (); built.append ((p, arrays (order ()), p.groups, mesh, hd, ns))
-	atlas = unwrap ([b[1] for b in built], os.path.join (out, os.path.basename (PLACES)) if out else PLACES); bpy.ops.wm.read_factory_settings (use_empty=True); os.makedirs (work, exist_ok=True); pages = {}
+	for fn, key, mesh, hd, ns in PAGES: p = fn (built[0][0].lining, built[0][0].wall) if key == 'seat' else fn (); built.append ((p, arrays (order ()), p.groups, mesh, hd, ns))
+	os.makedirs (work, exist_ok=True); cabin = [(b[0].id, b[1], b[2]) for b in built]; dgv_cabin_uv.unwrap (cabin, work)
+	atlas = unwrap ([b[1] for b in built], os.path.join (out, os.path.basename (PLACES)) if out else PLACES); bpy.ops.wm.read_factory_settings (use_empty=True); pages = {}
+	if not os.environ.get ('NOBAKE'): dgv_cabin_uv.bake (cabin, work)
 	for p, D, G_, mesh, hd, ns in built:
 		m, texs = scene (p, D, G_); om.write_msh (os.path.join (to ('Meshes', 'DeltaGliderV'), mesh + '.msh'), m); header (os.path.join (to ('Src', 'Vessel', 'DeltaGliderV'), hd + '.h'), ns, mesh, p, D, texs)
 		if p.id == 'main': check (m)

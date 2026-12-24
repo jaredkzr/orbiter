@@ -38,6 +38,7 @@ public:
 	// "SYS CTRL <id> <v>", "SYS STORE <id> <kg>", "SYS BAT <id> <J>", "SYS FC <id> <state> <elapsed>",
 	// "SYS RX <id> <state 0..3> <elapsed> <p0> <opTime> <since> <thrust> [<power> <core>]",
 	// "SYS NODE <id> <K>", "SYS HEATER <load> <duty 0..1>", "SYS GAS <vol> <nO2> <nCO2> <nInert> <T>",
+	// "SYS SMOKE <vol> <density>" (if there is any),
 	// "SYS CREW <count> <status> <impairT> <incapT> <clearT>"
 	std::vector<std::string> SaveLines() const;
 	bool ParseLine(const std::string& line); // false, and no change, for anything it does not recognise

@@ -176,3 +176,27 @@ TEST_CASE("no crew volume means no cabin alerts", "[systems][alerts]")
 	CHECK(a.Active().empty());
 	CHECK(a.Crew() == CrewStatus::Nominal);
 }
+
+TEST_CASE("Smoke harms those without a mask; a blown fuse and the ship's own alarms are alerts", "[alerts]")
+{
+	Description d;
+	Alerts a;
+	a.Init(d);
+	AlertInputs in;
+	in.hasCrewVolume = true; in.pO2 = 21000; in.pCO2 = 40; in.pressure = 101000; in.cabinTemp = 294;
+	in.smoke = 1; in.blownLoads = {"fan"}; in.alarms = {{"CABIN_LEAK", AlertLevel::Caution, "CABIN LEAK"}};
+	auto has = [&](const std::string& c) { for (auto& x : a.Active()) if (x.code == c) return true; return false; };
+	a.Step(1, in, true);
+	CHECK((has("SMOKE") && has("FUSE:fan") && has("CABIN_LEAK") && a.MasterWarning()));
+	in.masked = true;
+	for (int i = 0; i < 200; i++) a.Step(1, in, true);
+	CHECK(a.Crew() == CrewStatus::Nominal);
+	CHECK(has("SMOKE"));                                   // (it is still there to be seen)
+	in.masked = false;
+	for (int i = 0; i < 70; i++) a.Step(1, in, true);
+	CHECK(a.Crew() == CrewStatus::Impaired);
+	in.smoke = 0; in.masked = true; in.pressure = 20000;    // a mask is no suit
+	Alerts b; b.Init(d);
+	for (int i = 0; i < 130; i++) b.Step(1, in, true);
+	CHECK(b.Crew() == CrewStatus::Incapacitated);
+}

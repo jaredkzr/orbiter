@@ -337,18 +337,33 @@ void VkMesh::BuildBvh () const
 	}
 }
 
+void VkMesh::UpdateBoxes () const
+{
+	if (boxes.size() == groups.size() && boxVersion == geomVersion) return;
+	boxes.assign (groups.size(), { { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } });
+	for (size_t i = 0; i < groups.size(); i++)
+		for (uint32_t k = 0; k < groups[i].nIndex; k++) {
+			const NTVERTEX &v = vtx[groups[i].vertexOffset + idx[groups[i].firstIndex + k]];
+			const float p[3] = { v.x, v.y, v.z };
+			for (int a = 0; a < 3; a++) boxes[i].lo[a] = std::min (boxes[i].lo[a], p[a]), boxes[i].hi[a] = std::max (boxes[i].hi[a], p[a]);
+		}
+	boxVersion = geomVersion;
+}
+
+double VkMesh::GroupReach (uint32_t g, const Mat4 &xf) const
+{
+	UpdateBoxes ();
+	const GroupBox &b = boxes[g];
+	if (b.lo[0] > b.hi[0]) return 0.0; // (no triangles)
+	double r = 0.0;
+	for (int c = 0; c < 8; c++)
+		r = std::max (r, length (xf.TransformPoint (_V(c & 1 ? b.hi[0] : b.lo[0], c & 2 ? b.hi[1] : b.lo[1], c & 4 ? b.hi[2] : b.lo[2]))));
+	return r;
+}
+
 bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
 {
-	if (boxes.size() != groups.size() || boxVersion != geomVersion) {
-		boxes.assign (groups.size(), { { 1e30f, 1e30f, 1e30f }, { -1e30f, -1e30f, -1e30f } });
-		for (size_t i = 0; i < groups.size(); i++)
-			for (uint32_t k = 0; k < groups[i].nIndex; k++) {
-				const NTVERTEX &v = vtx[groups[i].vertexOffset + idx[groups[i].firstIndex + k]];
-				const float p[3] = { v.x, v.y, v.z };
-				for (int a = 0; a < 3; a++) boxes[i].lo[a] = std::min (boxes[i].lo[a], p[a]), boxes[i].hi[a] = std::max (boxes[i].hi[a], p[a]);
-			}
-		boxVersion = geomVersion;
-	}
+	UpdateBoxes ();
 	double t0 = 0.0, t1 = 1e30;
 	for (int a = 0; a < 3; a++) {
 		const double oa = (&o.x)[a], da = (&d.x)[a], lo = boxes[g].lo[a] - 1e-4, hi = boxes[g].hi[a] + 1e-4;

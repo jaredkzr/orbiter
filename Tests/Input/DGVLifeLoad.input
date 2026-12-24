@@ -1,0 +1,10 @@
+# A saved flight with a drink adrift in the DeltaGlider V's cabin and the overhead pod in use (DGVLife writes such lines):
+# they come back as they were; a thing this ship does not have and a line that makes no sense change nothing.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+wait 5
+lua local x, y, z = ch ("dgv:loose:drink:x"), ch ("dgv:loose:drink:y"), ch ("dgv:loose:drink:z"); check ("drink", ch ("dgv:loose:drink:out") == 1 and math.abs (x - 0.3) < 0.05 and math.abs (y - 1) < 0.05 and math.abs (z - 5) < 0.05, string.format ("%.3f %.3f %.3f", x, y, z))
+lua check ("torch_stowed", ch ("dgv:loose:torch:out") == 0, "the nan line is ignored")
+lua check ("pod", ch ("dgv:pod_lamp_l") == 1 and ch ("dgv:pod_lamp_r") == 0 and ch ("dgv:pod_vent_l") == 0 and ch ("dgv:pod_vent_r") == 1, "left lamp, right outlet")
+exit

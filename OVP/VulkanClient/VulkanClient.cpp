@@ -897,12 +897,42 @@ void VulkanClient::CaptureBackbuffer (const std::string &path, bool async)
 bool VulkanClient::clbkSaveSurfaceToImage (SURFHANDLE surf, const char *fname,
 	oapi::ImageFileFormat fmt, float quality)
 {
-	// only the render surface, saved as PNG regardless of the requested format
-	if (surf || !fname || !ready) return false;
+	// the render surface: as PNG regardless of the requested format; a surface: as PNG or JPEG
+	if (!fname || !ready) return false;
+	if (surf) return SaveSurface ((VkTexture*)surf, fname, fmt == oapi::IMAGE_PNG, quality);
 	std::string path (fname);
 	std::replace (path.begin(), path.end(), '\\', '/'); // (core paths use Windows separators)
 	CaptureBackbuffer (path + ".png", true);
 	return true;
+}
+
+// What a render target holds now (as of the last frame sent off: this waits for it), to <fname>.png or .jpg
+bool VulkanClient::SaveSurface (const VkTexture *t, const char *fname, bool png, float quality)
+{
+	if (!t->renderTarget || (t->format != VK_FORMAT_R8G8B8A8_SRGB && t->format != VK_FORMAT_R8G8B8A8_UNORM)) return false;
+	const uint32_t w = t->width, h = t->height;
+	vkc::Buffer rb = ctx.CreateReadbackBuffer ((VkDeviceSize)w * h * 4);
+	ctx.ImmediateSubmit ([&](VkCommandBuffer cmd) {
+		vkc::ImageBarrier (cmd, t->img.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		VkBufferImageCopy r{};
+		r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		r.imageExtent = { w, h, 1 };
+		vkCmdCopyImageToBuffer (cmd, t->img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rb.buffer, 1, &r);
+		vkc::ImageBarrier (cmd, t->img.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
+	});
+	vmaInvalidateAllocation (ctx.allocator, rb.alloc, 0, VK_WHOLE_SIZE);
+	std::vector<uint8_t> rgb ((size_t)w * h * 3);
+	const uint8_t *px = (const uint8_t*)rb.mapped;
+	for (size_t i = 0; i < (size_t)w * h; i++) rgb[i*3+0] = px[i*4+0], rgb[i*3+1] = px[i*4+1], rgb[i*3+2] = px[i*4+2];
+	ctx.DestroyBuffer (rb);
+	std::string path (fname);
+	std::replace (path.begin(), path.end(), '\\', '/');
+	path += png ? ".png" : ".jpg";
+	const bool ok = png ? image::WritePNG (path, w, h, rgb.data()) : image::WriteJPG (path, w, h, rgb.data(), std::clamp ((int)(quality * 100.0f + 0.5f), 1, 100));
+	if (!ok) oapiWriteLogError ("VulkanClient: could not write %s", path.c_str());
+	return ok;
 }
 
 // [creator] A picture of the frame being rendered (the hangar's ship

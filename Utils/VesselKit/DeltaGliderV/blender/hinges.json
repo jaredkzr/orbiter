@@ -719,90 +719,6 @@
     ]
    }
   ],
-  "radiator": [
-   {
-    "angle": -42.0,
-    "axis": [
-     0.0,
-     0.23171,
-     0.97279
-    ],
-    "groups": [
-     "Radiator1L_a",
-     "Radiator1L_a_mech",
-     "Radiator1L_b",
-     "Radiator1L_b_mech"
-    ],
-    "modelledAt": 0.0,
-    "ref": [
-     -0.03,
-     0.8621,
-     -4.75
-    ]
-   },
-   {
-    "angle": 42.0,
-    "axis": [
-     0.0,
-     0.23171,
-     0.97279
-    ],
-    "groups": [
-     "Radiator1R_a",
-     "Radiator1R_a_mech",
-     "Radiator1R_b",
-     "Radiator1R_b_mech"
-    ],
-    "modelledAt": 0.0,
-    "ref": [
-     0.03,
-     0.8621,
-     -4.75
-    ]
-   },
-   {
-    "angle": -180.0,
-    "axis": [
-     0.0,
-     0.23171,
-     0.97279
-    ],
-    "groups": [
-     "Radiator2L_a",
-     "Radiator2L_a_mech",
-     "Radiator2L_b",
-     "Radiator2L_b_mech"
-    ],
-    "modelledAt": 0.0,
-    "parent": "Radiator1L_a",
-    "ref": [
-     -1.06,
-     0.8154,
-     -4.7389
-    ]
-   },
-   {
-    "angle": 180.0,
-    "axis": [
-     0.0,
-     0.23171,
-     0.97279
-    ],
-    "groups": [
-     "Radiator2R_a",
-     "Radiator2R_a_mech",
-     "Radiator2R_b",
-     "Radiator2R_b_mech"
-    ],
-    "modelledAt": 0.0,
-    "parent": "Radiator1R_a",
-    "ref": [
-     1.06,
-     0.8154,
-     -4.7389
-    ]
-   }
-  ],
   "retro": [
    {
     "angle": -100.0,
@@ -906,7 +822,7 @@
   "min": [
    -9.087,
    -3.07,
-   -8.456
+   -8.46
   ]
  },
  "dock": {
@@ -4139,6 +4055,888 @@
      }
     ]
    }
+  ],
+  "radiator": [
+   {
+    "group": "Radiator1L_a",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1L_a_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1L_b",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1L_b_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1R_a",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1R_a_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1R_b",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator1R_b_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2L_a",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -180.0
+      ],
+      "ref": [
+       -1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2L_a_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -180.0
+      ],
+      "ref": [
+       -1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2L_b",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -180.0
+      ],
+      "ref": [
+       -1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2L_b_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -82.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       40.0
+      ],
+      "ref": [
+       -0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -180.0
+      ],
+      "ref": [
+       -1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2R_a",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       180.0
+      ],
+      "ref": [
+       1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2R_a_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       180.0
+      ],
+      "ref": [
+       1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2R_b",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       180.0
+      ],
+      "ref": [
+       1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   },
+   {
+    "group": "Radiator2R_b_mech",
+    "steps": [
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       82.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.0,
+       0.4
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       -40.0
+      ],
+      "ref": [
+       0.03,
+       0.8621,
+       -4.75
+      ],
+      "t": [
+       0.8,
+       1.0
+      ]
+     },
+     {
+      "axis": [
+       0.0,
+       0.23171,
+       0.97279
+      ],
+      "deg": [
+       0.0,
+       180.0
+      ],
+      "ref": [
+       1.06,
+       0.8154,
+       -4.7389
+      ],
+      "t": [
+       0.3,
+       0.82
+      ]
+     }
+    ]
+   }
   ]
  },
  "meshGroups": [
@@ -4315,10 +5113,10 @@
   "Hinges: the angle turns right-handed about the axis in these coordinates as written (as hulllib.rotate does), from state 0 to 1.",
   "modelledAt: the state the groups are modelled at (the gear is modelled down = 1; everything else closed = 0).",
   "closes: the groups turn back to 0 over this state range (the main wheel doors shut again behind the lowered legs).",
-  "parent: this hinge rides on the named group's hinge (the radiator's second panel).",
+  "parent: this hinge rides on the named group's hinge.",
   "shift: the groups slide by this vector from state 0 to 1 instead of turning (the docking collar).",
   "t: the part moves over this range of the animation's state (0..1) only.",
-  "links: the jacks and folding braces: each group's motion as steps, every one riding on the step before: a turn about ref and axis to deg at the states t, or a slide along dir to m [m] at the states t (linear between; as the groups stand at state 0).",
+  "links: the jacks, the folding braces and the radiator's panels: each group's motion as steps, every one riding on the step before: a turn about ref and axis to deg at the states t, or a slide along dir to m [m] at the states t (linear between; as the groups stand at state 0).",
   "lamps: the lamps' places and the way they point (gear down for the lamps on the nose leg), the circuit that switches them and the lens group.",
   "meshGroups: the mesh's groups in order (their indices in the .msh files export_msh writes)."
  ],

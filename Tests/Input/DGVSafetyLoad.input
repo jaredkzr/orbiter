@@ -1,0 +1,26 @@
+# A saved flight with a fire, smoke, a pulled fuse, the masks down and an open panel (DGVSafety writes such lines); numbers
+# out of range are brought within it and lines that make no sense change nothing.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua s = function (c) return ch ("dgv:safety:" .. c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+wait 10
+lua is ("fire", s ("fire"), 3)
+lua check ("level", s ("fire_level") > 0.5 and s ("fire_level") < 0.6, s ("fire_level"))
+lua is ("spares", s ("spares"), 4)
+lua check ("charge", s ("charge") >= 0.25 and s ("charge") < 0.26, s ("charge"))
+lua is ("panel", s ("Access3"), 1)
+lua check ("smoke", s ("smoke") > 0.05 and s ("smoke_mod") > 0.1, s ("smoke") .. ", " .. s ("smoke_mod"))
+lua is ("pulled", ch ("sys:ctrl:fuse_display"), 2)
+lua is ("display_dead", ch ("sys:load:mfd_r"), 0)
+key F8
+wait 20
+lua oapi.set_panel (5)
+wait 60
+lua is ("masks_down", s ("masks_out"), 1)
+lua is ("worn", s ("mask"), 5)
+lua v:set_channel ("sys:ctrl:fuse_module", 2)
+wait 300
+lua is ("out", s ("fire"), 0)
+exit

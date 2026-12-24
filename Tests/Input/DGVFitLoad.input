@@ -1,0 +1,22 @@
+# A saved flight with the DeltaGlider V's seat moved, visors and shades drawn, the kneeboard out (DGVFit writes such lines):
+# all is as it was left; a line that makes no sense changes nothing.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua near = function (name, a, b) check (name, math.abs (a - b) < 1e-3, string.format ("%.4f, expected %.4f", a, b)) end
+wait 5
+lua near ("slide", ch ("dgv:fit:seat:slide"), -0.05)
+lua near ("height", ch ("dgv:fit:seat:height"), 0.02)
+lua near ("recline", ch ("dgv:fit:seat:recline"), 0.1)
+lua near ("visor_l", ch ("dgv:fit:visor:L"), 0.5)
+lua near ("visor_r", ch ("dgv:fit:visor:R"), 1)
+lua near ("shade_l0", ch ("dgv:fit:shade:L0"), 1)
+lua near ("shade_m", ch ("dgv:fit:shade:M"), 0.25)
+lua near ("shade_l1", ch ("dgv:fit:shade:L1"), 0)
+lua near ("shade_r0", ch ("dgv:fit:shade:R0"), 0.5)
+lua near ("knee_open", ch ("dgv:knee:open"), 1)
+lua near ("knee_list", ch ("dgv:knee:list"), 4)
+lua near ("knee_target", ch ("dgv:knee:tick:0"), 1)
+lua near ("knee_closing", ch ("dgv:knee:tick:6"), 1)
+lua near ("knee_beyond", ch ("dgv:knee:tick:9"), 0)
+exit

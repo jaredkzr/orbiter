@@ -214,6 +214,9 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		double level = std::clamp(gate(l.d.id), 0.0, 1.0);
 		l.power = l.d.power * level;
 		l.on = l.bus >= 0 && level > 0 && On(control, l.d.control) && On(control, l.d.breaker);
+		const double fuse = l.d.fuse.empty() ? kFuseSound : control(l.d.fuse);
+		l.blown = l.on && fuse == kFuseBlown;
+		l.on = l.on && fuse == kFuseSound;
 		l.powered = false;
 	}
 	busPowered.assign(busIds.size(), false);
@@ -511,6 +514,13 @@ bool Electrical::SetReactor(const std::string& id, const RxSave& in)
 	s->rx = (RxState)in.state; s->elapsed = in.elapsed; s->p0 = in.p0; s->opTime = in.opTime; s->since = in.since; s->thrust = in.thrust; s->power = in.power; s->core = in.core;
 	s->thrusting = s->thrust > 0.01;
 	return true;
+}
+
+std::vector<std::string> Electrical::BlownLoads() const
+{
+	std::vector<std::string> out;
+	for (auto& l : loads) if (l.blown) out.push_back(l.d.id);
+	return out;
 }
 
 std::vector<std::string> Electrical::ShedLoads() const

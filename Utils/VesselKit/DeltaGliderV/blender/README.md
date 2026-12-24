@@ -14,6 +14,11 @@ turnaround drawings `refs/front.png`, `side.png`, `back.png`, `top.png`.
 | `dgv_lock.py` | the airlock's chamber and its two sliding doors (`dgvp_lock.msh`, exported by `dgv_panel.py` with the cockpit's pages) |
 | `dgv_nosevessel.py` | the shape of the airlock in the nose, shared by the hull (shell, wheel well, docking well) and its inside |
 | `dgv_nose.py` | that inside: chamber, inner hatch, suit lockers, the lowered deck before it (`dgvp_nose.msh`, exported by `dgv_panel.py`) |
+| `dgv_cabin.py` | the cabin's lining (moulded panels, stuffed panels, headliner, window rings, rails), the glare shield's cover, and how seats, airlock and nose are upholstered, screwed and labelled (`Hero`, switched on only while `dgv_panel.py` builds those pages) |
+| `dgv_cabin_kit.py` | what they are made of: panels bent onto a surface with a rolled or bevelled rim, extrusions, webbing, fasteners, placards; every face carries its place on the material |
+| `dgv_cabin_uv.py` | unwraps the two cabin atlases (`dgvp_hard`, `dgvp_soft`; equal parts share a place) and bakes their contact shadow |
+| `dgv_cabin_paint.py` | outside Blender: paints the two atlases by material: `dgv_cabin_paint.py <work dir> <Textures dir> [hard,soft,detail]`, after `dgv_panel.py` |
+| `dgv_cabin_view.py` | pictures of the cabin from fixed cameras, with the exported meshes and painted textures |
 | `dgv_bells.py` | what is on the engine bells (hoops, coolant pipes, gimbal jacks) and in the thruster ports (lip, liner, injector face, bolts) |
 | `dgv_mech_uv.py` | texture coordinates for all the machinery (one 4096² atlas, `dgvb_mech`) and its bake: place, normal, distance to the nearest edge, finish and occlusion of each texel |
 | `dgv_mech_paint.py` | outside Blender: paints `dgvb_mech` by finish (enamel, primer, machined, chrome, hose, tyre ...; `LOOK`), with edge wear, grease at the pins and rounded-edge normals |
@@ -117,6 +122,14 @@ Behind the panes the pressure shell is opened and a plain cabin stands inside (`
 lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and exported last.
 `dgv_build.down_view ()` gives the pilot's view over the nose (17 degrees below the horizon).
 
+The radiator's panels move in steps (`dgv_build.radiator_motion`), written as `links` in `hinges.json` like the
+jacks: the outer panel is as wide as the inner one and swings round under its raised edge, which at the open
+angle of 42 degrees stands only 0.69 m over the deck. So the inner panel lifts to 82 degrees, the outer one swings
+out, and both settle to 42. Timing alone cannot clear the well's floor.
+
+`dgv_hull_h.py` leaves the engine bells out when it measures the moments of inertia: they are open sheets, and
+the raster would count their empty insides as solid.
+
 ## Textures
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
@@ -130,7 +143,7 @@ lining, four seats, the glare shield). The glass is see-through (alpha 0.55) and
     out/assetvenv/bin/python dgv_mech_paint.py <work> <Orbiter dir>/Textures
     out/assetvenv/bin/python dgv_detail_tex.py <work> <Orbiter dir>/Textures
 
-Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 223 texels a metre) and `dgvb_low`
+Two atlases of 4096²: `dgvb_top` (the white upper skin, group Hull, 218 texels a metre) and `dgvb_low`
 (the heat shield, doors, panels, radiators, wells and engine bells, 195 texels a metre; the wells at 0.55
 of that). Each painted group is cut into islands of faces that look along the same axis and laid flat
 along it, so a texel's size on the ship is the same everywhere and the painter can draw in metres. The
@@ -138,10 +151,10 @@ islands are nested by their outlines (not their boxes) at the densest scale that
 remembered in `__pycache__/dgv_pack.json` for the same set of islands. The structure, tanks and
 reactors keep plain materials without a texture.
 
-A third atlas, `dgvb_mech` (4096², 380 texels a metre), holds the machinery and the cabin. A part and its
+A third atlas, `dgvb_mech` (4096², 316 texels a metre), holds the machinery and the cabin. A part and its
 mirror image share their texels (not the tyres: lettering); parts under 28 mm use a swatch of their finish.
 Its normal map is 4096² too, for the rounded edges and the lettering (22 MB; `NORM_DIV = 2` in
-`dgv_mech_paint.py` makes it 5.6 MB). All `dgvb_*` files together: 84 MB, mipmaps included.
+`dgv_mech_paint.py` makes it 5.6 MB). The two skin atlases' normal maps are 4096² as well (22 MB each). All `dgvb_*` files together: 128 MB, mipmaps included.
 
 `_detail` and `_detnorm` are found by the client next to the base texture and tile at 32 repeats an atlas
 (about 0.57 m on the hull). They must stay weak: a raking strobe shows a relief ten times stronger than noon.
@@ -150,7 +163,14 @@ The registration on the fin has a panel of its own (`dgv_build.REG`, `fin_plates
 (emission times texture) ends well before the group's edge.
 
 What the painter draws (`dgv_paint.py`, all from the baked position, shading normal and class of each
-texel): panel tone and gloss by panel; seams, their grooves and fastener rows round every cut part, found
+texel): the skin divided along its structure (`lay` in `paint`): white and black tiles of 20 cm in rings round the
+forward body and under the ship, blankets on the body behind the cabin and between the wing's ribs and spars, composite
+panels on the wing's rear part, nacelles, fairings and fins. Each division gives a texel the distance to its panel's
+edge (never let it leave the range of its `lines`: it clamps to zero, and the whole area is painted as a gap), its place
+from the middle and random numbers, from which come tone, gloss, gap, rounded edge and tilt. `Atlas.girth` (from
+`girth.npz`) gives the way round the body. Flush fasteners are 7 mm heads almost in the paint's colour: they must
+vanish beyond some 8 m. Access plates and louvres (`plate`); the placards' places come from `dgv_build.PLACARDS`;
+the windows' retainers are geometry (`dgv_build.STRIP_PROF`) and painted by their distance to the opening; seams (gaps, or the nacelle fairing's lap joints: the last column of `seams.npy`), their grooves and fastener rows round every cut part, found
 from the mesh itself (`dgv_tex.seams` -> object `Seams` -> `seams.npy`), so a new door gets its seam without
 a line in the painter; tiles in staggered courses (a plan grid below, level courses on the steep sides);
 carbon segments; streaks, soot at the ports; the bells (heat tint, hoops, coolant tubes); the registration
@@ -160,7 +180,11 @@ The livery's black/white line is one curve by position on the hull (`ld` in `pai
 group, chart and atlas, blended over two to three texels. The bake also writes ambient occlusion for the
 wells and the bells' insides (`dgv_tex._occlusion`: rays against the fixed parts only, so a well is lit as
 when open); the painter multiplies it into the colour. The docking tunnel has its own class (`blanket`).
-The rest of the fins' faces is unwrapped at 1.5 times the atlas's density (`FIN_DENSITY`) for the registration.
+The rest of the fins' faces is unwrapped at 1.1 times the atlas's density (`FIN_DENSITY`) for the registration.
+
+A door's thickness is known per texel (`dep` of the bake): its edge gets the section of its frame with the seal, its
+inner face stays a plain liner. The chamfer round a door is about one texel wide: paint nothing there that
+contrasts with the face beside it, or it shows as a dashed line.
 
 ## Shading normals
 
@@ -201,3 +225,39 @@ builds all six payloads and the living module's inside:
 It writes `Meshes/DeltaGliderV/Payloads/*.msh` and `Src/Vessel/DeltaGliderV/DgvPayloadMesh.h` (groups, hinges, keys and lamps of
 the inside). Sizes come from the payloads' json files; what sticks out of its place is reported. The displays' places are in
 SCREEN and again in `DgvPayload.cpp` (Screen), which draws them live.
+
+`dgv_payload_kit.py` holds what the payloads, the loose things, the safety equipment and the fittings are made of: MATS (material: texture,
+size of its tile) and the pieces: panels, tracks, fasteners, straps, cushions, latches, grilles, labels. `TOL` [m] is how far a round part may
+stand off its true curve; each script sets its own, so lower it for things held close to the eye. `dgv_payload_mats.py` paints the
+tiling materials and `dgvl_parts` (PART: fasteners, stitching, zips, seat track, wear, as decals with a normal map); `dgv_payload_labels.py` the
+printed labels (LABELS). Paint a few with their names: `dgv_payload_paint.py out/payload/tex Textures foil,labels`.
+Run `dgv_payloads.py`, `dgv_loose.py`, `dgv_safety.py`, `dgv_fittings.py` and `dgv_lockers.py` again after a change to the kit's shapes or MATS.
+A material without maps of its own is no metal in the game, whatever its specular colour (a mirror: `chrome`). `TRUE_METAL` in the kit:
+False gives metal and foil in the cabin matt finishes, for a renderer whose lamps make no highlights.
+
+## The fittings
+
+    blender -b --factory-startup -P dgv_fittings.py               # shades, visors, the seat's panel, the kneeboard and its arm
+    out/assetvenv/bin/python dgv_fittings_paint.py <work> <Textures>   # the seat panel's lettering
+
+It writes `Meshes/DeltaGliderV/dgvp_shades.msh`, `dgvp_fit.msh`, `dgvp_knee.msh`, `dgvp_knee_arm.msh` and `Src/Vessel/DeltaGliderV/DgvFitMesh.h`. The shades
+are modelled drawn down; the ship folds them up by moving their points (DgvFit). The panes' corners are copied from the hull's glass
+(dgvb.msh `Glass`): after a change of the windows, `SIDE` and `MID` have to follow. The pilot's moving seat is in `dgv_seat.py` (groups `Pilot..`).
+
+## The small things
+
+    blender -b --factory-startup -P dgv_loose.py                 # pen, torch, multitool, tape, drink, cord, their rack, the pod's moving parts
+    blender -b --factory-startup -P dgv_capybara.py -- <work>    # the mascot in full (furry) and its pictures: <work>/capybara.blend
+    blender -b --factory-startup -P dgv_capybara_game.py -- <work>   # the light mesh, and the maps baked from the full one
+
+`dgv_safety.py` builds the fuse and access panels, the mask boxes, masks, a hole and its patch, and the quads for smoke, mist and flames
+(`dgvp_safety*.msh`, `dgvp_smoke.msh`, `loose_mask.msh` ..; `DgvSafetyMesh.h`); `dgv_safety_paint.py <work dir> <Textures dir>`, outside Blender, their
+textures (`dgvl_safety`, `dgvl_smoke`, `dgvl_flame`). The extinguisher is in `dgv_loose.py`.
+
+`dgv_loose.py` also builds what is in `dgv_comfort.py`: the camera, the meals, a drop of water, the second rack with its audio panel
+(`dgvp_comfort.msh`) and the photo board (`dgvp_board.msh`). `dgv_comfort_paint.py` paints their labels and the blank `dgvl_photo`,
+`dgvl_audio` and `dgvl_camera`, which the ship draws over (DgvComfort).
+
+`dgv_loose.py` writes `Meshes/DeltaGliderV/loose_*.msh`, `dgvp_rack.msh` and `Src/Vessel/DeltaGliderV/DgvLooseMesh.h` (each thing's
+balls for the collisions, its place, the pod's lamps and outlets). `dgv_capybara_game.py` writes `loose_capybara.msh` and
+`<work>/dgvl_capybara*.png`; `Utils/BlenderMsh/ddsenc.py` makes the textures of them (colour, `_norm` as normal, `_rghn` and `_metal` as gray).

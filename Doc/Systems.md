@@ -64,9 +64,10 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
     `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
     `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622),
     `lost` (optional: a control the vessel sets when the part holding the reactor breaks off).
-- `loads`: `{id, bus, control, breaker, heatNode, power [W] (required), priority (1)}`. `breaker`
+- `loads`: `{id, bus, control, breaker, fuse, heatNode, power [W] (required), priority (1)}`. `breaker`
   (optional): a second control in series with the switch, usually shared by several loads and
-  `initial` 1; open (0), the load is off, not shed.
+  `initial` 1; open (0), the load is off, not shed. `fuse` (optional): a control with three positions, 0 blown, 1 sound,
+  2 pulled: only a sound one carries the load.
 
 Each step, buses joined by closed ties form networks. Per network: demand is
 the power of switched-on loads; supply is solar, then fuel cells/APUs that are
@@ -149,11 +150,15 @@ stable at any step; a 3600 s step stays within ~2 K of 10 s steps.
 ### cabin
 
 - `volumes`: `{id, node, volume [m³] (required), pO2 (21000), pCO2 (40), pInert (80000)}` [Pa]. The id `outside` is reserved.
-- `crew`: `{volume, count}`. Per person: O₂ 0.84 kg/day, CO₂ 1.0 kg/day, 100 W (NASA BVAD).
+- `crew`: `{volume, count, suits, masks}`. Per person: O₂ 0.84 kg/day, CO₂ 1.0 kg/day, 100 W (NASA BVAD). `suits`, `masks` (optional): controls that say
+  they wear theirs: in suits the cabin is no matter to them; on masks they breathe the ship's oxygen, and only its pressure and heat are.
 - `regulators`: `{volume, store, load, setpoint (21000 Pa), maxFlow (1e-4 kg/s)}` — adds O₂ from its store toward the set pO₂ while its load is powered.
-- `scrubbers`: `{volume, load, rate [kg/s] (required)}` — removes CO₂ while powered.
+- `scrubbers`: `{volume, load, rate [kg/s] (required), filter [m³/s] (0)}` — removes CO₂ while powered; `filter`: so much air a second is cleared of smoke.
 - `leaks`: `{volume, area [m²]}` — always open to outside (4e-9 m² ≈ 0.1 kg/day, a real cabin).
 - `fans`: `{a, b, rate [m³/s] (required), load}` — ventilation: as much air each way between two volumes while powered (links only level the pressure).
+- `fires`: `{volume, control, smoke [m³/s], o2 [kg/s], heat [W], heatNode}` — something that burns, as strongly as its control (0..1) and the oxygen say. Smoke is a
+  density, 0 clear to 1 dense; it goes with the air through links, fans and leaks.
+- `alarms`: `{id, control, text, warning (0)}` — an alert of the ship's own while the control is on.
 - `links`: `{a, b, area, control}` — a valve or hatch between two volumes or a volume and `outside`, open while its control is on.
 
 Each volume holds moles of O₂, CO₂ and an inert fill; its temperature is its
@@ -181,6 +186,8 @@ Overrides of the default thresholds below, by code and level:
 | PRESS_LOW (total, Pa, below) | 70000 | 55000 | 40000 | 25000 | CABIN PRESS LOW |
 | CABIN_HOT (K, above) | 303 | 308 | 313 | 320 | CABIN TEMP HIGH |
 | CABIN_COLD (K, below) | 287 | 283 | 278 | 270 | CABIN TEMP LOW |
+| SMOKE (density, above) | 0.03 | 0.12 | 0.6 | 1.5 | SMOKE IN CABIN |
+| FUSE:<load> | switched on, its fuse blown | — | — | — | <LOAD> FUSE |
 | BUS_DEAD:<bus> | — | a switched-on load, no power | — | — | BUS <ID> DEAD |
 | LOAD_SHED:<load> | shed for lack of power | — | — | — | <LOAD> NO POWER |
 | BAT_LOW:<battery> (charge) | 0.25 | 0.10 | — | — | BATTERY <ID> LOW |

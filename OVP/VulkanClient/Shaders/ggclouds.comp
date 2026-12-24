@@ -977,11 +977,20 @@ bool March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 	// floating base's flat decks there are what is seen)
 	float z = 1e30;
 	for (int k = 0; k < 4; k++) {
-		vec4 pk = texelFetch (prepass, px * 2 + ivec2 (k & 1, k >> 1), 0);
+		ivec2 pp = px * 2 + ivec2 (k & 1, k >> 1);
+		vec4 pk = texelFetch (prepass, pp, 0);
 		if (pk.w <= 0.0) continue;
-		vec3 xs = o + d * (pk.w / dv.z);
+		// (its place on that texel's own ray, not on this frame's shifted
+		// one: from thousands of km up the shift is tens of km there, the
+		// far side of the planet was not known for its surface when the
+		// shift was large, every 7th frame, and hid the decks: flicker)
+		vec2 nk = (vec2 (pp) + 0.5) / (2.0 * size) * 2.0 - 1.0;
+		vec3 vk = vec3 (nk.x / pc.proj.x, -nk.y / pc.proj.y, 1.0) * pk.w;
+		vec3 xs = o + mat3 (atm.viewToPlanet) * vk;
 		float rs = length (xs);
-		if (P.misc.y > 0.5 && abs (rs - P.misc.z) < 30e3 && dot (mat3 (atm.viewToPlanet) * pk.xyz, xs / rs) > 0.95) continue;
+		// (the projection's own jitter: up to half a texel, a quarter of a pixel here)
+		float tol = 30e3 + 0.5 * pk.w / (pc.proj.x * size.x);
+		if (P.misc.y > 0.5 && abs (rs - P.misc.z) < tol && dot (mat3 (atm.viewToPlanet) * pk.xyz, xs / rs) > 0.95) continue;
 		z = min (z, pk.w);
 	}
 	bool scene = z < 1e30 && z / dv.z < t1;

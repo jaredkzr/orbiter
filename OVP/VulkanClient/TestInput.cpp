@@ -172,6 +172,11 @@ bool TestInput::Resolve (const std::string &spec, float &x, float &y) const
 	size_t off = s.find_first_of ("+", from);
 	if (off != std::string::npos) {
 		if (sscanf (s.c_str() + off + 1, "%f,%f", &dx, &dy) != 2) return false;
+		if (s.back() == 'h') {      // "+0.1,0.2h": of the window's height
+			DWORD w = 0, h = 0, bpp = 0;
+			oapiGetViewportSize (&w, &h, &bpp);
+			dx *= (float)h, dy *= (float)h;
+		}
 		s.erase (off);
 	}
 	if (arrow == std::string::npos) {

@@ -27,7 +27,7 @@ struct SourceDesc {
 	std::string mode, scram, manual, drums, manualStart, scramInhibit, cool;
 	double readyRamp = 1, readyHeat = 0, damageTemp = 0, coolFlow = 0; // [s], [W], [K] (0: never damaged), [kg/s]
 };
-struct LoadDesc { std::string id, bus, control, breaker, heatNode; double power = 0; int priority = 1; };
+struct LoadDesc { std::string id, bus, control, breaker, fuse, heatNode; double power = 0; int priority = 1; };
 
 struct SurfaceDesc { double area = 0, absorptivity = 0, emissivity = 0; Vec3 normal; };
 struct NodeDesc {
@@ -42,12 +42,14 @@ struct LoopDesc { std::string id; std::vector<std::string> nodes; double G = 0; 
 struct HeaterDesc { std::string node, load, setControl; double band = 1; };
 
 struct VolumeDesc { std::string id, node; double volume = 0, pO2 = 21000, pCO2 = 40, pInert = 80000; };
-struct CrewDesc { std::string volume, suits; int count = 0; };   // suits: the control that says they wear theirs
+struct CrewDesc { std::string volume, suits, masks; int count = 0; };   // suits, masks: the controls that say they wear theirs
 struct RegulatorDesc { std::string volume, store, load, inhibit; bool inert = false; double setpoint = 21000, maxFlow = 1e-4; };   // inert: tops up that gas, not O2; shut while the control `inhibit` is on
-struct ScrubberDesc { std::string volume, load; double rate = 0; };
+struct ScrubberDesc { std::string volume, load; double rate = 0, filter = 0; };   // filter: [m³/s] of air cleared of smoke
 struct LeakDesc { std::string volume; double area = 0; };
 struct LinkDesc { std::string a, b, control; double area = 0; }; // b (or a) may be "outside"
 struct FanDesc { std::string a, b, load, control; double rate = 0; };   // ventilation: rate [m³/s] each way, while its load is powered and its way is open (control on, if it has one)
+struct FireDesc { std::string volume, control, heatNode; double smoke = 0, o2 = 0, heat = 0; };   // as strong as its control says (0..1): smoke [m³/s of dense smoke], oxygen [kg/s], [W]
+struct AlarmDesc { std::string id, control, text; bool warning = false; };   // an alert while its control is on
 
 struct Description {
 	std::vector<ControlDesc> controls;
@@ -69,6 +71,8 @@ struct Description {
 	std::vector<LeakDesc> leaks;
 	std::vector<LinkDesc> links;
 	std::vector<FanDesc> fans;
+	std::vector<FireDesc> fires;
+	std::vector<AlarmDesc> alarms;
 	std::map<std::string, std::map<std::string, double>> presets;           // name -> control -> value
 	std::map<std::string, std::map<std::string, double>> alertOverrides;    // code -> level -> threshold
 };

@@ -3,6 +3,7 @@
 add_library(OrbiterPerson STATIC
 	Solids.cpp
 	Mover.cpp
+	Loose.cpp
 	Things.cpp
 )
 target_include_directories(OrbiterPerson PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

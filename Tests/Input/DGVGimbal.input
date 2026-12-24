@@ -16,7 +16,7 @@ lua is ("opened", open (), 1)
 lua is ("auto", set ("auto"), 1)
 
 # in auto the dots cannot be dragged
-drag "@ui:Left engine" "@ui:Left engine+30,-30"
+drag "@ui:Left engine" "@ui:Left engine+0.0208,-0.0208h"
 wait 5
 lua is ("auto_holds", set ("l_yaw"), 0)
 
@@ -26,7 +26,7 @@ lua is ("manual", set ("auto"), 0)
 lua is ("taken_over", set ("l_pitch"), at ("l_pitch"), 0.06)
 
 # both together, then one alone; no further than the ring
-drag "@ui:Left engine" "@ui:Left engine+30,-30"
+drag "@ui:Left engine" "@ui:Left engine+0.0208,-0.0208h"
 wait 60
 lua is ("right", set ("l_yaw"), 7, 0.8)
 lua is ("up", set ("l_pitch"), 7, 0.8)
@@ -34,7 +34,7 @@ lua is ("right_engine_too", set ("r_yaw"), set ("l_yaw"))
 lua is ("the_bell_followed", at ("r_yaw"), set ("r_yaw"), 0.01)
 click "@ui:Both together"
 wait 3
-drag "@ui:Right engine" "@ui:Right engine+-150,0"
+drag "@ui:Right engine" "@ui:Right engine+-0.104,0h"
 wait 5
 lua is ("to_the_ring", set ("r_yaw"), -15, 0.1)
 lua is ("left_engine_stayed", set ("l_yaw"), 7, 0.8)

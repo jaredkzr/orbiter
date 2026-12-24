@@ -59,10 +59,10 @@ void VObject::Update ()
 	camDist = length (gpos - scene->CameraPos());
 }
 
-void VObject::SetMotion () const
+void VObject::SetMotion (const Mat4 *moved) const
 {
-	scene->SetObjectMotion (scene->ModelView (gpos, grot),
-		havePrev ? scene->PrevModelView (prevGpos, prevGrot) : scene->PrevModelView (gpos, grot));
+	const Mat4 was = havePrev ? scene->PrevModelView (prevGpos, prevGrot) : scene->PrevModelView (gpos, grot);
+	scene->SetObjectMotion (scene->ModelView (gpos, grot), moved ? was * *moved : was);
 }
 
 // ======================================================================
@@ -571,6 +571,7 @@ void VVessel::UpdateAnimations ()
 {
 	for (auto &rec : meshes) {
 		rec.prevGrpTransform = rec.grpTransform;
+		rec.prevXf = rec.haveXf ? rec.frameXf : rec.xf, rec.frameXf = rec.xf, rec.haveXf = true;
 		std::fill (rec.grpTransform.begin(), rec.grpTransform.end(), Mat4::Identity());
 	}
 
@@ -658,6 +659,8 @@ void VVessel::Render (RenderPass pass)
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
 		Mat4 meshMv = mv * rec.xf;
+		const bool moved = pass == RenderPass::Depth && rec.haveXf && std::memcmp (rec.prevXf.m, rec.xf.m, sizeof(rec.xf.m)) != 0;
+		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); } // (VESSEL::SetMeshTransform each frame)
 		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
@@ -667,6 +670,7 @@ void VVessel::Render (RenderPass pass)
 			WallTransforms (rec);
 			scene->DrawMesh (rec.walls.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
+		if (moved) SetMotion ();
 	}
 	static const float noGlow[3] = { 0, 0, 0 };
 	scene->SetCabin (false);
@@ -2963,6 +2967,19 @@ namespace {
 		}
 		return found;
 	}
+}
+
+double VVessel::Reach () const
+{
+	double r = 0.0;
+	for (const MeshRec &rec : meshes) {
+		if (!rec.mesh || rec.visMode == MESHVIS_NEVER) continue;
+		for (uint32_t g = 0; g < rec.mesh->nGroup (); g++) {
+			if (g < rec.grpVisible.size() && !rec.grpVisible[g]) continue;
+			r = std::max (r, rec.mesh->GroupReach (g, g < rec.grpTransform.size() ? rec.xf * rec.grpTransform[g] : rec.xf));
+		}
+	}
+	return r;
 }
 
 bool VVessel::HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const

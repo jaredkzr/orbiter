@@ -11,7 +11,7 @@ namespace {
 struct Params { float dt, minLog, maxLog, key; };
 // (the unit of light: a sunlit white surface, 4.0e4 cd/m^2. The camera's
 // exposure reaches from one stop under full sunlight to a landscape under the Moon)
-constexpr float MIN_LOG = -2.0f, MAX_LOG = 15.0f, KEY = 0.25f;
+constexpr float MIN_LOG = -2.0f, MAX_LOG = 15.0f, KEY = 0.25f, KEY_CABIN = 0.15f;
 }
 
 bool ViewCamera::Init (vkc::Context *c)
@@ -151,10 +151,10 @@ void ViewCamera::Size (uint32_t w, uint32_t h)
 	vkUpdateDescriptorSets (ctx->device, 2, wr, 0, nullptr);
 }
 
-void ViewCamera::Develop (const vkc::Target &surf, float dt)
+void ViewCamera::Develop (const vkc::Target &surf, float dt, bool cabin)
 {
 	const VkShaderStageFlags stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	Params p = { dt, MIN_LOG, MAX_LOG, KEY };
+	Params p = { dt, MIN_LOG, MAX_LOG, cabin ? KEY_CABIN : KEY };
 	ctx->EndTarget (); // (the picture drawn: readable)
 	VkCommandBuffer cmd = ctx->Cmd ();
 	VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};

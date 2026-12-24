@@ -1,0 +1,122 @@
+# The DeltaGlider V's fittings (DgvFit.h, DgvKnee.h): F8 from the glass cockpit to the panel's pages, to the pilot's seat and on
+# round; shades and visors clicked and drawn; the seat moved by its rockers, the eye with it, and back; the kneeboard's lists.
+
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua near = function (name, a, b, e) check (name, math.abs (a - b) < e, string.format ("%.4f, expected %.4f", a, b)) end
+lua eye = function () return ch ("dgv:eye_x"), ch ("dgv:eye_y"), ch ("dgv:eye_z") end
+lua look = function (x, y, z) local a, b, c = eye (); x, y, z = x - a, y - b, z - c; oapi.set_cameracockpitdir (-math.atan2 (x, z), math.atan2 (y, math.sqrt (x*x + z*z))) end
+wait 10
+lua is ("glass", ch ("dgv:view"), -1)
+key F8
+wait 20
+lua is ("f8_pages", ch ("dgv:view"), 0)
+key F8
+wait 20
+lua is ("f8_seat", ch ("dgv:view"), 5)
+key F8
+wait 20
+lua is ("f8_glass", ch ("dgv:view"), -1)
+key F8
+wait 20
+lua is ("f8_pages_again", ch ("dgv:view"), 0)
+
+# on a page: the kneeboard by its key; an item of the pilot's own (the sixth line of LANDING), the next list, away again
+click @vc.905
+wait 20
+lua is ("board_out", ch ("dgv:knee:open"), 1)
+lua is ("board_list", ch ("dgv:knee:list"), 3)
+lua v:set_channel ("dgv:knee:list", 7)
+wait 5
+lua is ("runway_open", ch ("dgv:knee:tick:5"), 0)
+click @vc.1290
+wait 5
+lua is ("runway_ticked", ch ("dgv:knee:tick:5"), 1)
+click @vc.1290+0,-0.0806h
+wait 5
+lua is ("not_by_hand", ch ("dgv:knee:tick:3"), 0)
+lua is ("light_off", ch ("sys:ctrl:lt_land"), 0)
+lua v:set_channel ("sys:ctrl:lt_land", 1)
+wait 5
+lua is ("light_ticks_itself", ch ("dgv:knee:tick:3"), 1)
+click @vc.1290+0.1472,0.2537h
+wait 5
+lua is ("next_list", ch ("dgv:knee:list"), 8)
+click @vc.1290+-0.1472,0.2537h
+wait 5
+lua is ("back_a_list", ch ("dgv:knee:list"), 7)
+click @vc.1290+0.0491,0.2537h
+wait 20
+lua is ("board_stowed", ch ("dgv:knee:open"), 0)
+
+# in the seat: a shade by a click, and drawn half way; a visor
+key F8
+wait 60
+lua look (0, 1.24, 6.45)
+wait 10
+click @vc.1203
+wait 70
+lua near ("shade_down", ch ("dgv:fit:shade:M"), 1, 1e-6)
+click @vc.1203
+wait 70
+lua near ("shade_up", ch ("dgv:fit:shade:M"), 0, 1e-6)
+move @vc.1203
+down left
+wait 20
+move @vc.1203+0,0.111h
+wait 2
+move @vc.1203+0,0.204h
+wait 40
+up left
+wait 10
+lua part = ch ("dgv:fit:shade:M"); check ("shade_drawn", part > 0.08 and part < 0.95, string.format ("%.2f", part))
+wait 40
+lua near ("shade_stays", ch ("dgv:fit:shade:M"), part, 0.02)
+lua look (-0.12, 1.33, 6.24)
+wait 10
+click @vc.1207
+wait 50
+lua near ("visor_down", ch ("dgv:fit:visor:L"), 1, 1e-6)
+lua near ("other_visor", ch ("dgv:fit:visor:R"), 0, 1e-6)
+
+# the seat: back while the rocker is held, up; the eye goes with it; the round button: as built
+lua x0, y0, z0 = eye ()
+lua look (0.567, 0.59, 6.35)
+wait 10
+move @vc.1210
+down left
+wait 100
+up left
+wait 5
+lua local x, y, z = eye (); near ("slid", ch ("dgv:fit:seat:slide"), -0.07, 0.02); near ("eye_back", z - z0, ch ("dgv:fit:seat:slide"), 1e-3); near ("eye_level", y, y0, 1e-3)
+lua look (0.567, 0.59, 6.35)
+wait 10
+move @vc.1211
+down left
+wait 60
+up left
+wait 5
+lua local x, y, z = eye (); check ("raised", ch ("dgv:fit:seat:height") > 0.015 and math.abs (y - y0 - ch ("dgv:fit:seat:height")) < 1e-3, string.format ("%.3f", y - y0))
+lua look (0.567, 0.59, 6.35)
+wait 10
+move @vc.1214
+down left
+wait 60
+up left
+wait 5
+lua check ("leant", ch ("dgv:fit:seat:recline") > 0.1, string.format ("%.3f", ch ("dgv:fit:seat:recline")))
+
+# saved (DGVFitLoad reads such lines)
+lua is ("saved", oapi.save_scenario ("Tests/DGVFitSaved", "Saved by Input.DGVFit"), true)
+lua local f = io.open ("Scenarios/Tests/DGVFitSaved.scn"); saved = f and f:read ("*a") or ""; if f then f:close () end
+lua local a, b, c = saved:match ("SEAT (%S+) (%S+) (%S+)"); check ("seat_line", a and math.abs (a - ch ("dgv:fit:seat:slide")) < 1e-3 and math.abs (c - ch ("dgv:fit:seat:recline")) < 1e-3, tostring (a) .. " " .. tostring (b) .. " " .. tostring (c))
+lua check ("visor_line", saved:find ("VISORS 1.000 0.000") ~= nil, tostring (saved:match ("VISORS [^\n]*")))
+lua check ("shade_line", saved:find ("SHADES 0.000 0.000 0.000 0") ~= nil, tostring (saved:match ("SHADES [^\n]*")))
+lua check ("knee_line", saved:find ("KNEE 0 7 ") ~= nil, tostring (saved:match ("KNEE [^\n]*")))
+lua look (0.567, 0.59, 6.35)
+wait 10
+click @vc.1215
+wait 250
+lua local x, y, z = eye (); near ("neutral", ch ("dgv:fit:seat:slide"), 0, 1e-6); near ("eye_home", math.abs (x - x0) + math.abs (y - y0) + math.abs (z - z0), 0, 1e-4)
+exit
