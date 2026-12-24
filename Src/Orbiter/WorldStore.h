@@ -11,6 +11,10 @@
 //                       <stem>.jpg          a save's thumbnail (optional)
 //   <root>/<Name>/ShipDefs/        Creator ship design snapshots (ShipDefs.h)
 //
+// Files are written whole or not at all: beside their place (<file>.tmp),
+// flushed to the disk, then renamed over it. A write that is cut short
+// leaves the file that was there.
+//
 // The root is "Worlds" (relative to the Orbiter folder) unless
 // ORBITER_WORLDS_DIR names another. A save is part of a world when it lies
 // in <world>/Saves and <world>/world.cfg exists. Plain file-system code:
@@ -59,6 +63,26 @@ bool Read (const std::string &worldDir, WorldInfo &out);
 
 bool Rename (const std::string &root, const std::string &from, const std::string &to, std::string &err);
 bool Remove (const std::string &root, const std::string &name, std::string &err);
+
+/// A copy of a world under another name: its designs and all its saves
+bool Duplicate (const std::string &root, const std::string &from, const std::string &to, WorldInfo &out, std::string &err);
+/// A new world without saves, with the designs of the world in fromDir ("Save as": the session writes its save)
+bool Branch (const std::string &root, const std::string &fromDir, const std::string &to, WorldInfo &out, std::string &err);
+/// A name not taken in root: base, else "base 2", "base 3", ...
+std::string FreeName (const std::string &root, const std::string &base);
+/// World folders that have saves but no world.cfg (lost or never written) get one again; returns their number
+int Repair (const std::string &root);
+
+/// Put a file written beside its place there: flushed to the disk, renamed over path.
+/// False: tmp is removed, path is as it was
+bool Commit (const std::string &tmp, const std::string &path, std::string &err);
+/// Write a file whole or not at all
+bool WriteWhole (const std::string &path, const std::string &text, std::string &err);
+
+/// Whether a save can be opened: there, and complete (its environment and its ships). err says why not
+bool CheckSave (const std::string &path, std::string &err);
+/// A world's newest save that can be opened ("" none); damaged: the newer ones that cannot
+std::string NewestGood (const std::string &worldDir, std::vector<SaveInfo> *damaged = nullptr);
 
 /// A world's saves, newest first
 std::vector<SaveInfo> Saves (const std::string &worldDir);

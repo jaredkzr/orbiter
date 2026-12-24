@@ -203,3 +203,139 @@ TEST_CASE ("RotationKeepsProtected", "[worlds]")
 	CHECK (fs::exists (s / "autosave-0003.scn"));
 	CHECK (fs::exists (s / "autosave-0007.scn"));
 }
+
+static const char *GOOD = "BEGIN_ENVIRONMENT\n  System Sol\nEND_ENVIRONMENT\n\nBEGIN_SHIPS\nGL-01:DeltaGlider\n  STATUS Landed Earth\nEND\nEND_SHIPS\n";
+
+static void At (const fs::path &p, int secondsAgo)
+{
+	fs::last_write_time (p, fs::file_time_type::clock::now () - std::chrono::seconds (secondsAgo));
+}
+
+TEST_CASE ("WrittenWholeOrNotAtAll", "[worlds]")
+{
+	TempRoot r;
+	std::string err;
+	const fs::path p = r.dir / "a.scn";
+	REQUIRE (WriteWhole (p.string (), "one", err));
+	REQUIRE (WriteWhole (p.string (), "two", err));
+	CHECK (Slurp (p) == "two");
+	CHECK_FALSE (fs::exists (p.string () + ".tmp"));
+
+	// a write that cannot be finished leaves the file that was there
+	fs::create_directories (p.string () + ".tmp"); // (its place beside is taken)
+	CHECK_FALSE (WriteWhole (p.string (), "three", err));
+	CHECK_FALSE (err.empty ());
+	CHECK (Slurp (p) == "two");
+
+	err.clear ();
+	CHECK_FALSE (Commit ((r.dir / "none.tmp").string (), p.string (), err));
+	CHECK (Slurp (p) == "two");
+}
+
+TEST_CASE ("DamagedSavesFound", "[worlds]")
+{
+	TempRoot r;
+	std::string err;
+	const std::string good (GOOD);
+	auto check = [&](const std::string &text) { Touch (r.dir / "s.scn", text); err.clear (); return CheckSave ((r.dir / "s.scn").string (), err); };
+	CHECK (check (good));
+	CHECK_FALSE (check (""));
+	CHECK_FALSE (err.empty ());
+	CHECK_FALSE (check (good.substr (0, good.size () / 2)));   // cut short
+	CHECK_FALSE (check (good.substr (0, good.size () - 12)));  // its last line missing
+	CHECK_FALSE (check (good + std::string (64, '\0')));       // (blocks never written)
+	CHECK_FALSE (check ("not a scenario\n"));
+	std::string crlf;
+	for (char c : good) { if (c == '\n') crlf += '\r'; crlf += c; }
+	CHECK (check (crlf));
+	CHECK_FALSE (CheckSave ((r.dir / "gone.scn").string (), err));
+	CHECK (err == "The save is missing.");
+}
+
+TEST_CASE ("NewestSaveThatOpens", "[worlds]")
+{
+	TempRoot r;
+	WorldInfo w;
+	std::string err;
+	REQUIRE (Create (r.str (), "W", "fresh", GOOD, w, err));
+	const fs::path s = fs::path (w.dir) / "Saves";
+	Touch (s / "autosave-0001.scn", GOOD);
+	Touch (s / "autosave-0002.scn", "BEGIN_ENVIR");
+	Touch (s / "quick-0001.scn", "");
+	At (s / "start.scn", 400), At (s / "autosave-0001.scn", 300), At (s / "autosave-0002.scn", 200), At (s / "quick-0001.scn", 100);
+	std::vector<SaveInfo> bad;
+	CHECK (EndsWith (NewestGood (w.dir, &bad), "autosave-0001.scn"));
+	REQUIRE (bad.size () == 2);
+	CHECK (bad[0].stem == "quick-0001");
+	Touch (s / "autosave-0001.scn", "x"), Touch (s / "start.scn", "x");
+	CHECK (NewestGood (w.dir).empty ());
+}
+
+TEST_CASE ("Duplicated", "[worlds]")
+{
+	TempRoot r;
+	WorldInfo w, d;
+	std::string err;
+	REQUIRE (Create (r.str (), "One", "fresh", GOOD, w, err));
+	const fs::path s = fs::path (w.dir) / "Saves";
+	Touch (s / "quick-0001.scn", GOOD);
+	At (s / "start.scn", 50), At (s / "quick-0001.scn", 500); // (the start is the newer one)
+	Touch (fs::path (w.dir) / "ShipDefs" / "A" / "vessel.def", "def");
+	CHECK_FALSE (Duplicate (r.str (), "One", "one", d, err));    // taken
+	CHECK_FALSE (Duplicate (r.str (), "None", "Two", d, err));
+	CHECK_FALSE (fs::exists (r.dir / "Two"));
+	REQUIRE (Duplicate (r.str (), "One", " Two ", d, err));
+	CHECK (d.name == "Two");
+	CHECK (List (r.str ()).size () == 2);
+	auto a = Saves (w.dir), b = Saves (d.dir);
+	REQUIRE (b.size () == 2);
+	CHECK (b[0].stem == a[0].stem);
+	CHECK (Slurp (fs::path (d.dir) / "ShipDefs" / "A" / "vessel.def") == "def");
+	// apart from each other
+	REQUIRE (Remove (r.str (), "One", err));
+	CHECK (Saves (d.dir).size () == 2);
+}
+
+TEST_CASE ("BranchedForSaveAs", "[worlds]")
+{
+	TempRoot r;
+	WorldInfo w, b;
+	std::string err;
+	REQUIRE (Create (r.str (), "One", "fresh", GOOD, w, err));
+	Touch (fs::path (w.dir) / "ShipDefs" / "A" / "vessel.def", "def");
+	CHECK_FALSE (Branch (r.str (), w.dir, "One", b, err));
+	REQUIRE (Branch (r.str (), w.dir, "Two", b, err));
+	CHECK (Saves (b.dir).empty ());
+	CHECK (fs::exists (fs::path (b.dir) / "ShipDefs" / "A" / "vessel.def"));
+	CHECK (b.start == "One");
+	CHECK (Saves (w.dir).size () == 1); // (the first as it was)
+}
+
+TEST_CASE ("RenameKeepsSaves", "[worlds]")
+{
+	TempRoot r;
+	WorldInfo w;
+	std::string err;
+	REQUIRE (Create (r.str (), "One", "fresh", GOOD, w, err));
+	REQUIRE (Rename (r.str (), "One", "Two", err));
+	CHECK_FALSE (fs::exists (r.dir / "One"));
+	CHECK (NewestGood ((r.dir / "Two").string ()).size () > 0);
+	REQUIRE (Rename (r.str (), "Two", "two", err)); // (its case only)
+	auto l = List (r.str ());
+	REQUIRE (l.size () == 1);
+	CHECK (l[0].name == "two");
+}
+
+TEST_CASE ("NamesAndRepair", "[worlds]")
+{
+	TempRoot r;
+	CHECK (FreeName (r.str (), "My world") == "My world");
+	Make (r, "My world"), Make (r, "my World 2");
+	CHECK (FreeName (r.str (), "My world") == "My world 3");
+	fs::remove (r.dir / "My world" / "world.cfg");
+	fs::create_directories (r.dir / "Empty");
+	CHECK (List (r.str ()).size () == 1);
+	CHECK (Repair (r.str ()) == 1); // (a folder without saves is no world)
+	CHECK (List (r.str ()).size () == 2);
+	CHECK (Repair (r.str ()) == 0);
+}

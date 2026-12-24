@@ -9,6 +9,10 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -46,13 +50,9 @@ std::string NowText ()
 
 bool WriteCfg (const fs::path &dir, const WorldInfo &w)
 {
-	std::ofstream f (dir / "world.cfg");
-	if (!f) return false;
-	f << "Name = " << w.name << "\n"
-	  << "Created = " << w.created << "\n"
-	  << "Start = " << w.start << "\n"
-	  << "LastPlayed = " << w.lastPlayed << "\n";
-	return (bool)f;
+	std::string err;
+	return WriteWhole ((dir / "world.cfg").string (), "Name = " + w.name + "\nCreated = " + w.created +
+		"\nStart = " + w.start + "\nLastPlayed = " + w.lastPlayed + "\n", err);
 }
 
 std::time_t ToTimeT (fs::file_time_type t)
@@ -114,10 +114,7 @@ bool Create (const std::string &root, const std::string &name0, const std::strin
 	w.dir = dir.string ();
 	w.created = w.lastPlayed = NowText ();
 	w.start = start;
-	std::ofstream s (dir / "Saves" / "start.scn", std::ios::binary);
-	s << startText;
-	if (!s || !WriteCfg (dir, w)) {
-		s.close ();
+	if (!WriteWhole ((dir / "Saves" / "start.scn").string (), startText, err) || !WriteCfg (dir, w)) {
 		fs::remove_all (dir, ec);
 		err = "Cannot write the world's files.";
 		return false;
@@ -195,6 +192,153 @@ bool Remove (const std::string &root, const std::string &name, std::string &err)
 	fs::remove_all (dir, ec);
 	if (ec) { err = "Cannot delete the world: " + ec.message (); return false; }
 	return true;
+}
+
+bool Commit (const std::string &tmp, const std::string &path, std::string &err)
+{
+	std::error_code ec;
+#ifndef _WIN32
+	// (on the disk before it takes the old file's place: a power cut would leave an empty one)
+	int fd = ::open (tmp.c_str (), O_RDONLY);
+	if (fd < 0 || ::fsync (fd) != 0) {
+		if (fd >= 0) ::close (fd);
+		fs::remove (tmp, ec);
+		err = "Cannot write " + path + ".";
+		return false;
+	}
+	::close (fd);
+#endif
+	fs::rename (tmp, path, ec);
+	if (ec) {
+		err = "Cannot write " + path + ": " + ec.message ();
+		fs::remove (tmp, ec);
+		return false;
+	}
+	return true;
+}
+
+bool WriteWhole (const std::string &path, const std::string &text, std::string &err)
+{
+	const std::string tmp = path + ".tmp";
+	std::ofstream f (tmp, std::ios::binary | std::ios::trunc);
+	f << text;
+	f.close ();
+	if (!f) {
+		std::error_code ec;
+		fs::remove (tmp, ec);
+		err = "Cannot write " + path + ".";
+		return false;
+	}
+	return Commit (tmp, path, err);
+}
+
+bool Duplicate (const std::string &root, const std::string &from, const std::string &to0, WorldInfo &out, std::string &err)
+{
+	WorldInfo w;
+	const fs::path src = fs::path (root) / from;
+	if (from.empty () || !Read (src.string (), w)) { err = "There is no world called " + from + "."; return false; }
+	if (!ValidName (to0, root, err)) return false;
+	const std::string to = Trim (to0);
+	const fs::path dst = fs::path (root) / to;
+	std::error_code ec;
+	fs::copy (src, dst, fs::copy_options::recursive, ec);
+	if (!ec) { // (the saves keep their times: which is the newest)
+		for (const auto &e : fs::directory_iterator (src / "Saves", ec)) {
+			std::error_code e2;
+			fs::last_write_time (dst / "Saves" / e.path ().filename (), fs::last_write_time (e.path (), e2), e2);
+		}
+	}
+	w.name = to;
+	w.dir = dst.string ();
+	w.created = w.lastPlayed = NowText ();
+	if (ec || !WriteCfg (dst, w)) {
+		err = "Cannot copy the world" + (ec ? ": " + ec.message () : std::string ("."));
+		fs::remove_all (dst, ec);
+		return false;
+	}
+	out = w;
+	return true;
+}
+
+bool Branch (const std::string &root, const std::string &fromDir, const std::string &to0, WorldInfo &out, std::string &err)
+{
+	if (!ValidName (to0, root, err)) return false;
+	WorldInfo from, w;
+	Read (fromDir, from);
+	w.name = Trim (to0);
+	const fs::path dst = fs::path (root) / w.name;
+	w.dir = dst.string ();
+	w.created = w.lastPlayed = NowText ();
+	w.start = from.name;
+	std::error_code ec;
+	fs::create_directories (dst / "Saves", ec);
+	if (!ec && fs::is_directory (fs::path (fromDir) / "ShipDefs")) fs::copy (fs::path (fromDir) / "ShipDefs", dst / "ShipDefs", fs::copy_options::recursive, ec);
+	if (ec || !WriteCfg (dst, w)) {
+		err = "Cannot make the world's folder" + (ec ? ": " + ec.message () : std::string ("."));
+		fs::remove_all (dst, ec);
+		return false;
+	}
+	out = w;
+	return true;
+}
+
+std::string FreeName (const std::string &root, const std::string &base)
+{
+	std::string err;
+	if (ValidName (base, root, err)) return base;
+	for (int n = 2; n < 10000; n++) {
+		std::string s = base + " " + std::to_string (n);
+		if (ValidName (s, root, err)) return s;
+	}
+	return base;
+}
+
+int Repair (const std::string &root)
+{
+	int n = 0;
+	std::error_code ec;
+	for (const auto &e : fs::directory_iterator (root, ec)) {
+		std::error_code e2;
+		if (!e.is_directory (e2) || fs::exists (e.path () / "world.cfg", e2)) continue;
+		if (Saves (e.path ().string ()).empty ()) continue;
+		WorldInfo w;
+		w.name = e.path ().filename ().string ();
+		w.created = w.lastPlayed = NowText ();
+		w.start = "unknown";
+		if (WriteCfg (e.path (), w)) n++;
+	}
+	return n;
+}
+
+bool CheckSave (const std::string &path, std::string &err)
+{
+	std::error_code ec;
+	if (!fs::is_regular_file (path, ec)) { err = "The save is missing."; return false; }
+	std::ifstream f (path, std::ios::binary);
+	if (!f) { err = "The save cannot be read."; return false; }
+	std::string line;
+	bool env = false, ships = false, shipsEnd = false, envEnd = false;
+	while (std::getline (f, line)) {
+		if (line.find ('\0') != std::string::npos) { err = "The save is damaged."; return false; }
+		const std::string t = Trim (line);
+		if (t == "BEGIN_ENVIRONMENT") env = true;
+		else if (t == "END_ENVIRONMENT") envEnd = env;
+		else if (t == "BEGIN_SHIPS") ships = true;
+		else if (t == "END_SHIPS") shipsEnd = ships;
+	}
+	if (f.bad ()) { err = "The save cannot be read."; return false; }
+	if (!envEnd || !shipsEnd) { err = ships || env ? "The save is incomplete." : "The save is empty or damaged."; return false; }
+	return true;
+}
+
+std::string NewestGood (const std::string &worldDir, std::vector<SaveInfo> *damaged)
+{
+	std::string err;
+	for (const SaveInfo &s : Saves (worldDir)) {
+		if (CheckSave (s.path, err)) return s.path;
+		if (damaged) damaged->push_back (s);
+	}
+	return std::string ();
 }
 
 std::vector<SaveInfo> Saves (const std::string &worldDir)
