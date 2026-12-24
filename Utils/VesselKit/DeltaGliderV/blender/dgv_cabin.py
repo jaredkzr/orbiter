@@ -88,7 +88,7 @@ class Lining:
 	def rings (s):
 		s.lip = {}
 		for k, (L, c, n) in enumerate (s.panes):
-			R = s.rounded (L, .03, 12); M = s.out (R, c, n); q = []
+			R = s.rounded (L, .03, 9); M = s.out (R, c, n); q = []
 			for i in range (len (R)): a, b = R[i], R[(i + 1) % len (R)]; e = max (1, round (math.dist (a, b) / .16)); q += [a + (b - a) * t / e for t in range (e)]
 			R = np.array (q); M = s.out (R, c, n); u = np.cross (unit (R[1] - R[-1]), n); strip (s.ring, R, [n] * len (R), [(o, d) for o, d, _ in s.PROF], [q[2] for q in s.PROF[1:]], closed=True, flip=u @ M[0] < 0)
 			s.lip[k] = R + M * .0700 + n * .036
@@ -213,7 +213,8 @@ class Hero:
 	def rect (s, w, l, dx=0.0): return [(-w / 2, -l / 2), (w / 2, -l / 2), (w / 2 - dx, l / 2), (-w / 2 + dx, l / 2)]
 	def pad (s, p, g, piping):
 		"""a cushion: its edge rolled over, bent as a body is, sewn across"""
-		w, l, h = p.w, p.l, p.h; small = min (w, l) < .2; fine = Pad.thin; back = getattr (p, 'back', False); r = .36 * min (w, l) if small else .034; st = (.030 if small else .036) / fine
+		w, l, h = p.w, p.l, p.h; small = min (w, l) < .2; fine = Pad.thin if max (w, l) > .15 else 1;          # (the small ones stand at a passer-by's eye)
+		back = getattr (p, 'back', False); r = .36 * min (w, l) if small else .034; st = (.030 if small else .036) / fine
 		def bend (x, y):
 			if small: return -.10 * h * (2 * y / l) ** 4
 			u = 2 * x / w; v = 2 * y / l; return .010 * u * u + (.013 * math.exp (-((v + .42) / .36) ** 2) - .006 * v * v if back else .008 * (v - .2) ** 2 - .010 * max (0, v - .55) ** 2 * 4)
@@ -228,13 +229,32 @@ class Hero:
 			for _ in range (2):
 				for i in range (2, len (P) - 2): Q[i] = (Q[i - 1] + 2 * Q[i] + Q[i + 1]) / 4 if (Q[i - 1] + Q[i + 1] - 2 * Q[i]) @ N[i] > 0 else Q[i]
 			P = Q
-		web (g, smooth (P, 2) if len (P) > 2 else P, [unit (n) for n in (smooth (N, 2) if len (N) > 2 else N)], w)
+		if len (P) > 2:          # (round where it folds, no more points than that takes)
+			P, N = smooth (P, 5), [unit (n) for n in smooth (N, 5)]; keep = [0]
+			for i in range (1, len (P) - 1):
+				k = keep[-1]; bent = math.degrees (math.acos (min (1, unit (P[i + 1] - P[i]) @ unit (P[k + 1] - P[k])))) + .5 * math.degrees (math.acos (min (1, N[i] @ N[k])))
+				if (bent > 9 and math.dist (P[i], P[k]) > .0022) or math.dist (P[i], P[k]) > .026: keep.append (i)
+			P, N = [P[i] for i in keep + [len (P) - 1]], [N[i] for i in keep + [len (P) - 1]]
+		web (g, [p + n * .0005 for p, n in zip (P, N)], N, w)
 	def plate_on (s, sh, g, surf, w, l, h, cls, r, b, screws, puff):
 		f = lambda x, y: surf (x / w, y / l); soft_ = puff > 0
 		on = panel (g, f, s.rect (w, l), cls, prof=roll (h, .012, .006) if soft_ else None, h=h, b=min (b, .003), r=max (r, .014), puff=puff, wide=.09, step=.05, rim=.010, drop=.006)
 		if screws:
 			for x in (-1, 1):
 				for y in (-1, 1): p, n = on (x * (w / 2 - screws), y * (l / 2 - screws)); fast (sh.parts, p, n, .0050, 'quarter', x + 2 * y)
+	def fairing (s, sh, at, w, l, sd, top, M, F, G):
+		"""between Main and a side page: a knee pad sewn on its board (port with a pocket for the charts), rolls in the joints round it, and
+		a screwed plate in the corner beside the Systems page. The seat's switches sit on the starboard one: its height there is the old plate's"""
+		D, f = sh.dark, lambda x, y: at (x / w, y / l); X, Y = .462 * w, .440 * l; q = (-.17 * l, .13 * l); crease = lambda x, y: -.0022 * sum (math.exp (-((y - c) / .0045) ** 2) for c in q)
+		pad = panel (D, f, s.rect (2 * X, 2 * Y), 'hidedark', prof=roll (.0050, .011, .006, n=6), r=.026, step=.05, cut=.04, puff=.0 if sd > 0 else .004, wide=.05, up=crease, lines=[[(x, c) for x in np.linspace (-X + .016, X - .016, 9)] for c in q], rows=[[(x, c + e) for x in np.linspace (-X + .016, X - .016, 9)] for c in q for e in (-.007, .007)])
+		if sd < 0:
+			x0, x1, y0, y1 = -.60 * X, .60 * X, -.86 * Y, -.12 * Y; pk = panel (D, lambda x, y: pad (x, y), [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 'lip', prof=roll (.0085, .010, .004, n=5), r=.012, step=.05, puff=.004, wide=.04)
+			L = [pk (x, y1 - .011) for x in np.linspace (x0 + .012, x1 - .012, 9)]; web (D, [p + n * .0006 for p, n in L], [n for p, n in L], .016)
+		roll_ = lambda g, P, r, c, n: tube (g, smooth ([A (p) for p in P], 3), r, c, n)
+		d0, d1, up_ = unit (top[1] - top[0]), unit (top[4] - top[3]), A ((0, .002, 0)); roll_ (D, [top[0] + d0 * .004 - A (W_AXIS) * .034, top[0] + d0 * .013 - A (W_AXIS) * .010, top[0] + d0 * .026 + up_] + [p + up_ for p in top[1:4]] + [top[4] - d1 * .010, top[4] + d1 * .012 - A ((0, .022, 0))], .0095, 'lip', 10)          # (its ends go in behind the page and under the bezel); roll_ (sh.parts, [M + (G - M) * t for t in (0, .5, 1)], .0040, 'rubber', 8)
+		n = unit (np.cross (F - M, G - M)); n = n if n[2] < 0 else -n; c = (M + F + G) / 3; u = unit (F - M); v = np.cross (n, u); T = [((p - c) @ u, (p - c) @ v) for p in (M, F, G)]; ar = sum (a[0] * b[1] - a[1] * b[0] for a, b in zip (T, T[1:] + T[:1])); T = T if ar > 0 else T[::-1]
+		T = [(x * .70, y * .70) for x, y in T]; pl = panel (sh.body, Flat (Fr (c, u, v, n)), T, 'plate', h=.0035, b=.002, r=.014, step=.09, rim=.008)
+		for x, y in T: p, k = pl (x * .72, y * .72); fast (sh.parts, p, k, .0042, 'quarter', x * 20)
 	def bent (s, P, r, n=7):
 		"""a line through the points, its corners bent round by r"""
 		P = [A (p) for p in P]; out = [P[0]]

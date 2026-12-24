@@ -74,7 +74,7 @@ def fasteners (g):
 	for name, (ox, oy, k) in g.J['named'].items ():
 		if not name.startswith ('fast'): continue
 		_, kind, r = name.split (':'); r = float (r); R = int (1.2 * r * k) + 2; s = np.s_[max (0, int (oy) - R):int (oy) + R, max (0, int (ox) - R):int (ox) + R]; x, y = (xx[s] + .5 - ox) / (k * r), (yy[s] + .5 - oy) / (k * r); q = np.hypot (x, y); a = np.arctan2 (y, x); m = g.cls[s] == CLS['fast']; px = 1 / (k * r)
-		c = np.empty ((*x.shape, 3), np.float32); sm = np.full (x.shape, .56, np.float32); h = np.zeros (x.shape, np.float32); me = np.full (x.shape, .25, np.float32); st = hexc ('#9a9c9f')
+		c = np.empty ((*x.shape, 3), np.float32); sm = np.full (x.shape, .62, np.float32); h = np.zeros (x.shape, np.float32); me = np.full (x.shape, .50, np.float32); st = hexc ('#adafb2')
 		if kind == 'hex': c[:] = st; rec = 1 - S01 (-px, px, q - (.36 + .055 * np.cos (6 * a))); c *= (1 - .85 * rec)[..., None]; h -= 1.6 * rec; sm -= .25 * rec; c *= (1 + .10 * np.exp (-((q - .72) / .08) ** 2))[..., None]
 		elif kind == 'flush': c[:] = hexc ('#8b8d91'); rim = np.exp (-((q - .92) / (.05 + px)) ** 2); c *= (1 - .55 * rim)[..., None]; h -= .7 * rim; rec = 1 - S01 (-px, px, q - (.44 + .07 * np.cos (6 * a))); c *= (1 - .82 * rec)[..., None]; h -= 1.4 * rec; sm -= .2 * rec
 		else: c[:] = hexc ('#6d6f74'); rim = np.exp (-((q - .84) / (.045 + px)) ** 2); c *= (1 - .55 * rim)[..., None]; h -= .7 * rim; sl = (1 - S01 (.11 - px, .11 + px, np.abs (y))) * (1 - S01 (.66 - px, .66 + px, np.abs (x))); c += (hexc ('#141416') - c) * sl[..., None]; h -= 1.5 * sl; ed = np.exp (-((np.abs (y) - .15) / .05) ** 2) * (np.abs (x) < .6); c += (hexc ('#a9abad') - c) * (.35 * ed)[..., None]; dot = 1 - S01 (.05, .10, np.hypot (x, y + .94)); c += (hexc ('#b8bab8') - c) * (.8 * dot)[..., None]
@@ -96,9 +96,9 @@ def hard (work, J):
 	g = Ground (work, 'cabhard', J); o = g.o; a, d = o['ad'][..., 0], o['ad'][..., 1]; k = g.k; mm = 1e-3; pos = o['pos']
 	g.base ('mould', '#b4b2ac', .36, 0, .10, .030, .035); g.base ('matt', '#62656a', .24, 0, .16, .05, .03); g.base ('trim', '#5b5e63', .30, 0, .20, .05, .03); g.base ('reveal', '#6d7075', .30, 0, .14, .04, .03)
 	g.base ('slate', tint ((.29, .36, .435)), .40, 0, .14, .035, .03); g.base ('strip', '#47494e', .30, 0, .18, .06, .03); g.base ('plate', '#8f9095', .40, 0, .1, .03, .03)
-	an = g.base ('anod', '#55575c', .50, .20, .02, .05, .04); re = g.base ('retain', '#94979b', .55, .25, .02, .04, .04); g.base ('seal', '#121213', .26, 0, .06, .10, .03); g.base ('rubber', '#242426', .22, 0, .15, .12, .03)
-	g.base ('steel', '#a3a5a8', .60, .25, 0, .04, .06); g.base ('chrome', '#c9cacc', .74, .45, 0, .02, .04); g.base ('alu', '#aeb0b3', .56, .25, 0, .03, .03); g.base ('frame', '#6a6d72', .42, .25, .04, .04, .03); g.base ('stud', '#8d8f92', .55, .25, 0, .04)
-	g2 = g.base ('grip2', '#47494d', .28, 0, .10, .06, .03); g.base ('track', '#8d9094', .52, .25, .02, .04, .04)
+	an = g.base ('anod', '#5c5e63', .56, .35, .02, .05, .04); re = g.base ('retain', '#b4b6b9', .60, .45, .02, .04, .04); g.base ('seal', '#121213', .26, 0, .06, .10, .03); g.base ('rubber', '#242426', .22, 0, .15, .12, .03)
+	g.base ('steel', '#b9babd', .66, .50, 0, .04, .06); g.base ('chrome', '#c4c5c7', .78, .60, 0, .02, .04); g.base ('alu', '#c4c5c7', .62, .50, 0, .03, .03); g.base ('frame', '#6a6d72', .42, .25, .04, .04, .03); g.base ('stud', '#a7a9ac', .60, .50, 0, .04)
+	g2 = g.base ('grip2', '#47494d', .28, 0, .10, .06, .03); g.base ('track', '#b0b2b5', .58, .45, .02, .04, .04)
 	g.base ('black dark', '#1a1a1c', .38, 0, .10, .06, .04); g.base ('grip', '#26272a', .34, 0, .35, .06, .05); g.base ('knob', '#2c2d30', .47, 0, .13, .05, .04)
 	for n, c in TONE.items ():
 		if n in CLS and n != 'plate': g.base (n, c, .72 if n == 'lens' else .46, .7 if n == 'brass' else 0, .04, .04, .04)
@@ -106,10 +106,10 @@ def hard (work, J):
 	hair = fbm (N, 1.6, 2, 7, (1, 90)); m = an | re; ln = np.sin (d * k * 1.7) * .5 + hair * .7; g.H[m] += .06 * ln[m]; g.col[m] *= (1 + .05 * hair[m])[:, None]; m = g.m ('steel', 'alu', 'chrome'); g.col[m] *= (1 + .035 * hair[m])[:, None]; g.sm[m] += .03 * hair[m]
 	fasteners (g); decals (g, J['decals']); g.free = g.m ('fast', 'decal', 'lens')
 	# edges: rubbed paler on moulded parts, to the metal where hands go; a hair of dirt in the joints
-	e = nd.gaussian_filter ((o['edge'] > 0).astype (np.float32) * g.used, 1.6); wn = .35 * g.ch + .35 * g.mt; pl = g.m ('mould', 'matt', 'trim', 'reveal', 'slate', 'strip', 'plate', 'frame', 'black'); rub = np.where (pl, S01 (.55, 1.25, e + .35 * wn), 0); g.col += (np.minimum (g.col * 1.14 + .012, 1) - g.col) * (.45 * rub)[..., None]; g.sm += .07 * rub
+	e = nd.gaussian_filter ((o['edge'] > 0).astype (np.float32) * g.used, 1.6); wn = .35 * g.ch + .35 * g.mt; pl = g.m ('mould', 'matt', 'trim', 'reveal', 'slate', 'strip', 'plate', 'frame', 'black'); rub = np.where (pl, S01 (.55, 1.25, e + .35 * wn), 0); g.col += (np.minimum (g.col * 1.14 + .012, 1) - g.col) * (.26 * rub)[..., None]; g.sm += .07 * rub
 	m = an; rub = np.where (m, S01 (.6, 1.3, e + .45 * wn), 0); g.mix ('#7d7f83', .5 * rub)
 	touch = np.clip (.5 + .6 * g.bg, 0, 1) * np.clip (.45 + .5 * g.mt, 0, 1); m = g.m ('mould', 'slate', 'reveal', 'trim'); g.sm += np.where (m, .055 * touch, 0)          # (polished here and there by sleeves and hands)
-	low = S01 (.55, -.05, pos[..., 1]) * np.clip (.4 + .5 * g.ch + .3 * g.mt, 0, 1); sc = np.where (g.m ('slate', 'strip', 'mould') & (np.abs (o['up']) < .6), low, 0); g.mix ('#26272a', .10 * sc); g.sm -= .05 * sc
+	low = S01 (.55, -.05, pos[..., 1]) * np.clip (.5 + .16 * g.ch + .12 * g.mt, 0, 1); sc = np.where (g.m ('slate', 'strip', 'mould') & (np.abs (o['up']) < .6), low, 0); g.mix ('#26272a', .06 * sc); g.sm -= .05 * sc
 	# the deck's grip: small raised lozenges, two ways by turns; the tracks' lock holes
 	u, v = pos[..., 0] * 1e3 / 17, pos[..., 2] * 1e3 / 17; iu, iv = np.floor (u), np.floor (v); fu, fv = u - iu - .5, v - iv - .5; sw = (iu + iv) % 2 > 0; p, q = np.where (sw, (fu + fv) * .7071, (fu - fv) * .7071), np.where (sw, (fu - fv) * .7071, (fu + fv) * .7071); rise = 1 - S01 (.10, .16, np.hypot (np.maximum (np.abs (p) - .26, 0), q)); inn = g2 & (np.abs (o['ad'][..., 1] - .5) < .02); g.H += np.where (inn, 1.0 * rise, 0); g.col *= np.where (inn, 1 + .16 * rise * np.clip (.7 + .5 * g.mt, 0, 1.4), 1)[..., None]; g.sm += np.where (inn, .10 * rise, 0)
 	m = g.m ('track') & (np.abs (o['up']) > .9); z = (pos[..., 2] * 1e3 / 25.4) % 1 - .5; xc = d - .0263; r = np.hypot (z * 25.4, 0); w = np.clip ((d - .004) / .001, 0, 1) if False else 1.0; hole = m & (np.hypot (z * 25.4e-3, d - d[m].max () if m.any () else d) < .0085); g.col[hole] *= .16; g.me[hole] = .1; g.sm[hole] = .3; g.H[hole] -= 1.5

@@ -162,12 +162,13 @@ class Shell:
 		for t in np.linspace (0, 1, 9): p = main (800 + 284 * t, 1.0); q = fr (-sd * (a + .0125), b + .006 - (2 * b + .012) * t, -.016); c = (p + q) / 2; rows.append ([p, (p + c) / 2 + (c - (p + q) / 2) * .25, c, (q + c) / 2 + (c - (p + q) / 2) * .25, q])
 		grid (s.body, rows, 'plate', EYE - rows[4][2]); G2 = np.array (rows); n = np.cross (np.gradient (G2, axis=0), np.gradient (G2, axis=1)); n /= np.linalg.norm (n, axis=2)[..., None]; n = n if (n * (EYE - G2)).sum () > 0 else -n; at = s.sheet (G2, n)
 		wd = lambda a, b, y: float (np.linalg.norm (at (a, y)[0] - at (b, y)[0])); ln = lambda x: float (np.linalg.norm (at (x, -.5)[0] - at (x, .5)[0]))
-		for u0, u1 in ((-.47, -.02), (.02, .44)):          # (two plates on it, screwed down)
+		for u0, u1 in () if HERO else ((-.47, -.02), (.02, .44)):          # (two plates on it, screwed down)
 			s.plate_on (s.body, lambda x, y: at (u0 + (u1 - u0) * (x + .5), y * .86), max (.05, wd (u0, u1, 0)), max (.05, ln ((u0 + u1) / 2) * .86), .005, r=.014)
 		D = unit (A3 (-fr.z[0], 0, -fr.z[2])); q = rows[0][-1]; top = rows[0] + [q + D * d for d in (.08, .18, .32)]; back = [A3 (p[0], p[1] - .004, O_[2] + (p[1] - O_[1]) * V[2] / V[1] + .012) for p in top]; grid (s.body, [top, back], 'plate', (0, 1, 0))          # (its cover, forward to the slope and out to the wall)
 		lo = rows[-1]; grid (s.body, [lo, [A3 (p[0], FLOOR, p[2] + .01) for p in lo]], 'plate', A3 (-sd * .5, 0, -1))          # (and down to the floor)
 		sy, a2, b2 = s.page ('sys'); F = sy (sd * (a2 + .0085), b2 + .0085, -.016); M = A3 (*ORIGIN) + A3 (sd * 966 * k, 0, 0) - V * 543 * k - W * .009; G = rows[-1][-1]
 		grid (s.body, [[M + (F - M) * t, M + (G - M) * t] for t in np.linspace (.001, 1, 5)], 'plate', EYE - F)          # (the corner left beside the Systems page)
+		if HERO: HERO.fairing (s, at, wd (-.5, .5, 0), ln (0), sd, top, M, F, G)
 		A, B = sy (sd * (a2 + .0085), b2 * -.1, -.016), G - A3 (0, .10, 0); n = unit (np.cross (A - F, G - F)); D = B - n * ((B - F) @ n); D = D if np.linalg.norm (D - G) < .2 else B
 		for q in ((F, A, G), (A, D, G)): emit (s.body, {}, q if np.cross (q[1] - q[0], q[2] - q[0]) @ (EYE - F) < 0 else q[::-1], 'plate')          # (and what one would see the footwell through: one flat piece)
 
@@ -194,7 +195,7 @@ class Shell:
 		def part (k): nonlocal C, Dk, T, B, P; B, T, C, Dk, _, P = s.use (k if pilot else 'Pax')
 		C = Dk = T = B = P = None; part ('Pan'); t1, t2 = math.radians (5), math.radians (lean)
 		pan = Fr ((0, .468, 5.415), (1, 0, 0), (0, math.sin (t1), math.cos (t1)), (0, math.cos (t1), -math.sin (t1))); bk = Fr ((0, .50, 5.165), (1, 0, 0), (0, math.cos (t2), -math.sin (t2)), (0, math.sin (t2), math.cos (t2)))
-		if HERO: HERO.shells (s, pan, bk, part, lambda: (B, T, P, C, Dk), pilot)
+		if HERO: HERO.shells (s, pan, bk, part, lambda: (B, T, P, C, Dk), pilot); part ('Pan')
 		# shells
 		slab (B, pan, .53, .50, -.045, .004, 'plate', .05, .012, 4, 6, low=True, caps=(1, 1)); part ('Back'); f = Fr (bk (0, .31, 0), bk.x, bk.y, -bk.z); HERO or slab (B, f, .53, .66, -.004, .050, 'plate', .07, .022, 4, 6, low=False, caps=(1, 1))
 		HERO or slab (B, Fr (bk (0, .30, -.050), bk.x, bk.y, -bk.z), .34, .44, -.001, .012, 'plate', .04, .005)          # (a raised panel on its back)
@@ -294,7 +295,7 @@ class Shell:
 			for k in (0, 1): c = np.polyfit (zs, P[:, k], 2); P[:, k] = np.polyval (c, zs)          # (a fair curve, whatever the cloth does)
 			P[:, 2] = zs; P = list (P); n = [unit (sum (n))] * 12
 			ends = lambda i, d: [W[i][0] + n[i] * .004 + A3 (0, 0, d * .024), P[i] - n[i] * .018 + A3 (0, 0, d * .021), P[i] - n[i] * .004 + A3 (0, 0, d * .010)]
-			tube (s.parts, HERO.rail (W, P, n) if HERO else smooth (ends (0, -1) + P[1:-1] + ends (11, 1)[::-1], 4), .0105, 'steel', 14 if HERO else 12)
+			tube (s.parts, HERO.rail (W, P, n) if HERO else smooth (ends (0, -1) + P[1:-1] + ends (11, 1)[::-1], 4), .0105, 'placard' if HERO else 'steel', 14 if HERO else 12)
 			for i, d in ((0, -.024), (4, 0), (7, 0), (11, .024)):
 				w = W[i][0] + A3 (0, 0, d); u = unit (np.cross (n[i], (0, 1, 0))); f = Fr (w, u, np.cross (n[i], u), n[i]); turned (s.parts, f, [(.026, -.002), (.026, .003), (.023, .006), (.012, .006)] + ([(.0085, .008), (.0085, float ((P[i] - w) @ n[i]))] if d == 0 else []), 'frame', 20)
 				for a in (.6, .6 + 2 * math.pi / 3, .6 + 4 * math.pi / 3): screw (s.parts, f (.0185 * math.cos (a), .0185 * math.sin (a), .006), n[i], .0032)
@@ -363,7 +364,7 @@ class Shell:
 			c = f (sx * .150, -.062, .030); g = Fr (c, f.x, f.y, f.z); turned (s.parts, g, [(.028, -.002), (.028, .008), (.025, .012), (.020, .012), (.018, .004)], 'frame', 28); turned (s.parts, g, [(.0185, 0), (.017, .0055), (.010, .0075), (.002, .0080)], 'white', 24)          # (a reading lamp)
 			for x, y in ((.200, .105), (.200, -.105)): screw (s.parts, f (sx * x, y, .030), f.z, .0045)
 			q = [s.roof (sx * .345, z) for z in (5.98, 5.70)]; m = unit (q[0][1] + q[1][1]); a, b = q[0][0], q[1][0]; k = unit (b - a)          # (the handle)
-			tube (s.parts, HERO.bent ([a - m * .004, a + m * .046, b + m * .046, b - m * .004], .026) if HERO else smooth ([a - m * .004, a + m * .026, a + m * .036 + k * .004, a + m * .044 + k * .016, a + m * .046 + k * .034, b + m * .046 - k * .034, b + m * .044 - k * .016, b + m * .036 - k * .004, b + m * .026, b - m * .004], 5), .0085, 'steel', 12)
+			tube (s.parts, HERO.bent ([a - m * .004, a + m * .046, b + m * .046, b - m * .004], .026) if HERO else smooth ([a - m * .004, a + m * .026, a + m * .036 + k * .004, a + m * .044 + k * .016, a + m * .046 + k * .034, b + m * .046 - k * .034, b + m * .044 - k * .016, b + m * .036 - k * .004, b + m * .026, b - m * .004], 5), .0085, 'placard' if HERO else 'steel', 12)
 			for c in (a, b): u = unit (np.cross (m, k)); turned (s.parts, Fr (c, u, np.cross (m, u), m), [(.022, -.004), (.022, .003), (.019, .006), (.009, .006)], 'frame', 20)
 	def lamps (s):
 		g = Grp ('LampCabin', 'cabinlamp'); g.uvq = {}
