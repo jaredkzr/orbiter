@@ -55,6 +55,8 @@ public:
 	/// nearest intersection of a ray (global frame, |d| = 1) with the
 	/// object's meshes (and those of its surface bases) within maxDist
 	virtual bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) { return false; }
+	/// the farthest its meshes reach from its centre, as last drawn (0: not known)
+	virtual double Reach () const { return 0.0; }
 	/// what the last successful RayHit met: 0 terrain, 1 a surface base, 2 a vessel
 	int LastHitKind () const { return lastHitKind; }
 	virtual Atmosphere *GetAtmosphere () { return nullptr; }
@@ -101,6 +103,7 @@ public:
 	void DrawParticles () override;
 	void DrawPlasma (PlasmaRenderer &pr) override;
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
+	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
 	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
 	int VisEvent (DWORD msg, DWORD_PTR context) override;

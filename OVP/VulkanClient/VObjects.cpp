@@ -2969,6 +2969,19 @@ namespace {
 	}
 }
 
+double VVessel::Reach () const
+{
+	double r = 0.0;
+	for (const MeshRec &rec : meshes) {
+		if (!rec.mesh || rec.visMode == MESHVIS_NEVER) continue;
+		for (uint32_t g = 0; g < rec.mesh->nGroup (); g++) {
+			if (g < rec.grpVisible.size() && !rec.grpVisible[g]) continue;
+			r = std::max (r, rec.mesh->GroupReach (g, g < rec.grpTransform.size() ? rec.xf * rec.grpTransform[g] : rec.xf));
+		}
+	}
+	return r;
+}
+
 bool VVessel::HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const
 {
 	const VECTOR3 lo = tmul (grot, o - gpos), lf = lo + tmul (grot, d);

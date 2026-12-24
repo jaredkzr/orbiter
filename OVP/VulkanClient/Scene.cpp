@@ -1501,7 +1501,13 @@ void Scene::UpdateRelativity ()
 	camVel = relBeta * C;
 	if (b < REL_VIEW_BETA) { relBeta = _V(0, 0, 0); return; }
 	relOn = true;
-	if (tgt && oapiGetObjectType (tgt) == OBJTP_VESSEL) relSelf = tgt, relSelfRad = 1.2 * oapiGetSize (tgt);
+	if (tgt && oapiGetObjectType (tgt) == OBJTP_VESSEL) {
+		// (all of it: a vessel's size is its author's number, its meshes may
+		// reach farther; the DG-V's fin tips did, and were drawn aberrated,
+		// metres away from the rest of the fins)
+		VObject *vo = GetVisual (tgt);
+		relSelf = tgt, relSelfRad = std::max (1.2 * oapiGetSize (tgt), vo ? 1.05 * vo->Reach () : 0.0);
+	}
 }
 
 VkImageView Scene::PrepassView () const
