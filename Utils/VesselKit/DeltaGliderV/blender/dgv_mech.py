@@ -263,7 +263,7 @@ def leg (col, name, g, main):
 	for d in (dj + .175, dj + .29, dg - .315):          # (clamp blocks: two halves and their screws)
 		if d > dg - .30: continue
 		k.box (C (d, 0, F * (R1 + .009)), (.074, .016, .024), 'dark', ch=.003); [k.bolt (C (d, x, F * (R1 + .021)), Z * F, .0042, .004) for x in (-.018, .001, .033)]
-	k.box (C ((dg + dc) / 2 + .02, 0, F * .1505), (.082, .012, .018), 'dark', ch=0)          # (the hoses' spacer)
+	k.box (C ((dg + dc) / 2 + .02, -.038 if main else 0, F * .1505), (.056 if main else .082, .012, .018), 'dark', ch=0)          # (the hoses' spacer)
 	k.box (C (dc + .02, 0, F * (R1 + .006)), (.070, .050, .026), 'alu', ch=.004); [k.bolt (C (dc + .02 + b * .017, a_ * .028, F * (R1 + .019)), Z * F, .0045, .004) for a_ in (1, -1) for b in (1, -1)]
 	if main:
 		for s in (1, -1):          # (from the manifold round to each brake)

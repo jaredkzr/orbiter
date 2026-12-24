@@ -227,7 +227,7 @@ def own_surfaces (q):
 		# (puckers run out from each seam)
 		al = np.where (fa < fb, v, u); h[m] += inn * .0010 * np.sin (al * 2 * math.pi / .017 + 5 * w) * np.exp (-e / .010)
 		st = share (e, .0010, t) * inn * (((al / .0085) % 1) < .62); hem = np.where (big, np.abs (d - .021), .2); hs = share (hem, .0012, t) * (((np.where (np.minimum (u, W - u) < np.minimum (v, H - v), v, u) / .0085) % 1) < .62)
-		mix (m, (150, 146, 134), .55 * np.maximum (st, hs)); mix (m, (176, 171, 157), .26 * inn * np.exp (-(e / .0065) ** 2)); rgb[m] *= (1 - inn * (.13 * (1 - np.clip (pil, 0, 1)) + .07 * np.exp (-(e / .016) ** 2) + .05 * fold))[:, None];          # (the pillows' own shade: in the bay's shadow no light draws them)
+		mix (m, (150, 146, 134), .55 * np.maximum (st, hs)); mix (m, (176, 171, 157), .26 * inn * np.exp (-(e / .0065) ** 2)); rgb[m] *= (1 - inn * (.075 * (1 - np.clip (pil, 0, 1)) + .05 * np.exp (-(e / .011) ** 2) + .04 * fold))[:, None];          # (the pillows' own shade: in the bay's shadow no light draws them)
 		h[m] -= .0016 * np.exp (-(hem / .0022) ** 2)
 		# grommets in the hem: at the corners and every 25 cm between
 		def grom (x, L): k = np.maximum (np.round ((L - .022) / .25), 1); c = (L - .022) / k; return np.abs (((x - .011) / c + .5) % 1 - .5) * c
@@ -289,7 +289,7 @@ def own_surfaces (q):
 	if m.any ():
 		E = ENG_; P = p[m]; x = np.abs (P[:, 0]) - E['x']; y = P[:, 1] - E['y']; an = np.arctan2 (y, x); r = np.hypot (x, y); tt = np.clip ((P[:, 2] - E['throat']) / (E['exit'] - E['throat']), 0, 1); t = ts[m]
 		ring = lambda k, lt, seed, s=.05: vnoise (np.stack ([np.cos (an) * k, np.sin (an) * k, tt * lt], 1).astype (np.float32), s, seed)
-		stain = .6 * ring (.3, .25, 43) + .4 * ring (.9, .8, 44); keys = [(0.0, (76, 70, 74)), (0.10, (86, 70, 62)), (0.24, (104, 80, 56)), (0.48, (101, 79, 57)), (0.74, (91, 74, 57)), (1.0, (80, 68, 56))]
+		stain = .6 * ring (.3, .25, 43) + .4 * ring (.9, .8, 44); keys = [(0.0, (70, 65, 66)), (0.10, (79, 67, 60)), (0.24, (92, 76, 60)), (0.48, (90, 76, 63)), (0.74, (84, 74, 64)), (1.0, (77, 70, 63))]
 		q_ = np.clip (tt + .10 * (stain - .5), 0, 1); col = np.stack ([np.interp (q_, [a for a, _ in keys], [c[k] for _, c in keys]) for k in range (3)], 1)
 		nt = 480; ph = an / (2 * math.pi) * nt; f = np.abs ((ph + .5) % 1 - .5) * 2; hw = math.pi * r / nt; one = hash01 (np.floor (ph + .5).astype (int), I[m] * 0 + 7, I[m] * 0 + 3)          # (f: 0 on a tube's crown, 1 between two)
 		tube = np.sqrt (np.clip (1 - (f * .985) ** 2, 0, 1)); h[m] += .24 * hw * tube
