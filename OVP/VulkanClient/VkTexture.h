@@ -128,6 +128,7 @@ public:
 	/// maps set of a texture without additional maps
 	VkDescriptorSet DefaultMapSet () const { return defaultMapSet; }
 	VkTexture *White () const { return white; }
+	size_t Live () const { return live.size (); } // textures
 
 private:
 	struct DDSImage {

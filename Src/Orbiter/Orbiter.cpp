@@ -73,6 +73,7 @@
 #include <filesystem>
 #include "WorldStore.h"
 #include <limits>
+#include "CoreStats.h"
 
 // file of the MFD windows kept between sessions (ORBITER_MFD_WINDOWS: another
 // file, or 0: none)
@@ -2343,15 +2344,19 @@ void Orbiter::EndTimeStep (bool running)
 	td.EndStep (running);
 
 	// Update panels
+	corestats::Clock clk;
 	if (g_camera) g_camera->Update ();                           // camera
 	if (g_pane) g_pane->Update (td.SimT1, td.UiT1);   // (the session's clock: repeatable in fixed-step runs)
+	clk.End (corestats::PANELS);
 
 	// Update visual states
 	if (gclient) gclient->clbkUpdate (bRunning);
 	g_bForceUpdate = false;                        // clear flag
 
 	// Sound (and a render's mix of this step)
+	clk.Skip ();
 	if (m_audio) m_audio->Step ();
+	clk.End (corestats::SOUND);
 
 	// [basebuilder] a world's autosave (real time; between steps)
 	if (bSession && world.AutosaveDue ()) { // [basebuilder] (a failing autosave: told once, until one is made)
@@ -2530,7 +2535,9 @@ VOID Orbiter::UpdateWorld ()
 	if (bRunning && td.SimDT) {
 		if (bPlayback) FRecorder_Play();
 		g_psys->Update (g_bForceUpdate);           // logical objects
+		corestats::Clock rec;
 		if (replay) replay->Record ();
+		rec.End (corestats::RECORD);
 		// (something flying into the air at a time acceleration too high there)
 		if (td.Warp() > ATM_WARP_LIMIT && !(replay && replay->Active())) {
 			double lim = AtmWarpLimit ();
@@ -2550,6 +2557,7 @@ VOID Orbiter::UpdateWorld ()
 	if (bRunning) ModulePostStep ();
 	auto t3 = clk::now ();
 	g_coreStepTimes[0] = ms (t0, t1), g_coreStepTimes[1] = ms (t1, t2), g_coreStepTimes[2] = ms (t2, t3);
+	corestats::total[corestats::PRE] += g_coreStepTimes[0], corestats::total[corestats::POST] += g_coreStepTimes[2];
 
 	g_bStateUpdate = false;
 
@@ -2573,12 +2581,14 @@ VOID Orbiter::UpdateWorld ()
 	// opens the flight menu as "flight over": nothing pauses by itself)
 
 	// trajectory prediction of the focus vessel
+	corestats::Clock ahead;
 	if (predictor && g_focusobj && bSession && !(replay && replay->Active()))
 		predictor->Update (g_focusobj, predictTarget);
 
 	// transfer planners: results of their workers, corrections due
 	if (bSession && !(replay && replay->Active()))
 		for (auto &p : planners) p.second->Update ();
+	ahead.End (corestats::PREDICT);
 
 	//g_texmanager->OutputInfo();
 }

@@ -386,6 +386,7 @@ private:
 	void EnsureSpriteHalf ();
 public:
 	std::function<void()> rebindScene;
+	const ParticlePool &Slots () const { return slots; }
 private:
 	static constexpr uint32_t MAX_EMISSIONS = 16384;
 	// telemetry (ORBITER_VK_PARTICLE_STATS = seconds between log lines; off: 0)

@@ -31,6 +31,7 @@
 #include <random>
 #include "VesselAPI.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstring>
 #include <functional>
@@ -217,8 +218,10 @@ void VVessel::UpdateDamage ()
 	}
 	double t = oapiGetSysTime ();
 	if (wallsDirty && t - wallsBuilt >= 0.2) { // (not every frame while it moves)
+		auto c0 = std::chrono::steady_clock::now ();
 		BuildWalls ();
 		wallsDirty = false, wallsBuilt = t;
+		vkc::Stats ().wallBuilds++, vkc::Stats ().wallMs += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - c0).count ();
 	}
 }
 

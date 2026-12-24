@@ -21,6 +21,8 @@
 #include "PostFX.h"
 #include "Plumes.h"
 #include "Fireball.h"
+#include "PerfLog.h"
+#include "PerfSensors.h"
 #include <cmath>
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -163,6 +165,10 @@ bool VulkanClient::clbkInitialise ()
 	}
 	const char *val = getenv ("ORBITER_VK_VALIDATION");
 	ctx.SetOffscreenExtent ((uint32_t)w, (uint32_t)h);
+	{ // (the performance log times every pass and section)
+		const char *pl = getenv ("ORBITER_VK_PERFLOG");
+		ctx.gpuTiming = !(pl && *pl == '0');
+	}
 	if (!ctx.Init (window, val && *val && *val != '0', offscreen)) return false;
 	if (offscreen) oapiWriteLogV ("VulkanClient: rendering offscreen (%dx%d)", w, h);
 	// ORBITER_VK_FRAMETIMES=<file>: a line per frame (Tests/Bench/analyze.py
@@ -171,6 +177,7 @@ bool VulkanClient::clbkInitialise ()
 		frameTimes = fopen (ft, "w");
 		if (!frameTimes) oapiWriteLogError ("VulkanClient: could not write %s", ft);
 		ctx.cpuTiming = frameTimes != nullptr;
+		if (frameTimes) PerfSensors::Get ().Period (100);
 	}
 	if (const char *h = getenv ("ORBITER_VK_HIDE_UI")) hideUi = *h && *h != '0';
 	// ORBITER_VK_VIDEO_FILE=<file.mp4>: every frame streamed to an ffmpeg
@@ -241,6 +248,12 @@ void VulkanClient::clbkPostCreation ()
 	// the planetary system exists now
 	scene = std::make_unique<Scene> (this);
 	scene->Init ();
+	VkExtent2D e = ctx.Extent ();
+	char size[64];
+	snprintf (size, sizeof (size), " size=%ux%u offscreen=%d", e.width, e.height, offscreen ? 1 : 0);
+	perfLog.reset (PerfLog::Open (offscreen, ctx.DeviceStamp () + size));
+	ctx.cpuTiming = Timing ();
+	lastFrameWall = displayEnd = updateEnd = -1.0;
 }
 
 void VulkanClient::clbkOptionChanged (DWORD cat, DWORD item)
@@ -287,6 +300,8 @@ void VulkanClient::clbkCloseSession (bool fastclose)
 		ctx.SubmitPending ();
 		ctx.WaitIdle ();
 	}
+	perfLog.reset ();
+	ctx.cpuTiming = Timing ();
 	scene.reset();
 	if (postfx) postfx->SessionEnd (); // (the sets of the scene's images: a hangar <-> flight round trip each made new ones)
 }
@@ -306,101 +321,22 @@ static double WallNow () // [s]
 	return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-namespace {
-	// The GPU's clocks, power and temperature for the frame-time log (Linux
-	// amdgpu: its hwmon files), sampled every 100 ms on a thread of its own (a
-	// power reading asks the GPU's firmware)
-	class GpuSensors {
-	public:
-		static GpuSensors &Get () { static GpuSensors g; return g; }
-		bool Valid () const { return !dir.empty (); }
-		double RssMb () const { return v[5].load (); } // [MB] the process's resident memory (negative: not read)
-		// [MHz], [MHz], [W], [deg C], [%] (negative: not read)
-		void Read (double &sclk, double &mclk, double &watts, double &tj, double &busy) const
-		{
-			sclk = v[0].load () * 1e-6, mclk = v[1].load () * 1e-6, watts = v[2].load () * 1e-6, tj = v[3].load () * 1e-3, busy = v[4].load ();
-		}
-		~GpuSensors ()
-		{
-			quit = true;
-			if (thread.joinable ()) thread.join ();
-		}
-	private:
-		std::string dir, busyFile;
-		std::atomic<double> v[6];
-		std::atomic<bool> quit{ false };
-		std::thread thread;
-		GpuSensors ()
-		{
-			for (auto &x : v) x = -1e30;
-#ifndef _WIN32
-			// (the first card with an amdgpu hwmon)
-			for (int c = 0; c < 8 && dir.empty (); c++)
-				for (int h = 0; h < 16; h++) {
-					char d[128];
-					snprintf (d, sizeof (d), "/sys/class/drm/card%d/device/hwmon/hwmon%d/", c, h);
-					if (FILE *f = fopen ((std::string (d) + "name").c_str (), "r")) {
-						char name[32] = {};
-						if (fgets (name, sizeof (name), f) && !strncmp (name, "amdgpu", 6)) {
-							dir = d;
-							char b[96];
-							snprintf (b, sizeof (b), "/sys/class/drm/card%d/device/gpu_busy_percent", c);
-							busyFile = b;
-						}
-						fclose (f);
-						if (!dir.empty ()) break;
-					}
-				}
-			thread = std::thread ([this] { Loop (); });
-#endif
-		}
-		static double ReadNum (const std::string &path)
-		{
-			double x = -1e30;
-			if (FILE *f = fopen (path.c_str (), "r")) {
-				if (fscanf (f, "%lf", &x) != 1) x = -1e30;
-				fclose (f);
-			}
-			return x;
-		}
-		void Loop ()
-		{
-			const double page = (double)sysconf (_SC_PAGESIZE) / (1 << 20);
-			while (!quit) {
-				if (!dir.empty ()) {
-					v[0] = ReadNum (dir + "freq1_input");
-					v[1] = ReadNum (dir + "freq2_input");
-					double w = ReadNum (dir + "power1_average");
-					v[2] = w > -1e29 ? w : ReadNum (dir + "power1_input");
-					v[3] = ReadNum (dir + "temp2_input"); // (junction)
-					v[4] = ReadNum (busyFile);
-				}
-				if (FILE *f = fopen ("/proc/self/statm", "r")) {
-					unsigned long long size, rss;
-					if (fscanf (f, "%llu %llu", &size, &rss) == 2) v[5] = rss * page;
-					fclose (f);
-				}
-				for (int i = 0; i < 10 && !quit; i++) std::this_thread::sleep_for (std::chrono::milliseconds (10));
-			}
-		}
-	};
-}
-
 void VulkanClient::clbkUpdate (bool running)
 {
 	double t0 = 0.0;
-	if (frameTimes) {
+	if (Timing ()) {
 		// the core's part of the frame since the last one was displayed: its
 		// state update's parts, and the rest (time step, camera)
 		t0 = WallNow ();
 		double c[3] = { 0.0, 0.0, 0.0 };
 		if (running) oapiGetCoreStepTimes (c);
 		ctx.CpuAdd ("core pre", c[0]), ctx.CpuAdd ("core step", c[1]), ctx.CpuAdd ("core post", c[2]);
-		if (displayEnd > 0.0) ctx.CpuAdd ("core other", std::max (0.0, (t0 - displayEnd) * 1e3 - c[0] - c[1] - c[2]));
+		// (less any wait on the GPU: the panels draw into the next frame's commands)
+		if (displayEnd > 0.0) ctx.CpuAdd ("core other", std::max (0.0, (t0 - displayEnd) * 1e3 - c[0] - c[1] - c[2] - (ctx.WaitTotal () - displayWait)));
 	}
 	double w0 = ctx.WaitTotal ();
 	auto section = [&](const char *name) { // (less any wait on the GPU in it)
-		if (!frameTimes) return;
+		if (!Timing ()) return;
 		double t = WallNow (), w = ctx.WaitTotal ();
 		ctx.CpuAdd (name, std::max (0.0, (t - t0) * 1e3 - (w - w0)));
 		t0 = t, w0 = w;
@@ -447,7 +383,7 @@ void VulkanClient::clbkRenderScene ()
 		return;
 	}
 	if (!warmedUp) WarmUp ();
-	if (frameTimes) {
+	if (Timing ()) {
 		renderStart = WallNow ();
 		if (updateEnd > 0.0) ctx.CpuAdd ("core input", (renderStart - updateEnd) * 1e3); // (user input, the dialogs' frame)
 		ctx.BeginCpuFrame ();
@@ -690,6 +626,58 @@ void VulkanClient::clbkImGuiRenderDrawData ()
 	}
 }
 
+uint64_t VulkanClient::PerfViewKey (std::string *text) const
+{
+	// the kind of view, for comparing frame times: inside (which cockpit) or
+	// outside (which camera), its target, the body near it, the band of the
+	// camera's altitude (a factor of 8 each) and of its distance
+	const bool inside = oapiCameraInternal ();
+	const int mode = inside ? oapiCockpitMode () : oapiCameraMode ();
+	OBJHANDLE target = oapiCameraTarget (), body = oapiCameraProxyGbody ();
+	auto band = [](double x) { return (int)std::floor (std::log2 (std::max (x, 1.0)) / 3.0); };
+	double alt = 0.0, dist = 0.0;
+	if (body) {
+		VECTOR3 p, c;
+		oapiGetGlobalPos (body, &p), oapiCameraGlobalPos (&c);
+		alt = length (c - p) - oapiGetSize (body);
+	}
+	if (!inside) dist = oapiCameraTargetDist ();
+	if (text) {
+		char t[64] = "", b[64] = "", f[64] = "", s[320];
+		if (target) oapiGetObjectName (target, t, 64);
+		if (body) oapiGetObjectName (body, b, 64);
+		if (OBJHANDLE v = oapiGetFocusObject ()) oapiGetObjectName (v, f, 64);
+		snprintf (s, sizeof (s), "%s%d %s focus=%s body=%s alt=%.3g dist=%.3g fov=%.0f", inside ? "in" : "out", mode, t, f, b, alt, dist, 2.0 * oapiCameraAperture () * DEG);
+		*text = s;
+	}
+	uint64_t k = 14695981039346656037ull;
+	for (uint64_t x : { (uint64_t)inside, (uint64_t)mode, (uint64_t)(uintptr_t)target, (uint64_t)(uintptr_t)body, (uint64_t)band (alt), (uint64_t)band (dist) })
+		k = (k ^ x) * 1099511628211ull;
+	return k;
+}
+
+void VulkanClient::WritePerfLog ()
+{
+	PerfLog::View v;
+	v.key = PerfViewKey (&v.text);
+	PerfLog::Named l;
+	l.push_back ({ "vessels", (double)oapiGetVesselCount () });
+	l.push_back ({ "debris", (double)oapiGetDebrisCount () });
+	scene->Levels (l);
+	l.push_back ({ "textures", (double)texmgr.Live () });
+	uint32_t na, nb;
+	uint64_t bytes, use = 0, bud = 0;
+	ctx.HeapCounts (na, nb, bytes);
+	l.push_back ({ "gpuallocs", (double)na });
+	l.push_back ({ "gpublocks", (double)nb });
+	l.push_back ({ "gpublockmb", (double)(bytes >> 20) });
+	l.push_back ({ "destroys", (double)ctx.DeferredPending () });
+	l.push_back ({ "swapchains", (double)ctx.SwapchainGeneration () });
+	l.push_back ({ "focused", !offscreen && window && (SDL_GetWindowFlags (window) & SDL_WINDOW_INPUT_FOCUS) ? 1.0 : 0.0 });
+	ctx.HeapBudget (use, bud);
+	perfLog->Write (v, oapiGetTimeAcceleration (), l, use, bud);
+}
+
 bool VulkanClient::clbkDisplayFrame ()
 {
 	if (!ready) return false;
@@ -705,9 +693,23 @@ bool VulkanClient::clbkDisplayFrame ()
 		static bool firstLogged = false;
 		if (frameActive && scene && !firstLogged) firstLogged = true, oapiWriteLog ("VulkanClient: first frame");
 	}
-	if (frameTimes && frameActive && scene) {
+	const bool timed = Timing () && frameActive && scene;
+	double now = 0.0, wall = 0.0, wait = 0.0;
+	uint64_t viewKey = 0;
+	if (timed) {
 		ctx.CpuMark ("2d ui"); // (the core's 2D output, the dialogs)
-		double now = WallNow ();
+		now = WallNow ();
+		wall = lastFrameWall < 0.0 ? 0.0 : (now - lastFrameWall) * 1e3, wait = ctx.TakeFenceWait ();
+		double acquire, present;
+		ctx.TakeDisplayWait (acquire, present);
+		if (perfLog && wall > 0.0) {
+			viewKey = PerfViewKey (nullptr);
+			perfLog->Add ({ oapiGetSimTime (), wall, (now - renderStart) * 1e3, std::max (0.0, wait - acquire - present), acquire, present,
+				ctx.LastGpuPace (), !oapiGetPause (), &ctx.LastGpuTimes (), &ctx.CpuTimes (), &vkc::Stats () }, viewKey);
+		}
+		lastFrameWall = now;
+	}
+	if (frameTimes && timed) {
 		if (!frameTimesCount) {
 			// a header: what the frames were measured on (ORBITER_BENCH_STAMP:
 			// the benchmark's own, e.g. the build and the run's settings)
@@ -740,7 +742,6 @@ bool VulkanClient::clbkDisplayFrame ()
 		const auto &gpu = ctx.LastGpuTimes ();
 		double total = 0.0;
 		for (const auto &m : gpu) total += m.second;
-		double wall = lastFrameWall < 0.0 ? 0.0 : (now - lastFrameWall) * 1e3, wait = ctx.TakeFenceWait ();
 		fprintf (frameTimes, "%u %.6f %.3f %.3f", ++frameTimesCount, oapiGetSimTime (), wall, total);
 		for (const auto &m : gpu) fprintf (frameTimes, " %s=%.3f", m.first, m.second);
 		fprintf (frameTimes, " CPU render=%.3f CPU wait=%.3f @cpu", (now - renderStart) * 1e3, wait);
@@ -761,17 +762,15 @@ bool VulkanClient::clbkDisplayFrame ()
 			cnt ("tdrawn", st.tilesDrawn); cnt ("tnew", st.tilesNew); cnt ("tfreed", st.tilesFreed);
 			cnt ("mplain", st.meshPlain); cnt ("mgpu", st.meshGpu); cnt ("mapplied", st.meshApplied); cnt ("mpending", st.meshPending);
 			cnt ("tmeshes", st.tileMeshes); cnt ("tmb", st.tileBytes >> 20); cnt ("tdraws", st.tileDraws);
-			st = vkc::FrameStats ();
 		}
 		uint64_t use, bud;
 		if (ctx.HeapBudget (use, bud)) {
 			fprintf (frameTimes, " @mem used=%llu budget=%llu", (unsigned long long)(use >> 20), (unsigned long long)(bud >> 20));
-			double rss = GpuSensors::Get ().RssMb ();
+			double rss = PerfSensors::Get ().Read (PerfSensors::RSS);
 			if (rss > 0) fprintf (frameTimes, " rss=%.0f", rss);
 		}
-		if (GpuSensors::Get ().Valid ()) {
-			double sclk, mclk, watts, tj, busy;
-			GpuSensors::Get ().Read (sclk, mclk, watts, tj, busy);
+		if (PerfSensors &hw = PerfSensors::Get (); hw.HasGpu ()) {
+			const double sclk = hw.Read (hw.SCLK), mclk = hw.Read (hw.MCLK), watts = hw.Read (hw.WATTS), tj = hw.Read (hw.TJ), busy = hw.Read (hw.BUSY);
 			fprintf (frameTimes, " @hw");
 			if (sclk > 0) fprintf (frameTimes, " sclk=%.0f", sclk);
 			if (mclk > 0) fprintf (frameTimes, " mclk=%.0f", mclk);
@@ -780,9 +779,9 @@ bool VulkanClient::clbkDisplayFrame ()
 			if (busy >= 0) fprintf (frameTimes, " busy=%.0f", busy);
 		}
 		fputc ('\n', frameTimes);
-		ctx.ClearCpuTimes ();
-		lastFrameWall = now;
-	} else if (frameTimes) ctx.ClearCpuTimes (), vkc::Stats () = vkc::FrameStats ();
+	}
+	if (Timing ()) ctx.ClearCpuTimes (), vkc::Stats () = vkc::FrameStats ();
+	if (perfLog && perfLog->Due ()) WritePerfLog ();
 	if (frameActive) {
 		if (!videoFile.empty ()) StreamFrame ();
 		if (!autoScreenshot.empty() && !videoDir.empty() && frameCount + 1 + videoFrames >= autoScreenshotFrame && frameCount + 1 < autoScreenshotFrame) {
@@ -816,10 +815,10 @@ bool VulkanClient::clbkDisplayFrame ()
 			const char *ex = getenv ("ORBITER_VK_SCREENSHOT_EXIT");
 			if (ex && *ex && *ex != '0') oapiInputCloseRequest ();
 		}
-		double ts = frameTimes ? WallNow () : 0.0;
+		double ts = Timing () ? WallNow () : 0.0;
 		ctx.EndFrame ();
-		if (frameTimes) {
-			displayEnd = WallNow ();
+		if (Timing ()) {
+			displayEnd = WallNow (), displayWait = ctx.WaitTotal ();
 			ctx.CpuAdd ("submit", (displayEnd - ts) * 1e3); // (the next frame's line)
 		}
 	} else {

@@ -48,6 +48,9 @@
 #include "DrawAPI.h"
 #include "DlgLaunch.h"
 #include "LaunchSpawn.h" // [basebuilder] M6
+#include "CoreStats.h"
+#include "Replay.h"
+#include "Audio/AudioSystem.h"
 
 #include "Orbitersdk.h"
 
@@ -970,6 +973,28 @@ extern double g_coreStepTimes[3];
 DLLEXPORT void oapiGetCoreStepTimes (double *t)
 {
 	for (int i = 0; i < 3; i++) t[i] = g_coreStepTimes[i];
+}
+
+DLLEXPORT int oapiGetCoreStats (const char **name, double *value, int nmax)
+{
+	int n = 0;
+	auto put = [&](const char *s, double v) { if (n < nmax) name[n] = s, value[n++] = v; };
+	for (int i = 0; i < corestats::NPART; i++) put (corestats::NAME[i], corestats::total[i]);
+	// (damaged vessels, near or far: their parts lost, the hulls left that are looked for in the ground)
+	double damaged = 0.0, lost = 0.0, hulls = 0.0, moving = 0.0;
+	if (g_psys)
+		for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+			const Vessel *v = g_psys->GetVessel (i);
+			if (v->GetStatus () != FLIGHTSTATUS_LANDED) moving++;
+			const size_t k = v->PartsLost ();
+			if (k) damaged++, lost += (double)k;
+			if (v->Altitude () < 1e4) hulls += (double)v->GroundHulls ();
+		}
+	put ("#damaged", damaged), put ("#partslost", lost), put ("#groundhulls", hulls), put ("#moving", moving);
+	for (int i = 0; i < corestats::NCOUNT; i++) put (corestats::COUNTNAME[i], corestats::count[i]);
+	put ("#replay", g_pOrbiter && g_pOrbiter->GetReplay () ? (double)g_pOrbiter->GetReplay ()->Frames () : 0.0);
+	put ("#voices", g_pOrbiter && g_pOrbiter->Audio () ? (double)g_pOrbiter->Audio ()->GetWorld ().Voices () : 0.0);
+	return n;
 }
 
 DLLEXPORT void oapiGetGlobalOrigin (VECTOR3 *origin)
