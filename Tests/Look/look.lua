@@ -188,7 +188,8 @@ end
 function L.crash (name, class, body, lng, lat, alt, dive, speed)
 	local R = oapi.get_size (H (body))
 	local back = alt / math.tan (math.rad (dive))
-	local ground = math.max (0, oapi.surface_elevation (H (body), math.rad (lng), math.rad (lat)))
+	local ground = oapi.surface_elevation (H (body), math.rad (lng), math.rad (lat))
+	if body == "Earth" then ground = math.max (0, ground) end -- (the sea, not its bed)
 	L.fly (name, class, body, lng, lat - math.deg (back / R), ground + alt, 0, -dive, 4, 0, speed)
 	L.fuel (name, 0.6)
 	each = function () if not L.broken () then L.setatt () end end

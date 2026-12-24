@@ -108,6 +108,7 @@ def reentry (cls, d, dist, sun=30, fov=45):
 	def f (g, shoot):
 		g.sun ('Earth', -100, 30, sun)
 		g.lua ('LOOK.fly ("S", "%s", "Earth", -100, 30, 70000, 90, -2, 40, 0, 6800)' % cls); g.wait (1); g.lua ('LOOK.setatt ()'); g.lua ('LOOK.keep ()')
+		if cls == 'DeltaGliderV': g.lua ('LOOK.focus ("S")'); g.fly (2); g.cmd ('key G'); g.fly (240); g.lua ('LOOK.focus ("OBS")'); g.fly (2)  # (gear up)
 		g.lua ('LOOK.about ("S", %g, %g, %g, %g, %g)' % (d + (dist, fov)))
 		g.fly (150); shoot (); g.lua ('LOOK.free ()'); g.lua ('LOOK.away ()'); g.lua ('LOOK.del ("S")'); g.wait (3)
 	return f
@@ -360,11 +361,11 @@ GROUPS = {
 		('fx_dust_moon', hover ('DeltaGlider', 'Moon', -33.30, 41.20, 5, (0.8, 0.25, 0.7), 2.2, sun=20), 'hover dust, the Moon'),
 		('fx_dust_mars', hover ('DeltaGlider', 'Mars', 77.45, 18.45, 5, (0.8, 0.25, 0.7), 2.2), 'hover dust, Mars'),
 		('fx_spray', hover ('DeltaGlider', 'Earth', -79.9, 28.3, 6, (0.8, 0.25, 0.7), 2.2), 'hover over the sea'),
-		('fx_crash_land', crash ('Earth', -115.80, 37.24, (0.1, 0.5, 1.5, 4, 15)), 'crash on land'),
-		('fx_crash_sea', crash ('Earth', -79.9, 28.3, (0.1, 0.6, 2, 6)), 'crash into the sea'),
-		('fx_crash_dgv', crash ('Earth', -115.80, 37.24, (0.1, 0.5, 1.5, 6), cls='DeltaGliderV'), 'DG-V crash on land'),
-		('fx_crash_moon', crash ('Moon', -33.30, 41.20, (0.1, 0.5, 2, 8), sun=25), 'crash on the Moon'),
-		('fx_crash_night', crash ('Earth', -115.80, 37.24, (0.3, 1.5, 8), sun=-25), 'crash at night'),
+		('fx_crash_land', crash ('Earth', -115.80, 37.24, (0.1, 0.5, 1.5, 4, 15)), 'crash on land', {'fresh': True}),
+		('fx_crash_sea', crash ('Earth', -79.9, 28.3, (0.1, 0.6, 2, 6)), 'crash into the sea', {'fresh': True}),
+		('fx_crash_dgv', crash ('Earth', -115.80, 37.24, (0.1, 0.5, 1.5, 6), cls='DeltaGliderV', dive=50, speed=170, alt=60), 'DG-V crash on land', {'fresh': True}),
+		('fx_crash_moon', crash ('Moon', -33.30, 41.20, (0.1, 0.5, 2, 8), sun=25), 'crash on the Moon', {'fresh': True}),
+		('fx_crash_night', crash ('Earth', -115.80, 37.24, (0.3, 1.5, 8), sun=-25), 'crash at night', {'fresh': True}),
 	]},
 	'launch': {'about': 'the Shuttle launch (lift-off at 3 s: Script/Bench/launch.lua)', 'scn': BASE, 'env': {'BENCH_END': '600'}, 'views': [
 		('launch_day', scene (8, ((9, '@T9'), (14, '@T14'), (30, '@T30'), (75, '@T75'))), 'the launch from 850 m', {'scn': 'Tests/Bench/Launch.scn'}),

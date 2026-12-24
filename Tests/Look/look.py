@@ -104,7 +104,13 @@ class Game:
 		except OSError: return ''
 		return rows
 
-	def stop (self): orbctl.cmd_stop (self.name)
+	def stop (self):
+		orbctl.cmd_stop (self.name)
+		for _ in range (60):  # (our own child: collected, or the next session's start takes it for running)
+			try:
+				if os.waitpid (self.sess['pid'], os.WNOHANG)[0]: break
+			except ChildProcessError: break
+			time.sleep (0.25)
 
 
 def ms (rows):
