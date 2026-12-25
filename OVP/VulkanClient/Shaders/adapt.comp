@@ -100,11 +100,17 @@ void main ()
 	float avg = WindowMean (dark, lit);
 	// (the brightest lit parts - floodlit walls at night, a base's domes in
 	// a low sun - kept within reach of the tone curve: what they stand over
-	// the mean beyond KEEP stops taken off by KEEP_SHARE; not the night
+	// the mean beyond KEEP stops taken off by KEEP_SHARE; not by day or by
+	// flames, whose scenes are metered by the mean alone, nor the night
 	// sky's own differences, below 2^-22)
 	const float KEEP = 1.4, KEEP_SHARE = 0.3;
 	float top = Top (all - dark - 0.97 * lit);
-	avg += KEEP_SHARE * max (top - KEEP - avg, 0.0) * clamp ((top + 22.0) / 4.0, 0.0, 1.0);
+	avg += KEEP_SHARE * max (top - KEEP - avg, 0.0) * clamp ((top + 22.0) / 4.0, 0.0, 1.0) * clamp ((-5.0 - avg) / 3.0, 0.0, 1.0);
+	// (a sunlit ground of little contrast under a black sky, the Moon's,
+	// takes more than the mean's exposure, as photographs from there show it:
+	// half of what its brightest part leaves up to 2.2 stops over the mean)
+	float even = 0.5 * max (2.2 - (top - avg), 0.0) * smoothstep (0.1, 0.4, dark / all)
+	           * clamp ((avg + 8.0) / 3.0, 0.0, 1.0) * clamp ((3.0 - avg) / 2.0, 0.0, 1.0);
 	// (how much of the image must be lit for the camera to go by it: with
 	// less, the dark around counts too, by degrees - a limit of 2 % had
 	// made the exposure jump by up to 10 stops as a base at night came into
@@ -112,7 +118,7 @@ void main ()
 	// by lamplight from one percent, to four where it is as bright as
 	// a floodlit wall, to half the picture where it is dim)
 	if (dark > 0.0) {
-		float lamps = clamp ((-6.0 - avg) / 6.0, 0.0, 1.0), dim = clamp ((-9.5 - avg) / 4.5, 0.0, 1.0);
+		float lamps = clamp ((-6.0 - avg) / 6.0, 0.0, 1.0), dim = clamp ((-9.25 - avg) / 4.4, 0.0, 1.0);
 		float share = log2 (max (1.0 - dark / all, 1e-6)), s0 = log2 (mix (0.002, 0.012, lamps));
 		avg = mix (WindowMean (0.0, dark), avg, smoothstep (s0, max (log2 (0.01) + dim * log2 (50.0), s0 + 1.6), share));
 	}
@@ -120,6 +126,7 @@ void main ()
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
 	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
+	avg -= even * (1.0 - 0.5 * pc.subjectWeight); // (a ship there by its own light, half as much more)
 	// (in the dark the light falling on the subject from outside can be many
 	// stops below what its own lamps light: the brightest 2% of the picture,
 	// flames left out, stays within HILIGHT_STOPS of the metered light. Full
