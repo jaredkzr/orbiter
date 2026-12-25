@@ -15,6 +15,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <thread>
 
 extern Orbiter *g_pOrbiter;
 
@@ -94,7 +95,10 @@ namespace collision {
 		{
 			std::error_code ec;
 			std::filesystem::create_directories ("Cache/Collision", ec);
-			std::ofstream ofs (path, std::ios::binary);
+			// (written beside it first: another thread may be reading or writing the same)
+			std::ostringstream tmp;
+			tmp << path << '.' << std::this_thread::get_id ();
+			std::ofstream ofs (tmp.str (), std::ios::binary);
 			if (!ofs) return;
 			uint32_t ver = CACHE_VERSION, n = (uint32_t)hulls.size();
 			ofs.write ((const char*)&ver, 4); ofs.write ((const char*)&n, 4);
@@ -103,6 +107,8 @@ namespace collision {
 				ofs.write ((const char*)&nv, 4);
 				for (const Vector &x : h.v) ofs.write ((const char*)x.data, 3*sizeof(double));
 			}
+			ofs.close ();
+			std::filesystem::rename (tmp.str (), path, ec);
 		}
 	}
 
@@ -123,6 +129,17 @@ namespace collision {
 		if (it != cache.end()) return it->second;
 		std::vector<Hull> &hulls = cache[key];
 
+		hulls = TriangleHulls (std::string ("mesh ") + key, MeshTriangles (mesh));
+		return hulls;
+	}
+
+	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups)
+	{
+		TriangleHulls ("", groups, false);
+	}
+
+	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh)
+	{
 		// the groups' triangles (hidden groups, detail and tiny ones left out;
 		// collision proxies alone where the mesh has any: Collides)
 		std::vector<std::vector<convex::Triangle>> groups;
@@ -143,8 +160,7 @@ namespace collision {
 			}
 			groups.push_back (std::move (t));
 		}
-		hulls = TriangleHulls (std::string ("mesh ") + key, groups);
-		return hulls;
+		return groups;
 	}
 
 	std::vector<Hull> TriangleHulls (const std::string &label, const std::vector<std::vector<convex::Triangle>> &groups,

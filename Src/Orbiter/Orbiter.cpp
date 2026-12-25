@@ -958,6 +958,7 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 	LOGOUT ("Finished initialising camera");
 
 	bSession = true;
+	if (const char *c = getenv ("ORBITER_READ_AHEAD")) ReadShipsAhead ({ c }); // (benchmarks: as the world map does)
 	bVisible = (hRenderWnd != NULL);
 	bRunning = bRequestRunning = true;
 	bRenderOnce = FALSE;
@@ -1237,6 +1238,7 @@ HRESULT Orbiter::Render3DEnvironment (bool hidedialogs)
 	if (gclient) {
 		if(!hidedialogs)
 			pDlgMgr->ImGuiNewFrame();
+		meshmanager.PrefetchStep ();
 		gclient->clbkRenderScene ();
 		Output2DData ();
 		if(!hidedialogs)
@@ -2325,6 +2327,25 @@ const Mesh *Orbiter::LoadMeshGlobal (const char *fname, LoadMeshClbkFunc fClbk)
 	if (fClbk) fClbk ((MESHHANDLE)mesh, firstload);
 	if (gclient) gclient->clbkStoreMeshPersistent ((MESHHANDLE)mesh, fname);
 	return mesh;
+}
+
+void Orbiter::ReadShipsAhead (const std::vector<std::string> &classes)
+{
+	for (const std::string &cls : classes) {
+		std::ifstream ifs (ConfigPath (("Vessels\\" + cls).c_str ()));
+		char dir[256], hull[256];
+		if (!ifs.good () || !GetItemString (ifs, "ReadAhead", dir)) continue;
+		std::vector<std::string> names, hulls;
+		if (GetItemString (ifs, "ReadAheadHull", hull)) names.push_back (std::string (dir) + "\\" + hull), hulls = names;
+		std::error_code ec;
+		const std::filesystem::path folder = std::filesystem::path (MeshPath ((std::string (dir) + "\\x").c_str ())).parent_path ();
+		for (std::filesystem::directory_iterator d (folder, ec), end; !ec && d != end; d.increment (ec)) {
+			if (d->path ().extension () != ".msh") continue;
+			const std::string n = std::string (dir) + "\\" + d->path ().stem ().string ();
+			if (names.empty () || n != names[0]) names.push_back (n);
+		}
+		meshmanager.Prefetch (names, hulls, std::filesystem::path (TexPath ((std::string (dir) + "\\x").c_str ())).parent_path ().string ());
+	}
 }
 
 //-----------------------------------------------------------------------------

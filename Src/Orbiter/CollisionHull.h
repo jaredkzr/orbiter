@@ -52,6 +52,10 @@ namespace collision {
 	/// Hulls of the groups of a mesh (mesh frame); cached by key (the mesh's
 	/// file name)
 	const std::vector<Hull> &MeshHulls (const std::string &key, const Mesh &mesh);
+	/// Their triangles, and the decomposition of these into hulls, for the cache on disk
+	/// (any thread: ahead of the ship that needs them)
+	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh);
+	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups);
 
 	/// Whether a mesh has collision proxies (groups flagged MESHGRP_COLLISION)
 	bool HasProxy (const Mesh &mesh);
