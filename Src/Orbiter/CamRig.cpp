@@ -123,8 +123,8 @@ bool AutoOrbital (bool wasOrbital, double alt, double R, double atmTop)
 Vector FlybyOffset (const Vector &vdir, const Vector &up, double speed, double size, int side, double &ahead)
 {
 	// a few seconds ahead, near enough to fill much of the view as it passes
-	const double LEAD = 3.0; // [s]
-	ahead = std::clamp (speed * LEAD, 8.0 * size, std::max (30.0 * size, 8.0 * size)); // (not so far it is a speck)
+	const double LEAD = 4.0; // [s]
+	ahead = std::clamp (speed * LEAD, 8.0 * size, 60.0 * size); // (not so far it is a speck)
 	double aside = std::max (2.0 * size, 0.06 * ahead);
 	Vector s (crossp (up, vdir));
 	if (s.length() < 1e-3) s = crossp (Vector (0, 1, 0), vdir);
@@ -133,13 +133,6 @@ Vector FlybyOffset (const Vector &vdir, const Vector &up, double speed, double s
 	Vector u (up - vdir * dotp (up, vdir));
 	u = (u.length() > 1e-3 ? u.unit() : Vector (0, 0, 0));
 	return vdir * ahead + s * aside + u * (0.3 * aside);
-}
-
-bool FlybyPassed (const Vector &offset, const Vector &vdir, double ahead)
-{
-	double d = offset.length();
-	if (d > 3.0 * ahead) return true;
-	return dotp (offset, vdir) < 0.0 && d > 1.1 * ahead;
 }
 
 }

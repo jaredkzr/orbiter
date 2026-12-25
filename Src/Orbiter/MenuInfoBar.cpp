@@ -867,13 +867,13 @@ public:
 	}
 };
 
-// The camera's mode, for a moment after F2 changed it: under the menu bar
+// The outside view's modes and their keys, for a moment after a key changed them: under the menu bar
 class CameraModeLabel: public ImGuiDialog {
 public:
 	CameraModeLabel(): ImGuiDialog("CameraModeLabel") {}
 	void OnDraw() {}
 	void Display() {
-		const double SHOW = 1.6, FADEIN = 0.12, FADEOUT = 0.45;
+		const double SHOW = 2.2, FADEIN = 0.12, FADEOUT = 0.45;
 		g_labelBottom = 0.0f;
 		double t = g_camera->SinceModeChange();
 		if (!g_camera->IsExternal() || t < 0.0 || t > SHOW) return;
@@ -885,18 +885,40 @@ public:
 		CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
 		InfoBegin(a, prm);
 		if (ImGui::Begin("##CameraMode", nullptr, INFOFLAGS | ImGuiWindowFlags_NoInputs)) {
-			ImGui::PushStyleColor(ImGuiCol_Text, ui::Col(ui::ACCENT));
-			ImGui::TextUnformatted(ICON_LC_VIDEO);
-			ImGui::PopStyleColor();
-			ImGui::SameLine(0, ui::Px(8));
-			ui::TextDim("Camera");
-			ImGui::SameLine(0, ui::Px(6));
-			ui::TextDim("\xC2\xB7");
-			ImGui::SameLine(0, ui::Px(6));
+			auto key = [](const char *function) {
+				const std::string k = g_pOrbiter->Controls().Key(function);
+				if (k.empty()) return;
+				ui::KeyCap(k.c_str());
+				ImGui::SameLine(0, ui::Px(8));
+			};
+			auto dim = [](const char *text) { // (on one line: ui::TextDim wraps)
+				ImGui::PushStyleColor(ImGuiCol_Text, ui::Col(ui::TEXT_DIM));
+				ImGui::TextUnformatted(text);
+				ImGui::PopStyleColor();
+			};
+			const ExtCamMode now = g_camera->GetExtMode();
+			std::vector<ExtCamMode> row;
+			for (ExtCamMode m : Camera::Cycle()) if (g_camera->TrackModeAvailable(m)) row.push_back(m);
+			if (std::find(row.begin(), row.end(), now) == row.end()) row.push_back(now); // (chosen in the camera window)
+			key("view");
+			dim("Inside");
+			ImGui::SameLine(0, ui::Px(18));
+			if (row.size() > 1) key("camera_next");
 			const ui::Fonts &f = ui::GetFonts();
-			ui::PushFont(f.strong, ui::SIZE_BODY);
-			ImGui::TextUnformatted(Camera::ExtModeName(g_camera->GetExtMode()));
-			ui::PopFont();
+			for (size_t i = 0; i < row.size(); i++) {
+				if (i) ImGui::SameLine(0, ui::Px(12));
+				if (row[i] == now) {
+					ui::PushFont(f.strong, ui::SIZE_BODY);
+					ImGui::TextUnformatted(Camera::ExtModeName(row[i]));
+					ui::PopFont();
+				} else
+					dim(Camera::ExtModeName(row[i]));
+			}
+			if (now == CAMERA_FLYBY) { // (it stands where it is once the ship has passed)
+				ImGui::SameLine(0, ui::Px(18));
+				key("view_reset");
+				dim("Ahead again");
+			}
 			g_labelBottom = ImGui::GetWindowPos().y + ImGui::GetWindowHeight();
 		}
 		ImGui::End();

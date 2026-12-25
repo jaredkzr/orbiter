@@ -134,7 +134,7 @@ void DlgCamera::DrawView() {
 	if (extcam) {
 		ImGui::Dummy (ImVec2(0, ui::Px (2)));
 		ui::SectionHeader ("Mode");
-		// two rows of three (the modes F2 cycles)
+		// two rows of three (the key goes round Auto, Chase and Flyby)
 		static const ExtCamMode row[2][3] = { { CAMERA_AUTO, CAMERA_FREE, CAMERA_ORBITAL }, { CAMERA_CHASE, CAMERA_LOCKED, CAMERA_FLYBY } };
 		for (int r = 0; r < 2; r++) {
 			const char *names[3];
@@ -157,7 +157,7 @@ void DlgCamera::DrawView() {
 			"Turns with the orbit: the planet stays where it is on screen.",
 			"Behind the direction of travel, horizon level.",
 			"Fixed to the vessel: turns with it, all the way round.",
-			"Watches the vessel pass from a point ahead on its path.",
+			"Stands ahead on the vessel's path and watches it pass.",
 			"Fixed in space (the map).",
 			"Fixed to the ground (set in Ground)."
 		};

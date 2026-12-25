@@ -201,7 +201,7 @@ TEST_CASE ("Held keys turn and move", "[fly]")
 {
 	const Table k = Built (KERBAL), o = Built (ORBITER);
 	Command c = Go (k, {"W", "A", "E", "H", "I", "L"});
-	CHECK (c.turn.x == -1); CHECK (c.turn.y == 1); CHECK (c.turn.z == 1);
+	CHECK (c.turn.x == -1); CHECK (c.turn.y == -1); CHECK (c.turn.z == -1);
 	CHECK (c.move.z == 1); CHECK (c.move.y == -1); CHECK (c.move.x == 1);
 	c = Go (k, {"W", "S"});
 	CHECK (c.turn.x == 0);

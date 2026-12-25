@@ -255,6 +255,10 @@ TEST_CASE ("What is pressed", "[press]")
 	CHECK (At (t, "F8", {}, SEAT) == "cockpit_mode");
 	CHECK (At (t, "F8", {}, OUTSIDE) == "");
 	CHECK (At (t, "V", {}, OUTSIDE) == "camera_next");
+	CHECK (At (t, "V", {}, SEAT) == "camera_next");                       // (the next view, inside too)
+	CHECK (At (t, "V", {}, CABIN) == "");
+	CHECK (Held (t, {"A"}, SEAT) == Set {"roll_left"});
+	CHECK (Held (t, {"Q"}, SEAT) == Set {"yaw_left"});
 	CHECK (At (t, "B", {}, OUTSIDE, "nasa_mmu") == "suit_in");
 	CHECK (Held (t, {"B"}, OUTSIDE, "nasa_mmu") == Set {});
 	CHECK (Held (t, {"B"}, OUTSIDE, "HST") == Set {"brakes"});
@@ -266,7 +270,7 @@ TEST_CASE ("What is pressed", "[press]")
 	CHECK (At (t, "Z", {"LCtrl"}, BUILDER) == "build_undo");
 	CHECK (At (t, "Z", {}, BUILDER) == "");
 
-	CHECK (Held (t, {"W", "D", "LShift"}, SEAT) == Set {"pitch_down", "yaw_right", "throttle_up"});
+	CHECK (Held (t, {"W", "D", "LShift"}, SEAT) == Set {"pitch_down", "roll_right", "throttle_up"});
 	CHECK (Held (t, {"W", "LShift", "Q"}, CABIN, "DeltaGliderV") == Set {"turn_left", "walk_ahead", "walk_up"});
 	CHECK (Held (t, {"H", "W"}, SEAT) == Set {"move_forward", "pitch_down"});
 	CHECK (Held (t, {"LAlt", "W"}, SEAT) == Set {"trim_down"});

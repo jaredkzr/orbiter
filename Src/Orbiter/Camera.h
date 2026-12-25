@@ -34,7 +34,7 @@ typedef enum {
 	CAMERA_ORBITAL,     // up: the orbit's normal, turning with the orbit (the planet stays put on screen)
 	CAMERA_CHASE,       // behind the direction of travel, horizon level, with a little lag
 	CAMERA_LOCKED,      // fixed to the target's axes (all the way round, trackball)
-	CAMERA_FLYBY,       // a point ahead on the target's path; put ahead again once passed
+	CAMERA_FLYBY,       // a point ahead on the target's path, where it stays as the target passes
 	CAMERA_INERTIAL,    // fixed in the ecliptic frame (the map view; not in the cycle)
 	CAMERA_GROUNDOBSERVER
 } ExtCamMode;
@@ -194,13 +194,17 @@ public:
 	void SetPivot (const Vector &p) { pivot = p; }
 	const Vector &Pivot () const { return pivot; }
 
-	/// The next (dir > 0) or previous tracking mode for the target
+	/// The modes the key goes round: Auto, Chase, Flyby. The others (Free, Orbital, Locked) are in the camera window
+	static const std::vector<ExtCamMode> &Cycle ();
+	/// The next (dir > 0) or previous of them that applies to the target
 	void CycleTrackMode (int dir);
 	/// Whether a tracking mode applies to the current target
 	bool TrackModeAvailable (ExtCamMode mode) const;
 	/// The name of an external mode (e.g. "Chase")
 	static const char *ExtModeName (ExtCamMode mode);
-	/// How long ago the mode was cycled with F2 [s] (for its label)
+	/// Show the mode's label
+	void ShowMode () { modeChangeT = camT; }
+	/// How long ago the mode was changed by a key [s] (for its label)
 	double SinceModeChange () const { return camT - modeChangeT; }
 
 	void ResetCockpitView();
@@ -447,8 +451,6 @@ private:
 		Vector local;          // ground: position in the reference body's frame
 		Vector off;            // space: position relative to the target (global)
 		Vector drift;          // space: the target's velocity past the camera [m/s]
-		Vector vdir;           // the target's direction of travel at placement
-		double ahead = 0;      // how far ahead it was put [m]
 		int side = 1;          // the side it goes to (alternates)
 		const Body *ref = 0;
 	} fly;
