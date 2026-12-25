@@ -140,7 +140,7 @@ private:
 	std::vector<BlasBuild> builds; // new this frame
 	// top level, per frame in flight
 	struct Frame {
-		vkc::Buffer instances, records, transforms, tlasBuf, scratch;
+		vkc::Buffer instances, records, transforms, tlasBuf, scratch, blasScratch;
 		VkAccelerationStructureKHR tlas = VK_NULL_HANDLE;
 		VkDescriptorSet set = VK_NULL_HANDLE;
 	} frames[vkc::FRAMES_IN_FLIGHT];
