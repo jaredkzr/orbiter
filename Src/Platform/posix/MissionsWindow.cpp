@@ -187,14 +187,18 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::BeginChild (("##mrows" + std::to_string (tab)).c_str (), ImVec2 (0, 0));
 	const std::string flt = Lower (filter);
 	int coll = -1;
+	std::string shown;   // (the first listed)
+	bool chosen = false;
 	for (const Mission &m : list) {
 		if (flt.empty () ? tabs[tab] != colls[m.coll].tab : Lower (m.rel).find (flt) == std::string::npos) continue;
-		if (sel.empty ()) sel = m.rel; // (one is always chosen: the list's first)
+		if (shown.empty ()) shown = m.rel;
 		if (m.coll != coll) ui::SectionHeader (colls[coll = m.coll].title.c_str ());
 		bool open = false;
 		if (Row (m, open)) sel = m.rel;
 		if (open) sel = m.rel, res = FLY;
+		chosen |= m.rel == sel;
 	}
+	if (!chosen) sel = shown; // (one of the listed is always chosen)
 	if (coll < 0) ui::TextDim (list.empty () ? "None installed" : "None found");
 	ui::ScrollFade ();
 	ImGui::EndChild ();
