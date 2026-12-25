@@ -195,25 +195,19 @@ TEST_CASE ("Flyby places the camera ahead, to the side and above", "[rig]")
 	Vector vdir (0, 0, 1), up (0, 1, 0);
 	double ahead;
 	Vector o (FlybyOffset (vdir, up, 100.0, 10.0, 1, ahead));
-	REQUIRE_THAT (ahead, WithinAbs (300.0, 1e-9));
+	REQUIRE_THAT (ahead, WithinAbs (400.0, 1e-9));
 	REQUIRE_THAT (dotp (o, vdir), WithinAbs (ahead, 1e-9));
 	REQUIRE (o.y > 0.0);
 	REQUIRE (fabs (o.x) >= 20.0);
 	Vector o2 (FlybyOffset (vdir, up, 100.0, 10.0, -1, ahead));
 	REQUIRE (o.x * o2.x < 0.0); // the other side
-	// slow or parked: still a few sizes away; fast: no further than 30 sizes
+	// slow or parked: still a few sizes away; fast: no further than 60 sizes
 	// (farther, the vessel is a speck as it comes)
 	FlybyOffset (vdir, up, 0.0, 10.0, 1, ahead);
 	REQUIRE_THAT (ahead, WithinAbs (80.0, 1e-9));
 	FlybyOffset (vdir, up, 7700.0, 10.0, 1, ahead);
-	REQUIRE_THAT (ahead, WithinAbs (300.0, 1e-9));
+	REQUIRE_THAT (ahead, WithinAbs (600.0, 1e-9));
 	// travelling straight up: a side is still found
 	Vector v (FlybyOffset (up, up, 100.0, 10.0, 1, ahead));
 	REQUIRE (std::hypot (v.x, v.z) > 1.0);
-
-	// passed: behind the target (relative to its travel) and as far as it was ahead
-	REQUIRE_FALSE (FlybyPassed (Vector (20, 6, 300), vdir, 300.0));
-	REQUIRE_FALSE (FlybyPassed (Vector (20, 6, -100), vdir, 300.0));
-	REQUIRE (FlybyPassed (Vector (20, 6, -340), vdir, 300.0));
-	REQUIRE (FlybyPassed (Vector (1000, 0, 0), vdir, 300.0)); // (turned away)
 }

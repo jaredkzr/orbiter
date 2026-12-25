@@ -87,11 +87,6 @@ namespace camrig {
 	/// past the camera; size [m]: the target's radius. Returns the offset
 	/// [m] (global orientation); ahead: the distance ahead along vdir.
 	Vector FlybyOffset (const Vector &vdir, const Vector &up, double speed, double size, int side, double &ahead);
-	/// Flyby: true when the camera should be put ahead again: the target
-	/// has passed it (offset: camera relative to the target; vdir: the
-	/// target's direction of travel past the camera) and is as far behind
-	/// as it was ahead, or much further away than that
-	bool FlybyPassed (const Vector &offset, const Vector &vdir, double ahead);
 }
 
 #endif // !__CAMRIG_H

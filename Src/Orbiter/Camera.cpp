@@ -62,7 +62,7 @@ static const double BLEND_T = 0.5;
 static const double CHASE_PITCH = -0.2, CHASE_LAG = 0.35;
 // Flyby: the highest speed [m/s] at which the target passes the camera
 // (faster in space: the camera drifts along with the target)
-static const double FLYBY_VMAX = 300.0;
+static const double FLYBY_VMAX = 300.0, FLYBY_DRIFT = 60.0;
 static const double HOME_FRAME = 3.0;       // Home: the camera this many framing radii out
 static const double MIN_FRAME = 2.2;        // a new target: at least this many framing radii out
 static const double WRECK_FRAME = 4.0, WRECK_MIN_DIST = 60.0, WRECK_PITCH = 0.6; // after a break-up: radii out, at least [m] (less for small craft), looking down [rad] (over ridges)
@@ -870,7 +870,12 @@ void Camera::SetTrackMode (ExtCamMode mode, const Body *ref)
 	if (adopt) {
 		StartBlend (); // (the place stays, the orientation turns to the new frame's up)
 		Adopt (F);
-		if (fromFlyby && flybyReturn > 0.0) rdistT = flybyReturn; // (eased back to the distance before Flyby)
+		if (fromFlyby) { // (behind the target, at the distance before Flyby)
+			if (flybyReturn > 0.0) rdist = rdistT = flybyReturn;
+			ephi = yawT = 0.0, etheta = pitchT = CHASE_PITCH;
+			lockQ = lockQT = camrig::YawPitch (0.0, CHASE_PITCH);
+			UpdateTrack (0.0);
+		}
 	}
 	if (mode == CAMERA_CHASE) {
 		yawT = 0.0, pitchT = CHASE_PITCH;
@@ -879,14 +884,19 @@ void Camera::SetTrackMode (ExtCamMode mode, const Body *ref)
 	if (!adopt) UpdateTrack (0.0);
 }
 
+const std::vector<ExtCamMode> &Camera::Cycle ()
+{
+	static const std::vector<ExtCamMode> cycle = { CAMERA_AUTO, CAMERA_CHASE, CAMERA_FLYBY };
+	return cycle;
+}
+
 void Camera::CycleTrackMode (int dir)
 {
-	static const ExtCamMode cycle[] = { CAMERA_AUTO, CAMERA_FREE, CAMERA_ORBITAL, CAMERA_CHASE, CAMERA_LOCKED, CAMERA_FLYBY };
-	const int n = sizeof (cycle) / sizeof (cycle[0]);
-	int i = 0;
-	for (int k = 0; k < n; k++) if (cycle[k] == extmode) i = k;
-	if (!external_view || extmode == CAMERA_GROUNDOBSERVER || extmode == CAMERA_INERTIAL)
-		i = (dir > 0 ? n - 1 : 1); // (into the cycle at Auto)
+	const std::vector<ExtCamMode> &cycle = Cycle ();
+	const int n = (int)cycle.size ();
+	int i = (dir > 0 ? n - 1 : 1); // (from another mode into the cycle at Auto)
+	if (external_view)
+		for (int k = 0; k < n; k++) if (cycle[k] == extmode) i = k;
 	for (int k = 0; k < n; k++) {
 		i = (i + (dir > 0 ? 1 : n - 1)) % n;
 		if (TrackModeAvailable (cycle[i])) break;
@@ -1707,15 +1717,14 @@ void Camera::PlaceFlyby ()
 	if (spd <= 0.5) spd = 0.0;
 	Vector up (UpAtTarget ());
 	double ahead;
-	double pass = min (spd, FLYBY_VMAX);
+	const bool slow = spd <= FLYBY_VMAX;
+	double pass = (surface && slow ? spd : min (spd, FLYBY_DRIFT));
 	Vector off (camrig::FlybyOffset (vdir, up, pass, target->Size(), fly.side, ahead));
 	fly.side = -fly.side;
 	fly.ref = RefBody ();
-	fly.vdir = vdir;
-	fly.ahead = ahead;
 	// fixed on the ground if the target is slow enough to pass it, else
 	// drifting with the target (in space: an orbit next to its own)
-	fly.ground = (surface && fly.ref && spd <= FLYBY_VMAX);
+	fly.ground = (surface && fly.ref && slow);
 	if (fly.ground) {
 		fly.local = tmul (fly.ref->GRot(), target->GPos() + off - fly.ref->GPos());
 	} else {
@@ -1735,16 +1744,7 @@ void Camera::UpdateFlyby (double dt)
 		fly.off -= fly.drift * dt;
 		off = fly.off;
 	}
-	// passed (or left behind): ahead again, a cut
-	bool surface;
-	Vector v (TravelVelocity (surface));
-	Vector vdir (fly.ground ? (v.length() > 0.5 ? v.unit() : fly.vdir) : fly.vdir);
-	if (dt > 0.0 && camrig::FlybyPassed (off, vdir, fly.ahead)) {
-		PlaceFlyby ();
-		blend.on = false;
-		off = fly.ground && fly.ref ? fly.ref->GPos() + mul (fly.ref->GRot(), fly.local) - target->GPos() : fly.off;
-	}
-	gspos = off;
+	gspos = off; // (once passed it stays there: put ahead again only when asked, ResetExtView)
 	gpos = target->GPos() + off;
 	GPOS = MakeVECTOR3 (gpos);
 	// looking at the target, horizon level

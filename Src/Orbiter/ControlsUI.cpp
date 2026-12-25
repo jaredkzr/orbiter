@@ -43,7 +43,7 @@ const std::vector<Row> &Pairs ()
 		{"Shift the panel", {"shift_left", "shift_right", "shift_up", "shift_down"}}, {"Left, right MFD", {"mfd_left", "mfd_right"}},
 		{"Look", {"look_left", "look_right", "look_up", "look_down"}}, {"Camera round the ship", {"orbit_left", "orbit_right", "orbit_up", "orbit_down"}},
 		{"Ground camera: tilt", {"tilt_left", "tilt_right", "tilt_up", "tilt_down"}}, {"Closer, farther", {"closer", "farther"}},
-		{"Next, previous camera", {"camera_next", "camera_previous"}}, {"Wider, narrower view", {"zoom_out", "zoom_in"}},
+		{"Next, previous view", {"camera_next", "camera_previous"}}, {"Wider, narrower view", {"zoom_out", "zoom_in"}},
 		{"Wider, narrower, one step", {"zoom_out_step", "zoom_in_step"}}, {"Names in the sky, on the ground", {"names_sky", "names_ground"}},
 		{"Slower, faster", {"time_slower", "time_faster"}}, {"Save, load (hold)", {"save", "load"}}, {"Previous, next ship", {"ship_previous", "ship_next"}},
 		{"Move", {"walk_ahead", "walk_left", "walk_back", "walk_right"}}, {"Up, down", {"walk_up", "walk_down"}}, {"Turn", {"turn_left", "turn_right"}},

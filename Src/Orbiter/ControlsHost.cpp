@@ -420,8 +420,8 @@ bool Orbiter::DoFunction (const std::string &id, bool always)
 		{"panel_left", panel (0)}, {"panel_right", panel (1)}, {"panel_up", panel (2)}, {"panel_down", panel (3)},
 		{"lean_back", lean (0)}, {"lean_forward", lean (1)}, {"lean_left", lean (2)}, {"lean_right", lean (3)},
 
-		{"view", {[](O *o) { o->SetView (g_focusobj, !g_camera->IsExternal ()); }}},
-		{"camera_next", {[](O*) { g_camera->CycleTrackMode (1); }}},
+		{"view", {[](O *o) { o->SetView (g_focusobj, !g_camera->IsExternal ()); g_camera->ShowMode (); }}},
+		{"camera_next", {[](O*) { if (g_camera->IsExternal ()) g_camera->CycleTrackMode (1); else g_pane->TogglePanelMode (); }}}, // (the next view, inside and outside)
 		{"camera_previous", {[](O*) { g_camera->CycleTrackMode (-1); }}},
 		{"view_reset", {[](O*) { if (g_camera->IsInternal ()) g_camera->ResetCockpitDir (); else g_camera->ResetExtView (); }}},
 		{"zoom_out_step", {[](O *o) { o->SetFOV (ceil ((g_camera->Aperture () * DEG + 1e-6) / 5.0) * 5.0 * RAD); }}},

@@ -608,6 +608,8 @@ if (ORBITER_TEST_EXE)
 	# (the slope test needs the slope of the elevation data, without procedural
 	# detail, and no boulders in the way)
 	set_tests_properties(Scenario.ContactSlopeTest PROPERTIES ENVIRONMENT "ORBITER_NO_TERRAIN_DETAIL=1;ORBITER_NO_SCATTER=1")
+	# (the hovering ship drifts off the runway and sets down among the Cape's trees)
+	set_tests_properties(Scenario.DGVHoverTest PROPERTIES ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	# (every pad of every base: and the bases' collision hulls are made anew
 	# where their files changed, which is minutes on the first run)
 	set_tests_properties(Scenario.BasePadsTest PROPERTIES TIMEOUT 600)
