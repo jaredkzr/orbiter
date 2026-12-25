@@ -9,10 +9,12 @@
 #include "VesselAPI.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
 #include <map>
+#include <thread>
 
 namespace {
 
@@ -1472,6 +1474,17 @@ bool Library::LoadRock (const std::string &stem, double rad, double h)
 	return true;
 }
 
+// f(0) to f(n-1), on some threads
+static void ParallelFor (int n, const std::function<void(int)> &f)
+{
+	std::atomic<int> next{ 0 };
+	auto run = [&] { for (int i; (i = next++) < n; ) f (i); };
+	std::vector<std::thread> th;
+	for (int t = std::min (n, std::clamp ((int)std::thread::hardware_concurrency () - 2, 1, 10)); t > 1; t--) th.emplace_back (run);
+	run ();
+	for (auto &t : th) t.join ();
+}
+
 bool Library::LoadRocks (const char *body)
 {
 	// Config/Scatter/<body>_rocks.cfg: ROCK <mesh stem> <radius> <height> <triangles>...
@@ -1510,13 +1523,7 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		a.mesh = std::make_unique<VkMesh> (ctx, texmgr, parts);
 		assets.push_back (std::move (a));
 	};
-	auto cardTexture = [&](uint32_t seed, LeafShape shape, const VECTOR3 &colour, CpuTex *cpu) {
-		Canvas cv (512);
-		Rng r (seed);
-		PaintSpray (cv, r, shape, colour);
-		MipChain m = CardMips (cv);
-		cpu->w = m.w, cpu->h = m.h;
-		cpu->px.assign (m.data.begin(), m.data.begin() + (size_t)m.w * m.h * 4);
+	auto cardTexture = [&](const MipChain &m) {
 		VkTexture *t = texmgr->CreateRGBAMips (m.w, m.h, m.nMip, m.data.data(), m.ofs, m.data.size());
 		textures.push_back (t);
 		return t;
@@ -1554,30 +1561,36 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 	}
 	if (!vegetation) return;
 
-	Tex gt = GrassTexture (7);
+	// (the pictures and meshes on several threads: seconds on one; uploaded in turn)
+	const int lseg[3] = { 2, 1, 1 }, levery[3] = { 2, 4, 12 }; // (grass, coarser: two and one segments per blade, fewer and wider blades)
+	Tex gt (1, 1), bt (1, 1), wb (1, 1), ct (1, 1), pt (1, 1);
+	Builder grass[6][4];
+	ParallelFor (11, [&](int i) {
+		if (i == 0) gt = GrassTexture (7);
+		else if (i == 1) bt = BarkTexture (17, _V(0.105, 0.080, 0.060), false);
+		else if (i == 2) wb = BarkTexture (29, _V(0.34, 0.33, 0.30), true);
+		else if (i == 3) ct = CactusTexture (41, _V(0.10, 0.15, 0.08), true);
+		else if (i == 4) pt = CactusTexture (43, _V(0.12, 0.18, 0.06), false);
+		else for (int l = 0, k = i - 5; l < 4; l++) grass[k][l] = l ? Grass (k, lseg[l-1], levery[l-1]) : Grass (k);
+	});
 	VkTexture *grassTex = Texture (gt.w, gt.h, gt.px);
 	for (int k = 0; k < 6; k++) {
-		Builder b = Grass (k);
+		Builder &b = grass[k][0];
 		double rad, h;
 		Extent (b, rad, h);
 		std::vector<VkMesh::Part> parts;
 		parts.push_back (part (b, grassTex, 0.7f));
 		add (Kind::GRASS, "grass" + std::to_string (k), std::move (parts), rad, h);
-		// coarser: two and one segments per blade, fewer and wider blades
-		const int lseg[3] = { 2, 1, 1 }, levery[3] = { 2, 4, 12 };
 		for (int l = 0; l < 3; l++) {
-			Builder lb = Grass (k, lseg[l], levery[l]);
 			std::vector<VkMesh::Part> lp;
-			lp.push_back (part (lb, grassTex, 0.7f));
+			lp.push_back (part (grass[k][l+1], grassTex, 0.7f));
 			assets.back().lods.push_back (std::make_unique<VkMesh> (ctx, texmgr, lp));
 		}
 	}
 
-	Tex bt = BarkTexture (17, _V(0.105, 0.080, 0.060), false);
 	VkTexture *barkTex = texmgr->Load ("Ground\\bark.dds", true, false, true); // (a scan, Utils/GroundMat; its far view as painted here)
 	if (barkTex) textures.push_back (barkTex);
 	else barkTex = Texture (bt.w, bt.h, bt.px);
-	Tex wb = BarkTexture (29, _V(0.34, 0.33, 0.30), true);
 	VkTexture *birchTex = Texture (wb.w, wb.h, wb.px);
 	auto cpuOf = [](const Tex &t) { CpuTex c; c.w = t.w, c.h = t.h, c.px = t.px; return c; };
 	CpuTex barkCpu = cpuOf (bt), birchCpu = cpuOf (wb);
@@ -1604,19 +1617,58 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		{ Species::PRICKLY_PEAR, Kind::SHRUB, "pricklypear",  1.2, LeafShape::SMALL,  _V(0.12, 0.18, 0.06) },
 	};
 	// cactus skins: ribbed columns, pads
-	Tex ct = CactusTexture (41, _V(0.10, 0.15, 0.08), true);
 	VkTexture *cactusTex = Texture (ct.w, ct.h, ct.px);
-	Tex pt = CactusTexture (43, _V(0.12, 0.18, 0.06), false);
 	VkTexture *padTex = Texture (pt.w, pt.h, pt.px);
 	CpuTex cactusCpu = cpuOf (ct);
-	uint32_t seed = 5000;
-	for (const Spec &s : specs) {
-		bool cactus = IsCactus (s.sp);
+	struct Made {
+		MipChain card, impMips;
 		CpuTex leafCpu;
-		VkTexture *leafTex = cactus ? nullptr : cardTexture (seed + 1, s.shape, s.colour, &leafCpu);
+		Builder bark, leaves, wood[3], thin[3], solid;
+		std::unique_ptr<Impostor> imp;
+	};
+	const int nSpec = (int)std::size (specs);
+	std::vector<Made> made (nSpec);
+	ParallelFor (nSpec, [&](int k) {
+		const Spec &s = specs[k];
+		Made &d = made[k];
+		const uint32_t seed = 5000 + 97 * (uint32_t)k;
+		const bool cactus = IsCactus (s.sp);
+		if (!cactus) {
+			Canvas cv (512);
+			Rng r (seed + 1);
+			PaintSpray (cv, r, s.shape, s.colour);
+			d.card = CardMips (cv);
+			d.leafCpu.w = d.card.w, d.leafCpu.h = d.card.h;
+			d.leafCpu.px.assign (d.card.data.begin(), d.card.data.begin() + (size_t)d.card.w * d.card.h * 4);
+		}
+		Plant (s.sp, seed, s.height, d.bark, d.leaves);
+		// far away: impostors (trees and saguaros)
+		if (s.kind == Kind::CONIFER || s.kind == Kind::BROADLEAF) {
+			const CpuTex *bc = s.sp == Species::BIRCH ? &birchCpu : cactus ? &cactusCpu : &barkCpu;
+			d.imp = std::make_unique<Impostor> (BakeImpostor ({ { &d.bark, bc, false }, { &d.leaves, &d.leafCpu, true } }));
+			d.impMips = CardMips (d.imp->albedo);
+		}
+		// coarser levels of detail: fewer branches, a third, a tenth and a
+		// fortieth of the cards
+		for (int lod = 1; lod <= 3; lod++) {
+			Builder &lb = d.wood[lod-1], ll;
+			Plant (s.sp, seed, s.height, lb, ll, cactus ? lod : std::min (lod, 2));
+			d.thin[lod-1] = ThinCards (ll, lod == 1 ? 3 : lod == 2 ? 10 : 40);
+			if (lod == 3 && !cactus) { // (the trunk alone, four-sided)
+				lb = Builder ();
+				double r0 = s.height * 0.02;
+				Cylinder (lb, _V(0, -0.3, 0), _V(0, s.height * (s.kind == Kind::CONIFER || s.sp == Species::PALM ? 0.85 : 0.45), 0), r0, r0 * 0.4, 4, s.height / 3.0);
+			}
+		}
+		if (!d.thin[1].i.empty ()) d.solid = SolidCards (d.thin[1], d.leafCpu);
+	});
+	for (int k = 0; k < nSpec; k++) {
+		const Spec &s = specs[k];
+		Made &d = made[k];
+		bool cactus = IsCactus (s.sp);
+		VkTexture *leafTex = cactus ? nullptr : cardTexture (d.card);
 		VkTexture *bt = s.sp == Species::BIRCH ? birchTex : s.sp == Species::PRICKLY_PEAR ? padTex : cactus ? cactusTex : barkTex;
-		Builder bark, leaves;
-		Plant (s.sp, seed, s.height, bark, leaves);
+		Builder &bark = d.bark, &leaves = d.leaves;
 		double rad, h, rb, hb;
 		Extent (leaves, rad, h);
 		Extent (bark, rb, hb);
@@ -1624,43 +1676,32 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		for (auto &v : (leaves.v.empty() ? bark : leaves).v)
 			crownLo = std::min (crownLo, (double)v.y), crownHi = std::max (crownHi, (double)v.y),
 			crownR = std::max (crownR, std::hypot ((double)v.x, (double)v.z));
-		// far away: impostors (trees and saguaros)
 		std::unique_ptr<VkMesh> imp0;
-		if (s.kind == Kind::CONIFER || s.kind == Kind::BROADLEAF) {
-			const CpuTex *bc = s.sp == Species::BIRCH ? &birchCpu : cactus ? &cactusCpu : &barkCpu;
-			Impostor imp = BakeImpostor ({ { &bark, bc, false }, { &leaves, &leafCpu, true } });
-			MipChain m = CardMips (imp.albedo);
+		if (d.imp) {
+			const MipChain &m = d.impMips;
 			VkTexture *it = texmgr->CreateRGBAMips (m.w, m.h, m.nMip, m.data.data(), m.ofs, m.data.size());
-			texmgr->SetNormalMap (it, IMP_N, IMP_N, imp.normal.data());
+			texmgr->SetNormalMap (it, IMP_N, IMP_N, d.imp->normal.data());
 			textures.push_back (it);
-			Builder q = ImpostorQuads (imp, 0); // (the shader turns it to the other views)
+			Builder q = ImpostorQuads (*d.imp, 0); // (the shader turns it to the other views)
 			std::vector<VkMesh::Part> ip;
 			ip.push_back (part (q, it, cactus ? 0.6f : 0.8f, 0.5f));
 			imp0 = std::make_unique<VkMesh> (ctx, texmgr, ip);
 		}
 		std::vector<VkMesh::Part> parts;
+		const bool bare = leaves.v.empty(), leafy = !leaves.i.empty();
 		parts.push_back (part (bark, bt, cactus ? 0.6f : 0.9f));
-		if (!leaves.i.empty()) parts.push_back (part (leaves, leafTex, 0.75f, 0.5f));
-		if (leaves.v.empty()) rad = rb, h = hb;
+		if (leafy) parts.push_back (part (leaves, leafTex, 0.75f, 0.5f));
+		if (bare) rad = rb, h = hb;
 		add (s.kind, s.name, std::move (parts), std::max (rad, rb), std::max (h, hb));
 		assets.back().impostor = std::move (imp0);
 		assets.back().crownLo = std::max (crownLo, 0.0), assets.back().crownHi = crownHi, assets.back().crownR = crownR;
-		// coarser levels of detail: fewer branches, a third, a tenth and a
-		// fortieth of the cards
-		for (int lod = 1; lod <= 3; lod++) {
-			Builder lb, ll;
-			Plant (s.sp, seed, s.height, lb, ll, cactus ? lod : std::min (lod, 2));
-			Builder thin = ThinCards (ll, lod == 1 ? 3 : lod == 2 ? 10 : 40);
-			if (lod == 3 && !cactus) { // (the trunk alone, four-sided)
-				lb = Builder ();
-				double r0 = s.height * 0.02;
-				Cylinder (lb, _V(0, -0.3, 0), _V(0, s.height * (s.kind == Kind::CONIFER || s.sp == Species::PALM ? 0.85 : 0.45), 0), r0, r0 * 0.4, 4, s.height / 3.0);
-			}
+		for (int l = 0; l < 3; l++) {
+			Builder &lb = d.wood[l], &thin = d.thin[l];
 			std::vector<VkMesh::Part> lp;
-			if (lod == 2 && !thin.i.empty ()) {
-				Builder wood = lb, so = SolidCards (thin, leafCpu);
+			if (l == 1 && !d.solid.i.empty ()) {
+				Builder wood = lb;
 				if (!wood.i.empty ()) lp.push_back (part (wood, bt, 0.9f));
-				lp.push_back (part (so, leafTex, 0.75f));
+				lp.push_back (part (d.solid, leafTex, 0.75f));
 				assets.back().solid = std::make_unique<VkMesh> (ctx, texmgr, lp);
 				lp.clear ();
 			}
@@ -1668,7 +1709,6 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 			if (!thin.i.empty()) lp.push_back (part (thin, leafTex, 0.75f, 0.5f));
 			assets.back().lods.push_back (std::make_unique<VkMesh> (ctx, texmgr, lp));
 		}
-		seed += 97;
 	}
 }
 
