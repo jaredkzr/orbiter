@@ -185,6 +185,7 @@ public:
 	/// a cloud layer's opacity (a gas giant's: fading out as its cloud decks
 	/// fade in over it)
 	float layerAlpha = 1.0f;
+	double drawScale = 1.0; ///< a cloud layer: its radius as drawn (Scene: continuing the volumetric clouds near the camera)
 	/// opaque surface into the ambient occlusion prepass
 	void RenderDepth ();
 	/// terrain tiles near the shadow region into a shadow map

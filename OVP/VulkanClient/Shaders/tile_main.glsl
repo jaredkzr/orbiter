@@ -252,7 +252,7 @@ void main()
 	vec3 base = bt.rgb;
 	// procedural worlds: the surface tile's alpha is the ground share of the site materials (ProcSurface.cpp)
 	float siteG = (SITE_MATERIALS && atm.sitePrm.x > 0.5 && tile.params.z < 0.5) ? bt.a : 0.0;
-	float cloudA = 0.0, cloudA0 = 0.0; // (a cloud layer: its opacity, with detail where magnified; without)
+	float cloudA = 0.0, cloudA0 = 0.0, cloudH = 0.0; // (a cloud layer: its opacity, with detail where magnified; without)
 	if (tile.params.z > 0.5) {
 		float w = CloudLayerMagnification(uvT);
 		vec4 c = texture(surfTex, uvT);
@@ -263,7 +263,8 @@ void main()
 		}
 		vec3 pc = mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz;
 		cloudA0 = c.a;
-		cloudA = CloudLayerDetail(c.a, pc, atm.misc.x > 0.5 ? w : 0.0);
+		float pxC = max(length(dFdx(pc)), length(dFdy(pc)));
+		cloudA = atm.misc.x > 0.5 ? CloudLayerDetail(c.a, pc, pxC, cloudH) : c.a;
 	}
 	if (tile.params.z < 0.5 && atm.surfPrm.x != 1.0) // (the textures' colour tints, per planet)
 		base = max(mix(vec3(dot(base, vec3(0.2126, 0.7152, 0.0722))), base, atm.surfPrm.x), 0.0);
@@ -290,9 +291,10 @@ void main()
 			if (atm.coastPrm.x > 0.0 && atm.coastPrm.z > 0.0 && abs(sdL) < atm.coastPrm.z) {
 				float dM = sdL * texML; // [m], + land
 				float fpL = length(vPosView) * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0);
-				float Ww = atm.coastPrm.x;
+				waterShare = SeaShelter(vPosView); // (no swash in sheltered water)
+				float Ww = mix(2.0, atm.coastPrm.x, waterShare);
 				float icy = smoothstep(0.0, 0.06, (base.b - base.r) / max(max(base.r, max(base.g, base.b)), 1e-3)); // (snow, ice: not wetted)
-				float wet = smoothstep(-0.05 * Ww, 0.05 * Ww, dM) * (1.0 - smoothstep(0.55 * Ww, Ww, dM)) * (1.0 - smoothstep(1.0, 3.0, fpL / Ww)) * (1.0 - icy);
+				float wet = smoothstep(-0.05 * Ww, 0.05 * Ww, dM) * (1.0 - smoothstep(0.55 * Ww, Ww, dM)) * (1.0 - smoothstep(1.0, 3.0, fpL / Ww)) * (1.0 - icy) * ShelterSurf();
 				// (not along canals, ditches and ponds: no swash there, as no surf)
 				if (wet > 0.0) wet *= OpenWater(clamp(muvL, hmL, 1.0 - hmL), texML, hmL, max(ShoreBandWidth(texML), 2.0 * Ww));
 				base *= mix(vec3(1.0), vec3(0.6, 0.6, 0.64), wet);
@@ -331,17 +333,19 @@ void main()
 		}
 #endif
 	} else if (dot(vPosView, N) < 0.0) {
-		// cloud tops seen from above: relief from the cloud density (thicker
-		// clouds are taller; exaggerated for the texture's smoothness), shading their sides (surface
-		// gradient bump mapping from the screen-space derivatives)
-		// (the detail's relief less: at full strength its puffs' crevices
-		// read as cracks)
-		float h = 5000.0 * mix(cloudA0, cloudA, 0.2);
+		// cloud tops seen from above: relief from the cloud's density
+		// (thicker clouds are taller), shading their sides (surface gradient
+		// bump mapping from the screen-space derivatives); the detail's
+		// relief less, and no slope steeper than 45 degrees: at full
+		// strength the puffs read as cobblestones
+		float h = 4000.0 * mix(cloudA0, cloudA, 0.25) + 2500.0 * cloudH;
 		vec3 sx = dFdx(vPosView), sy = dFdy(vPosView);
 		vec3 r1 = cross(sy, N), r2 = cross(N, sx);
 		float det = dot(sx, r1);
-		vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-		if (abs(det) > 1e-9) N = normalize(abs(det) * N - grad);
+		if (abs(det) > 1e-9) {
+			vec3 grad = (dFdx(h) * r1 + dFdy(h) * r2) / det;
+			N = normalize(N - grad / (1.0 + length(grad)));
+		}
 	}
 	float ndl = dot(N, L);
 	bool hasAtm = atm.misc.x > 0.5;
@@ -352,6 +356,13 @@ void main()
 		dPlanet = normalize(mat3(atm.viewToPlanet) * vPosView);
 		// terrain under the clouds (and, under an overcast, the haze's light from about the sun)
 		sunT = tile.params.z < 0.5 ? SurfaceSunlight(pPlanet) : SunTransmittance(pPlanet);
+	}
+	if (tile.params.z > 0.5) {
+		// (white clouds under a high sun: photographs are balanced to the
+		// sunlight through the air, whose lack of green - ozone - showed as
+		// pink from space; a low sun keeps its colours)
+		float mu = dot(normalize(pPlanet), atm.sunDir.xyz);
+		sunT = mix(sunT, vec3(dot(sunT, vec3(0.2126, 0.7152, 0.0722))), 0.8 * smoothstep(0.1, 0.45, mu));
 	}
 	vec3 sunAtm = sunT; // (before the shadows)
 	// terrain receives shadows: ray traced, or from the shadow maps
@@ -401,6 +412,10 @@ void main()
 		float a = cloudA * tile.params.y;
 		// near the camera the volumetric clouds replace the layer
 		if (tile.params.w > 0.0) a *= smoothstep(0.75 * tile.params.w, tile.params.w, length(vPosView));
+		// from above the layer, beyond the ground's horizon, a line of sight
+		// crosses it twice: only its near side (without depth the far one's
+		// haze was over it, where its tiles were drawn later: Venus)
+		if (hasAtm && dot(vPosView, vNormalView) > 0.0 && length(atm.camPos.xyz) > length(pPlanet)) a = 0.0;
 		// seen from below: the underside, shaded by the cloud's own thickness
 		if (dot(vPosView, normalize(vNormalView)) > 0.0) col *= mix(1.0, 0.35, a);
 		if (hasAtm) {
@@ -482,6 +497,7 @@ void main()
 			vec3 V = normalize(-vPosView);
 			float fxVar, fxFoam, waveVar;
 			float fl;
+			waterShare = SeaShelter(vPosView);
 			vec3 Nw = WaterNormal(Ng, vPosView, dist, fxVar, fxFoam, waveVar, fl);
 			// whitecaps and shore foam join the jets' foam
 			float capVar = 0.0, g3 = 0.0, fxJet = fxFoam;
@@ -489,9 +505,14 @@ void main()
 				float fadeW = 1.0 - smoothstep(300.0, 3000.0, dist);
 				vec3 pP = mat3(atm.viewToPlanet) * vPosView, pw = pP + atm.water.xyz;
 				float footprint = dist * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0) / max(abs(dot(normalize(vPosView), Ng)), 0.05);
-				float cap = Whitecaps(pP, pw, footprint, fadeW, capVar) * fl;
-				capVar *= fl;
-				float shore = ShoreFoam(pw, ShoreDistance(clamp(muv, hm, 1.0 - hm), texM), texM, footprint);
+				float fl2 = fl * smoothstep(0.3, 0.8, waterShare); // (sheltered: waves too short to break)
+				float cap = fl2 > 0.0 ? Whitecaps(pP, pw, footprint, fadeW, capVar) * fl2 : 0.0;
+				capVar *= fl2;
+				// (no surf where the ground stands over the sea: the masks and the elevations
+				// disagree by up to a kilometre on some coasts, and it ran uphill)
+				float hSea = length(vPosView - frame.swellCentre.xyz) - frame.swellCentre.w;
+				float low = frame.swellCentre.w > 0.0 ? 1.0 - smoothstep(4.0, 8.0, abs(hSea)) : 1.0;
+				float shore = low > 0.0 && waterShare > 0.2 ? low * ShoreFoam(pw, ShoreDistance(clamp(muv, hm, 1.0 - hm), texM), texM, footprint) : 0.0;
 				if (shore > 0.0) shore *= OpenWater(clamp(muv, hm, 1.0 - hm), texM, hm, ShoreBandWidth(texM));
 				if (cap > 0.0 || shore > 0.0) {
 					g3 = 1.0 - (1.0 - cap) * (1.0 - shore);

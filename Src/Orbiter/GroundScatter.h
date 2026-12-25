@@ -158,6 +158,9 @@ namespace scatter {
 		bool Sample (double lat, double lng, Vector &rgb, double &water, int level = 0); ///< (any thread)
 		/// whether there is a water mask tile at a point
 		bool HasMask (double lat, double lng) { std::lock_guard<std::mutex> lk (mtx); return Get (1, lat, lng) != nullptr; } ///< (any thread)
+		/// a mask tile's place on an n x n grid: 1 land, 0 water (from a coarser tile where there is none at the
+		/// level; without masks dark blue ground is water, as sea::Sea); false if there are no tiles (any thread)
+		bool Land (int lvl, int ilat, int ilng, int n, uint8_t *land);
 	private:
 		struct Tile { int lvl, ilat, ilng; std::vector<uint32_t> px; int w = 0, h = 0; uint64_t used = 0; };
 		const Tile *Get (int layer, double lat, double lng, int level = 0);

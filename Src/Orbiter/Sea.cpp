@@ -86,6 +86,11 @@ Sea::Sea (const Planet *p): planet (p)
 		cfg.seed = s;
 	}
 	if (!p->ProcSurface()) cover = std::make_unique<scatter::Cover> (p);
+	const char *she = getenv ("ORBITER_SEA_SHELTER"); // (0: the open sea's waves everywhere, for comparisons)
+	if (cover && !(she && *she && !atoi (she))) {
+		scatter::Cover *cv = cover.get();
+		shelter = std::make_unique<Shelter> (p->Size(), [cv](int lvl, int ilat, int ilng, uint8_t *land) { return cv->Land (lvl, ilat, ilng, Shelter::N, land); });
+	}
 	SwellParams sp;
 	Wind (sp.wind, sp.bearing);
 	double R = p->Size();
@@ -99,6 +104,17 @@ Sea::Sea (const Planet *p): planet (p)
 }
 
 Sea::~Sea () {}
+
+double Sea::ShelterAt (double lat, double lng)
+{
+	return shelter ? shelter->At (lat, lng) : 1.0;
+}
+
+double Sea::ShelterQAt (double lat, double lng)
+{
+	if (!shelter || swell.Calm()) return 0.0;
+	return ShelterQ (shelter->At (lat, lng), Pi2 / std::max (swell.Tp(), 0.1), swell.Prm().g);
+}
 
 void Sea::Wind (double &speed, double &bearing) const
 {

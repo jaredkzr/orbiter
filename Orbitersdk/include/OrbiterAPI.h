@@ -5542,9 +5542,28 @@ struct SEASWELLCOMP {
  *   evaluating its surface near it (a few km): the height at a point x east,
  *   z north of the reference (its tangent plane) [m] is
  *   sum a cos (k (dx x + dz z) + phase).
+ *   The open sea's: in sheltered water (oapiSeaShelter) each amplitude is times
+ *   exp (-Q / k^2), Q = 0.625 (wp^2 / g)^2 (1 / s^2 - 1), s the shelter's share, wp = 2 pi / tp.
  * \return the number of components written (at most maxComp; 0: no sea, or calm)
  */
 OAPIFUNC int oapiSeaSwellComponents (OBJHANDLE hPlanet, double lng, double lat, double mjd, SEASWELLCOMP *comp, int maxComp);
+
+/**
+ * \brief The share of the open sea's waves (their height) that reach a point: 1 the open
+ *   sea, near 0 a pond or a canal (from the coastlines about it: core, SeaShelter.h).
+ */
+OAPIFUNC double oapiSeaShelter (OBJHANDLE hPlanet, double lng, double lat);
+
+/// \brief Cells from pole to pole of the shelter's grid 0 (fine) or 1 (coarse), twice as many
+///   around (0: no shelter there, open seas).
+OAPIFUNC int oapiSeaShelterRows (OBJHANDLE hPlanet, int grid);
+
+/**
+ * \brief A piece of the shelter's grids, n x n cells (share x 65535), the northernmost row first.
+ * \param row, col the first cell (rows from the north pole, columns from longitude -180 deg eastwards, wrapped)
+ * \param wait false: return false if some of it is still to be computed (it is begun in the background)
+ */
+OAPIFUNC bool oapiSeaShelterMap (OBJHANDLE hPlanet, int grid, int row, int col, int n, unsigned short *out, bool wait);
 
 /**
  * \brief The site materials' weights at a point of a planet with procedural terrain detail:

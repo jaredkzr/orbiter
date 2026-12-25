@@ -583,6 +583,7 @@ private:
 	OBJHANDLE probeTarget = nullptr;
 	void FillFrameUniforms (void *fu);
 	void FillSwell (void *fu);
+	void UpdateShelter ();
 	void UpdateCamAtmSet ();
 	VkPipelineLayout meshLayout = VK_NULL_HANDLE;
 	VkPipeline starPipe = VK_NULL_HANDLE; // (star discs: star.frag)
@@ -638,6 +639,13 @@ private:
 	void WriteSSRDescriptors ();
 	void WriteCityDescriptors ();
 	VkTexture *cityMap[3] = {}, *cityNone = nullptr;
+	// the water's shelter (UpdateShelter)
+	static constexpr int SHELTER_N = 512;
+	static constexpr double SHELTER_ALT = 300e3; // [m] the camera's height above which the surf is not seen
+	VkTexture *shelterTex = nullptr, *shelterBound[vkc::FRAMES_IN_FLIGHT] = {};
+	OBJHANDLE shelterPlanet = nullptr;
+	bool shelterHave = false;
+	int shelterOrg[2][2] = {}, shelterRows[2] = {}; // (first row, column of each grid's map)
 	VkTexture *cityBound[vkc::FRAMES_IN_FLIGHT][3];
 	VkSampler citySampler = VK_NULL_HANDLE;
 	OBJHANDLE cityPlanet = nullptr;
@@ -660,6 +668,11 @@ private:
 	uint32_t reactiveGen = ~0u;
 	void EnsureReactiveMask ();
 	bool cloudsActive = false;   // volumetric clouds this frame
+	float cloudRange = 0.0f;     // their reach [m]
+	double CloudGround (OBJHANDLE hp, const VECTOR3 &cam);
+	OBJHANDLE cloudGroundPlanet = NULL; // (its cell: CloudGround)
+	int cloudGroundCell[2] = {};
+	double cloudGround[4] = {};
 	float ambientRGB[3] = {};
 	void RenderVolumetricClouds ();
 	bool taaEnabled = true;  // temporal anti-aliasing (jitter, motion vectors)

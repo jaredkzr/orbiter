@@ -22,6 +22,10 @@
 // data) a nominal floor, FloorDepth below the surface, shelving up to the
 // shore at ShelfSlope (the distance to the nearest land in the mask).
 //
+// Sheltered water (lagoons, canals, harbours, ponds) has a small part of the
+// open sea's swell, or none: SeaShelter.h, from the same masks. The
+// procedural worlds have open seas (no shelter).
+//
 // The elevation (Planet::Elevation, ElevationManager) is still the sea's
 // surface, its mean level: altitudes, the HUD and the autopilots don't
 // change. Contacts take Planet::SolidElevation, the seabed under water.
@@ -31,6 +35,7 @@
 #define __SEA_H
 
 #include "SeaSwell.h"
+#include "SeaShelter.h"
 #include "Vecmat.h"
 #include <memory>
 #include <string>
@@ -81,6 +86,12 @@ namespace sea {
 		/// open water at lat, lng
 		bool Water (double lat, double lng) { return At (lat, lng, false).water; }
 
+		/// share of the open sea's waves (height) that reach a point [rad]: 1 the open sea, 0 still
+		double ShelterAt (double lat, double lng);
+		/// the swell's Q there (Swell::Sample)
+		double ShelterQAt (double lat, double lng);
+		Shelter *GetShelter () { return shelter.get(); } ///< (nullptr: open seas everywhere)
+
 		/// time base of the swell [s] for a time given as MJD
 		static double SwellTime (double mjd) { return (mjd - 51544.5) * 86400.0; }
 
@@ -99,6 +110,7 @@ namespace sea {
 		bool active = false;
 		Swell swell;
 		std::unique_ptr<scatter::Cover> cover;
+		std::unique_ptr<Shelter> shelter; // (after cover: its thread reads the tiles)
 		// (results by ~10 m cell: vessels stay where they are)
 		struct Cached { bool water; bool hasSeabed; double datum, seabed; };
 		std::unordered_map<uint64_t, Cached> cache;

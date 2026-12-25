@@ -72,6 +72,7 @@ void VesselBase::HydroStep (double h)
 	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0) { water.wet = false; return; } // (well above the sea's surface; no lookups)
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) { water.wet = false; return; }
+	if (sea->GetShelter() && !sw.Calm()) sea->GetShelter()->Prefetch (lat, lng); // (its some tens of ms ahead, on its own thread)
 	// (made on the way down, a while before it is needed; then left alone until
 	// the water is near: a ship flying low moves its surfaces all the time, and
 	// each new pose would make it anew, some 80 ms)
@@ -124,7 +125,7 @@ void VesselBase::HydroStep (double h)
 		double t = sea::Sea::SwellTime (td.MJD1);
 		Vector e (L.m11, L.m12, L.m13), nn (L.m31, L.m32, L.m33); // (east, north: planet frame)
 		// (the grid's Samples, as plane waves over it)
-		sw.SampleGrid (O, e, nn, srf.x0, srf.z0, ds, n, t, srf.h.data(), srf.vel.data());
+		sw.SampleGrid (O, e, nn, srf.x0, srf.z0, ds, n, t, srf.h.data(), srf.vel.data(), sea->ShelterQAt (lat, lng));
 		double wp = Pi2 / std::max (sw.Tp(), 0.1);
 		srf.kp = wp * wp / srf.g;
 	}
@@ -258,7 +259,7 @@ double VesselBase::WaterDepth (const Vector &p) const
 	double lng = atan2 (pp.z, pp.x), lat = asin (std::clamp (pp.y / r, -1.0, 1.0));
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) return -1e10;
-	return sp.datum + sea->GetSwell().Height (pp / r, sea::Sea::SwellTime (td.MJD0)) - (r - proxyplanet->Size());
+	return sp.datum + sea->GetSwell().Height (pp / r, sea::Sea::SwellTime (td.MJD0), sea->ShelterQAt (lat, lng)) - (r - proxyplanet->Size());
 }
 
 // =======================================================================
@@ -571,7 +572,8 @@ void Vessel::FollowSwell ()
 	Vector up (sp.ploc.unit());
 	Vector e (-sp.slng, 0, sp.clng), n (-sp.slat * sp.clng, sp.clat, -sp.slat * sp.slng); // (east, north: planet frame)
 	double R = proxyplanet->Size();
-	auto H = [&](double de, double dn) { return sw.Height ((up * R + e * de + n * dn).unit(), t); };
+	const double Q = sea->ShelterQAt (sp.lat, sp.lng);
+	auto H = [&](double de, double dn) { return sw.Height ((up * R + e * de + n * dn).unit(), t, Q); };
 	double hc = H (0, 0), he = H (a, 0), hw = H (-a, 0), hn = H (0, a), hs = H (0, -a);
 	double heave = (2.0 * hc + he + hw + hn + hs) / 6.0;
 	double sx = (he - hw) / (2.0 * a), sz = (hn - hs) / (2.0 * a);
