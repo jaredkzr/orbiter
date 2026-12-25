@@ -113,11 +113,11 @@ void CrashFires::Update (Scene *scene)
 		if (fl > 0.01) {
 			if (!f.flames.tex) f.flames.tex = scene->FireballTexture (4), f.flames.emissive = true;
 			double s0 = std::clamp (0.17 * f.R, 1.5, 9.0);
-			double rate = std::clamp (5.5 * f.R, 16.0, 420.0) * D;
+			double rate = std::clamp (7.0 * f.R, 20.0, 500.0) * D;
 			f.flames.accum += rate * (0.3 + 0.7 * fl) * dt;
 			uint32_t n = (uint32_t)f.flames.accum;
 			f.flames.accum -= n;
-			const int SEATS = 5, K = 10; // (emissions of a step)
+			const int SEATS = 5, K = 16; // (emissions of a step)
 			auto H = [&](int k) { double x = std::sin (12.9898 * k + 0.731 * (f.seed % 1009)) * 43758.5453; return x - std::floor (x); }; // (the seat's own numbers)
 			if (n && sys->Reserve (f.flames, rate, 1.3, ParticleSystem::Class::Fire, 0.0, f.flames.tex, true)) {
 				for (int k = 0; k < K && n; k++) {
@@ -131,18 +131,18 @@ void CrashFires::Update (Scene *scene)
 						int q = std::min ((int)(SEATS * U (rng) * (0.6 + 0.4 * U (rng))), SEATS - 1); // (the first ones the most)
 						double w = 0.45 + 0.55 * H (3 * q), r = 0.75 * std::sqrt (H (3 * q + 1)), a = 6.2831853 * H (3 * q + 2);
 						double flare = 0.75 + 0.25 * std::sin (t * (2.1 + 1.7 * H (q + 40)) + 9.0 * H (q + 50)) + 0.15 * std::sin (7.3 * t + q);
-						double g = 0.16 * (U (rng) + U (rng) - U (rng) - U (rng)), g2 = 0.22 * (U (rng) + U (rng) - U (rng) - U (rng));
+						double g = 0.11 * (U (rng) + U (rng) - U (rng) - U (rng)), g2 = 0.16 * (U (rng) + U (rng) - U (rng) - U (rng));
 						at = c + ax * (f.half * (r * std::cos (a) + g * w)) + ay * (f.width * (r * std::sin (a) + g2 * w));
 						h = w * flare * (1.0 - 1.3 * std::hypot (g, g2));
 					} else at = spot (1.0), h = 0.22 + 0.25 * U (rng) * U (rng);
 					h = std::max (h, 0.15);
 					double s = s0 * (0.45 + 0.75 * h) * (0.6 + 0.6 * U (rng));
-					e.p1 = at + up * (0.35 * s), e.p0 = e.p1 - gv * dt;
+					e.p1 = at + up * (0.35 * s + 0.5 * s0 * h * U (rng) * U (rng)), e.p0 = e.p1 - gv * dt;
 					e.vel = gv, e.dir = -up, e.dt = dt;
 					e.v0 = 1.5 + 2.4 * s0 * h * (0.4 + 0.6 * fl), e.spread = 0.6 + 0.12 * e.v0;
 					e.lifetime = (0.45 + 0.55 * h) * (0.7 + 0.5 * U (rng)) * (0.6 + 0.4 * fl);
-					e.size = 0.62 * s * sz * (0.5 + 0.5 * fl), e.growth = 0.55 * s * sz;
-					e.alpha = 0.1 + 0.3 * fl, e.slowdown = 0.5;
+					e.size = 0.85 * s * sz * (0.5 + 0.5 * fl), e.growth = 0.8 * s * sz;
+					e.alpha = 0.07 + 0.2 * fl, e.slowdown = 0.5;
 					e.emissive = true, e.ramp = true, e.erode = true;
 					e.streak = (float)(0.05 + 0.13 * U (rng)); // (drawn along its rise)
 					e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.72f, e.albedo[2] = 0.38f;

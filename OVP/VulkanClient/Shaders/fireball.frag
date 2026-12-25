@@ -281,6 +281,10 @@ void main ()
 			float ms = max (cS.r, max (cS.g, cS.b));
 			cS *= ms > 0.35 ? (0.35 + 0.5 * (1.0 - exp (-(ms - 0.35) / 0.5))) / ms : 1.0;
 			c = hue + cS * night;
+			// (the fire's light on its soot with it: orange over the gold, the
+			// sum came out peach)
+			float own = max (hue.r, hue.g), all = own + min (ms, 0.85) * night;
+			c = mix (c, FireHue (c, frame.camera.y * 4.0), smoothstep (0.3, 0.7, own / max (all, 1e-6)));
 		} else if (vac) {
 			// (its colours kept as it nears white: by the brightest channel)
 			float k = m <= 0.6 * knee ? 1.0 : (0.6 + 1.2 * (1.0 - exp (-(v - 0.6) / 2.4))) / v;

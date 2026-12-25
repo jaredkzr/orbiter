@@ -52,7 +52,8 @@ private:
 	struct Jet { OBJHANDLE hp; double lng, lat, rad; VECTOR3 p, v; double s, t, life, acc; float col[3]; bool air; };
 	std::vector<Jet> jets;
 	void Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3 &at, const VECTOR3 &up, const VECTOR3 &gv, const VECTOR3 &slip, double E, bool gear, double air, double g, double size);
-	bool Emit (Scene *scene, int r, ParticleSystem::Emission &e, double n, double rate);
+	/// n particles; rate: a stream's, 0: a blow's, given in parts calls
+	bool Emit (Scene *scene, int r, ParticleSystem::Emission &e, double n, double rate, int parts = 2);
 };
 
 #endif // !__GROUNDSTRIKE_H
