@@ -16,6 +16,10 @@ ulimit -v 12000000
 cmds=$(mktemp)
 { echo "set pagination off"; echo "set print thread-events off"; echo "handle SIGINT stop nopass"; echo "run"
   for i in $(seq "$ns"); do echo "thread apply ${SAMPLE_THREADS:-1} bt 40"; echo "continue"; done; echo "kill"; echo "quit"; } > "$cmds"
-( sleep "$delay"; for i in $(seq "$ns"); do p=$(pgrep -x Orbiter | head -1); [ -n "$p" ] && kill -INT "$p"; sleep "$gap"; done ) &
-env "$@" ORBITER_VK_OFFSCREEN=1 timeout $(awk -v d="$delay" -v n="$ns" -v g="$gap" 'BEGIN { printf "%d", d + n * g + 120 }') gdb -q -batch -x "$cmds" --args ./Orbiter -p VulkanClient "--scenariox=$scn" > "$out" 2>&1
+# (only the Orbiter this script started: others may be running)
+own() { local g; for g in $(pgrep -x gdb); do [ "$(ps -o sid= -p "$g" | tr -d ' ')" = "$1" ] && pgrep -x Orbiter -P "$g"; done | head -1; }
+env "$@" ORBITER_VK_OFFSCREEN=1 setsid timeout $(awk -v d="$delay" -v n="$ns" -v g="$gap" 'BEGIN { printf "%d", d + n * g + 120 }') gdb -q -batch -x "$cmds" --args ./Orbiter -p VulkanClient "--scenariox=$scn" ${ARGS:-} > "$out" 2>&1 &
+sid=$!
+sleep "$delay"; for i in $(seq "$ns"); do p=$(own $sid); [ -n "$p" ] && kill -INT "$p"; sleep "$gap"; done
+wait
 rm -f "$cmds"

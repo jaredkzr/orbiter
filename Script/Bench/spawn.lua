@@ -1,7 +1,7 @@
 -- benchmark: a ship made in a running session (Tests/Bench/Spawn.scn), as the world map's launch
 -- makes one: SPAWN_CLASS (default DeltaGliderV) beside the ship in focus after 5 s, then taken as
 -- the focus. "bench: spawn" lines: the frame's time and what followed (the frame log has the parts).
-proc.wait_simdt(5)
+proc.wait_simdt(tonumber(os.getenv("SPAWN_WAIT") or "5"))
 local class = os.getenv("SPAWN_CLASS") or "DeltaGliderV"
 local st = vessel.get_focusinterface():get_status(1)
 oapi.write_log(string.format("bench: measure at %.3f", oapi.get_simtime()))
