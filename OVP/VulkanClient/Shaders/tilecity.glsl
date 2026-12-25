@@ -15,6 +15,7 @@ const float CITY_LAMP_IRR = 0.3;
 // replace the night light texture
 vec3 cityEmis = vec3(0.0); // (CityGround: the roof carpet's lit windows)
 float cityCarpet = 0.0;     // (CityGround: the roof carpet's share)
+float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond its maps)
 // The hand-off to the night light texture by the camera's altitude above
 // the ground (frame.city[3].w, CityField): the procedural city (roof carpet,
 // its lit windows, the streets, their lamps' light) fades out over 3 to 6
@@ -121,6 +122,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// (the lamps drawn, CityField LAMP_FADE to LAMP_RANGE; beyond them the
 	// carpet's own points: the night light texture is all but dark this near)
 	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);
+	cityHere = smoothstep(0.5, 0.45, ed) * cityP;
 	cityCarpet = wc * built;
 	// the ground between the houses: yards and car parks in the dense parts
 	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP;

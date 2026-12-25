@@ -320,6 +320,10 @@ void main()
 		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, clamp(vDetailA.y, 0.0, 1.0), detailShadow, detailSky));
 #endif
 		if (PartOn(128)) cityLight = CityGround(vPosView, base, cityCover);
+#ifdef TERRAIN_DETAIL
+		// (a river in a town: its photograph is mixed with the banks', tan as the ground)
+		if (cityHere > 0.0) base = mix(base, min(base, vec3(0.050, 0.066, 0.056)), cityHere * (1.0 - land));
+#endif
 		if (PartOn(256)) TrackShading(vPosView, N, base);
 		if (PartOn(64)) SurfaceDetail(vPosView, length(vPosView), N, base, max(playa, siteSmooth));
 #ifdef TERRAIN_DETAIL
