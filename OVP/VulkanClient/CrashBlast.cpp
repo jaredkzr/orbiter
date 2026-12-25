@@ -306,8 +306,8 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	if (!n || !sys->Reserve (r, 20.0 * 130.0, jet ? 1.6 : 2.4, jet ? PClass::Spray : PClass::Dust, 0.0, r.tex, false)) return;
 	e.dir = -b.ez, e.v0 = 0.0, e.spread = jet ? 3.5 : 2.0;
 	e.lifetime = jet ? 1.6 : 2.4;
-	e.size = (jet ? 2.0 : 1.9) * f.s, e.growth = (jet ? 2.6 : 1.6) * f.s;
-	e.alpha = (jet ? 0.6 : 0.24) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
+	e.size = (jet ? 2.0 : 1.7) * f.s * (jet ? 1.0 : 1.0 + 0.4 * std::sin (37.0 * b.t + 5.1 * f.s + 911.0 * f.s * f.s)), e.growth = (jet ? 2.6 : 2.6) * f.s;
+	e.alpha = (jet ? 0.6 : 0.075) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
 	e.tinted = e.cold = true, e.ballistic = jet || vac;
 	if (jet) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = PClass::Spray;
 	else {

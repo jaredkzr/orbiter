@@ -214,7 +214,8 @@ void main ()
 	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
 		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0;
 		float disp = frame.camera.y * 4.0;
-		outColor.rgb = FireHue (outColor.rgb * FireNightGain (disp), disp); // (at night the camera is not open for it: fireball.glsl)
+		outColor.rgb *= FireNightGain (disp);
+		if ((vFlags & PF_RAMP) != 0u) outColor.rgb = FireHue (outColor.rgb, disp); // (not a flash's white glow; at night the camera is not open for it: fireball.glsl)
 		// (a flame's hot middle held below a flat white)
 		if (ParticleClass (vFlags) == PC_FIRE) {
 			float m = max (outColor.r, outColor.g) * disp;

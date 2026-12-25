@@ -73,6 +73,11 @@ void CrashFires::Update (Scene *scene)
 	double simt = oapiGetSimTime ();
 	static bool warm = false;
 	if (!warm) warm = true, CrashBlasts::Warm (scene); // (its textures: not made at a crash)
+	if (FireLog () && !fires.empty ()) {
+		static double last = 0.0;
+		if (std::fabs (simt - last) > 0.2) last = simt, oapiWriteLogV ("VulkanClient: display exposure %.4g, a fire's gain %.4g (%.3g together)",
+			scene->displayExposure, FireballRenderer::NightGain (scene->displayExposure), scene->displayExposure * FireballRenderer::NightGain (scene->displayExposure));
+	}
 	blasts.Update (scene);
 	strikes.Update (scene);
 	for (auto it = fires.begin(); it != fires.end(); ) {

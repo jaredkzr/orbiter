@@ -89,7 +89,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			place (e, at + up * 0.1, gv + slip * 0.3);
 			e.dir = -d;
 			e.v0 = 4.0 * rs * U (0.5, 1.4), e.spread = 4.0 * rs, e.lifetime = 7.0;
-			e.size = 0.16 + 0.14 * s, e.alpha = 0.85, e.slowdown = 0.0, e.ballistic = true;
+			e.size = 0.3 + 0.35 * s, e.alpha = 1.0, e.slowdown = 0.0, e.ballistic = true;
 			albedo (e, 1.0);
 			Emit (scene, FINE, e, std::min (70.0 * s * dust + 3.0, 260.0), 0.0, K);
 		}
@@ -273,8 +273,8 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 				e.v0 = vac ? 0.12 * v + 1.0 : (0.6 + 1.7 * w) * U (0.3, 1.4), e.spread = 0.09 * v + 1.5 * w;
 				e.tinted = e.cold = true, e.ballistic = vac, e.volumetric = big;
 				e.lifetime = vac ? 4.0 : (3.0 + 2.5 * w) * U (0.7, 1.2);
-				e.size = vac ? 0.2 : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.0 : 0.4 + 1.4 * w;
-				e.alpha = big ? 0.5 : vac ? 0.8 : 0.55, e.slowdown = 1.6 * std::min (air, 1.0);
+				e.size = vac ? 0.35 + 0.3 * w : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.0 : 0.4 + 1.4 * w;
+				e.alpha = big ? 0.5 : vac ? 1.0 : 0.55, e.slowdown = 1.6 * std::min (air, 1.0);
 				for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
 				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 7.0 : 1.0), f), vac ? 3500.0 : 600.0);
 			}
@@ -369,7 +369,7 @@ void GroundStrikes::Update (Scene *scene)
 			e.p1 = c + j.p, e.p0 = e.p1 - e.vel * dt;
 			e.dir = -up, e.spread = 1.6;
 			e.lifetime = (j.air ? 2.8 : 3.0) * U (0.6, 1.2), e.size = 1.3 * j.s * U (0.7, 1.3), e.growth = j.air ? 2.4 * j.s : 0.0;
-			e.alpha = 0.3 * (0.3 + 0.7 * left), e.slowdown = j.air ? 2.0 : 0.0;
+			e.alpha = 0.09 * (0.3 + 0.7 * left), e.slowdown = j.air ? 2.0 : 0.0;
 			e.tinted = e.cold = true, e.ballistic = !j.air;
 			for (int k = 0; k < 3; k++) e.albedo[k] = j.col[k];
 			Emit (scene, FINE, e, std::min (j.acc, 60.0), 900.0);

@@ -14,6 +14,6 @@ vec3 FireHue (vec3 c, float display)
 	float s = smoothstep (-2.6, 2.2, L);
 	vec3 h = c / m;
 	h.g = mix (h.g, max (h.g, 0.85), s);
-	h.b = mix (h.b, 0.005 + 0.13 * smoothstep (1.0, 3.5, L), min (2.2 * s, 1.0));
+	h.b = mix (h.b, 0.005 + 0.13 * smoothstep (0.5, 2.0, L) + 0.45 * smoothstep (1.2, 3.5, L), min (2.2 * s, 1.0)); // (far over white: a warm white, not lemon)
 	return h * m;
 }
