@@ -142,7 +142,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 	const char *mark = m.recording ? "Watch" : colls[m.coll].tab == "Challenges" ? "Challenge" : "Fly";
 	const float bw = ImGui::CalcTextSize (mark).x + ui::Px (22);
 	ImGui::SetCursorScreenPos (ImVec2 (p.x + rw - bw, p.y + ui::Px (23)));
-	ui::Badge (mark, m.recording ? ui::TEXT_DIM : colls[m.coll].tab == "Challenges" ? ui::CAUTION : ui::ACCENT);
+	ui::Badge (mark, on ? ui::TEXT : m.recording ? ui::TEXT_DIM : colls[m.coll].tab == "Challenges" ? ui::CAUTION : ui::ACCENT);
 	ImGui::SetCursorScreenPos (next);
 	ImGui::Dummy (ImVec2 (0, 0));
 	const PosixLaunchpad::ScenarioInfo &inf = Info (m.rel);
@@ -153,7 +153,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 	dl->AddText (ImVec2 (p.x + ui::Px (122), p.y + ui::Px (15)), ui::Col32 (ui::TEXT), m.title.c_str ());
 	ui::PopFont ();
 	ui::PushFont (f.body, ui::SIZE_SMALL + 0.5f);
-	dl->AddText (ImVec2 (p.x + ui::Px (122), p.y + ui::Px (38)), ui::Col32 (ui::TEXT_DIM), sub.c_str ());
+	dl->AddText (ImVec2 (p.x + ui::Px (122), p.y + ui::Px (38)), ui::Col32 (on ? ui::TEXT : ui::TEXT_DIM), sub.c_str ());
 	ui::PopFont ();
 	dl->PopClipRect ();
 	return hit;
@@ -202,7 +202,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::BeginChild ("##mdetail", ImVec2 (0, ch));
 	if (!sel.empty ()) {
 		if (described != sel) {
-			described = sel;
+			described = sel, whole = false;
 			desc = PosixLaunchpad::ReadDescription (dir + sel + ".scn", false);
 			missing.clear ();
 			for (const std::string &c : Info (sel).classes) if (!Vessel::ClassExists (c.c_str ())) missing += (missing.empty () ? "" : ", ") + c;
@@ -222,7 +222,15 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		if (recording) Wrapped ("Recording", ui::ACCENT);
 		if (!missing.empty ()) Wrapped ("Not installed: " + missing, ui::WARNING), uianchor::SetItem ("missions.missing");
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
+		size_t shown = 0;
 		for (const auto &b : desc) {
+			// (a long text: its beginning, the rest asked for)
+			if (!whole && shown > 0 && shown + b.text.size () > 420) {
+				if (ui::SecondaryButton ("More")) whole = true;
+				uianchor::SetItem ("missions.more");
+				break;
+			}
+			if (b.type != PosixLaunchpad::TextBlock::HEADING) shown += b.text.size ();
 			if (b.type == PosixLaunchpad::TextBlock::HEADING) ui::PushFont (f.strong, ui::SIZE_BODY);
 			playerui::Wrapped ((b.type == PosixLaunchpad::TextBlock::ITEM ? "\xE2\x80\xA2 " : "") + b.text, ui::TEXT);
 			if (b.type == PosixLaunchpad::TextBlock::HEADING) ui::PopFont ();

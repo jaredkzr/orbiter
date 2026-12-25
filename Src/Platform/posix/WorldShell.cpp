@@ -158,6 +158,13 @@ void WorldShell::Open (bool start)
 
 void WorldShell::Step ()
 {
+	// (the last ship lost: the crash plays on a while, then the map, for another one)
+	if (!orbiter->LastShipLost ()) lostAt = 0.0;
+	else if (!on && !wantOn && lostAt >= 0.0) {
+		const double now = ImGui::GetTime ();
+		if (lostAt == 0.0) lostAt = now;
+		else if (now - lostAt > (g_focusobj->Destroyed () ? 8.0 : 0.5)) lostAt = -1.0, Open (); // (once a loss)
+	}
 	if (wantOn && !on && g_focusobj && g_camera) {
 		wantOn = false;
 		if (BuilderView *b = orbiter->Builder ()) b->SetOn (false);
@@ -170,7 +177,7 @@ void WorldShell::Step ()
 				pics.Release ();
 				picture = pic;
 			}
-			if (orbiter->World ().Changed () && orbiter->SaveWorld ("autosave").empty ())
+			if (orbiter->World ().Changed () && !orbiter->LastShipLost () && orbiter->SaveWorld ("autosave").empty ())
 				Tell ("Your world could not be saved: " + orbiter->World ().SaveError (), true);
 		}
 		TurnOn ();
@@ -603,7 +610,6 @@ void WorldShell::Put (bool getIn)
 	settle = 5;
 	if (getIn) { StepIn (r.v, false); return; }
 	if (before && !before->Destroyed () && !before->KillPending ()) orbiter->SetFocusObject (before, false);
-	Tell (k.title + " " + name + " is there: " + (site.kind == Site::ORBIT ? body + " orbit" : base.empty () ? "on the ground" : SiteName (site)) + ".");
 	if (const Base *b = TheBase ()) ChooseFirstFree (b);
 	else ship = name, card = SHIP;
 	if (site.kind == Site::ORBIT && !ground) Angles ((r.v->GPos () - pl->GPos ()).unit (), tphi, ttheta); // (turned to it)
@@ -1260,7 +1266,7 @@ void WorldShell::DrawPut ()
 		ui::PopFont ();
 		ui::PushFont (f.body, ui::SIZE_SMALL + 0.5f);
 		dl->PushClipRect (p, ImVec2 (p.x + rw, p.y + rh), true);
-		dl->AddText (ImVec2 (p.x + ui::Px (117), p.y + ui::Px (36)), ui::Col32 (ui::TEXT_DIM), s.line.c_str ());
+		dl->AddText (ImVec2 (p.x + ui::Px (117), p.y + ui::Px (36)), ui::Col32 (sel ? ui::TEXT : ui::TEXT_DIM), s.line.c_str ());
 		dl->PopClipRect ();
 		ui::PopFont ();
 		ImGui::PopID ();

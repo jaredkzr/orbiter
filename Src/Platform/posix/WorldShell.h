@@ -133,6 +133,7 @@ private:
 	std::string error, toast;
 	bool toastBad = false;
 	double toastUntil = 0.0;
+	double lostAt = 0.0; // the last ship lost: when it was seen (0 none is, -1 the map has come for it)
 	bool primary = false, padPrimary = false, padBack = false; // (the main button's key pressed)
 
 	// the camera rigs: the globe's direction and distance [body radii]; the

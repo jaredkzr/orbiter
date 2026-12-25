@@ -2624,7 +2624,7 @@ VOID Orbiter::UpdateWorld ()
 		// (a world: never without a ship - spec section 2; elsewhere the crash plays on and
 		// Esc's "flight over" menu offers the launch, as a hangar flight offers the hangar)
 		bool lost = LastShipLost ();
-		if (lost && !lostAsked && world.Active () && !creator::FlightFromHangar ()) OpenLaunch ();
+		if (lost && !lostAsked && world.Active () && !worldShell && !creator::FlightFromHangar ()) OpenLaunch ();
 		lostAsked = lost;
 	}
 

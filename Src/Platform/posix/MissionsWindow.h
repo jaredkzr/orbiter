@@ -43,6 +43,7 @@ private:
 	std::map<std::string, PosixLaunchpad::ScenarioInfo> infos;
 	std::string missing;           // (the chosen one's ships that are not installed)
 	bool recording = false;        // (the chosen one flies itself)
+	bool whole = false;            // (its long text shown to the end)
 	std::vector<PosixLaunchpad::TextBlock> desc;
 	char filter[64] = "";
 	PictureCache pics;
