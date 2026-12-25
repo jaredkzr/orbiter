@@ -259,6 +259,8 @@ public:
 	/// ([basebuilder] M8: its road and patch groups' looks from marks[first, first + count))
 	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0, int markFirst = 0, int markCount = 0)
 	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount, groundMark[0] = markFirst, groundMark[1] = markCount; }
+	/// the next meshes are a base's: on its night side they are lit as the terrain is
+	void SetBaseObject (bool on) { objBase = on; }
 	float ObjectLight () const { return objLight; }
 	/// Of a cabin (VkMesh::GRP_CABIN): displays, lit legends and lamps that only the cockpit sees follow the camera's exposure, as avionics follow the
 	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
@@ -803,6 +805,8 @@ private:
 	OBJHANDLE hSun = nullptr;
 	float objLight = 1.0f;
 	float objNight = 1.0f; // (SetObjectNight)
+	bool objBase = false; // (SetBaseObject)
+	static constexpr double PROBE_RANGE = 1000.0; // [m] about the focus vessel: the probe's reflections, gone by here
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)

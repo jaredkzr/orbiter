@@ -20,7 +20,7 @@ layout(push_constant) uniform Draw {
 	mat4 modelView;
 	vec4 diffuse;
 	vec4 emissive;
-	vec4 specular;
+	vec4 specular;  // x: 1 a base's
 	vec4 light;     // rgb: sunlight reaching the object (eclipse); a: how dark it is about it (night maps)
 	vec4 pbr;       // metalness, roughness, reflectivity, dielectric F0 scale
 	vec4 heat;      // xyz: direction of motion through the air (view), w: heating glow 0..1
@@ -172,6 +172,10 @@ void main()
 	}
 	vec3 sun;
 	bool debug;
+	if (draw.specular.x > 0.5) { // (a base's: at night as the terrain about it)
+		onGround = true;
+		if (atm.radii.x > 0.0) ambientShare = NightShare(normalize(transpose(mat3(atm.viewToPlanet)) * (mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz)));
+	}
 	vec3 col = SurfaceLight(base, mat, sun, debug);
 	if (debug) {
 		outColor = vec4(PreExp(col), 1.0);

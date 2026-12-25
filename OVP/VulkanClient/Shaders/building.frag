@@ -532,7 +532,8 @@ void main()
 	vec3 sun;
 	bool debug;
 	// (on the night side, as the terrain: no skylight, only moon and stars)
-	ambientShare = mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(vUpView, frame.sunDir.xyz)));
+	ambientShare = NightShare(vUpView);
+	onGround = own;
 	vec3 col = SurfaceLight(sf.base, mat, sun, debug);
 	if (debug) {
 		outColor = vec4(PreExp(col), 1.0);

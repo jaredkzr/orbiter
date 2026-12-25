@@ -90,8 +90,10 @@ CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float r
 	return c;
 }
 
-// share of the ambient light (buildings on the night side: the terrain's)
+// share of the skylight (what stands on the ground, on the night side: the terrain's)
 float ambientShare = 1.0;
+float NightShare (vec3 up) { return mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(up, frame.sunDir.xyz))); } // (tile_main.glsl ambNight)
+bool onGround = false; // a base's: moonlight as the terrain takes it
 
 // Light reflected by a surface of albedo base at vPosView: sun (shadows,
 // eclipses, extinction), local lights, ambient, planet light, environment
@@ -134,7 +136,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float ao = draw.maps.y > 0.5 ? 1.0 : AmbientOcclusion();
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// under an overcast: the sky-shaped ambient (C3), dimmer towards the ground below
-	vec3 amb = frame.ambient.rgb + SkyAmbient(N); // (the stars' and the Milky Way's light: deep space, night)
+	vec3 amb = frame.ambient.rgb;
 	if (hasAtm && frame.overcast.w > 0.0 && AtmOvercast()) {
 		vec3 nP = normalize(pPlanet);
 		vec3 upV = normalize(transpose(mat3(atm.viewToPlanet)) * nP);
@@ -148,14 +150,19 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	}
 	// the sun's specular: a large source, GGX alpha widened by about half its tangent
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
-	amb *= outside;
+	amb = (amb * ambientShare + SkyAmbient(N)) * outside; // (the stars' and the Milky Way's light: deep space, night)
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
 	CabinLight cl;
 	if (cabin) cl = CabinLighting(vPosView, N, V, R, F0, rough, lv);
-	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false))) * aoDirect);
+	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false))) * aoDirect);
 	if (cabin) col += diffuse * cl.bounce * ao + cl.shine * reflTint * aoDirect;
-	col += diffuse * PlanetLight(N) * (rv.z * outside); // sunlight reflected by the planet nearby
+	vec3 pl = PlanetLight(N); // sunlight reflected by the planet nearby
+	if (onGround) { // (the moon's apart: it does not reach round, or a runway under a low moon was brighter than the grass)
+		float all = dot(frame.planetLight.rgb, vec3(1.0)), moon = dot(frame.skyBodyLight.rgb, vec3(1.0));
+		pl = pl * clamp(1.0 - moon / max(all, 1e-20), 0.0, 1.0) + frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0);
+	}
+	col += diffuse * pl * (rv.z * outside);
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
 	// side - standing in for the light its sunlit parts throw on the rest,
@@ -164,9 +171,9 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * ao * mix(0.35, 1.0, NoV));
 	if (sun.r + sun.g + sun.b > 0.0) col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
 	if (reflectivity > 0.0) {
-		vec3 env = frame.probe.x > 0.5
-			? textureLod(envProbe, mat3(frame.viewToGlobal) * R, (cabin ? max (rough, 0.6) : rough) * frame.probe.y).rgb // (a cabin: blurred, or lamps outside showed in its glass through the walls)
-			: Environment(normalize(mat3(atm.viewToPlanet) * R));
+		float ps = ProbeShare(vPosView);
+		vec3 env = ps < 1.0 ? Environment(normalize(mat3(atm.viewToPlanet) * R)) * (1.0 - ps) : vec3(0.0);
+		if (ps > 0.0) env += textureLod(envProbe, mat3(frame.viewToGlobal) * R, (cabin ? max (rough, 0.6) : rough) * frame.probe.y).rgb * ps; // (a cabin: blurred, or lamps outside showed in its glass through the walls)
 		env *= ao;
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
 		// by its lamps as a surface facing the reflection's way; the rougher the

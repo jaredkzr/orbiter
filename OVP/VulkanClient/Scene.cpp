@@ -107,6 +107,7 @@ namespace {
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
+		float probePos[4];     // the reflections' probe: its place (view), w: 1/range [1/m]
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -2864,6 +2865,16 @@ void Scene::FillFrameUniforms (void *pfu)
 			fu.skyAmb[k][3] = (float)(m.m[k][0] * skyAmbientScale);
 		}
 	}
+	// the reflections' probe: the surroundings of the focus vessel, and of
+	// what is near it only (a night runway mirrored the daylight about a
+	// vessel elsewhere)
+	if (OBJHANDLE hT = oapiCameraTarget ()) {
+		VECTOR3 p;
+		oapiGetGlobalPos (hT, &p);
+		VECTOR3 v = view.TransformPoint (p - camPos);
+		fu.probePos[0] = (float)v.x, fu.probePos[1] = (float)v.y, fu.probePos[2] = (float)v.z;
+		fu.probePos[3] = (float)(1.0 / std::max (PROBE_RANGE, 4.0 * oapiGetSize (hT)));
+	}
 	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = 0.0f;
 	if (!inProbe) softSunRadius = 0.0; // (C3: only the main view sets it)
 	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
@@ -4085,8 +4096,8 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 			pc.emissive[0] = m.emissive.r * displayGain, pc.emissive[1] = m.emissive.g * displayGain, pc.emissive[2] = m.emissive.b * displayGain;
 			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : 0.0f;
-			pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b;
-			pc.specular[3] = m.power;
+			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
+			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 			pc.light[3] = objNight;
 			const PBRParams &pp = mesh->PBR (mat);
@@ -4260,7 +4271,7 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 		pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 		if (tint) for (int c = 0; c < 3; c++) pc.diffuse[c] *= tint[c];
 		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = 0.0f;
-		pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b, pc.specular[3] = m.power;
+		pc.specular[0] = pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 		pc.light[3] = objNight;
 		pc.pbr[0] = pp.metalness, pc.pbr[1] = pp.roughness, pc.pbr[2] = pp.reflectivity, pc.pbr[3] = pp.f0;

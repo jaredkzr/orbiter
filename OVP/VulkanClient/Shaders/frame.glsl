@@ -73,6 +73,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
 	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
 	vec4 skyAmb[3];
+	vec4 probePos;     // the environment probe: its place (view space), w: 1/range [1/m]
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
@@ -86,6 +87,12 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 #include "preexp.glsl"
 vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
 vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
+// share of the environment probe in the reflections at posView: it shows the
+// surroundings of the focus vessel, not those of what is far from it
+float ProbeShare (vec3 posView)
+{
+	return frame.probe.x > 0.5 ? 1.0 - smoothstep (0.25, 1.0, length (posView - frame.probePos.xyz) * frame.probePos.w) : 0.0;
+}
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees
 // of a point at rest in the Solar System's frame at p (view space, relative

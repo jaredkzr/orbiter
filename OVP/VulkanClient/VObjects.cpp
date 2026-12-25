@@ -5014,6 +5014,7 @@ void VBase::Render (RenderPass pass)
 	scene->Sunlight (gpos);
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
+	scene->SetBaseObject (true);
 	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
 	for (auto &m : ground) scene->DrawMesh (m.get(), pulled, pass);
 	scene->SetBaseGround (false);
@@ -5027,6 +5028,7 @@ void VBase::Render (RenderPass pass)
 	scene->SetObjectNight (1.0f);
 	// (its lamps' posts and masts: thinner than a pixel far off)
 	if (lampMesh && length (gpos - scene->CameraPos ()) < LAMP_MESH_RANGE) scene->DrawMesh (lampMesh.get(), mv, pass);
+	scene->SetBaseObject (false);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
 		vkcity::Kit *kit = scene->BaseKit ();
