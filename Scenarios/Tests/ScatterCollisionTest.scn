@@ -1,7 +1,7 @@
 BEGIN_HYPERDESC
 <h1>Collisions with the ground scatter</h1>
-Delta-gliders driven into a boulder on the Moon and into a tree in a
-forest on the Earth: both must be stopped by them.
+Delta-gliders driven into a boulder on the Moon and into a tree of the
+woods along the runway at the Cape: both must be stopped by them.
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT
@@ -32,7 +32,7 @@ MOON:DeltaGlider
 END
 EARTH:DeltaGlider
   STATUS Landed Earth
-  POS 25.0000 62.0000
+  POS -80.6948 28.6010
   HEADING 0.00
   GEAR 1 1.0000
   PRPLEVEL 0:0.300 1:1.000

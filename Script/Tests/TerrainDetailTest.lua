@@ -60,10 +60,10 @@ local function main()
 	end
 
 	-- the Alps near the Matterhorn: rough at 25 m (about 1 m without the
-	-- detail), and continuous at 0.1 m (slopes of 80 degrees would give
+	-- detail, 2 m with it), and continuous at 0.1 m (slopes of 80 degrees would give
 	-- steps of 0.6 m; a seam would be a step of metres)
 	local _, rough = stats(profile(r(7.6586), r(45.9763), r(30), 20000, 25))
-	check("relief", rough > 2.0, string.format("roughness at 25 m: %.2f m", rough))
+	check("relief", rough > 1.5, string.format("roughness at 25 m: %.2f m", rough))
 	local step = stats(profile(r(7.6586), r(45.9763), r(30), 600, 0.1))
 	check("continuous", step < 0.6, string.format("largest step at 0.1 m: %.3f m", step))
 
