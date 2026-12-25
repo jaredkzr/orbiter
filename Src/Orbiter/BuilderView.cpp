@@ -999,7 +999,7 @@ void BuilderView::DrawPlace ()
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
 	if (!ok) { ImGui::TextDisabled ("(being made)"); return; }
 	DrawCatalogue (c);
-	if (arm != Arm::NONE) ImGui::TextDisabled ("Click to place, R turns it (Shift+R: 90 deg), Esc stops.");
+	if (arm != Arm::NONE) ImGui::TextDisabled ("%s", ("Turn: " + g_pOrbiter->Controls ().Key ("build_left") + (g_pOrbiter->Controls ().Key ("build_left").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right") + "    15 deg: " + g_pOrbiter->Controls ().Key ("build_left_fine") + (g_pOrbiter->Controls ().Key ("build_left_fine").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right_fine")).c_str ());
 	else if (selected >= 0) ImGui::TextDisabled ("Drag the arrows or the ring; R turns it, Delete removes it.");
 	else ImGui::TextDisabled ("Choose a piece, or click one to select it.");
 	DrawScene (c);

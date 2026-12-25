@@ -45,6 +45,10 @@ public:
 	std::string Key (const std::string &id, bool all = false) const;
 	/// The layout in use has a key to hold the attitude (not one to stop the rotation)
 	bool HasHold () const { return !player.HasKey ("stop_rotation"); }
+	/// The key that makes the mouse wheel zoom instead of move is held: Ctrl, or Alt where Ctrl is the throttle
+	bool ZoomHeld (const char *kstate) const;
+	/// A text with the player's keys in it: "Lower the gear ({gear})" (a function's name; its label if it has no key)
+	std::string KeysInText (const std::string &text) const;
 	/// The ship's own word for a function, else the table's
 	std::string Label (const std::string &id, Vessel *v = nullptr);
 	/// Is a function of the ship on (1), off (0), between, or unknown (< 0)?

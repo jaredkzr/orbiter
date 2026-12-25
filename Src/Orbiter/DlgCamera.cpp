@@ -129,7 +129,7 @@ void DlgCamera::DrawView() {
 		if (view == 0) g_pOrbiter->SetView (g_focusobj, 0);
 		else g_pOrbiter->SetView (g_camera->Target () ? g_camera->Target () : g_focusobj, 1);
 	}
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("F1");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("%s", g_pOrbiter->Controls ().Key ("view").c_str ());
 
 	if (extcam) {
 		ImGui::Dummy (ImVec2(0, ui::Px (2)));
@@ -149,7 +149,7 @@ void DlgCamera::DrawView() {
 			if (ui::Segmented (id, names, 3, &t) && t >= 0)
 				g_camera->SetTrackMode (row[r][t]);
 			ImGui::EndDisabled ();
-			if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("F2 cycles the modes, Shift+F2 back; Home: behind the target");
+			if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("%s", g_pOrbiter->Controls ().Key ("camera_next").c_str ());
 		}
 		static const char *about[] = {
 			"Free near a planet, Orbital higher up.",

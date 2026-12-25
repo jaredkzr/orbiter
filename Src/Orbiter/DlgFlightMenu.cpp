@@ -37,6 +37,14 @@ extern HELPCONTEXT DefHelpContext;
 
 namespace {
 
+	/// The key of a function (null: none), until the next call
+	const char *Key (const char *function)
+	{
+		static std::string k;
+		k = g_pOrbiter->Controls ().Key (function);
+		return k.empty () ? nullptr : k.c_str ();
+	}
+
 	/// A row of the menu: icon, label and shortcut; true when chosen
 	bool Entry (const char *icon, const char *label, const char *shortcut = nullptr, bool danger = false)
 	{
@@ -180,14 +188,14 @@ void DlgFlightMenu::Display ()
 			close = true;
 			g_pOrbiter->RequestRelaunch (quick, true);
 		}
-		if (other && Entry (ICON_LC_ARROW_LEFT_RIGHT, "Switch vessel", "F3")) {
+		if (other && Entry (ICON_LC_ARROW_LEFT_RIGHT, "Switch vessel", Key ("ships"))) {
 			close = true;
 			g_pOrbiter->DlgMgr ()->EnsureEntry<DlgFocus> ();
 		}
 		if (Entry (ICON_LC_EYE, "Keep watching", "Esc")) close = true;
 	} else if (Entry (ICON_LC_PLAY, "Resume", "Esc")) close = true;
 #ifndef _WIN32
-	if (map && Entry (ICON_LC_GLOBE, "World map", "Ctrl+Q")) {
+	if (map && Entry (ICON_LC_GLOBE, "World map", Key ("quit"))) {
 		close = true;
 		map->Open ();
 	}
@@ -225,19 +233,19 @@ void DlgFlightMenu::Display ()
 		}
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
 	}
-	if (!over && g_pOrbiter->Builder () && Entry (ICON_LC_HAMMER, "Build a base", "Ctrl+B")) { // [basebuilder]
+	if (!over && g_pOrbiter->Builder () && Entry (ICON_LC_HAMMER, "Build a base", Key ("builder"))) { // [basebuilder]
 		close = true;
 		g_pOrbiter->Builder ()->SetOn (true);
 	}
-	if (Entry (map ? ICON_LC_SAVE : ICON_LC_DOWNLOAD, map ? "Save" : "Quick save", "Ctrl+S")) {
+	if (Entry (map ? ICON_LC_SAVE : ICON_LC_DOWNLOAD, map ? "Save" : "Quick save", Key ("save"))) {
 		g_pOrbiter->Quicksave ();
 		close = true;
 	}
-	if (Entry (ICON_LC_SETTINGS, "Settings", "F6")) {
+	if (Entry (ICON_LC_SETTINGS, "Settings", Key ("settings"))) {
 		g_pOrbiter->DlgMgr ()->EnsureEntry<DlgOptions> ();
 		close = true;
 	}
-	if (Entry (ICON_LC_KEYBOARD, "Keyboard shortcuts", "Alt+F1")) {
+	if (Entry (ICON_LC_KEYBOARD, "Keys", Key ("keys"))) {
 		g_pOrbiter->OpenKeyHelp ();
 		close = true;
 	}
@@ -264,12 +272,12 @@ void DlgFlightMenu::Display ()
 		ui::Col32 (ui::DIVIDER), std::max (1.0f, ui::Scale ()));
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 #ifdef _WIN32
-	if (Entry (ICON_LC_LOG_OUT, "Quit to launchpad", "Ctrl+Q")) {
+	if (Entry (ICON_LC_LOG_OUT, "Quit to launchpad", Key ("quit"))) {
 		close = true;
 		PostMessage (g_pOrbiter->GetRenderWnd (), WM_CLOSE, 0, 0);
 	}
 #else
-	if (player && !map && Entry (ICON_LC_LOG_OUT, "Back to your world", "Ctrl+Q")) { // [start]
+	if (player && !map && Entry (ICON_LC_LOG_OUT, "Back to your world", Key ("quit"))) { // [start]
 		close = true;
 		g_pOrbiter->RequestWorld ();
 	}

@@ -1,8 +1,8 @@
 BEGIN_HYPERDESC
 <h1>Atlantis MMU satellite repair</h1>
 <p>Fly to the Carina with the MMU (Manned Maneuvering Unit) to make Emergency Repairs!</p>
-<p>Press 'E' to start your EVA mission, followed by 'Ctrl-D' to push away from the airlock.</p>
-<p>Once you are free of the airlock, tilt backwards using 'Numpad2'. The satellite should
+<p>Press {suit_out} to start your EVA mission, followed by {undock} to push away from the airlock.</p>
+<p>Once you are free of the airlock, tilt backwards using {pitch_up}. The satellite should
 soon come into view trailing the shuttle.</p>
 END_HYPERDESC
 

@@ -345,7 +345,7 @@ bool Panel2D::ProcessMouse_System(UINT event, DWORD state, int x, int y, const c
 	// Windows event handler for mouse events
 	switch (event) {
 	case WM_MOUSEWHEEL:
-		if ((KEYMOD_CONTROL(kstate))) {
+		if (g_pOrbiter->Controls ().ZoomHeld (kstate)) {
 			short zDelta = (short)HIWORD(state);
 			zoomaction = (zDelta < 0 ? ZOOM_OUT : ZOOM_IN);
 			refx = x, refy = y;

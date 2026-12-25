@@ -807,7 +807,7 @@ void SettingsUI::PageOverlays ()
 		if (ch) orbiter->OnOptionChanged (OPTCAT_PLANETARIUM, OPTITEM_PLANETARIUM_DISPFLAG);
 		break; }
 	case 1: {
-		bool ch = FlagRow ("Labels", "Names of vessels, bodies, bases and surface features (Alt+F9).", &prm.flagMarkers, MKR_ENABLE);
+		bool ch = FlagRow ("Labels", "Names of vessels, bodies, bases and surface features.", &prm.flagMarkers, MKR_ENABLE);
 		ImGui::BeginDisabled (!(prm.flagMarkers & MKR_ENABLE));
 		Section ("Objects");
 		ch |= FlagRow ("Vessels", nullptr, &prm.flagMarkers, MKR_VMARK);

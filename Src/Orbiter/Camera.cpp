@@ -149,7 +149,7 @@ bool Camera::ProcessMouse (UINT event, DWORD state, DWORD x, DWORD y, const char
 		}
 		break;
 	case WM_MOUSEWHEEL:
-		if (KEYMOD_CONTROL(kstate)) { // (external: the field of view; in the cockpit, the wheel does that already)
+		if (g_pOrbiter->Controls ().ZoomHeld (kstate)) { // (external: the field of view; in the cockpit, the wheel does that already)
 			if (external_view) g_pOrbiter->IncFOV ((short)HIWORD(state)*(-2.0 / 120.0*RAD));
 		}
 		else {

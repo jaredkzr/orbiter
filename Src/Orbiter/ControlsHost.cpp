@@ -121,6 +121,13 @@ bool ControlsHost::Save () const
 	return ofs.good ();
 }
 
+bool ControlsHost::ZoomHeld (const char *kstate) const
+{
+	bool alt = false;
+	for (const char *id : {"throttle_up", "throttle_down"}) for (const Combo &c : player.KeysOf (id)) alt |= (controls::ModOfKey (c.key) & controls::CTRL) != 0;
+	return (controls::ModsDown (kstate) & (alt ? controls::ALT : controls::CTRL)) != 0;
+}
+
 void ControlsHost::Hear (unsigned key, bool down, const char *kstate)
 {
 	if (!listening || heard || key < 1 || key > 255) return;
@@ -244,6 +251,20 @@ std::string ControlsHost::Key (const std::string &id, bool all) const
 	const controls::Keys k = player.KeysOf (id);
 	if (!all) return (k[0] ? k[0] : k[1]).Text ();
 	return k[0] && k[1] ? k[0].Text () + "  " + k[1].Text () : (k[0] ? k[0] : k[1]).Text ();
+}
+
+std::string ControlsHost::KeysInText (const std::string &text) const
+{
+	std::string out;
+	for (size_t i = 0; i < text.size (); i++) {
+		const size_t e = text[i] == '{' ? text.find ('}', i) : std::string::npos;
+		const controls::Function *f = e == std::string::npos ? nullptr : player.Find (text.substr (i + 1, e - i - 1));
+		if (!f) { out += text[i]; continue; }
+		const std::string k = Key (f->id);
+		out += k.empty () ? f->label : k;
+		i = e;
+	}
+	return out;
 }
 
 std::string ControlsHost::Label (const std::string &id, Vessel *v)
