@@ -250,6 +250,7 @@ private:
 	vkc::Context *ctx = nullptr;
 	TextureManager *texmgr = nullptr;
 	VkTexture *smokeTex = nullptr;
+	float puffExtent[4][4] = {}; // (by quadrant and thickness: how much of its square a puff takes, gpuparticle.vert)
 	vkc::Buffer pool;
 	vkc::Buffer emitBuf[vkc::FRAMES_IN_FLIGHT];
 	static constexpr int WIND_LAYERS = 64;     // the wind table: a layer each kilometre

@@ -34,6 +34,7 @@ layout(push_constant) uniform Draw {
 	vec4 bodyVel; // its velocity (global frame)
 	vec4 omega;   // its angular velocity (global frame)
 	vec4 camVel;  // the camera's velocity (global frame): sparks' streaks (motion blur)
+	vec4 extent[4]; // by quadrant of the smoke texture: the part of the square a puff takes, eroded to a thickness of 0, 0.12, 0.24, 0.36
 } pc;
 
 layout(location = 0) out vec2 vUV;
@@ -112,6 +113,14 @@ void main ()
 	uint hs = Hash (slot * 2654435761u);
 	float ang = float (hs & 0xffffu) / 65536.0 * 6.2831853 + age * (float ((hs >> 16) & 0xffu) / 255.0 - 0.5) * (trail ? 0.02 : 0.6);
 	vec2 c = vec2 (float (gl_VertexIndex & 1), float (gl_VertexIndex >> 1)) * 2.0 - 1.0;
+	// (lit puffs: only as much of the square as the eroded puff takes, not
+	// to shade its empty rim: a half to a quarter of it)
+	if ((info & 0x200u) != 0u) {
+		uint pc_ = ParticleClass (flags);
+		bool band = pc_ == PC_TRAIL || pc_ == PC_WRECK_SMOKE || pc_ == PC_CONTRAIL;
+		float thr = -0.06 + 0.5 * (band ? min (tl, 0.2) : tl);
+		c *= pc.extent[flags & 3u][clamp (int (floor (thr / 0.12)), 0, 3)];
+	}
 	vec2 cs = vec2 (cos (ang), sin (ang));
 	vec2 r = vec2 (cs.x * c.x - cs.y * c.y, cs.y * c.x + cs.x * c.y) * h;
 	vMisc = vec4 (cs, float (hs >> 24) / 255.0, tl);

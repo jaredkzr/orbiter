@@ -59,6 +59,22 @@ vec2 FullCoord () { return HALF != 0 ? gl_FragCoord.xy * 2.0 : gl_FragCoord.xy; 
 void main ()
 {
 	vec4 t = texture (ptex[nonuniformEXT (vInfo & 0xffu)], vUV);
+	// (most of the pixels of a cloud of puffs show nothing of this one: the
+	// corners of its square, behind the ground: out at once, before the
+	// noise and the light. All that follows only takes from its opacity; the
+	// noise has one level, no derivatives needed after a neighbour has left)
+	if (t.a * vColor.a <= 0.001) discard;
+	float zs;
+	if (HALF != 0) {
+		ivec2 f = ivec2 (gl_FragCoord.xy) * 2, fmax = textureSize (prepass, 0) - 1;
+		zs = 0.0;
+		for (int k = 0; k < 4; k++) {
+			float z = texelFetch (prepass, min (f + ivec2 (k & 1, k >> 1), fmax), 0).w;
+			if (z > 0.0 && (zs <= 0.0 || z < zs)) zs = z;
+		}
+	} else zs = texelFetch (prepass, ivec2 (gl_FragCoord.xy), 0).w;
+	float soft = zs > 0.0 ? clamp ((zs - vPosView.z) / max (0.6 * vSize, 0.05), 0.0, 1.0) : 1.0;
+	if (t.a * vColor.a * soft <= 0.001) discard;
 	bool emissive = (vInfo & 0x100u) != 0u;
 	float a;
 	vec3 c;
@@ -68,8 +84,8 @@ void main ()
 		// erosion: the thinner parts go first as the puff ages; a trail's
 		// smoke and a wreck's column keep their coverage late in life and
 		// thin out by opacity instead (a widening band, not separate wisps)
-		float n = texture (detailNoise, vec3 (lq * 1.6 + vMisc.z * 7.3, vMisc.w * 0.5 + vMisc.z)).r * 0.6
-			+ texture (detailNoise, vec3 (lq * 4.0 - vMisc.z * 3.1, vMisc.w * 0.8 + 0.37)).r * 0.4;
+		float n = textureLod (detailNoise, vec3 (lq * 1.6 + vMisc.z * 7.3, vMisc.w * 0.5 + vMisc.z), 0.0).r * 0.6
+			+ textureLod (detailNoise, vec3 (lq * 4.0 - vMisc.z * 3.1, vMisc.w * 0.8 + 0.37), 0.0).r * 0.4;
 		float thick = t.b;
 		uint cls = ParticleClass (vFlags);
 		bool band = cls == PC_TRAIL || cls == PC_WRECK_SMOKE || cls == PC_CONTRAIL;
@@ -112,23 +128,14 @@ void main ()
 			// a flame breaking up as it cools: its thinner parts (the
 			// texture's coverage) burn away first, the threshold rising with
 			// its age
-			float n = texture (detailNoise, vec3 (lq * 1.4 + vMisc.z * 5.1, vMisc.w * 0.7 + vMisc.z)).r * 0.6
-				+ texture (detailNoise, vec3 (lq * 3.6 - vMisc.z * 2.3, vMisc.w * 1.1 + 0.61)).r * 0.4;
+			float n = textureLod (detailNoise, vec3 (lq * 1.4 + vMisc.z * 5.1, vMisc.w * 0.7 + vMisc.z), 0.0).r * 0.6
+				+ textureLod (detailNoise, vec3 (lq * 3.6 - vMisc.z * 2.3, vMisc.w * 1.1 + 0.61), 0.0).r * 0.4;
 			// (a soft edge: a hard one cut each flame out as a disc)
 			float e = 0.06 + 0.6 * vMisc.w;
 			a *= smoothstep (e, e + 0.35, t.a + 0.8 * (n - 0.5));
 		}
 	}
-	float zs;
-	if (HALF != 0) {
-		ivec2 f = ivec2 (gl_FragCoord.xy) * 2, fmax = textureSize (prepass, 0) - 1;
-		zs = 0.0;
-		for (int k = 0; k < 4; k++) {
-			float z = texelFetch (prepass, min (f + ivec2 (k & 1, k >> 1), fmax), 0).w;
-			if (z > 0.0 && (zs <= 0.0 || z < zs)) zs = z;
-		}
-	} else zs = texelFetch (prepass, ivec2 (gl_FragCoord.xy), 0).w;
-	if (zs > 0.0) a *= clamp ((zs - vPosView.z) / max (0.6 * vSize, 0.05), 0.0, 1.0);
+	a *= soft;
 	if (a <= 0.001) discard;
 	// the smoke in front of it (the volume was drawn first, over all of the
 	// scene behind: this sprite's light dimmed by the smoke in front, and

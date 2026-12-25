@@ -183,6 +183,17 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 					H[(size_t)y * Q + x] = h * edge;
 					A[(size_t)y * Q + x] = std::clamp (h * 3.0, 0.0, 1.0) * edge;
 				}
+			// how much of its square the puff takes as it is eroded
+			// (gpuparticle.frag: its thickness over the threshold e = 0.22 + 0.5
+			// age, the noise taking at most 0.28 off): the largest offset
+			// from the middle of a texel thicker than k 0.12
+			for (int y = 0; y < Q; y++)
+				for (int x = 0; x < Q; x++) {
+					double d = std::max (std::fabs (2.0 * x + 1.0 - Q), std::fabs (2.0 * y + 1.0 - Q)) / Q + 3.0 / Q; // (a texel's filter more)
+					if (A[(size_t)y * Q + x] <= 0.0) continue;
+					for (int k = 0; k < 4; k++)
+						if (k == 0 || H[(size_t)y * Q + x] * 1.8 >= 0.12 * k) puffExtent[q][k] = std::max (puffExtent[q][k], (float)std::min (d, 1.0));
+				}
 			for (int y = 0; y < Q; y++)
 				for (int x = 0; x < Q; x++) {
 					auto at = [&](int i, int j) { return H[(size_t)std::clamp (j, 0, Q - 1) * Q + std::clamp (i, 0, Q - 1)]; };
@@ -563,8 +574,8 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 
 	// drawing: quads (triangle strips) from the pool, premultiplied or additive,
 	// with the reactive mask
-	drawLayout = layoutOf ({ frameLayout, setLayout, texSetLayout }, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 80);
-	thickLayout = layoutOf ({ frameLayout, setLayout }, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 80);
+	drawLayout = layoutOf ({ frameLayout, setLayout, texSetLayout }, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 144);
+	thickLayout = layoutOf ({ frameLayout, setLayout }, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 144);
 	VkShaderModule vs = ctx->CreateShaderModule (spv_gpuparticle_vert, spv_gpuparticle_vert_size);
 	VkShaderModule fs = ctx->CreateShaderModule (spv_gpuparticle_frag, spv_gpuparticle_frag_size);
 	VkPipelineShaderStageCreateInfo stages[2] = {
@@ -2038,7 +2049,8 @@ void ParticleSystem::DrawSprites (VkDescriptorSet frameSet)
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout, 0, 3, s, 0, nullptr);
 	uint32_t flags = (smokeMode == SMOKE_SCREEN || (smokeMode == SMOKE_VOLUME && volAlloc) ? 8u : 0u) | (smokeMode == SMOKE_VOLUME && volActive && volAlloc ? 32u : 0u)
 		| (fireballOcc && fbOccView ? 64u : 0u) | (plumeLayer && plLightView ? 128u : 0u);
-	struct { uint32_t count, flags; float alpha, pad; float body[12]; float camVel[4]; } pc{ sortN[fi], flags, 1.0f, 0.0f, {}, {} };
+	struct { uint32_t count, flags; float alpha, pad; float body[12]; float camVel[4]; float extent[4][4]; } pc{ sortN[fi], flags, 1.0f, 0.0f, {}, {}, {} };
+	memcpy (pc.extent, puffExtent, sizeof(puffExtent));
 	memcpy (pc.body, drawBody, sizeof(drawBody));
 	memcpy (pc.camVel, drawCamVel, sizeof(drawCamVel));
 	vkCmdPushConstants (cmd, drawLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
@@ -2356,7 +2368,8 @@ void ParticleSystem::RenderScreenSmoke (VkDescriptorSet frameSet, const MATRIX3 
 	VkDescriptorSet s[2] = { frameSet, sets[fi] };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, thickLayout, 0, 2, s, 0, nullptr);
 	// (the sprites' list: its volumetric particles)
-	struct { uint32_t count, flags; float alpha, pad; float body[12]; float camVel[4]; } pc{ sortN[fi], 16u, 1.0f, 0.0f, {}, {} };
+	struct { uint32_t count, flags; float alpha, pad; float body[12]; float camVel[4]; float extent[4][4]; } pc{ sortN[fi], 16u, 1.0f, 0.0f, {}, {}, {} };
+	for (auto &e : pc.extent) for (float &v : e) v = 1.0f;
 	memcpy (pc.body, drawBody, sizeof(drawBody));
 	memcpy (pc.camVel, drawCamVel, sizeof(drawCamVel));
 	vkCmdPushConstants (cmd, thickLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
