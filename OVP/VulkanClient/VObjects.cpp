@@ -3324,7 +3324,7 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 	if (thin) rate *= 0.25;
 	// (the ring for this rate: without one, no smoke, but the trail below
 	// still)
-	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke);
+	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : thin ? ParticleSystem::Class::Spray : ParticleSystem::Class::EngineSmoke);
 	r.accum += rate * dt;
 	uint32_t n = (uint32_t)std::max (r.accum, 0.0);
 	r.accum -= n;
@@ -3367,8 +3367,12 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		}
 		e.tinted = true;
 		e.volumetric = !rcs && !cold && !thin;
-		if (thin) e.alpha = 1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0);
 		e.cls = rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke;
+		if (thin) { // (veils without an outline, as the spray's mist)
+			e.cls = ParticleSystem::Class::Spray;
+			e.alpha = 1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0);
+			e.size *= 1.5, e.growth *= 1.5;
+		}
 		for (int k = 0; k < 3; k++) e.albedo[k] = c.smokeAlbedo[k];
 		sys->Emit (r, e, n);
 	}

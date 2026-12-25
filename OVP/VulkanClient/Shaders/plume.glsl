@@ -156,7 +156,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	if (P.shape2.z < 0.5 && xi < 1.2) {
 		float ang = atan (p.y, p.x);
 		float sk = texture (plumeShapeNoise, vec3 (0.5 * cos (ang), 0.5 * sin (ang), P.misc.x * 0.35 + (x - t) / (2.0 * len)) + P.misc2.y * 0.137).r;
-		streak = smoothstep (0.6, 0.7, sk) * streakEnv * smoothstep (0.05, 0.3, r);
+		streak = smoothstep (0.6, 0.7, sk) * streakEnv * smoothstep (0.05, 0.3, r) * (1.0 - P.hit2.z); // (none in the see-through bell in vacuum: a dark crease)
 	}
 
 	// envelope radius
