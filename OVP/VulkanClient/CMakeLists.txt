@@ -159,6 +159,7 @@ set(SHADER_SRC
 	Shaders/particle_sortkeys.comp
 	Shaders/particle_sort.comp
 	Shaders/particle_sort_local.comp
+	Shaders/particle_batches.comp
 	Shaders/smoke_splat.comp
 	Shaders/smoke_resolve.comp
 	Shaders/smoke_march.frag
@@ -168,6 +169,8 @@ set(SHADER_SRC
 	Shaders/smoke_screen.frag
 	Shaders/gpuparticle.vert
 	Shaders/gpuparticle.frag
+	Shaders/sprite_depth.frag
+	Shaders/sprite_full.frag
 	Shaders/ring.vert
 	Shaders/ring.frag
 	Shaders/ringshadow.frag

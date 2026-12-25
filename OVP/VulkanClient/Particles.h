@@ -250,6 +250,7 @@ private:
 	vkc::Context *ctx = nullptr;
 	TextureManager *texmgr = nullptr;
 	VkTexture *smokeTex = nullptr;
+	float puffExtent[4][4] = {}; // (by quadrant and thickness: how much of its square a puff takes, gpuparticle.vert)
 	vkc::Buffer pool;
 	vkc::Buffer emitBuf[vkc::FRAMES_IN_FLIGHT];
 	static constexpr int WIND_LAYERS = 64;     // the wind table: a layer each kilometre
@@ -374,6 +375,14 @@ private:
 	// composited over the scene by plume_comp.frag. rebindScene: the scene
 	// with the reactive mask bound again (Scene)
 	bool spritesHalf = true;
+	/// at half resolution near to far, in batches, the full pixels closed
+	/// between them (DrawFront; ORBITER_VK_SPRITES_FRONT=0: far to near, as before)
+	bool spritesFront = true;
+	static constexpr uint32_t SPRITE_BATCHES = 8;
+	uint32_t batches[vkc::FRAMES_IN_FLIGHT] = {}; // (this frame's; 0: far to near)
+	VkPipeline batchPipe = VK_NULL_HANDLE, sprDepthPipe = VK_NULL_HANDLE, sprFullPipe = VK_NULL_HANDLE;
+	VkPipelineLayout sprDepthLayout = VK_NULL_HANDLE;
+	void DrawFront (VkCommandBuffer cmd, VkDescriptorSet frameSet, const VkDescriptorSet *s);
 	VkPipeline drawHalf = VK_NULL_HANDLE, sprCompPipe = VK_NULL_HANDLE;
 	VkPipelineLayout sprCompLayout = VK_NULL_HANDLE;
 	VkDescriptorSetLayout sprCompSetLayout = VK_NULL_HANDLE;

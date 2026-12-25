@@ -59,24 +59,64 @@ vec2 FullCoord () { return HALF != 0 ? gl_FragCoord.xy * 2.0 : gl_FragCoord.xy; 
 void main ()
 {
 	vec4 t = texture (ptex[nonuniformEXT (vInfo & 0xffu)], vUV);
+	// (most of the pixels of a cloud of puffs show nothing of this one: the
+	// corners of its square, behind the ground: out at once, before the
+	// noise and the light. All that follows only takes from its opacity; the
+	// noise has one level, no derivatives needed after a neighbour has left)
+	// (spray: a veil of droplets with a shape of its own, not the texture's puff)
+	bool spray = (vInfo & 0x200u) != 0u && ParticleClass (vFlags) == PC_SPRAY;
+	if (spray) {
+		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
+		float env = max (1.0 - dot (q, q), 0.0);
+		t = vec4 (0.5, 0.5, 0.5, env * env);
+	}
+	if (t.a * vColor.a <= 0.001) discard;
+	float zs;
+	if (HALF != 0) {
+		ivec2 f = ivec2 (gl_FragCoord.xy) * 2, fmax = textureSize (prepass, 0) - 1;
+		zs = 0.0;
+		for (int k = 0; k < 4; k++) {
+			float z = texelFetch (prepass, min (f + ivec2 (k & 1, k >> 1), fmax), 0).w;
+			if (z > 0.0 && (zs <= 0.0 || z < zs)) zs = z;
+		}
+	} else zs = texelFetch (prepass, ivec2 (gl_FragCoord.xy), 0).w;
+	float soft = zs > 0.0 ? clamp ((zs - vPosView.z) / max (0.6 * vSize, 0.05), 0.0, 1.0) : 1.0;
+	if (t.a * vColor.a * soft <= 0.001) discard;
 	bool emissive = (vInfo & 0x100u) != 0u;
 	float a;
 	vec3 c;
 	// (erosion noise, drifting with age: within the quadrant)
 	vec2 lq = fract (vUV * 2.0);
-	if ((vInfo & 0x200u) != 0u) {
+	if (spray) {
+		// droplets torn off the water: clots and fine threads thinning into
+		// mist, no billows and no outline (the smoke puffs, small and
+		// eroded, read as cotton balls). Lit evenly - each droplet scatters
+		// for itself -, brighter against the sun
+		float n = textureLod (detailNoise, vec3 (lq * 1.7 + vMisc.z * 7.3, vMisc.w * 0.6 + vMisc.z), 0.0).r * 0.5
+			+ textureLod (detailNoise, vec3 (lq * 5.0 - vMisc.z * 3.1, vMisc.w * 0.9 + 0.37), 0.0).r * 0.5;
+		// (small ones, a splash's: torn drops with gaps between them; thousands of
+		// them filled to their rims made a flat white slab)
+		float small = 1.0 - smoothstep (0.5, 2.5, vSize);
+		float clot = smoothstep (0.40 + 0.08 * small, 0.68 + 0.04 * small, n + 0.12 * t.a - (0.10 + 0.22 * small) * vMisc.w);
+		clot = mix (clot, smoothstep (0.25, 0.85, n), smoothstep (2.0, 7.0, vSize)); // (a wide veil: soft)
+		a = t.a * vColor.a * (0.12 * (1.0 - small) + (0.88 + 0.12 * small) * clot);
+		float fwd = max (dot (normalize (vPosView), frame.sunDir.xyz), 0.0);
+		c = vColor.rgb * (vAmb + vSun * (0.35 + 0.25 * clot + 0.6 * fwd * fwd * fwd) + vLoc * 0.7);
+	} else if ((vInfo & 0x200u) != 0u) {
 		// erosion: the thinner parts go first as the puff ages; a trail's
 		// smoke and a wreck's column keep their coverage late in life and
 		// thin out by opacity instead (a widening band, not separate wisps)
-		float n = texture (detailNoise, vec3 (lq * 1.6 + vMisc.z * 7.3, vMisc.w * 0.5 + vMisc.z)).r * 0.6
-			+ texture (detailNoise, vec3 (lq * 4.0 - vMisc.z * 3.1, vMisc.w * 0.8 + 0.37)).r * 0.4;
+		float n = textureLod (detailNoise, vec3 (lq * 1.6 + vMisc.z * 7.3, vMisc.w * 0.5 + vMisc.z), 0.0).r * 0.6
+			+ textureLod (detailNoise, vec3 (lq * 4.0 - vMisc.z * 3.1, vMisc.w * 0.8 + 0.37), 0.0).r * 0.4;
 		float thick = t.b;
 		uint cls = ParticleClass (vFlags);
 		bool band = cls == PC_TRAIL || cls == PC_WRECK_SMOKE || cls == PC_CONTRAIL;
-		float e = 0.22 + 0.5 * (band ? min (vMisc.w, 0.2) : vMisc.w);
+		bool dust = cls == PC_DUST; // (thinning into haze: eroded to its thickest middle it ended as small white balls)
+		float e = 0.22 + 0.5 * (band ? min (vMisc.w, 0.2) : dust ? min (vMisc.w, 0.45) : vMisc.w);
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
 		a = t.a * cov * vColor.a;
 		if (band) a *= mix (1.0, 0.5, smoothstep (0.3, 1.0, vMisc.w));
+		if (dust) a *= mix (1.0, 0.25, smoothstep (0.3, 0.9, vMisc.w));
 		// the billow's normal (sprite axes -> view: turned, facing the camera)
 		vec2 nn = t.rg * 2.0 - 1.0;
 		vec2 nr = vec2 (vMisc.x * nn.x - vMisc.y * nn.y, vMisc.y * nn.x + vMisc.x * nn.y);
@@ -107,28 +147,31 @@ void main ()
 			float wrapL = clamp ((dot (N, normalize (vLocDir)) + 0.35) / 1.35, 0.0, 1.0);
 			loc *= 0.15 + 0.85 * wrapL + 0.6 * (1.0 - t.a) * wrapL;
 		}
-		c = t.rgb * vColor.rgb * (vSun + vAmb + loc + (emissive ? vec3 (1.0) : vec3 (0.0)));
+		// (a contrail: a rounded band, its side away from the sun in its own
+		// shade; lit evenly it was a flat white strip)
+		vec3 sunC = vSun;
+		if (!emissive && ParticleClass (vFlags) == PC_CONTRAIL) {
+			vec2 nn = lq * 2.0 - 1.0;
+			vec2 nr = vec2 (vMisc.x * nn.x - vMisc.y * nn.y, vMisc.y * nn.x + vMisc.x * nn.y);
+			vec3 N = normalize (vec3 (nr, -sqrt (max (1.0 - dot (nn, nn), 0.05))));
+			sunC *= 0.3 + 0.55 * clamp ((dot (N, frame.sunDir.xyz) + 0.5) / 1.5, 0.0, 1.0);
+			// (torn a little by the wake's turbulence, more as it ages)
+			float n = textureLod (detailNoise, vec3 (lq * 1.3 + vMisc.z * 5.1, vMisc.z + vMisc.w), 0.0).r;
+			a *= mix (1.0, smoothstep (0.25, 0.65, n), 0.35 + 0.45 * vMisc.w);
+		}
+		c = t.rgb * vColor.rgb * (sunC + vAmb + loc + (emissive ? vec3 (1.0) : vec3 (0.0)));
 		if ((vFlags & PF_ERODE) != 0u) {
 			// a flame breaking up as it cools: its thinner parts (the
 			// texture's coverage) burn away first, the threshold rising with
 			// its age
-			float n = texture (detailNoise, vec3 (lq * 1.4 + vMisc.z * 5.1, vMisc.w * 0.7 + vMisc.z)).r * 0.6
-				+ texture (detailNoise, vec3 (lq * 3.6 - vMisc.z * 2.3, vMisc.w * 1.1 + 0.61)).r * 0.4;
+			float n = textureLod (detailNoise, vec3 (lq * 1.4 + vMisc.z * 5.1, vMisc.w * 0.7 + vMisc.z), 0.0).r * 0.6
+				+ textureLod (detailNoise, vec3 (lq * 3.6 - vMisc.z * 2.3, vMisc.w * 1.1 + 0.61), 0.0).r * 0.4;
 			// (a soft edge: a hard one cut each flame out as a disc)
 			float e = 0.06 + 0.6 * vMisc.w;
 			a *= smoothstep (e, e + 0.35, t.a + 0.8 * (n - 0.5));
 		}
 	}
-	float zs;
-	if (HALF != 0) {
-		ivec2 f = ivec2 (gl_FragCoord.xy) * 2, fmax = textureSize (prepass, 0) - 1;
-		zs = 0.0;
-		for (int k = 0; k < 4; k++) {
-			float z = texelFetch (prepass, min (f + ivec2 (k & 1, k >> 1), fmax), 0).w;
-			if (z > 0.0 && (zs <= 0.0 || z < zs)) zs = z;
-		}
-	} else zs = texelFetch (prepass, ivec2 (gl_FragCoord.xy), 0).w;
-	if (zs > 0.0) a *= clamp ((zs - vPosView.z) / max (0.6 * vSize, 0.05), 0.0, 1.0);
+	a *= soft;
 	if (a <= 0.001) discard;
 	// the smoke in front of it (the volume was drawn first, over all of the
 	// scene behind: this sprite's light dimmed by the smoke in front, and

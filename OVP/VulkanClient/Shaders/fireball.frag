@@ -237,9 +237,10 @@ void main ()
 			// cap's sunlit side was the darker)
 			vec3 S_ = alb * (sunL * mix (1.0, 0.3 + 0.7 / phase, soot) * sunF + amb * (0.15 + 0.85 * exp (-0.5 * tauU.y)) + inCol * (kIn * tauU.z));
 			vec3 E_ = (1.0 - alb) * FbPlanck (Tk) * P.tune.w;
-			// the ignition flash: white-hot (all three channels over the knee
-			// below), handed over to the orange ball within a tenth of a second
-			if (flash > 0.0) E_ = mix (E_, vec3 (4.0, 3.7, 3.0), flash);
+			// the ignition flash: white-hot, handed over to the orange ball
+			// within a tenth of a second; its billows brighter and darker by a
+			// stop or two (one brightness all over was a flat white cut-out)
+			if (flash > 0.0) E_ = mix (E_, vec3 (22.0, 17.0, 9.0) * exp2 (1.6 * dn + 0.6 * df), flash);
 			sig = sig_;
 			S = S_, E = E_;
 		}
@@ -255,18 +256,32 @@ void main ()
 	}
 	float alpha = 1.0 - T;
 	if (alpha < 1e-4) discard;
-	// its light compressed channel by channel as a camera's sensor clips
-	// (red first, then green: an orange brighter than its knee goes
-	// yellow, then white - the fire of photographs), with a knee at a
-	// sunlit white: the display's curve above that mixes towards white
-	// and turned the ball's saturated orange a pale peach. Its body (its
-	// red channel at the knee, its green well under it) stays a saturated
-	// orange, its hottest cores a yellow-white
+	// its light compressed as a camera exposed for the scene shows a fire: the
+	// brightness by the brightest channel on a logarithmic scale (the gas is
+	// up to some fifty times a sunlit white, and its billows' hot and cooler
+	// parts are to be told apart), the colour the fire's own - a red-orange
+	// where it cools - paling to a yellow-white only in the hottest. (Channel
+	// by channel with a knee, red and green both ended at it long before
+	// blue: the whole ball a flat lemon)
 	{
 		float knee = 1.0 * P.tune.w;
 		vec3 c = L / alpha;
-		vec3 lin = min (c, 0.6 * knee);
-		c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+		float m = max (c.r, max (c.g, c.b)), v = m / knee;
+		if (!vac && m > 1e-4) {
+			float peak = 1.9 * log2 (1.0 + 2.0 * v) / 7.0; // (0.4 at a sunlit white, 1.9 at 64)
+			float pale = smoothstep (2.0, 7.0, log2 (1.0 + v));
+			vec3 hue = pow (c / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
+			// (far over the display's white, at night: a warm yellow-white as on
+			// overexposed film - the tone curve took a clipped red-orange to
+			// pink; the pre-exposure is a quarter of the display's, Scene.h)
+			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * frame.camera.y * 4.0, 1.0)));
+			hue = mix (hue, vec3 (1.0, 0.5, 0.15) + vec3 (0.0, 0.2, 0.2) * hue, over);
+			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
+			c = mix (c, hue * peak * knee, dim);
+		} else if (vac) {
+			vec3 lin = min (c, 0.6 * knee);
+			c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+		}
 		L = c * alpha;
 	}
 	// aerial perspective: the air in front dims it; where it hides the

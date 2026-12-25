@@ -207,6 +207,8 @@ private:
 	// default (unanimated) positions of animated vertex lists, keyed by the list pointer
 	std::map<VECTOR3*, std::vector<VECTOR3>> vtxListDefaults;
 	float glassGlow[3] = { 0, 0, 0 }; // emission of transparent groups from interior lights
+	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
+	std::vector<JetState> jets;
 	std::vector<uint8_t> plumeExhaust; // exhausts drawn as plume volumes this frame
 	/// engine smoke: a ring of particles per exhaust
 	struct SmokeRing : ParticleRing { // (sys, first, capacity, head, lastEmit, life: ParticleRing)

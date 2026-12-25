@@ -3360,6 +3360,8 @@ static float SmokeShare (const PlumeInfo &info)
 	return l > 0.0 ? (float)std::clamp (GAIN * lum (info.radiance) / l, 0.0, 1.0) : 1.0f;
 }
 
+static double PlumeSquare (double x) { return x * x; }
+
 void VVessel::CollectPlumes (PlumeRenderer &pr)
 {
 	EmitWake (oapiGetPause () ? 0.0 : oapiGetSimStep ());
@@ -3397,6 +3399,22 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		if (type == PlumeType::Texture) continue; // (the add-on's flame texture)
 		plumeExhaust[i] = 1;
 		double lvl = vessel->GetExhaustLevel (i);
+		// an attitude jet: lit in a flash (a valve opening on gas under
+		// pressure), gone within a tenth of a second after it is cut - an
+		// autopilot's pulses of a frame or two are seen as short jets, not as
+		// a flicker
+		const bool jet = type == PlumeType::RCS || type == PlumeType::ColdGas;
+		float flash = 1.0f;
+		if (jet) {
+			if (i >= jets.size ()) jets.resize (n);
+			JetState &j = jets[i];
+			const double FADE = 0.045, FLASH = 0.05; // [s]
+			j.on = lvl > 0.0 ? j.on + dt : 0.0;
+			j.level = std::max (std::min (lvl, 1.0), j.level * exp (-dt / FADE));
+			if (j.level < 0.02) j.level = 0.0;
+			if (lvl > 0.0) flash = (float)(1.0 + 1.2 * exp (-std::max (j.on - dt, 0.0) / FLASH));
+			lvl = j.level;
+		}
 		if (lvl <= 0.0) continue;
 		VECTOR3 gd = mul (grot, *es.ldir);
 		PlumeDraw pd{};
@@ -3412,6 +3430,10 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.wind = wind;
 		pd.exitRadius = 0.5 * es.wsize * o.scale;
 		pd.length = es.lsize * o.scale * o.length;
+		// (an attitude jet's flame texture is short - 0.6 m on the Delta-glider -
+		// where photographs of thrusters in space show a cone of several
+		// metres: by its spec, the short ones the more, about 1.7 m)
+		if (jet && o.length == 1.0f) pd.length *= 1.0 + 2.0 / (1.0 + PlumeSquare (es.lsize));
 		pd.level = std::min (1.0, lvl);
 		// the thrust: the vacuum rating (the class, 'unknown' when 0) and the
 		// fraction the ambient pressure leaves of it, as the core applies it
@@ -3424,7 +3446,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.ambientPressure = pa;
 		pd.airDensity = rho;
 		pd.type = type;
-		pd.brightness = o.brightness;
+		pd.brightness = o.brightness * flash;
 		pd.flicker = (float)(1.0 - 0.5 * es.modulate * uni (rng));
 		pd.sunlight = sun;
 		pd.tint = es.tex ? (VkTexture*)es.tex : nullptr;
@@ -3547,7 +3569,10 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		if (contrailBand < 0) contrailBand = (int)idx;
 		contrails[idx].Emit (sys, csrc, cvel, cair, g, std::max (1.5 * info.endRadius, 2.0), c.contrail * pd.level, dt, contrailBand == (int)idx);
 	} else if (idx < contrails.size()) contrails[idx].Reset ();
-	if (fade < 0.01 || dt <= 0.0) { r.havePrev = false; return; }
+	// (attitude thrusters: no particles. A puff of 0.3 m sprites as they lit
+	// drew as a handful of loose dots flying off; the jet itself flashes:
+	// CollectPlumes, plume.glsl)
+	if (fade < 0.01 || dt <= 0.0 || type == (int)PlumeType::RCS) { r.havePrev = false; return; }
 	// the smoke leaves the end of the flame, or spreads from the surface the
 	// jet meets
 	bool atSurface = info.hit && info.coverage > 0.5;
@@ -3610,9 +3635,14 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		// then nothing lingers in vacuum; cold gas: a faint frosty stream
 		rate = (rcs ? (r.onTime < 0.08 ? 250.0 : 0.0) : 40.0) * D * pd.level;
 	}
+	// (a small engine's thin steam over the ground - the Delta-glider V's
+	// hover -: as sprites, a quarter as many and each as dense as four. In
+	// the smoke volume, hardly seen, it took 1.3 ms a frame)
+	const bool thin = atSurface && !rcs && !cold && c.smokeOpacity <= 0.1f && c.trail <= 0.0f;
+	if (thin) rate *= 0.25;
 	// (the ring for this rate: without one, no smoke, but the trail below
 	// still)
-	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke);
+	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : thin ? ParticleSystem::Class::Spray : ParticleSystem::Class::EngineSmoke);
 	r.accum += rate * dt;
 	uint32_t n = (uint32_t)std::max (r.accum, 0.0);
 	r.accum -= n;
@@ -3654,8 +3684,13 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 			e.alpha = (rcs ? 0.2 : 0.05) * pd.level;
 		}
 		e.tinted = true;
-		e.volumetric = !rcs && !cold;
+		e.volumetric = !rcs && !cold && !thin;
 		e.cls = rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke;
+		if (thin) { // (veils without an outline, as the spray's mist)
+			e.cls = ParticleSystem::Class::Spray;
+			e.alpha = 0.45 * (1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0));
+			e.size *= 1.5, e.growth *= 1.5;
+		}
 		for (int k = 0; k < 3; k++) e.albedo[k] = c.smokeAlbedo[k];
 		sys->Emit (r, e, n);
 	}
@@ -3816,7 +3851,7 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 
 	double life = air ? (water ? 2.2 : 6.0) : 2.5; // (a sheet from hovering lingered half a minute at 10 s)
 	double D = sys->density, sizeScale = std::pow (D, -1.0 / 3.0);
-	double rate = water ? 420.0 * D * std::min (1.0, 0.3 + strength) : (air ? 120.0 : 900.0) * D * std::min (1.0, 0.3 + strength); // [1/s] (spray: many fine droplets, W1)
+	double rate = water ? 280.0 * D * std::min (1.0, 0.3 + strength) : (air ? 120.0 : 900.0) * D * std::min (1.0, 0.3 + strength); // [1/s] (spray: many fine droplets, W1)
 	ParticleSystem::Class cls = water ? ParticleSystem::Class::Spray : ParticleSystem::Class::Dust;
 	if (!sys->Reserve (r, rate, life, cls)) { r.havePrev = false; mist[idx].havePrev = false; return; } // (no stale source next time)
 	double radial = air ? 6.0 + 18.0 * strength : 15.0 + 40.0 * strength; // [m/s]
@@ -3859,8 +3894,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		if (water) { // (the sheet of spray: small, quick droplets falling back)
 			// (pass 2, W1: a fine, translucent sheet of droplet clusters that stay small - 2.5 m sprites
 			// growing to 9 m read as cotton balls of dust - many more of them, so the sheet is as dense)
-			e.size = 0.9 * sizeScale, e.growth = 0.7 * sizeScale;
-			e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+			e.size = 1.4 * sizeScale, e.growth = 2.2 * sizeScale;
+			e.alpha = 0.55 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 			e.slowdown = 1.0;
 		}
 		e.tinted = true, e.cold = true, e.ballistic = true;
@@ -3895,8 +3930,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		e.v0 = 0.15 * radial, e.spread = 1.4 * radial;
 		e.planar = true;
 		e.lifetime = 3.0, e.dt = dt;
-		e.size = 3.0 * sizeScale, e.growth = 2.5 * sizeScale;
-		e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+		e.size = 3.5 * sizeScale, e.growth = 4.0 * sizeScale;
+		e.alpha = 0.25 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 		e.slowdown = 2.5;
 		e.tinted = true, e.cold = true, e.ballistic = false;
 		e.volumetric = false;

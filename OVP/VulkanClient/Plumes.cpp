@@ -1046,11 +1046,21 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	const double sk = isp > 0.0 ? std::clamp ((4400.0 - isp) / 1500.0, 0.0, 1.0) : 0.0;
 	pc.outer[3] = (float)(sk * sk * (3.0 - 2.0 * sk) * (p.type == PlumeType::Solid ? STREAK_SOLID : 1.0));
 	pc.misc[2] = (float)(c.smoke * air);
+	// (attitude jets: the unburnt propellant and condensed gas in the cone,
+	// white in sunlight: seen in front of the lit Earth too, where the glow
+	// alone was lost)
+	if (attitude) pc.misc[2] = (float)((p.type == PlumeType::RCS ? 0.55 : 0.45) * p.level);
 	pc.misc[3] = c.turbulence;
 	pc.misc2[0] = p.tint ? 0.35f : 0.0f;
 	pc.misc2[1] = (float)(p.seed % 1024);
 	pc.misc2[2] = p.sunlight;
 	pc.bend[0] = (float)bx, pc.bend[1] = (float)by, pc.bend[2] = (float)bendScale, pc.bend[3] = (float)stiff;
+	{
+		// (the hot, transparent jets: a solid motor's glowing alumina does not
+		// cool with the gas, and the faint ones are faint as they are)
+		double real = RealRadiance (c);
+		pc.hit2[2] = p.type == PlumeType::Solid || real <= 1.0 ? 0.0f : (float)(vac * Clamp01 (log10 (real) / 1.4));
+	}
 	if (hit) {
 		pc.hit[0] = (float)hitP.x, pc.hit[1] = (float)hitP.y, pc.hit[2] = (float)hitP.z, pc.hit[3] = (float)hitHeat;
 		pc.hitN[0] = (float)hitN.x, pc.hitN[1] = (float)hitN.y, pc.hitN[2] = (float)hitN.z, pc.hitN[3] = (float)hitR;

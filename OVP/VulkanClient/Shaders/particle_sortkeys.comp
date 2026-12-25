@@ -3,7 +3,8 @@
 
 // GPU particles: the particles to draw as sprites, compacted into a list
 // (over the allocated blocks), with their sort keys: the distance from the
-// camera (decreasing: drawn far to near, all rings together). The list's
+// camera (decreasing: drawn far to near, all rings together; increasing at
+// half resolution: near to far, Particles.cpp DrawSprites). The list's
 // length is the instance count of the indirect draw; keys up to the sort's
 // size beyond it were set to the largest (last). In the smoke volume's
 // mode its volumetric particles within reach are left out (gpuparticle.vert
@@ -43,7 +44,8 @@ void main ()
 			if (drawn) {
 				float z = max (dot (p.posAge.xyz, frame.viewToGlobal[2].xyz), 0.0);
 				float q = clamp (log2 (z + 1.0) / 17.0, 0.0, 1.0); // (up to about 130 km)
-				key = 0x3FFFFFFEu - uint (q * float (0x3FFFFFFE));
+				key = uint (q * float (0x3FFFFFFE));
+				if (pc.ground.z > 0.0) key = 0x3FFFFFFEu - key; // (negative: near to far)
 				at = atomicAdd (wgDraw, 1u);
 			}
 		}
@@ -59,6 +61,6 @@ void main ()
 	barrier ();
 	if (drawn) {
 		uint k = wgBase + at;
-		if (k < uint (pc.ground.z)) keys[k] = key, vals[k] = i; // (more than the sort's size: not drawn, gpuparticle.vert)
+		if (k < uint (abs (pc.ground.z))) keys[k] = key, vals[k] = i; // (more than the sort's size: not drawn, gpuparticle.vert)
 	}
 }
