@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "CrashFire.h"
+#include "Fireball.h"
 #include "Scene.h"
 #include <algorithm>
 #include <cmath>
@@ -70,6 +71,9 @@ void CrashFires::Update (Scene *scene)
 {
 	ParticleSystem *sys = scene->Particles ();
 	double simt = oapiGetSimTime ();
+	static bool warm = false;
+	if (!warm) warm = true, CrashBlasts::Warm (scene); // (its textures: not made at a crash)
+	blasts.Update (scene);
 	for (auto it = fires.begin(); it != fires.end(); ) {
 		Fire &f = *it;
 		double t = simt - f.t0;
@@ -196,13 +200,15 @@ void CrashFires::Update (Scene *scene)
 void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 {
 	double simt = oapiGetSimTime ();
+	double G = FireballRenderer::NightGain (scene->displayExposure);
+	blasts.CollectLights (scene, lights);
 	for (const Fire &f : fires) {
 		if (f.strength <= 0.02) continue;
 		VECTOR3 c, up, east, north;
 		Frame (f, c, up, east, north);
 		// (the burning spill: about the sun's light near it, flickering)
-		double flick = 0.85 + 0.15 * std::sin (simt * 21.0 + f.seed) * std::sin (simt * 6.7);
-		float I = (float)(std::min (1.0, f.R / 10.0) * 1.6 * f.strength * flick);
+		double flick = 0.8 + 0.12 * std::sin (simt * 21.0 + f.seed % 97) * std::sin (simt * 6.7) + 0.08 * std::sin (simt * 13.3 + f.seed % 31);
+		float I = (float)(std::min (1.0, f.R / 10.0) * 2.4 * f.strength * flick * G);
 		LightSource l{};
 		l.pos = c + up * (0.15 * f.R), l.dir = _V(0, 0, 1);
 		l.col[0] = I, l.col[1] = 0.5f * I, l.col[2] = 0.17f * I;
@@ -247,6 +253,7 @@ void CrashFires::DrawParticles (Scene *scene)
 	ParticleSystem *sys = scene->Particles ();
 	if (!sys) return;
 	double simt = oapiGetSimTime ();
+	blasts.DrawParticles (scene);
 	for (const Fire &f : fires)
 		for (const Ring *r : { &f.stem, &f.flames, &f.embers })
 			if (r->sys == sys && simt - r->lastEmit < 1.5 * r->life + 0.1)
@@ -255,6 +262,7 @@ void CrashFires::DrawParticles (Scene *scene)
 
 void CrashFires::Release (ParticleSystem *sys)
 {
+	blasts.Release (sys);
 	for (Fire &f : fires)
 		for (Ring *r : { &f.flames, &f.stem, &f.embers })
 			if (sys && r->sys == sys) sys->Release (*r);

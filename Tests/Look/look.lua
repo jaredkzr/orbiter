@@ -195,3 +195,22 @@ function L.crash (name, class, body, lng, lat, alt, dive, speed)
 	each = function () if not L.broken () then L.setatt () end end
 end
 function L.broken () return oapi.get_debriscount () >= 3 end
+
+-- a crash without the ground: two ships at each other, closing at speed [m/s] (they meet after t [s])
+function L.collide (class, body, alt, sunel, speed, t)
+	L.orbit ("S", class, body, alt, sunel, 0.3, 0.8, 0.4)
+	L.orbit ("S2", class, body, alt, sunel, 0.3, 0.8, 0.4)
+	L.turn ("S", body, 0.3, 0.8, 0.4); L.turn ("S2", body, -0.5, 0.6, -0.5)
+	L.fuel ("S", 0.6); L.fuel ("S2", 0.1)
+	local v = vessel.get_interface ("S2")
+	local st = v:get_status (2)
+	local d = vec.unit (vec.crossp (st.rpos, st.rvel))
+	st.rpos = vec.add (st.rpos, vec.mul (d, -speed * t)); st.rvel = vec.add (st.rvel, vec.mul (d, speed))
+	v:defset_status (st)
+end
+-- a ship torn apart in the air: thrown across its path every frame until it breaks
+function L.tear (name, class, body, lng, lat, alt, speed)
+	L.fly (name, class, body, lng, lat, alt, 0, 0, 65, 0, speed)
+	L.fuel (name, 0.6)
+	each = function () if not L.broken () then L.setatt () end end
+end

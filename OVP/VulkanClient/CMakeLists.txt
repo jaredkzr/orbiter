@@ -263,6 +263,7 @@ add_library(VulkanClient SHARED
 	OceanFft.cpp
 	WaterFx.cpp
 	CrashFire.cpp
+	CrashBlast.cpp
 	Fireball.cpp
 	WaterSpray.cpp
 	PlanetSurface.cpp

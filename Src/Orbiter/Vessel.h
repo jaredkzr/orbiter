@@ -1973,6 +1973,7 @@ private:
 	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
 	std::vector<double> part_temp;               // [K] temperature of each part
 	bool destroyed = false;
+	double prop_spilt = 0.0;                     // (0..1) the share of its propellant that burned with parts torn off (Destroy: the rest)
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
 	double step_groundspd = 0.0;                 // [impl13] the ground speed at the step's start (ImpactWords)
 	std::string destroy_reason;                  // (why: "broke up at 14 g ...")

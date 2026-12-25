@@ -210,10 +210,9 @@ void main ()
 			float soot = A.z;
 			float sig_ = rho * (FB_SIGMA_FLAME + FB_SIGMA_SOOT * soot) * sig0;
 			float alb = mix (0.05, albSoot, soot); // (the hot gas scatters little: its soot does)
-			// (its temperature varying a little with the detail: brighter and
-			// darker flecks over the billows, not a smooth glow; more read as
-			// streaks of marble)
-			float Tk = A.y * 1000.0 * (1.0 + 0.03 * dn + 0.015 * df);
+			// (its temperature varying with the detail as with the billows
+			// (fireball_grid.comp): the small crests cooler, the creases hot)
+			float Tk = A.y * 1000.0 * (1.0 + 0.055 * dn + 0.035 * df);
 			// the sunlight through it: the first cells towards the sun at full
 			// resolution, the rest from the grid of optical depths beyond them
 			float tauS = 0.0;
@@ -268,16 +267,19 @@ void main ()
 		vec3 c = L / alpha;
 		float m = max (c.r, max (c.g, c.b)), v = m / knee;
 		if (!vac && m > 1e-4) {
-			float peak = 1.9 * log2 (1.0 + 2.0 * v) / 7.0; // (0.4 at a sunlit white, 1.9 at 64)
-			float pale = smoothstep (2.0, 7.0, log2 (1.0 + v));
+			// (steeper than the logarithm alone: 0.15 at a sunlit white, 0.9 at 8,
+			// 2.9 at 64 - the hot parts far over the cooler ones, as they are)
+			float peak = 2.9 * pow (log2 (1.0 + 2.0 * v) / 7.0, 1.9);
+			float pale = smoothstep (3.2, 6.6, log2 (1.0 + v));
 			vec3 hue = pow (c / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
 			// (far over the display's white, at night: a warm yellow-white as on
 			// overexposed film - the tone curve took a clipped red-orange to
 			// pink; the pre-exposure is a quarter of the display's, Scene.h)
-			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * frame.camera.y * 4.0, 1.0)));
+			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * frame.camera.y * 4.0 * FbNightGain (frame.camera.y * 4.0), 1.0)));
 			hue = mix (hue, vec3 (1.0, 0.5, 0.15) + vec3 (0.0, 0.2, 0.2) * hue, over);
 			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
 			c = mix (c, hue * peak * knee, dim);
+			c *= FbNightGain (frame.camera.y * 4.0);
 		} else if (vac) {
 			vec3 lin = min (c, 0.6 * knee);
 			c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));

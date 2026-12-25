@@ -489,6 +489,7 @@ void FireballRenderer::SetPrepass (VkImageView prepass)
 void FireballRenderer::BeginFrame (double pxr)
 {
 	list.clear ();
+	frame++;
 	pxPerRad = pxr;
 	drawn = computed = false;
 	share = 0.0;
@@ -613,7 +614,7 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		// and thinning, its box the widest - half as coarse again by the end:
 		// the close view's widest frames were its costliest)
 		double uu = b.t / std::max (b.tf, 1e-3);
-		step *= 1.0 + 0.5 * std::clamp ((uu - 1.3) / 0.5, 0.0, 1.0);
+		step *= 1.0 + 0.5 * std::clamp ((uu - 1.5) / 0.7, 0.0, 1.0);
 		// (the free cloud: smooth streamers, no billows to resolve - two cells
 		// a step; at the fireball's half a cell, a cloud filling the view at
 		// 1440p took 3.7 ms to march)
@@ -637,9 +638,9 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		ModelTemps (u, Th, Ts);
 		p.heat[0] = (float)Th;
 		p.centre[3] = (float)Ts;
-		p.heat[1] = (float)(-0.55 + 1.15 * u);
-		p.heat[2] = (float)std::clamp ((0.1 - b.t) / 0.05, 0.0, 1.0);
-		p.heat[3] = (float)(Smooth01 ((1.8 - u) / 0.5) * std::clamp (b.fade, 0.0, 1.0)); // (the soot ball, rising, fading into the smoke volume's cap; its cross-fade with its sprites)
+		p.heat[1] = (float)(-0.34 + 0.92 * u);
+		p.heat[2] = (float)std::clamp ((0.13 - b.t) / 0.09, 0.0, 1.0);
+		p.heat[3] = (float)(Smooth01 ((b.end - u) / (b.end > 2.0 ? FADE_U : 0.5)) * std::clamp (b.fade, 0.0, 1.0)); // (the soot ball, rising, fading into the smoke volume's cap; its cross-fade with its sprites)
 		p.flow[0] = (float)b.roll;
 		p.flow[1] = 0.55f;
 		p.flow[2] = (float)(0.2 * b.t * tuneChurn); // (boiling: the warp field drifting - 0.08 left the billows frozen in place)

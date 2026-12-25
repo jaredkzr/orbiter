@@ -28,6 +28,8 @@ const uint PF_TRAIL = 256u;      // a trail's smoke: long-lived, carried by the 
 const uint PF_RAMP = 512u;       // emissive: cools over its life (ParticleRamp: white-yellow, orange, dark red; dimming)
 const uint PF_ERODE = 1024u;     // emissive: eroded by noise as it ages (flames break up into tongues)
 const uint PF_JET = 2048u;       // a jet's smoke: born narrower than its size of reference, shape.y / JET_GROWTH (ParticleAlpha)
+const uint PF_FLOATS = 4096u;    // a speck carried by the air (an ember): no gravity, no bounce
+const uint PF_BRIGHT = 8192u;    // an emissive speck at a fire's brightness (gpuparticle.frag)
 const float JET_GROWTH = 0.65;   // (ParticleSystem::Emission::JET_GROWTH)
 uint ParticleClass (uint flags) { return (flags >> 16) & 0xffu; }
 // classes (ParticleSystem::Class)
@@ -57,6 +59,10 @@ float ParticleStreak (uint flags)
 // red. tint: the emission's colour (albedo; white when not tinted): fire
 // is tinted by it throughout, a plasma wake starts at it and cools to violet
 // (0.55, 0.28, 0.95), dimming as the ramp does
+// (FireballRenderer::NightGain, fireball.frag: a fire's light at a display
+// exposure far above the day's)
+float FireNightGain (float display) { return display > 1.5 ? pow (display / 1.5, -0.75) : 1.0; }
+
 vec3 ParticleRamp (float t, uint cls, vec3 tint)
 {
 	const vec3 K0 = vec3 (1.0, 0.93, 0.72), K1 = vec3 (1.0, 0.55, 0.15), K2 = vec3 (0.5, 0.08, 0.02);

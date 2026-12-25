@@ -217,9 +217,14 @@ void main ()
 	float nc = SH2 (0.7, vec3 (0.21, 0.67, 0.43));
 	float inner = smoothstep (0.0, clamp (0.16 + 0.12 * n4, 0.04, 0.3), 1.0 - edge);
 	float T = mix (P.centre.w, P.heat.x, inner) * (1.0 + 0.04 * n2 - 0.05 * max (nc, 0.0));
+	// (each billow: its crest out in the air cools and soots first, the
+	// creases between them look into the hot inside - the shape seen by it,
+	// not one glow all over)
+	float crest = 0.55 * n2 + 0.45 * n3;
+	T *= 1.0 - 0.085 * crest - 0.03 * n1;
 	// how far it burned (0 burning, 1 burned out to soot): its mixing layer
 	// and its top first, in lanes and patches; the cooled soot at 700 K
-	float c = P.heat.y + 0.4 * (edge - 0.75) + 0.3 * L * xe.z + 0.6 * nc;
+	float c = P.heat.y + 0.4 * (edge - 0.75) + 0.3 * L * xe.z + 0.55 * nc + 0.2 * crest;
 	c = clamp (c, 0.0, 1.0);
 	T = mix (T, 700.0, smoothstep (0.15, 0.9, c));
 	// (the flash: all of it white-hot)

@@ -51,6 +51,13 @@ vec3 FbGridCoordB (vec3 uvw, float s)
 	return vec3 (uvw.xy, (s * float (FB_BZ) + z) / float (FB_BZ * int (FB_MAX)));
 }
 
+// a fire's light at a display exposure (frame.camera.y * 4) far above the
+// day's: held down, so that at night too its hot and dark parts and its
+// colours are told apart (a camera set for the fire, not for the night; the
+// meter takes a second or two to follow, longer than the fire lasts).
+// Must match FireballRenderer::NightGain and particles.glsl FireNightGain
+float FbNightGain (float display) { return display > 1.5 ? pow (display / 1.5, -0.75) : 1.0; }
+
 // radiance of a blackbody at temperature T [K], scene-linear (1 ~ a sunlit
 // white surface), as a camera balanced for daylight sees it: its
 // brightness as steep as a real one's: 21 at 2100 K (yellow-orange),

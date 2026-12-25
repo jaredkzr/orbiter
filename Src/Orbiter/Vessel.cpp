@@ -6005,6 +6005,8 @@ void Vessel::UpdateStructuralLoads ()
 		return;
 	}
 	// the joints that gave break: their parts fly off, pieces of their own
+	const double ms0 = StructMass(), prop = std::max (mass - ms0 - payload_mass, 0.0);
+	std::vector<Debris*> off;
 	for (int jb : brk) {
 		size_t j = (size_t)jb;
 		if (PartLost (jb)) continue;
@@ -6027,7 +6029,24 @@ void Vessel::UpdateStructuralLoads ()
 		if (last_debris) {
 			if (j < part_temp.size()) last_debris->SetTemp (part_temp[j]);
 			KeepImpulse (last_debris, Jx);
+			off.push_back (last_debris);
 		}
+	}
+	// a blow that tears off a large part of it at once opens its tanks: some of
+	// its propellant burns with those pieces (seen and heard only: its own mass
+	// stays; what burned so is left out when it is destroyed. A ship breaking
+	// up on the sea lost its parts blow by blow, whole to the last of them, and
+	// never burned)
+	double moff = 0.0;
+	for (Debris *d : off) moff += d->Mass();
+	if (g > 15.0 && moff > 0.25 * ms0 && prop_spilt < 0.5) {
+		double f = 0.6 * prop * (1.0 - prop_spilt);
+		prop_spilt = 1.0 - (1.0 - prop_spilt) * 0.4;
+		for (Debris *d : off) {
+			double fd = f * d->Mass() / moff;
+			if (fd > 1.0) d->Ignite (fd, std::clamp (4.0 + 0.02 * fd, 4.0, 60.0));
+		}
+		if (audio::System *as = g_pOrbiter->Audio ()) as->Explosion (this, f);
 	}
 }
 
@@ -6191,7 +6210,7 @@ void Vessel::Destroy (const char *reason)
 	LOGOUT ("%s", cbuf);
 	// every part a piece of its own, flying apart; then the core. The
 	// propellant left burns in them (shared out by mass: the fireball)
-	double fuel = mass - StructMass() - payload_mass, mleft = std::max (StructMass(), 1.0);
+	double fuel = (mass - StructMass() - payload_mass) * (1.0 - prop_spilt), mleft = std::max (StructMass(), 1.0);
 	if (audio::System *as = g_pOrbiter->Audio ()) {
 		// (a crash: struck - the ground, a vessel, a building - within the
 		// last moments; its speed then, against what it hit)

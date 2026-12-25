@@ -1868,8 +1868,20 @@ void VDebris::Effects ()
 		if (fbLog) oapiWriteLogV ("VulkanClient: fireball %s fuel %.0f kg (rho %.2g, p %.3g Pa, O2 %.3g Pa: drag %.3f, burn %.2f, confine %.2f; water %d, v %.1f m/s)%s", info.name, info.fuel, rho, here.p, here.O2pp,
 			airDrag, burnOn, here.Confine (info.fuel), (int)onWater, length (vel - GroundVelocity (hp, gpos)), own ? " joins the first" : "");
 	}
-	// (the volume's soot ball rises on to 1.8 t_f: FireballRenderer)
-	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? 1.85 : 1.35) * fbTf) {
+	// (out of the air: what it throws out, the step after - its pieces joined by then)
+	if (fbFlash && fbTf <= 0.0 && fbCloudW > 0.0 && simt > fbT0) {
+		fbFlash = false;
+		if (scene->Fires ()) {
+			CrashBlasts::Source q;
+			q.hp = hp, q.pos = fbCloudPos + fbCloudVel * (simt - fbT0), q.vel = fbCloudVel, q.up = up;
+			q.height = fbCloudGround > -1e8 ? -fbCloudGround : 1e9;
+			q.fuel = fbFuel, q.R = FireModel (fbFuel, false).R, q.tf = 1.5, q.air = airDrag > 0.01 ? airDrag : 0.0, q.burn = 0.0, q.g = fbG;
+			q.seed = serial;
+			scene->Fires ()->blasts.Add (scene, q);
+		}
+	}
+	// (the volume's soot ball rises on to END_U t_f: FireballRenderer)
+	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? FireballRenderer::END_U + 0.05 : 1.35) * fbTf) {
 		VECTOR3 air = GroundVelocity (hp, fbPos); // (the air there: turning with the planet)
 		bool ignite = fbFlash;
 		fbPlanet = hp;
@@ -2294,6 +2306,14 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 		fbFootKnown = fbGround > -1e8;
 		fbFoot = fbFootKnown ? fbPos + up * fbGround : fbFlashPos;
 		FireballModel m = FireModel (fbFuel, fbWater);
+		if (fbPlanet && scene->Fires ()) {
+			CrashBlasts::Source q;
+			q.hp = fbPlanet, q.pos = fbPos, q.vel = fbVel, q.up = up;
+			q.height = fbGround > -1e8 ? -fbGround : 1e4;
+			q.fuel = fbFuel, q.R = R, q.tf = tf, q.air = airDrag, q.burn = AirAt (fbPlanet, fbPos).Burn (), q.g = fbG;
+			q.onWater = fbWater, q.seed = serial;
+			scene->Fires ()->blasts.Add (scene, q);
+		}
 		if (fbPlanet) scene->Jolt (fbPlanet, fbFoot, cbrt (m.Mp) * std::min (airDrag, 1.0), R); // (the thud carried by the air: weaker in thin air - VACUUM_PLAN V5)
 	} else fbFoot += air * dt;
 	// its size (FireballRenderer::Radius): its burst slowed by the air, and
@@ -2358,7 +2378,7 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	// mist thrown outward, over the ground a ring of dust in the ground's
 	// colour - a ring at its foot moving out with it for half a second
 	if (fbFootKnown && t < 0.5 && fbPlanet) {
-		double rate = fbWater ? 900.0 : 500.0;
+		double rate = fbWater ? 900.0 : 420.0;
 		fbSkirt.accum += rate * D * (1.0 - t / 0.5) * dt;
 		uint32_t n = (uint32_t)fbSkirt.accum;
 		fbSkirt.accum -= n;
@@ -2366,10 +2386,10 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			if (!fbSkirt.tex) fbSkirt.tex = sys->SmokeTexture ();
 			ParticleSystem::Emission e{};
 			e.vel = air, e.dt = dt;
-			e.v0 = fbWater ? 18.0 : 12.0, e.spread = 4.0;
-			e.lifetime = fbWater ? 1.4 : 2.5;
-			e.size = (fbWater ? 0.06 : 0.1) * R * sz, e.growth = 1.5 * e.size / e.lifetime;
-			e.alpha = fbWater ? 0.4 : 0.35, e.slowdown = fbWater ? 0.8 : 1.2;
+			e.v0 = fbWater ? 24.0 : 26.0, e.spread = fbWater ? 7.0 : 10.0;
+			e.lifetime = fbWater ? 1.8 : 4.0;
+			e.size = (fbWater ? 0.08 : 0.2) * R * sz, e.growth = (fbWater ? 1.5 : 2.2) * e.size / e.lifetime;
+			e.alpha = fbWater ? 0.4 : 0.22, e.slowdown = fbWater ? 0.8 : 1.4;
 			e.tinted = true, e.cold = true, e.ballistic = fbWater;
 			if (fbWater) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = ParticleSystem::Class::Spray;
 			else vksurf::DustColourGlobal (scene, fbPlanet, fbFoot, e.albedo), e.cls = ParticleSystem::Class::Dust;
@@ -2488,7 +2508,7 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	// particles go on as the ball did when they left it, and those of its
 	// lift-off lagged it by the hand-over - the cap seen below the ball it
 	// replaced)
-	double uStart = vol ? 0.9 : 0.4, uEnd = vol ? 1.8 : 1.3;
+	double uStart = vol ? FireballRenderer::END_U - 1.1 : 0.4, uEnd = vol ? FireballRenderer::END_U - 0.1 : 1.3;
 	if (u > uStart && u < uEnd) {
 		if (!fbSmoke.tex) fbSmoke.tex = sys->SmokeTexture ();
 		FireballModel fm = FireModel (fbFuel, fbWater);
@@ -2838,7 +2858,10 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		//   there (the sea and the ground under it, the wreck beside it, lit
 		//   from low down before it lifts off)
 		double t = simt - fbT0, u = t / fbTf;
+		// (flickering as its billows turn over)
 		double b = u < 0.25 ? 0.5 + 0.5 * u / 0.25 : pow (std::max (0.0, (1.3 - u) / 1.05), 1.5);
+		b *= 1.0 + 0.16 * sin (t * 27.0 + serial) * sin (t * 11.3) + 0.08 * sin (t * 47.0);
+		double G = FireballRenderer::NightGain (scene->displayExposure);
 		double heat = std::clamp (1.0 - (u - 0.25) / 1.05, 0.0, 1.0);
 		double k = std::min (1.0, fbR / 10.0);
 		double Ib = k * 14.0 * b;
@@ -2846,15 +2869,15 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		double range = 15.0 * std::max (fbR, 2.0);
 		VECTOR3 up = length (fbUp) > 0.5 ? fbUp : _V(0, 1, 0);
 		double raise = fbVolume ? std::max (fbRaise, 0.0) * fbRNow : 0.0;
-		if (Ib > 0.01) add (fbPos + up * raise, (float)Ib, col, range, 0.5 * fbRNow, range);
-		double If = t < 0.4 ? k * 20.0 * exp (-10.0 * t) : 0.0;
+		if (Ib > 0.01) add (fbPos + up * raise, (float)(Ib * G), col, range, 0.5 * fbRNow, range);
+		double If = t < 0.4 ? k * 50.0 * exp (-14.0 * t) : 0.0;
 		double Ig = fbGround > -1e8 && fbGround > -2.0 * fbR ? k * 8.0 * b * std::max (0.0, 1.0 - u / 0.6) : 0.0;
 		if (If + Ig > 0.01) {
 			double w = If / (If + Ig);
 			float cf[3] = { 1.0f, (float)(0.5 + 0.35 * w), (float)(0.15 + 0.45 * w) };
 			// (at the surface below its centre; before the ground is known: where it ignited)
 			VECTOR3 foot = fbGround > -1e8 ? fbPos + up * (fbGround + 0.1 * fbRNow) : fbFlashPos;
-			add (foot, (float)(If + Ig), cf, range, 0.35 * fbRNow, 0.0);
+			add (foot, (float)((If + Ig) * G), cf, range, 0.35 * fbRNow, 0.0);
 		}
 	} else if (fbTf <= 0.0 && flashR > 0.0 && simt - flashT >= 0.0 && simt - flashT < 1.5) {
 		// (out of the air: a dozen times the sun's light up close as it
@@ -2887,7 +2910,7 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 {
 	// its fireball in air, marched as a volume (VDebris::Fireball decided:
 	// large enough on screen), until its soot ball has passed to the smoke
-	// volume (1.8 t_f). Its age by the simulation time: frozen while paused
+	// volume (END_U t_f). Its age by the simulation time: frozen while paused
 	if (fbCloudW > 0.0 && fbVac && fbCloudR > 0.0) {
 		// out of the air (or its share in thin air): its free cloud
 		// (VACUUM_PLAN.md 3.3), expanding from where it burst (moving on with
@@ -2913,10 +2936,11 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 		fr.Add (b);
 		}
 	}
+	if (scene->Fires ()) scene->Fires ()->blasts.CollectFireballs (scene, fr);
 	if (fbTf <= 0.0) return;
 	if (!fbVolume && fbVolFade <= 0.0) return; // (or fading out to sprites)
 	double t = oapiGetSimTime () - fbT0;
-	if (t < 0.0 || t > 1.8 * fbTf || fbRNow <= 0.0) return;
+	if (t < 0.0 || t > FireballRenderer::END_U * fbTf || fbRNow <= 0.0) return;
 	FireballRenderer::Ball b;
 	b.owner = id;
 	b.fade = fbVolFade;

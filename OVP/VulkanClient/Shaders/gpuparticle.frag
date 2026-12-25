@@ -206,6 +206,10 @@ void main ()
 		outColor = vec4 (a * (c * fog.a + fog.rgb), a) * hide;
 		outReactive = clamp (a, 0.0, 0.9);
 	}
+	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
+		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 14.0;
+		outColor.rgb *= FireNightGain (frame.camera.y * 4.0); // (at night the camera is not open for it: fireball.glsl)
+	}
 	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under
 	// it - its light dimmed by the flame's transmittance and the flame's
