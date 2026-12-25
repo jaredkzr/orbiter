@@ -612,7 +612,7 @@ void Scene::Shutdown ()
 	if (probe) probe->Shutdown ();
 	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
-	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
+	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, meshLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, particleLayout, nullptr);
@@ -636,7 +636,7 @@ void Scene::Shutdown ()
 // ======================================================================
 // Pipelines
 
-VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader)
+VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader, bool depthEqual)
 {
 	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask;
 	VkShaderModule vs = building ?
@@ -725,7 +725,7 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 	VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
 	ds.depthTestEnable = VK_TRUE;
 	ds.depthWriteEnable = depthWrite ? VK_TRUE : VK_FALSE;
-	ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed z
+	ds.depthCompareOp = depthEqual ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed z
 
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
@@ -804,6 +804,11 @@ void Scene::CreatePipelines ()
 	meshPrepassInst = CreateMeshPipeline (false, false, true, true, true);
 	meshOpaqueImp = CreateMeshPipeline (false, false, true, false, true, true);
 	meshPrepassImp = CreateMeshPipeline (false, false, true, true, true, true);
+	// (the plants' colour pass over the prepass's depth: only what it left in
+	// front. Their texels cut out pass a >= test and, with depth written,
+	// the GPU can't test before shading: some ten leaves deep over a forest)
+	meshEqualInst = CreateMeshPipeline (false, false, false, false, true, false, MeshShader::Mesh, true);
+	meshEqualImp = CreateMeshPipeline (false, false, false, false, true, true, MeshShader::Mesh, true);
 	buildOpaque = CreateMeshPipeline (false, false, true, false, true, false, MeshShader::Building);
 	buildPrepass = CreateMeshPipeline (false, false, true, true, true, false, MeshShader::Building);
 
@@ -3118,7 +3123,7 @@ void Scene::RenderPrepass ()
 	static const bool depthReuse = [] { const char *e = getenv ("ORBITER_VK_DEPTH_REUSE"); return !e || atoi (e) != 0; }();
 	bool reuse = depthReuse && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT
 		&& ao->Extent ().width == ctx->RenderExtent ().width && ao->Extent ().height == ctx->RenderExtent ().height;
-	deferBuildings = reuse;
+	deferBuildings = depthKept = reuse;
 	deferredBuildings.clear ();
 	// (planet surfaces were prepared before the shadow maps)
 	vkc::Target sd = ctx->SceneDepthTarget ();
@@ -4110,7 +4115,7 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 	vkCmdBindVertexBuffers (cmd, 0, 2, vbs, ofs);
 	vkCmdBindIndexBuffer (cmd, mesh->IndexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == RenderPass::Depth ? (impostor ? meshPrepassImp : meshPrepassInst)
-		: (impostor ? meshOpaqueImp : meshOpaqueInst));
+		: depthKept ? (impostor ? meshEqualImp : meshEqualInst) : (impostor ? meshOpaqueImp : meshOpaqueInst));
 
 	// (the instances' transforms are relative to the camera, in the global
 	// frame: the view's rotation remains)
