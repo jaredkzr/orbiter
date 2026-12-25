@@ -130,8 +130,7 @@ vec3 Neighbourhood (vec3 c0, float exposure, out float local)
 		d = TURN * d;
 		float wr = exp (-3.5 * r * r);
 		float m = max (c.r, max (c.g, c.b)), e = max (m - 1.0, 0.0);
-		vec3 ex = max (c - 1.0, vec3 (0.0));
-		g += ex / (1.0 + ex * 0.25) * wr;
+		g += c * (e / (max (m, 1e-6) * (1.0 + e * 0.25)) * wr); // (the colour kept: red and green each at its limit had turned orange fire lemon)
 		wg += wr;
 		wh += wr * min (e * 4.0, 1.0);
 		float l = log2 (max (dot (c, LUM), 1e-20)), w = exp (-0.5 * (l - l0) * (l - l0));
