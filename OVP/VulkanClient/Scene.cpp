@@ -555,6 +555,7 @@ void Scene::Shutdown ()
 {
 	if (!ctx) return;
 	ctx->WaitIdle ();
+	if (hillTiles) ReleaseTileCache (hillTiles), hillTiles = nullptr, hillBody = nullptr;
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
 	visuals.clear();
 	visualOrder.clear ();
@@ -3469,6 +3470,50 @@ bool Scene::SunOnScreen (float uv[2]) const
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
 }
 
+double Scene::TerrainSunVisibility ()
+{
+	// (the ground's elevation along the line from the camera to the star, at
+	// distances growing by a fifth, at a resolution falling with them - few
+	// tiles, kept; at most ten times a second, the answer eased over 0.1 s:
+	// the lens's stray light had shone through hills)
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	const double now = oapiGetSysTime ();
+	double seen = 1.0;
+	if (hp && hp != light.body) {
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		const double R = oapiGetSize (hp);
+		const double *me = (const double*)oapiGetObjectParam (hp, OBJPRM_PLANET_MAXELEVATION);
+		const double top = me ? *me : 0.0;
+		const VECTOR3 rel = camPos - pp, d = unit (light.pos - camPos);
+		const double r0 = length (rel), mu = dotp (rel, d) / r0;
+		if (top > 0.0 && r0 - R < top && mu < 0.8) {
+			if (hp == hillBody && now >= hillTime && now - hillTime < 0.1) seen = hillTarget;
+			else {
+				if (hillTiles && hp != hillBody) ReleaseTileCache (hillTiles), hillTiles = nullptr;
+				if (!hillTiles) hillTiles = InitTileCache (8);
+				MATRIX3 rot;
+				oapiGetRotationMatrix (hp, &rot);
+				const VECTOR3 o = tmul (rot, rel), dl = tmul (rot, d);
+				double clear = 1.0; // (the least angle over the ground)
+				for (double t = 30.0; t < 3e5; t *= 1.2) {
+					VECTOR3 p = o + dl * t;
+					double r = length (p);
+					if (r - R > top && dotp (p, dl) > 0.0) break;
+					int lvl = std::clamp ((int)std::log2 (PI * R / (0.1 * t * 256.0)) + 1, 1, 15); // (samples a tenth of the distance apart)
+					double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, hillTiles);
+					clear = std::min (clear, (r - R - e) / t);
+				}
+				double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - camPos))), 1e-4);
+				seen = std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
+				hillBody = hp, hillTime = now, hillTarget = seen;
+			}
+		}
+	}
+	hillSeen += (seen - hillSeen) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.1);
+	return hillSeen < 0.005 ? 0.0 : hillSeen;
+}
+
 bool Scene::SunAtLens (float dir[3], double &irr)
 {
 	irr = 0.0;
@@ -3476,6 +3521,7 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 	VECTOR3 v = ViewDir (unit (light.pos - camPos));
 	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
 	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
+	if (irr > 0.0) irr *= TerrainSunVisibility ();
 	// in a virtual cockpit no sunlight reaches the lens through the walls
 	const OBJHANDLE ship = irr > 0.0 && oapiCameraInternal () && oapiCockpitMode () == COCKPIT_VIRTUAL ? oapiCameraTarget () : nullptr;
 	auto it = ship ? visuals.find (ship) : visuals.end ();
