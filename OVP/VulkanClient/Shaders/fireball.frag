@@ -302,6 +302,8 @@ void main ()
 			// sum came out peach)
 			float own = max (hue.r, hue.g), all = own + min (ms, 0.85) * night;
 			c = mix (c, FireHue (c, frame.camera.y * 4.0), smoothstep (0.3, 0.7, own / max (all, 1e-6)));
+			// (the flash: a warm white, not the lemon of a clipped yellow)
+			c = mix (c, max (c.r, max (c.g, c.b)) * vec3 (1.0, 0.93, 0.76), min (1.5 * flash, 1.0));
 		} else if (vac) {
 			// (its colours kept as it nears white: by the brightest channel)
 			float k = m <= 0.6 * knee ? 1.0 : (0.6 + 1.2 * (1.0 - exp (-(v - 0.6) / 2.4))) / v;
