@@ -28,7 +28,7 @@ namespace {
 	// auto-exposure parameters (see adapt.comp)
 	struct AdaptParams {
 		float dt, key, minLogExp, maxLogExp, lowPct, highPct, speedUp, speedDown;
-		float strength, darkLogLum, minLitFrac;
+		float strength, darkLogLum, pad0;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
 		float logLumMin, logLumRange, rangeStops, arithmetic;
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
@@ -518,7 +518,6 @@ void PostFX::Meter ()
 	ap.minLogExp = std::log2 (minExposure), ap.maxLogExp = std::log2 (std::max (maxExposure, minExposure));
 	ap.lowPct = meterLow, ap.highPct = meterHigh;
 	ap.flameFrac = meterFlames;
-	ap.minLitFrac = 0.02f;
 	// the camera (exposure plan M1): full compensation, as a reflected-light
 	// meter: the mean luminance L (the light averaged, not its log)
 	// read as EV100 = log2 (L 100 / K), K = 12.5, and a camera at that

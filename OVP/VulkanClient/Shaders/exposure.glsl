@@ -17,7 +17,7 @@ layout(push_constant) uniform Params {
 	float speedDown;
 	float strength;    // fraction of the luminance difference compensated
 	float darkLogLum;  // samples below this (log2) count as black
-	float minLitFrac;  // lit fraction of the image needed to ignore the black
+	float pad0;
 	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
 	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker): -40
 	float logLumRange; // of bins 1 .. HIST_BINS - 1: 68 stops
