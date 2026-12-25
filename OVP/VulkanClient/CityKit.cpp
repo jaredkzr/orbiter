@@ -432,7 +432,7 @@ namespace {
 	// ===================================================================
 	// Looks by region
 
-	enum Region { R_GENERIC, R_NAMERICA, R_LATIN, R_EUROPE, R_SOVIET, R_EASTASIA, R_JAPAN, R_SOUTHASIA, R_MIDEAST, R_AFRICA, R_OCEANIA };
+	enum Region { R_GENERIC, R_NAMERICA, R_LATIN, R_EUROPE, R_SOVIET, R_EASTASIA, R_JAPAN, R_SOUTHASIA, R_MIDEAST, R_AFRICA, R_OCEANIA, R_HAUSSMANN };
 	// window styles (building.frag)
 	enum Win { W_HOUSE_US, W_HOUSE, W_APART, W_CLASSIC, W_PANEL, W_BANDS, W_CURTAIN, W_GRID, W_INDUSTRIAL, W_SMALL, W_ASIA, W_SHOP,
 		W_HANGAR, W_PORTHOLE, W_NONE, W_STRIP }; // (the last four: bases')
@@ -487,7 +487,7 @@ namespace {
 				if (region == R_OCEANIA && r () < 0.4f) L.roof = M_ROOF_METAL, L.roofCol = pick ({ 1, 1, 1, 1 }) ? RC_DARKRED : RC_GREY;
 				else L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.5f ? RC_NONE : r () < 0.5f ? RC_BROWN : RC_BLACK;
 				break; }
-			case R_EUROPE: case R_GENERIC: {
+			case R_EUROPE: case R_GENERIC: case R_HAUSSMANN: {
 				int k = pick ({ 0.5f, 0.4f, 0.1f });
 				L.wall = k == 0 ? M_PLASTER : k == 1 ? (r () < 0.7f ? M_BRICK : M_BRICK_BUFF) : M_STONE;
 				L.tint = k == 0 ? PickCol (r, PASTEL) : PickCol (r, NEUTRAL);
@@ -533,6 +533,14 @@ namespace {
 				L.tint = k == 2 ? PickCol (r, PASTEL) : PickCol (r, NEUTRAL);
 				if (mid && r () < 0.3f) L.win = W_GRID;
 				break; }
+			case R_HAUSSMANN: { // (one stone, one roof: zinc or slate over a mansard)
+				L.wall = r () < 0.8f ? M_STONE : M_PLASTER;
+				float w = 0.93f + 0.1f * r ();
+				L.tint = { 1.02f * w, 0.95f * w, 0.82f * w };
+				L.win = W_CLASSIC;
+				if (storeys >= 3 && r () < 0.93f) L.shape = S_MANSARD, L.roof = r () < 0.75f ? M_ROOF_METAL : M_ROOF_SLATE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.6f ? RC_WHITE : RC_SAND;
+				else L.shape = r () < 0.6f ? S_GABLE : S_FLAT, L.roof = L.shape == S_GABLE ? M_ROOF_METAL : M_ROOF_FLAT, L.roofCol = L.shape == S_GABLE ? RC_MIDGREY : RC_NONE, L.pitch = 0.4f;
+				break; }
 			case R_EUROPE: case R_GENERIC: {
 				int k = pick ({ 0.5f, 0.25f, 0.25f });
 				L.wall = k == 0 ? M_PLASTER : k == 1 ? M_STONE : (r () < 0.6f ? M_BRICK : M_BRICK_BUFF);
@@ -577,6 +585,9 @@ namespace {
 			if (L.shape == S_PYRAMID) L.roof = M_ROOF_METAL, L.roofCol = r () < 0.5f ? RC_PATINA : RC_MIDGREY;
 			L.shop = r () < 0.5f;
 			break; }
+		case CITY_BRIDGE:
+			L.wall = M_STONE, L.win = W_NONE, L.shape = S_BOX;
+			break;
 		case CITY_INDUSTRIAL:
 		default:
 			L.wall = M_METAL, L.tint = PickCol (r, METALC), L.win = W_INDUSTRIAL;
@@ -856,7 +867,7 @@ void Kit::SetStyles (OBJHANDLE hPlanet)
 	static const struct { const char *name; int region; } names[] = {
 		{ "namerica", R_NAMERICA }, { "latin", R_LATIN }, { "europe", R_EUROPE }, { "soviet", R_SOVIET },
 		{ "eastasia", R_EASTASIA }, { "japan", R_JAPAN }, { "southasia", R_SOUTHASIA }, { "mideast", R_MIDEAST },
-		{ "africa", R_AFRICA }, { "oceania", R_OCEANIA } };
+		{ "africa", R_AFRICA }, { "oceania", R_OCEANIA }, { "haussmann", R_HAUSSMANN } };
 	styles.clear();
 	for (int i = 0; ; i++) {
 		const char *n = oapiCityStyle (hPlanet, i);

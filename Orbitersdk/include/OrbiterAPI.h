@@ -5753,7 +5753,7 @@ OAPIFUNC int oapiScatterCachedCells (OBJHANDLE hPlanet);
 OAPIFUNC void oapiScatterSupported ();
 
 /// Kinds of city buildings
-enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4 };
+enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4, CITY_BRIDGE = 5 };
 
 /// A building of a planet's procedural cities, in the planet frame (rotating with it)
 struct CITYBUILDING {

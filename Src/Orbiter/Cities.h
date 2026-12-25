@@ -77,9 +77,9 @@ namespace scatter { class Cover; }
 
 namespace cities {
 
-	struct Grid; struct Zone; // (Cities.cpp)
+	struct Grid; struct Zone; struct NetSite; struct District; // (Cities.cpp, CityNet.inl)
 
-	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4 };
+	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4, BRIDGE = 5 };
 
 	/// A building: a box (later: the client's model of its kind and style)
 	struct Building {
@@ -118,6 +118,13 @@ namespace cities {
 		double industrial = 0.08; ///< share of blocks on the urban fringe that are industrial
 		double park = 0.06;     ///< share of blocks without buildings
 		double towerScale = 1.0; ///< factor on tower heights
+		// the street network (net=radial:<m> or grid:<m>; none: the plain grid of blocks)
+		enum Net { NONE, RADIAL, GRID } net = NONE;
+		double netSize = 900.0; ///< size of its districts, the mesh of its avenues [m]
+		double oldTown = 0.0;   ///< radius of the old town: small blocks, narrow streets [m]
+		double places = 0.0;    ///< share of the avenues' crossings that are places
+		double boulevard = 1.7; ///< width of the widest avenues (streets)
+		double houseWing = 0.0; ///< share of houses with a wing
 	};
 
 	/// A city centre (catalogue)
@@ -236,6 +243,18 @@ namespace cities {
 		/// built-up share about downtowns (0-1, regardless of the lights)
 		void Core (const Vector &dir, double &core, double &hMax, double &built) const;
 		int StyleAt (double lat, double lng) const;
+		// street networks (CityNet.inl)
+		bool LoadGround (const char *path);
+		bool GroundAt (double lat, double lng, double &water, double &park, double &tone) const; // (any thread; false: outside its areas)
+		std::shared_ptr<const std::vector<NetSite>> Sites (int row, int col);
+		void SitesNear (const Vector &dir, double radius, std::vector<NetSite> &out);
+		double NetMaxHeight (const NetSite &s) const;
+		bool NetEstate (const NetSite &s, const Style &st) const;
+		std::shared_ptr<const District> NetDistrict (const NetSite &s);
+		void NetDistricts (int row, int col, double minHeight, std::vector<std::pair<NetSite, std::shared_ptr<const District>>> &out);
+		bool CellHas (int row, int col, const Vector &d) const;
+		void MakeNet (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void MakeNetStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
@@ -260,6 +279,13 @@ namespace cities {
 		std::vector<Region> regions;
 		std::vector<Centre> centres;
 		int nDowntown = 0;
+		struct GroundArea { double top, left, dlat, dlng; int w, h; std::vector<uint8_t> px; };
+		std::vector<GroundArea> areas; // (what the ground shows: GROUND)
+		double netReach = 0.0; // [m] the largest districts' reach (0: no style has a network)
+		std::mutex netMtx;
+		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<NetSite>>> netSites; // by cell
+		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const District>, uint64_t>> netDistricts; // by site; last use
+		uint64_t netClock = 0;
 		std::map<int, std::vector<int>> bins; // centres by 1 deg bins (key: lat bin * 1000 + lng bin)
 		std::unique_ptr<Lights> lights;
 		std::unique_ptr<scatter::Cover> cover; // water

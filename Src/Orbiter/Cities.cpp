@@ -13,6 +13,7 @@
 #include "elevmgr.h"
 #include "ZTreeMgr.h"
 #include "Log.h"
+#include "zlib.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -356,6 +357,10 @@ void CityMap::Load ()
 		if (!(ss >> tok)) continue;
 		if (tok == "CENTRES") ss >> centresFile;
 		else if (tok == "DOWNTOWNS") ss >> downtownsFile;
+		else if (tok == "GROUND") {
+			std::string f;
+			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + f).c_str()))) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
+		}
 		else if (tok == "STYLE") {
 			Style s;
 			ss >> s.name;
@@ -382,6 +387,11 @@ void CityMap::Load ()
 				else if (k == "industrial") s.industrial = x;
 				else if (k == "park") s.park = x;
 				else if (k == "towers") s.towerScale = x;
+				else if (k == "net") { size_t co = v.find (':'); s.net = v.substr (0, co) == "radial" ? Style::RADIAL : v.substr (0, co) == "grid" ? Style::GRID : Style::NONE; if (co != std::string::npos) s.netSize = std::max (300.0, atof (v.c_str() + co + 1)); }
+				else if (k == "oldtown") s.oldTown = x;
+				else if (k == "places") s.places = x;
+				else if (k == "boulevard") s.boulevard = x;
+				else if (k == "wings") s.houseWing = x;
 			}
 			styles.push_back (s);
 		} else if (tok == "REGION") {
@@ -395,6 +405,7 @@ void CityMap::Load ()
 		}
 	}
 	if (styles.empty()) styles.push_back (Style ());
+	for (const Style &st : styles) if (st.net != Style::NONE) netReach = std::max (netReach, 1.6 * st.netSize);
 	if (centresFile.empty()) return;
 	std::ifstream cf (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + centresFile).c_str()));
 	if (!cf.good()) { LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), centresFile.c_str()); return; }
@@ -630,6 +641,7 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	// (a block belongs to the cell of its centre: the cells within a block's reach more)
 	double reach = 0.0;
 	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
+	if (netReach > 0.0) reach = std::max (reach, 200.0);
 	radius += reach;
 	{
 		makeWait++;
@@ -674,7 +686,9 @@ void CityMap::Clear (const Vector &p, double radius)
 bool CityMap::Water (double lat, double lng)
 {
 	Vector rgb;
-	double water = 0.0;
+	double water = 0.0, park, tone;
+	if (GroundAt (lat, lng, water, park, tone)) return water > 0.5;
+	water = 0.0;
 	if (!cover->Sample (lat, lng, rgb, water)) return false;
 	if (water > 0.5) return true;
 	// (no water mask there, e.g. Earth poleward of 56 deg: dark blue ground)
@@ -775,6 +789,7 @@ void CityMap::Blocks (int row, int col, const std::function<void(const Grid&, in
 	for (int64_t id : owners) {
 		Grid g = GridOf (id);
 		const Style &st = *g.st;
+		if (st.net != Style::NONE) continue; // (CityNet.inl)
 		// the cell's extent in street coordinates (warp and a block of margin)
 		double smin = 1e30, smax = -1e30, tmin = 1e30, tmax = -1e30;
 		for (int j = 0; j <= 2; j++)
@@ -858,6 +873,7 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	MakeNet (row, col, minHeight, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
 				uint32_t nth = 0; // (the block's buildings, those left out too - low ones, [basebuilder] cleared ones - so that each keeps its looks)
@@ -1083,6 +1099,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	MakeNetStreets (row, col, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	// each block's streets on its lower sides (s0, t0), if it or its
 	// neighbour across them is built up (the other sides: the neighbours')
@@ -1155,6 +1172,8 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 	it->second.used = ++clock;
 	return it->second.b;
 }
+
+#include "CityNet.inl"
 
 void CityMap::Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out)
 {
