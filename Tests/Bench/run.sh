@@ -25,7 +25,9 @@
 # streaming), CapeLow (a camera 60 m over the Cape by day at 170 m/s: plants,
 # terrain tiles under a low flight; CapeFar: 15 minutes at 300 m/s, inland:
 # whether video memory goes on growing), Spawn (a DeltaGlider V made in a
-# running session, as the world map's launch does: the freeze): real-time steps.
+# running session, as the world map's launch does: the freeze), CrashLoop (eight
+# DeltaGlider Vs crashing one after another: whether video memory goes on
+# growing): real-time steps.
 # Pacing (hitches): CamCuts (a DG parked at Mojave: cockpit, a zoomed 4 deg
 # ground observer, chase, a high observer, cut every 4 s, new places each
 # round, the last round the first again: streaming after cuts, the tile cache,
@@ -212,9 +214,10 @@ for n in $FLIGHTS; do case $n in
 	DGHover)   run DGHover 600 BENCH_END=60 ;;
 	Dock)      run Dock 600 BENCH_END=50 BENCH_SWITCH=25 ;;
 	NightCity) run NightCity 600 BENCH_END=45 ;;
-	CapeLow)   run CapeLow 600 BENCH_END=${CLEND:-60} BENCH_LNG=${CLLNG:--80.72} BENCH_LAT=${CLLAT:-28.70} BENCH_HDG=${CLHDG:-150} BENCH_ALT=${CLALT:-60} BENCH_SPEED=${CLSPD:-170} BENCH_TILT=0.1 ;;
+	CapeLow)   run CapeLow@${CLSCN:-CapeLow} 600 BENCH_END=${CLEND:-60} BENCH_LNG=${CLLNG:--80.72} BENCH_LAT=${CLLAT:-28.70} BENCH_HDG=${CLHDG:-150} BENCH_ALT=${CLALT:-60} BENCH_SPEED=${CLSPD:-170} BENCH_TILT=0.1 ;;
 	CapeFar)   run CapeFar@CapeLow 1500 BENCH_END=${CFEND:-900} BENCH_LNG=-80.72 BENCH_LAT=28.70 BENCH_HDG=300 BENCH_ALT=100 BENCH_SPEED=${CFSPD:-300} BENCH_TILT=0.1 ;;
 	Spawn)     run Spawn 300 ;;
+	CrashLoop) run CrashLoop 600 ORBITER_DAMAGE=1 ;;
 	CamCuts)   run CamCuts 600 BENCH_END=64 BENCH_HOLD=4 ;;
 	CamToggle) run CamToggle@CamCuts 600 BENCH_END=24 BENCH_HOLD=1 BENCH_VIEWS=1,3 BENCH_FIXED=1 ;;
 	ColdStart) PRERUN='rm -rf "$OUT/mesa-cold"; mkdir -p "$OUT/mesa-cold"' \
