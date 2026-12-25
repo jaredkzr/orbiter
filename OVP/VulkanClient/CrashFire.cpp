@@ -221,6 +221,7 @@ void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 	double simt = oapiGetSimTime ();
 	double G = FireballRenderer::NightGain (scene->displayExposure);
 	blasts.CollectLights (scene, lights);
+	strikes.CollectLights (scene, lights);
 	for (const Fire &f : fires) {
 		if (f.strength <= 0.02) continue;
 		VECTOR3 c, up, east, north;

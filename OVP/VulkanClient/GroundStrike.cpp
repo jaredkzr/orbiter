@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "GroundStrike.h"
+#include "Fireball.h"
 #include "GroundTracks.h"
 #include "Scene.h"
 #include "SurfaceQuery.h"
@@ -241,6 +242,7 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 		double rs = std::min (3.5e-3 * P, 9000.0) * G.sparks * std::clamp ((v - 3.0) / 10.0, 0.0, 1.0);
 		const bool vac = air < 0.01, paved = st.g.kind == SURFACE_PAVED, big = w > 0.8 && !vac && cam > 500.0; // (in the smoke volume from afar; near by it dilutes puffs of a few metres)
 		st.accSpark += rs * dt;
+		if (rs > 60.0) st.glowT = simt, st.glow = std::min (std::sqrt (rs / 4000.0), 1.0), st.glowAt = sat + up * 0.5 - fwd * 1.5;
 		st.accDust += (paved ? 0.0 : G.dust) * dt * v / (0.11 * w);
 		st.accClod += (G.clods + (paved ? 0.0 : G.chips)) * dt * std::min (P / 1.5e4, 120.0);
 		st.accSmoke += (paved && !vac ? 1.0 : 0.0) * dt * std::min (v / (0.3 * w), 140.0);
@@ -376,6 +378,25 @@ void GroundStrikes::Update (Scene *scene)
 			j.acc -= std::floor (j.acc);
 		}
 		i++;
+	}
+}
+
+void GroundStrikes::CollectLights (Scene *scene, std::vector<LightSource> &lights)
+{
+	double simt = oapiGetSimTime (), G = FireballRenderer::NightGain (scene->displayExposure);
+	int left = 4;
+	for (const auto &o : objs) {
+		const State &st = o.second;
+		if (st.glowT != simt || st.glow < 0.1) continue;
+		LightSource l{};
+		double I = 1.5 * st.glow * G * U (0.7, 1.2);
+		l.pos = st.glowAt, l.dir = _V(0, 0, 1);
+		l.col[0] = (float)I, l.col[1] = (float)(0.55 * I), l.col[2] = (float)(0.2 * I);
+		l.range = 6.0 + 16.0 * st.glow;
+		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 0.25;
+		l.radius = 0.5;
+		lights.push_back (l);
+		if (!--left) break;
 	}
 }
 

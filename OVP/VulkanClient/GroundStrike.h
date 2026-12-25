@@ -32,6 +32,8 @@ public:
 	bool Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hBody, double size);
 	/// the clods in flight, the rings (once a frame)
 	void Update (Scene *scene);
+	/// the light of the sparks where hulls slide
+	void CollectLights (Scene *scene, std::vector<struct LightSource> &lights);
 	void DrawParticles (Scene *scene);
 	void Release (ParticleSystem *sys);
 
@@ -44,6 +46,8 @@ private:
 		double strikeT = -1e30, strikeE = 0.0, seenT = -1e30;
 		double accSpark = 0.0, accDust = 0.0, accClod = 0.0, accSmoke = 0.0, skidT = -1e30;
 		Ground g;
+		double glowT = -1e30, glow = 0.0; // (its sparks' light, where)
+		VECTOR3 glowAt{};
 		unsigned tracks = 0;  // (bits: the gouges being drawn)
 		VECTOR3 gougeAt[4]{};  // (where each is, planet frame)
 	};
