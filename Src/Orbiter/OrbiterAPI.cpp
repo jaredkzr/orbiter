@@ -2171,6 +2171,7 @@ DLLEXPORT int oapiScatterCell (OBJHANDLE hPlanet, int layer, int row, int col, S
 			const Matrix &r = in.rot;
 			inst[i].rot = _M(r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33);
 			inst[i].scale = in.scale;
+			for (int k = 0; k < 3; k++) inst[i].ground[k] = in.ground[k];
 		}
 	return (int)c.size();
 }

@@ -5613,8 +5613,9 @@ struct SCATTERLAYER {
 struct SCATTERINSTANCE {
 	int asset;          ///< index of its asset (oapiScatterAsset)
 	VECTOR3 pos;        ///< position of its origin (on the ground) [m]
-	MATRIX3 rot;        ///< object frame (x east, y up, z north) -> planet frame
+	MATRIX3 rot;        ///< object frame (x east, y up, z north) -> planet frame (mown grass: y shortened)
 	double scale;       ///< size factor
+	float ground[3];    ///< the colour of the ground there, as the surface texture has it (sRGB, 0-1; < 0: not known)
 };
 
 /**
