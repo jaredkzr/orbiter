@@ -2851,6 +2851,19 @@ void Scene::FillFrameUniforms (void *pfu)
 			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
 		}
 	}
+	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
+	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
+		VECTOR3 gp;
+		MATRIX3 R;
+		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
+		VECTOR3 P = tmul (R, camPos - gp);
+		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
+		if (alt < 15e3) {
+			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
+			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0);
+			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
+		}
+	}
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];

@@ -68,6 +68,9 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// nearby - earthshine on the Moon, moonlight on the Earth: direction
 	// (view space); irradiance (rgb) on a plate facing it (the terrain's:
 	// PlanetLight is the nearby planet's and theirs together, for vessels)
+	// w: the share of the stars' light (skyAmb) shown on the ground and on a
+	// base: 1 near the ground, 0 from the air, where the wide dark ground
+	// would count in the camera's metering and open it by stops (the Cape at night)
 	vec4 skyBodyDir;
 	vec4 skyBodyLight;
 	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
