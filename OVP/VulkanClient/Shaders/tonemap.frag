@@ -100,26 +100,60 @@ vec3 Flare (vec2 uv, float vis)
 	return f * vis;
 }
 
-// The highlights' glow (the Cinematic picture style): what is shown
-// brighter than white spreads a few pixels about it - sunlit white and
-// lamps bloom, as in a film, where the lens's glare (energy kept, wide) does
-// not. Three rings of 8 taps, at about 3, 7 and 14 pixels of a 1080-line
-// picture; the excess over white compressed (at most 4 x white counted), so
-// that the Sun and lamps at night glow no wider than sunlit paint
-vec3 HighlightGlow (float exposure)
+// 24 taps about the pixel, on a spiral out to 14 pixels of a 1080-line
+// picture (three rings of eight had drawn echoes of thin bright lines -
+// lit cables - beside them), serve two things:
+// - the highlights' glow (the Cinematic picture style): what is shown
+//   brighter than white spreads a few pixels about it - sunlit white and
+//   lamps bloom, as in a film, where the lens's glare (energy kept, wide)
+//   does not; the excess over white compressed (at most 4 x white counted),
+//   so that the Sun and lamps at night glow no wider than sunlit paint
+// - the light of the place itself (log2, local): the mean of the taps
+//   about as bright as the pixel (a bilateral filter in stops), so that
+//   nothing across an edge - the Sun's disc, a flame - counts to it
+const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
+
+vec3 Neighbourhood (vec3 c0, float exposure, out float local)
 {
 	vec2 ts = vec2 (textureSize (scene, 0));
 	vec2 px = (ts.y / 1080.0) / ts;
-	const float R[3] = float[] (3.0, 7.0, 14.0), W[3] = float[] (0.5, 0.3, 0.2);
+	float l0 = log2 (max (dot (c0, LUM) * exposure, 1e-20));
 	vec3 g = vec3 (0.0);
-	for (int r = 0; r < 3; r++)
-		for (int k = 0; k < 8; k++) {
-			float a = (float (k) + 0.5 * float (r)) * 0.785398;
-			vec3 c = textureLod (scene, vUV + vec2 (cos (a), sin (a)) * R[r] * px, 0.0).rgb * (pc.invPreExp * exposure);
-			vec3 e = max (c - 1.0, vec3 (0.0));
-			g += e / (1.0 + e * 0.25) * W[r];
-		}
-	return g * (pc.glow / 8.0);
+	float sl = l0, sw = 1.0;
+	const int N = 24;
+	const mat2 TURN = mat2 (-0.737369, 0.675490, -0.675490, -0.737369); // (the golden angle)
+	vec2 d = vec2 (1.0, 0.0);
+	float wg = 0.0, wh = 0.0;
+	for (int i = 0; i < N; i++) {
+		float r = sqrt ((float (i) + 0.7) / float (N));
+		vec3 c = textureLod (scene, vUV + d * (14.0 * r) * px, 0.0).rgb * (pc.invPreExp * exposure);
+		d = TURN * d;
+		float wr = exp (-3.5 * r * r);
+		float m = max (c.r, max (c.g, c.b)), e = max (m - 1.0, 0.0);
+		vec3 ex = max (c - 1.0, vec3 (0.0));
+		g += ex / (1.0 + ex * 0.25) * wr;
+		wg += wr;
+		wh += wr * min (e * 4.0, 1.0);
+		float l = log2 (max (dot (c, LUM), 1e-20)), w = exp (-0.5 * (l - l0) * (l - l0));
+		sl += l * w;
+		sw += w;
+	}
+	local = sl / sw;
+	// (a lamp a pixel or two wide meets one tap here and there and had a
+	// halo of dots: only what several of them meet glows)
+	return g * (pc.glow / wg * smoothstep (0.1, 0.35, wh / wg));
+}
+
+// The eye's adaptation to a light L (log2, 0: shown white): how much
+// dimmer the place is shown, with a soft knee half a stop either side of
+// the threshold (a kink there had drawn the coarse glare levels' rounded
+// squares as an outline about a bright light)
+float EyeGain (float L)
+{
+	const float KNEE = 0.5;
+	L -= log2 (pc.eyeThreshold);
+	float d = L > KNEE ? L : L > -KNEE ? (L + KNEE) * (L + KNEE) / (4.0 * KNEE) : 0.0;
+	return exp2 (-min (pc.eyeStrength * d, EYE_MAX_STOPS));
 }
 
 void main ()
@@ -127,27 +161,28 @@ void main ()
 	float exposure = pc.exposure * (pc.autoExposure > 0.5 ? exp2 (autoExp.logExposure) : 1.0);
 	// the lens spreads a share of all light (bloomStrength) over its
 	// point-spread function (the bloom chain, normalised), the rest stays in
-	// place: energy kept; each flare ghost a fraction (flareStrength) of the
-	// Sun's light on the screen
-	vec3 c = (texture (scene, vUV).rgb * (1.0 - pc.bloomStrength) + texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm)) * pc.invPreExp;
+	// place (c): energy kept; each flare ghost a fraction (flareStrength) of
+	// the Sun's light on the screen; and the Sun's stray light
+	vec3 c = texture (scene, vUV).rgb * ((1.0 - pc.bloomStrength) * pc.invPreExp);
+	vec3 glare = texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm * pc.invPreExp);
 	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) {
 		vec3 f = Flare (vUV, pc.flareStrength * pc.invPreExp);
-		if (f.r + f.g + f.b > 0.0) c += f * SunPeak (); // (81 samples: only where there is a ghost)
+		if (f.r + f.g + f.b > 0.0) glare += f * SunPeak (); // (81 samples: only where there is a ghost)
 	}
 	float veil = SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
-	c += vec3 (veil);
+	glare += vec3 (veil);
+	vec3 glow = vec3 (0.0);
+	float local = 0.0;
+	if (pc.glow > 0.0 || pc.eyeStrength > 0.0) glow = Neighbourhood (c, exposure, local);
 	// the eye, unlike a camera, adapts to the light about each place: where
 	// that would be shown brighter than the threshold, the place is shown
 	// dimmer by that excess to the power eyeStrength (at most EYE_MAX_STOPS):
-	// a floodlit wall at night keeps its detail, and a lamp's glare - its
-	// surround - shrinks to where it is bright against what it lights
+	// a floodlit wall at night keeps its detail, and a lamp's glare shrinks
+	// to where it is bright against what it lights
 	if (pc.eyeStrength > 0.0) {
 		// (the surround: the light as the lens spreads it - the glare chain,
 		// normalised - smoothed by a Gaussian of 5 x 5 taps a texel apart;
-		// with the Sun's veil, drawn here, as a share of it as the glare is.
-		// What is shown about a bright source, its glare, is then dimmed in
-		// step with it - never a dark ring and a bright one beyond, as with
-		// a surround wider than the glare)
+		// with the Sun's veil, drawn here, as a share of it as the glare is)
 		vec2 ts = 1.0 / vec2 (textureSize (surround, 0));
 		vec3 s = vec3 (0.0);
 		float ws = 0.0;
@@ -158,16 +193,15 @@ void main ()
 				ws += w;
 			}
 		s = (s * (pc.eyeNorm * pc.invPreExp / ws) + vec3 (veil / max (pc.bloomStrength, 1e-3))) * exposure;
-		// (in stops over the threshold, with a soft knee half a stop either
-		// side: a kink there had drawn the coarse glare levels' rounded
-		// squares as an outline about a bright light)
-		float L = log2 (max (dot (s, vec3 (0.2126, 0.7152, 0.0722)) / pc.eyeThreshold, 1e-20));
-		const float KNEE = 0.5;
-		float d = L > KNEE ? L : L > -KNEE ? (L + KNEE) * (L + KNEE) / (4.0 * KNEE) : 0.0;
-		c *= exp2 (-min (pc.eyeStrength * d, EYE_MAX_STOPS));
+		float L = log2 (max (dot (s, LUM), 1e-20));
+		// (the glare is dimmed by its surround, what stands there by that or
+		// by its own light, the lesser: the surround of the Sun or a flame is
+		// hundreds of times the sky beside it, and dimming that sky with it
+		// had drawn a dark ring about the light)
+		glare *= EyeGain (L);
+		c *= EyeGain (min (L, local));
 	}
-	c = max (c * exposure, vec3 (0.0));
-	if (pc.glow > 0.0) c += HighlightGlow (exposure);
+	c = max ((c + glare) * exposure, vec3 (0.0)) + glow;
 	// the picture style's print (Cinematic): contrast about mid-grey - the
 	// gain held above 4 x grey, so that highlights keep their gradients for
 	// the shoulder - fading out within two stops of the camera's EV floor

@@ -2211,7 +2211,6 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	oapiGetGlobalPos (h, &p);
 	VECTOR3 toCam = camPos - p;
 	double dist = length (toCam), R = oapiGetSize (h);
-	if (dist <= R && !inside) return;
 	VECTOR3 v = dist > 0.0 ? toCam / dist : _V(0, 0, 1);
 	// its size on the screen: its bounding sphere's diameter in screen
 	// heights, faded out off the screen (by the angle from the view's axis
@@ -2223,7 +2222,12 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
 	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
 	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
-	if (inside) v = -fwd, w = 1.0; // (the cockpit: a dome facing back along the view - what lies ahead, as lit from the camera's side)
+	// (the cockpit: a dome facing back along the view - what lies ahead, as
+	// lit from the camera's side; and going over to it close outside, within
+	// the vessel's size of its centre: it had not been metered there at all,
+	// the exposure jumping as the camera came near)
+	if (inside) v = -fwd, w = 1.0;
+	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
 	if (w <= 0.0) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
