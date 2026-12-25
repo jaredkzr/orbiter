@@ -1,10 +1,10 @@
 // Copyright (c) the Orbiter fork contributors
 // Licensed under the MIT License
 // =======================================================================
-// [start] The missions (scenarios) a player can open from the world: the
-// scenario folder's files by folder, without the tests, the saves and the
-// recordings' leftovers (Hidden). The world waits meanwhile: it is saved
-// before, and the mission's end returns to it.
+// [start] The missions (scenarios) a player can open from the world, in
+// collections (Config/Launchpad/Missions.cfg): without the tests and the
+// saves, copies shown once, recordings marked. The world waits meanwhile:
+// it is saved before, and the mission's end returns to it.
 // =======================================================================
 
 #ifndef __MISSIONSWINDOW_H
@@ -12,6 +12,7 @@
 
 #include "LaunchpadPosix.h"
 #include "WorldsWindow.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -24,20 +25,25 @@ public:
 	const std::string &Path () const { return sel; }
 	void Release () { pics.Release (); }
 
-	/// Not for players: tests, saves, leftovers (a path relative to the scenario folder)
-	static bool Hidden (const std::string &rel);
-
 private:
+	struct Mission { std::string rel, title; bool recording; int coll; };
+	struct Collection { std::string tab, title; std::vector<std::string> what; };
 	void Scan ();
+	/// how well a list's entries fit a scenario (the longest one's length, 0: none)
+	static size_t Fit (const std::vector<std::string> &what, const std::string &rel);
+	const PosixLaunchpad::ScenarioInfo &Info (const std::string &rel);
+	bool Row (const Mission &m, bool &open);
 	Orbiter *orbiter;
 	bool scanned = false;
 	std::string dir, sel, described;
-	struct Mission { std::string rel; bool recording; };
-	std::vector<Mission> list;
-	std::string missing; // (the chosen one's ships that are not installed)
-	bool recording = false; // (the chosen one flies itself)
+	std::vector<Collection> colls;
+	std::vector<std::string> tabs;
+	int tab = 0;
+	std::vector<Mission> list;     // by collection, then title
+	std::map<std::string, PosixLaunchpad::ScenarioInfo> infos;
+	std::string missing;           // (the chosen one's ships that are not installed)
+	bool recording = false;        // (the chosen one flies itself)
 	std::vector<PosixLaunchpad::TextBlock> desc;
-	PosixLaunchpad::ScenarioInfo info;
 	char filter[64] = "";
 	PictureCache pics;
 };
