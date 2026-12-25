@@ -4954,7 +4954,8 @@ void VBase::MakeLamps ()
 	const size_t nl = lights.size (), nf = floods.size ();
 	std::vector<Light> li;
 	std::vector<Flood> fl;
-	for (size_t i = 0; i < nl; i++) if (!l[i].drop) li.push_back (lights[i]), li.back ().pos = l[i].pos, li.back ().pull = (float)l[i].pull;
+	for (size_t i = 0; i < nl; i++) if (!l[i].drop) li.push_back (lights[i]), li.back ().pos = l[i].pos, li.back ().pull = (float)l[i].pull,
+		li.back ().low = vklamps::Enabled () && l[i].pos.y - l[i].top < 1.5 ? (float)std::max (l[i].pos.y - l[i].top, 0.05) : 0.0f;
 	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
 	lights.swap (li), floods.swap (fl);
 	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
@@ -5040,7 +5041,7 @@ void VBase::Render (RenderPass pass)
 	// lights at night: glows (floodlights larger, and brighter towards their beam)
 	if (pass == RenderPass::Transparent && (!lights.empty () || !floods.empty ()) && Night ()) {
 		std::vector<PVtx> v;
-		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0) {
+		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0) {
 			VECTOR3 vp = scene->ViewPos (gpos + mul (grot, bp));
 			if (pull > 0.0) vp = vp * (1.0 - std::min (pull / std::max (length (vp), 1e-3), 0.5));
 			if (vp.z <= 0.0) return;
@@ -5049,6 +5050,9 @@ void VBase::Render (RenderPass pass)
 			// image at any zoom)
 			double fy = std::max (std::fabs (scene->ProjY ()), 1e-3);
 			float h = (float)std::clamp (size, vp.z * LIGHT_GLOW_MIN_NDC / fy, vp.z * LIGHT_GLOW_MAX_NDC / fy);
+			// (a lamp low over the ground: its glare a little higher, a few pixels:
+			// the ground before it cut its lower half off)
+			if (low > 0.0 && 0.9 * h > low) vp += scene->ViewPos (gpos + mul (grot, bp + _V(0, 0.9 * h - low, 0))) - scene->ViewPos (gpos + mul (grot, bp));
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 			// (bright is the lamp's intensity [cd], the glow its point spread)
 			bright = Scene::PointGlow (bright, h);
@@ -5066,9 +5070,9 @@ void VBase::Render (RenderPass pass)
 		const VECTOR3 camB = tmul (grot, scene->CameraPos () - gpos);
 		for (const Light &l : lights) {
 			VECTOR3 p = l.pos;
-			if ((l.kind == vklamps::RUNWAY || l.kind == vklamps::BEACON) && vklamps::Enabled ())
+			if (l.low > 0.0f)
 				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
-			glow (p, l.col, l.size, 2000.0f, l.pull);
+			glow (p, l.col, l.size, 2000.0f, l.pull, l.low);
 		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)

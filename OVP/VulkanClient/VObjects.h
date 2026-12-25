@@ -463,7 +463,7 @@ public:
 private:
 	/// lights of the base (base frame): runway edge lights and beacon arrays
 	/// from the base's configuration, floodlights from Config/VK/Bases
-	struct Light { VECTOR3 pos; float col[3]; float size; int kind = 0; /* vklamps::Kind */ float pull = 0.0f; /* [m] its glow before its glass */ };
+	struct Light { VECTOR3 pos; float col[3]; float size; int kind = 0; /* vklamps::Kind */ float pull = 0.0f; /* [m] its glow before its glass */ float low = 0.0f; /* [m] over the ground (0: not a low one) */ };
 	struct Flood { VECTOR3 pos, dir; float col[3]; double range, umbra, penumbra; int kind = 0; };
 	std::vector<Light> lights;
 	std::vector<Flood> floods;
