@@ -161,7 +161,7 @@ def boom (body, lng, lat, sun=35, dive=30, speed=100, alt=40, cam=(125, -25, 4),
 			g.settle (6)
 			if how == 'tear': g.lua ('LOOK.tear ("S", "%s", "%s", %.7f, %.7f, %g, %g)' % (cls, body, lng, lat - math.degrees (speed * 0.6 / R), alt, speed))
 			else: g.lua ('LOOK.crash ("S", "%s", "%s", %.7f, %.7f, %g, %g, %g, %s, %g)' % (cls, body, lng, lat, alt, dive, speed, 'true' if hold else 'false', aoa))
-			if follow: g.wait (1); g.lua ('LOOK.focus ("S")'); g.lua ('LOOK.about ("S", 0.75, -0.1, -0.65, %g, %g)' % (follow, fov))
+			if follow: g.lua ('LOOK.focus ("S")'); g.lua ('LOOK.about ("S", 0.75, -0.1, -0.65, %g, %g)' % (follow, fov))
 		for k in range (400):
 			g.fly (1)
 			if g.ev ('LOOK.broken ()'): break

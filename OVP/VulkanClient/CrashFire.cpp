@@ -239,6 +239,8 @@ void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 		// t_w, rtl trace +2-3 ms)
 		l.radius = std::min (0.1 * f.width, 2.0);
 		l.spot = false;
+		// (its smoke drawn over it by the wind glows from below: at night it was a black bank)
+		l.smoke = (float)(1.0 + 4.0 * std::clamp (std::log2 (std::max ((double)scene->displayExposure, 1.0)) / 14.0, 0.0, 1.0));
 		l.owner = 0;
 		l.shadowOfs = 0.0;
 		lights.push_back (l);
