@@ -107,7 +107,7 @@ wait 5
 click @missions.search
 text DG-S ready
 wait 5
-click @ui:DG-S ready for takeoff
+click "@ui:DG-S ready for takeoff"
 wait 3
 click @missions.fly
 wait 90
