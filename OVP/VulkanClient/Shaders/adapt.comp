@@ -4,9 +4,9 @@
 // Meter the scene from the luminance histogram and adapt the exposure.
 // The metered luminance is the mean log luminance of the samples between
 // two percentiles, which leaves out the darkest parts and the sun's disc.
-// Near-black samples (empty space, stars) are left out as far as enough of
-// the image is lit, so that a sunlit vessel or planet in front of space is
-// metered by itself.
+// Near-black samples (empty space, stars) are left out altogether as long
+// as enough of the image is lit, so that a sunlit vessel or planet in front
+// of space is metered by itself.
 
 #version 450
 #extension GL_GOOGLE_include_directive : require
@@ -44,30 +44,13 @@ void SunSeen ()
 	state.s.sunPeak = peak;
 }
 
-float BinLog (int i) { return pc.logLumMin + (float (max (i, 1)) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange; }
-
-// The mean (log2) of n samples from sample d on (counted from the
-// darkest), its darkest and brightest shares left out (lowPct, highPct)
-float WindowMean (float d, float n)
-{
-	float lo = d + n * pc.lowPct, hi = d + n * pc.highPct, acc = 0.0, sum = 0.0, wsum = 0.0;
-	for (int i = 0; i < HIST_BINS; i++) {
-		float c = float (hist.bins[i]);
-		float w = max (min (acc + c, hi) - max (acc, lo), 0.0); // (the part of this bin inside)
-		sum += w * (pc.arithmetic > 0.5 ? exp2 (BinLog (i)) : BinLog (i));
-		wsum += w;
-		acc += c;
-	}
-	return wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
-}
-
 // the brightness (log2) with n samples brighter than it
 float Top (float n)
 {
 	float acc = 0.0;
 	for (int i = HIST_BINS - 1; i > 0; i--) {
 		acc += float (hist.bins[i]);
-		if (acc >= n) return BinLog (i);
+		if (acc >= n) return pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
 	}
 	return pc.logLumMin;
 }
@@ -75,53 +58,59 @@ float Top (float n)
 void main ()
 {
 	SunSeen ();
-	float all = 0.0, hot = 0.0;
-	for (int i = 0; i < HIST_BINS; i++) {
-		all += float (hist.bins[i]);
-		if (BinLog (i) > 6.0) hot += float (hist.bins[i]);
-	}
-	if (all <= 0.0) return;
-	// what is lit: within a sensor's range below the image's brightest part
-	// (its brightest five hundredth, without the flames and the Sun's disc
-	// where that is small) - as an evaluative meter weighs the lit subject
-	// over the night sky behind it; with only the sky in view, its
-	// brightest part sets the range and the sky is metered
+	float total = 0.0, dark = 0.0;
+	for (int i = 0; i < HIST_BINS; i++) total += float (hist.bins[i]);
+	if (total <= 0.0) return;
 	float darkLog = pc.darkLogLum;
-	if (pc.rangeStops > 0.0)
-		darkLog = max (darkLog, Top (min (pc.flameFrac + (hot < 0.02 * all ? hot / all : 0.0) + 0.002, 0.9) * all) - pc.rangeStops);
+	// (the camera: what lies more than a sensor's range below the brightest
+	// part of the image (its 98th percentile) is black too - as an
+	// evaluative meter weighs the lit subject over the night sky behind it;
+	// with only the sky in view, its brightest part sets the range and the
+	// sky is metered)
+	if (pc.rangeStops > 0.0) {
+		float acc = 0.0;
+		int top = HIST_BINS - 1;
+		for (int i = HIST_BINS - 1; i > 0; i--) {
+			acc += float (hist.bins[i]);
+			if (acc >= 0.02 * total) { top = i; break; }
+		}
+		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		darkLog = max (darkLog, topLog - pc.rangeStops);
+	}
 	int firstLit = int (ceil ((darkLog - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2) + 1.0));
-	float dark = 0.0;
 	for (int i = 0; i < min (firstLit, HIST_BINS); i++) dark += float (hist.bins[i]);
+	int first = 0;
+	if (total - dark >= pc.minLitFrac * total) {
+		first = firstLit;
+		total -= dark;
+	}
+
 	// (flames at night: drawn far brighter than anything they light, and
 	// metered on, the scene they light stayed dark: as many of the
 	// brightest samples as they cover left out, at least a fifth of the lit
 	// ones kept)
-	float lit = max (all - dark - pc.flameFrac * all, 0.2 * (all - dark));
-	float avg = WindowMean (dark, lit);
-	// (the brightest lit parts - floodlit walls at night, a base's domes in
-	// a low sun - kept within reach of the tone curve: what they stand over
-	// the mean beyond KEEP stops taken off by KEEP_SHARE; not by day or by
-	// flames, whose scenes are metered by the mean alone, nor the night
-	// sky's own differences, below 2^-22)
-	const float KEEP = 1.4, KEEP_SHARE = 0.3;
-	float top = Top (all - dark - 0.97 * lit);
-	avg += KEEP_SHARE * max (top - KEEP - avg, 0.0) * clamp ((top + 22.0) / 4.0, 0.0, 1.0) * clamp ((-5.0 - avg) / 3.0, 0.0, 1.0);
+	float all = first > 0 ? total + dark : total;
+	if (pc.flameFrac > 0.0) total = max (total - pc.flameFrac * all, 0.2 * total);
+	float lo = total * pc.lowPct, hi = total * pc.highPct;
+	float acc = 0.0, sum = 0.0, wsum = 0.0;
+	for (int i = first; i < HIST_BINS; i++) {
+		float n = float (hist.bins[i]);
+		// part of this bin inside the window [lo, hi]
+		float w = max (min (acc + n, hi) - max (acc, lo), 0.0);
+		float logLum = i == 0 ? pc.logLumMin : pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		sum += w * (pc.arithmetic > 0.5 ? exp2 (logLum) : logLum);
+		wsum += w;
+		acc += n;
+	}
+	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
 	// (a sunlit ground of little contrast under a black sky, the Moon's,
 	// takes more than the mean's exposure, as photographs from there show it:
-	// half of what its brightest part leaves up to 2.2 stops over the mean)
-	float even = 0.5 * max (2.2 - (top - avg), 0.0) * smoothstep (0.1, 0.4, dark / all)
-	           * clamp ((avg + 8.0) / 3.0, 0.0, 1.0) * clamp ((3.0 - avg) / 2.0, 0.0, 1.0);
-	// (how much of the image must be lit for the camera to go by it: with
-	// less, the dark around counts too, by degrees - a limit of 2 % had
-	// made the exposure jump by up to 10 stops as a base at night came into
-	// view. By day from a fifth of a percent to one: a ship or moon far off;
-	// by lamplight from one percent, to four where it is as bright as
-	// a floodlit wall, to half the picture where it is dim)
-	if (dark > 0.0) {
-		float lamps = clamp ((-6.0 - avg) / 6.0, 0.0, 1.0), dim = clamp ((-9.25 - avg) / 4.4, 0.0, 1.0);
-		float share = log2 (max (1.0 - dark / all, 1e-6)), s0 = log2 (mix (0.002, 0.012, lamps));
-		avg = mix (WindowMean (0.0, dark), avg, smoothstep (s0, max (log2 (0.01) + dim * log2 (50.0), s0 + 1.6), share));
-	}
+	// half of what its brightest part leaves up to 2.2 stops over the mean.
+	// Not by a ship's own flames: a night launch)
+	float even = 0.0;
+	if (first > 0 && pc.flameFrac <= 0.0)
+		even = 0.5 * max (2.2 - (Top (0.03 * total) - avg), 0.0) * smoothstep (0.1, 0.4, dark / all)
+		     * clamp ((avg + 8.0) / 3.0, 0.0, 1.0) * clamp ((3.0 - avg) / 2.0, 0.0, 1.0);
 	// (the camera: the subject metered by the light falling on it, as an
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
@@ -134,8 +123,14 @@ void main ()
 	const float HILIGHT_STOPS = 2.5;
 	float dim = clamp ((-14.3 - avg) / 4.0, 0.0, 1.0) * pc.subjectWeight;
 	if (dim > 0.0) {
-		float topLog = Top ((0.02 + pc.flameFrac) * all);
-		if (topLog > pc.logLumMin) avg = mix (avg, max (avg, topLog - HILIGHT_STOPS), dim);
+		float over = (0.02 + pc.flameFrac) * all, n = 0.0;
+		int top = 0;
+		for (int i = HIST_BINS - 1; i > 0; i--) {
+			n += float (hist.bins[i]);
+			if (n >= over) { top = i; break; }
+		}
+		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+		if (top > 0) avg = mix (avg, max (avg, topLog - HILIGHT_STOPS), dim);
 	}
 	// (the picture style: night stays night - the key falls as the metered
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
