@@ -394,6 +394,33 @@ VkTexture *TextureManager::LoadDDS (const std::string &path, bool linear, bool q
 	return tex;
 }
 
+VkTexture *TextureManager::LoadArray (const std::vector<std::string> &names, bool linear)
+{
+	// (per mip level the layers one after another, as CreateImage has them)
+	std::vector<std::vector<uint8_t>> files (names.size ());
+	std::vector<DDSImage> imgs (names.size ());
+	for (size_t i = 0; i < names.size (); i++) {
+		std::string path = "Textures\\" + names[i];
+		DDSImage &m = imgs[i];
+		if (!ReadFile (path, files[i]) || !ParseDDS (files[i].data (), files[i].size (), m, linear) || m.genMips ||
+			m.fmt != imgs[0].fmt || m.w != imgs[0].w || m.h != imgs[0].h || m.ofs.size () != imgs[0].ofs.size () || m.size != imgs[0].size) {
+			oapiWriteLogV ("VulkanClient: could not load %s into its array", path.c_str ());
+			return nullptr;
+		}
+	}
+	if (imgs.empty ()) return nullptr;
+	const DDSImage &f = imgs[0];
+	std::vector<uint8_t> data;
+	std::vector<size_t> ofs;
+	data.reserve (f.size * imgs.size ());
+	for (size_t l = 0; l < f.ofs.size (); l++) {
+		ofs.push_back (data.size ());
+		size_t n = (l + 1 < f.ofs.size () ? f.ofs[l + 1] : f.size) - f.ofs[l];
+		for (const DDSImage &m : imgs) data.insert (data.end (), m.data + m.ofs[l], m.data + m.ofs[l] + n);
+	}
+	return CreateImage (f.fmt, f.w, f.h, f.nMip, data.data (), ofs, data.size (), false, nullptr, false, (uint32_t)imgs.size ());
+}
+
 // ======================================================================
 // Additional texture maps
 

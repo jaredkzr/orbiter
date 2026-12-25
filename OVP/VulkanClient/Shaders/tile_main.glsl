@@ -24,7 +24,7 @@ layout(push_constant) uniform Tile {
 	ivec4 refI;    // terrain detail: the tile's reference point d0 R [m], integer part (xyz)
 	vec4 refF;     // ... fraction (xyz); w: the planet's radius R [m]
 	vec4 refRel;   // d0 (R + h0) relative to the camera, planet frame (xyz); w: R + h0 [m]
-	vec4 tracks;   // ground tracks on the tile: first entry, count
+	vec4 tracks;   // ground tracks on the tile: first entry, count; w: the kind of world for the ground materials (groundmat.glsl; 0: none)
 } tile;
 
 // ground tracks (GroundTracks.h), view space
@@ -48,6 +48,7 @@ layout(location = 0) out vec4 outColor;
 #include "brdf.glsl"
 #ifdef TERRAIN_DETAIL
 #include "terraindetail.glsl"
+#include "groundmat.glsl"
 #endif
 
 // Periodic value noise (period in cells), for patterns anchored to the
@@ -305,6 +306,8 @@ void main()
 		// the pack ice of a procedural ocean world: land in the mask, flat at the sea level (the core's
 		// sea gate holds the detail's fade at 0 there)
 		if (atm.coastPrm.w > 0.5) SeaIceShading(vPosView, N, base, land * (1.0 - smoothstep(0.1, 0.5, vDetailA.y)));
+		// (on the ground as its texture and relief have it, under streets and tracks)
+		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, detailShadow, detailSky));
 #endif
 		if (PartOn(128)) cityLight = CityGround(vPosView, base, cityCover);
 		if (PartOn(256)) TrackShading(vPosView, N, base);

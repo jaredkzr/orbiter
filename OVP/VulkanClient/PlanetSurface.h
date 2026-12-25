@@ -113,6 +113,9 @@ public:
 	VkPipeline CloudPipeline () const { return cloudPipeline; }
 	VkPipeline DepthPipeline () const { return depthPipeline; }
 	VkPipelineLayout Layout () const { return layout; }
+	/// the ground materials (groundmat.glsl): 0 colours, 1 normals (stand-ins without them)
+	VkDescriptorSet GroundSet (int i) const;
+	bool GroundMaterials () const { return groundMats; }
 	/// tile meshes with the terrain detail made on the GPU (tile_mesh.comp;
 	/// null without double precision or buffer device addresses)
 	VkPipeline MeshPipeline () const { return meshPipe; }
@@ -156,6 +159,8 @@ private:
 	std::unique_ptr<TileLoader> loader;
 	std::unique_ptr<MeshWorkers> meshers;
 	bool compact = false;
+	VkTexture *groundTex[2] = {}; // (the texture manager's)
+	bool groundMats = false;
 };
 
 class PlanetSurface {
@@ -434,6 +439,7 @@ private:
 	int elevMode = 1;     // interpolation of the elevation data as in the core: 1 linear, 2 cubic spline
 	bool detail = false;  // procedural terrain detail (oapiSurfaceDetail)
 	SURFDETAILPARAM detailPrm{}; // its parameters
+	int groundWorld = 0;  // the kind of world for the ground materials (groundmat.glsl; 0: none)
 	uint64_t frame = 0;
 	double frameTime = 0.0; // [s] steady clock at this frame's selection
 	size_t nMeshes = 0;     // nodes holding a mesh (the tree's video memory, ~0.25 MB each)
