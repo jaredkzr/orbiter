@@ -237,9 +237,10 @@ void main ()
 			// cap's sunlit side was the darker)
 			vec3 S_ = alb * (sunL * mix (1.0, 0.3 + 0.7 / phase, soot) * sunF + amb * (0.15 + 0.85 * exp (-0.5 * tauU.y)) + inCol * (kIn * tauU.z));
 			vec3 E_ = (1.0 - alb) * FbPlanck (Tk) * P.tune.w;
-			// the ignition flash: white-hot (all three channels over the knee
-			// below), handed over to the orange ball within a tenth of a second
-			if (flash > 0.0) E_ = mix (E_, vec3 (4.0, 3.7, 3.0), flash);
+			// the ignition flash: white-hot, handed over to the orange ball
+			// within a tenth of a second; its billows brighter and darker by a
+			// stop or two (one brightness all over was a flat white cut-out)
+			if (flash > 0.0) E_ = mix (E_, vec3 (22.0, 17.0, 9.0) * exp2 (1.6 * dn + 0.6 * df), flash);
 			sig = sig_;
 			S = S_, E = E_;
 		}
