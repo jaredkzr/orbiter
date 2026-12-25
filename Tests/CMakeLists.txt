@@ -1528,6 +1528,17 @@ if (ORBITER_TEST_EXE)
 			PASS_REGULAR_EXPRESSION "WorldsTest: passed" FAIL_REGULAR_EXPRESSION "WorldsTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_VESSEL_PATH=TestVessels;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
 
+		# [start] the program as a player starts it: their world, on its map (Src/Platform/posix/WorldShell.h)
+		add_test(
+			NAME "Launchpad.Player"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DTEMPLATES=${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Templates" -P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/PlayerTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Launchpad.Player PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "PlayerTest: passed" FAIL_REGULAR_EXPRESSION "PlayerTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds3;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Player.input")
+
 		# FSR 4 as the upscaler (the default: OVP/VulkanClient/Fsr4.h): a session runs and
 		# ends with it - or, where FSR 4 is not built in or the graphics card is
 		# given none, with FSR 3 in its place (the test says which)
