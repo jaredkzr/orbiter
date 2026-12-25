@@ -162,9 +162,10 @@ void BuilderView::OpenAt (const std::string &bodyName, const std::string &baseNa
 	g_camera->CancelBlend ();
 }
 
-void BuilderView::Key (int key, bool ctrl, bool shift)
+void BuilderView::Do (const std::string &f)
 {
-	if (key == OAPI_KEY_ESCAPE) { // (one step back at a time: a drag, a ghost, a selection, the mode)
+	if (!on) return;
+	if (f == "build_leave") { // (one step back at a time: a drag, a ghost, a selection, the mode)
 		if (dragPart) dragPart = 0, check = builder::Check ();
 		else if (wantReset) wantReset = false;
 		else if (arm != Arm::NONE) Disarm ();
@@ -173,10 +174,10 @@ void BuilderView::Key (int key, bool ctrl, bool shift)
 		return;
 	}
 	if (step != 1) return;
-	if (key == OAPI_KEY_Z && ctrl) { Undo (false); return; }
-	if (key == OAPI_KEY_Y && ctrl) { Undo (true); return; }
-	if (key == OAPI_KEY_R && !ctrl) { // (the ghost turns; a selected piece turns with one edit)
-		double d = shift ? 90.0 : 15.0;
+	if (f == "build_undo") { Undo (false); return; }
+	if (f == "build_redo") { Undo (true); return; }
+	const double d = f == "build_right" ? 90.0 : f == "build_left" ? 270.0 : f == "build_right_fine" ? 15.0 : f == "build_left_fine" ? 345.0 : 0.0;
+	if (d) { // (the ghost turns; a selected piece turns with one edit)
 		if (arm != Arm::NONE) { armRot = fmod (armRot + d, 360.0); return; }
 		Ctx c;
 		if (selected < 0 || dragPart || !MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
@@ -194,7 +195,7 @@ void BuilderView::Key (int key, bool ctrl, bool shift)
 		Send (c.d.objects);
 		return;
 	}
-	if (key == OAPI_KEY_DELETE && selected >= 0 && !dragPart) {
+	if (f == "build_delete" && selected >= 0 && !dragPart) {
 		Ctx c;
 		if (!MakeCtx (c) || selected >= (int)c.d.objects.size ()) return;
 		basetext::Doc before (c.d);

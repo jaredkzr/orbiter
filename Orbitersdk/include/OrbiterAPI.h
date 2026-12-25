@@ -2047,6 +2047,7 @@ typedef enum {
 #define NAVMODE_NORMAL           5 ///< "Normal to orbital plane" mode
 #define NAVMODE_ANTINORMAL       6 ///< "Anti-normal to orbital plane" mode
 #define NAVMODE_HOLDALT          7 ///< "Hold altitude" mode
+#define NAVMODE_HOLDATT          8 ///< "Hold attitude" mode: goes back to the attitude whenever something turns the vessel
 //@}
 
 /**
@@ -2061,6 +2062,7 @@ typedef enum {
 #define NAVBIT_NORMAL     0x10
 #define NAVBIT_ANTINORMAL 0x20
 #define NAVBIT_HOLDALT    0x40
+#define NAVBIT_HOLDATT    0x80
 //@}
 
 /**

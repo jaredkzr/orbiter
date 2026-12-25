@@ -96,6 +96,7 @@ public:
 	void Use (Layout l) { layout = l; }
 	Keys KeysOf (const std::string &id) const { return KeysOf (id, layout); }
 	Keys KeysOf (const std::string &id, Layout l) const;
+	bool HasKey (const std::string &id) const { const Keys k = KeysOf (id); return k[0] || k[1]; }
 	bool Changed (const std::string &id) const { return own[layout].count (id) != 0; }
 	/// Give a function its key (slot 0) or second key (1); an empty one takes it away
 	bool Set (const std::string &id, int slot, Combo key);

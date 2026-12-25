@@ -607,6 +607,21 @@ void SettingsUI::PageInstruments ()
 
 void SettingsUI::PageControls ()
 {
+	static const char *const TABS[] = {"Keys", "Gamepad"};
+	const ImVec2 p = ImGui::GetCursorScreenPos ();
+	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2 (0, 0));
+	if (ImGui::BeginChild ("##ctltabs", ImVec2 (ui::Px (240), ImGui::GetFrameHeight () + ui::Px (6)), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))
+		ui::Segmented ("##ctltab", TABS, 2, &controlsTab);
+	ImGui::EndChild ();
+	uianchor::SetItem ("settings.controls.tab");
+	ImGui::PopStyleVar ();
+	ImGui::SetCursorScreenPos (ImVec2 (p.x, p.y + ImGui::GetFrameHeight () + ui::Px (16)));
+	if (controlsTab) PageGamepad ();
+	else keys.Draw (orbiter);
+}
+
+void SettingsUI::PageGamepad ()
+{
 	Config *cfg = orbiter->Cfg();
 	CFG_JOYSTICKPRM &j = cfg->CfgJoystickPrm;
 	DIDEVICEINSTANCE *list = nullptr;
@@ -638,13 +653,13 @@ void SettingsUI::PageControls ()
 #ifndef _WIN32
 	if (orbiter->GetInput()->Gamepad ()) {
 		Section ("Gamepad controls");
-		static const char *rows[][2] = {
+		const char *rows[][2] = {
 			{"Left stick", "Pitch and bank"}, {"Shoulder buttons", "Yaw"},
 			{"Triggers", "Main engine (right: increase, left: decrease)"},
-			{"Right stick", "Rotate camera"}, {"A", "Kill rotation"}, {"B", "RCS mode"},
+			{"Right stick", "Rotate camera"}, {"A", orbiter->Controls ().HasHold () ? "Hold attitude" : "Stop rotation"}, {"B", "RCS mode"},
 			{"X", "HUD mode"}, {"Y", "Cockpit / external view"}, {"D-pad up/down", "Time acceleration"},
 			{"D-pad left/right", "Prograde / retrograde"}, {"Left stick button", "Level with horizon"},
-			{"Right stick button", "Reset cockpit camera"}, {"Start", "Pause"}, {"Back", "Main menu"},
+			{"Right stick button", "Reset cockpit camera"}, {"Start", "Pause"}, {"Back", "Menu bar"},
 		};
 		ImGui::PushStyleVar (ImGuiStyleVar_CellPadding, ImVec2(ui::Px (10), ui::Px (5)));
 		if (ImGui::BeginTable ("##pad", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {

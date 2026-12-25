@@ -64,9 +64,13 @@ Vec AttitudeHold::Step (const Mat &rot, const Vec &omega, const Vec &accel, cons
 
 Command Fly (const Table &t, const char *kstate, const Table::Context &c, const Levels &now, bool fine, double dt)
 {
+	return Fly (t.HeldNow (kstate, c), !t.HasKey ("retro_up"), now, fine, dt);
+}
+
+Command Fly (const std::vector<const Function*> &held, bool lever, const Levels &now, bool fine, double dt)
+{
 	Command r;
 	r.main = now.main, r.retro = now.retro, r.hover = now.hover, r.trim = now.trim;
-	const std::vector<const Function*> held = t.HeldNow (kstate, c);
 	auto is = [&](const char *id) { return std::any_of (held.begin (), held.end (), [id](const Function *x) { return x->id == id; }); };
 	auto pair = [&](const char *minus, const char *plus) { return (is (plus) ? 1.0 : 0.0) - (is (minus) ? 1.0 : 0.0); };
 
@@ -83,8 +87,7 @@ Command Fly (const Table &t, const char *kstate, const Table::Context &c, const 
 		axis ("move_back", "move_forward", "fine_back", "fine_forward")};
 
 	const double step = THROTTLE_RATE * dt, th = pair ("throttle_down", "throttle_up") * step;
-	const Keys own = t.KeysOf ("retro_up");
-	if (own[0] || own[1]) r.main += th;            // the retros have keys of their own
+	if (!lever) r.main += th;                      // the retros have keys of their own
 	else if (th > 0) {                             // one lever for both
 		if (r.retro > 0) r.retro -= th, r.main = 0;
 		else r.main += th;

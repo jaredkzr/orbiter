@@ -158,6 +158,7 @@ bool Orbiter::RunScreen (ImGuiDialog &screen, const std::function<bool ()> &done
 	auto next = std::chrono::steady_clock::now ();
 	while (!done () && !closed) {
 		gclient->clbkUpdate (false); // window events
+		for (const DIDEVICEOBJECTDATA &k : platformKbuf) m_controls->Hear (k.dwOfs, (k.dwData & 0x80) != 0, platformKstate); // (the settings)
 		platformKbuf.clear ();
 		if (bPlatformClose) bPlatformClose = false, closed = true;
 		dlg->ImGuiNewFrame ();

@@ -49,7 +49,9 @@ struct Levels { double main = 0, retro = 0, hover = 0, trim = 0; };
 const double FINE = 0.1;                          // fine control: this part of full level
 const double THROTTLE_RATE = 0.2, TRIM_RATE = 0.25;   // [1/s]
 
-/// One step of all held functions
+/// One step of the held functions. lever: main and retro engines on one lever (no keys for the retros alone)
+Command Fly (const std::vector<const Function*> &held, bool lever, const Levels &now, bool fine, double dt);
+/// ... of those whose keys are held
 Command Fly (const Table &t, const char *kstate, const Table::Context &c, const Levels &now, bool fine, double dt);
 
 /// A pressed function which is one of flying: throttle_full, throttle_cut, trim_zero. False: not one of these.

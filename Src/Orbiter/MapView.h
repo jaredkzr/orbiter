@@ -41,6 +41,7 @@ public:
 
 	bool IsOn () const { return on; }
 	void Toggle ();
+	void DeleteNode ();       ///< the selected manoeuvre node
 	void SetOn (bool on);
 	/// Centre the map on a body (the vessel's reference body, or one of its
 	/// parents: the Sun for the planets' orbits and an interplanetary route)

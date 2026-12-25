@@ -877,10 +877,13 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		const auto &nn = g_focusobj->ManeuverNodes();
 		for (size_t i = 0; i < nn.size(); i++) if (nn[i].mjd == n.mjd) selNode = (int)i;
 	}
-	if (selNode >= 0 && ImGui::IsKeyPressed (ImGuiKey_Delete) && !io.WantTextInput) {
-		g_focusobj->DelManeuverNode ((DWORD)selNode);
-		selNode = -1;
-	}
+}
+
+void MapView::DeleteNode ()
+{
+	if (!on || selNode < 0) return;
+	g_focusobj->DelManeuverNode ((DWORD)selNode);
+	selNode = -1;
 }
 
 // =======================================================================

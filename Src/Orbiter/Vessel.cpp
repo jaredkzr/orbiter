@@ -2171,20 +2171,21 @@ void Vessel::ClearVariableDragElements ()
 
 // ==============================================================
 
-void Vessel::ApplyUserAttitudeControls (DWORD *ctrl)
+void Vessel::ApplyUserAttitudeControls (DWORD *ctrl, bool both)
 {
 	if (bFRplayback) return;
 	// ignore user controls during playback 
 
 	if (attmode) { // RCS thrusters
-		if (attmode == 1) { // rotational mode
+		if (attmode == 1 || both) { // rotational mode
 			IncThrusterGroupOverride (THGROUP_ATT_PITCHUP,   0.001*ctrl[THGROUP_ATT_PITCHUP]);
 			IncThrusterGroupOverride (THGROUP_ATT_PITCHDOWN, 0.001*ctrl[THGROUP_ATT_PITCHDOWN]);
 			IncThrusterGroupOverride (THGROUP_ATT_YAWLEFT,   0.001*ctrl[THGROUP_ATT_YAWLEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_YAWRIGHT,  0.001*ctrl[THGROUP_ATT_YAWRIGHT]);
 			IncThrusterGroupOverride (THGROUP_ATT_BANKLEFT,  0.001*ctrl[THGROUP_ATT_BANKLEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_BANKRIGHT, 0.001*ctrl[THGROUP_ATT_BANKRIGHT]);
-		} else {            // translational mode
+		}
+		if (attmode != 1 || both) { // translational mode
 			IncThrusterGroupOverride (THGROUP_ATT_RIGHT,     0.001*ctrl[THGROUP_ATT_RIGHT]);
 			IncThrusterGroupOverride (THGROUP_ATT_LEFT,      0.001*ctrl[THGROUP_ATT_LEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_UP,        0.001*ctrl[THGROUP_ATT_UP]);
@@ -4062,7 +4063,7 @@ bool Vessel::SetNavMode (int mode, bool fromstream)
 	int i;
 	switch (mode) {
 	case 0: // clear all modes
-		for (i = 0; i < 7; i++)
+		for (i = 0; i < NAVMODE_HOLDATT; i++)
 			if (navmode & (1 << i)) ClrNavMode (i+1);
 		return true;
 	case NAVMODE_KILLROT:   // the "exclusive" nav-modes
@@ -4072,10 +4073,13 @@ bool Vessel::SetNavMode (int mode, bool fromstream)
 	case NAVMODE_RETROGRADE:
 	case NAVMODE_NORMAL:
 	case NAVMODE_ANTINORMAL:
+	case NAVMODE_HOLDATT:
 		if (!(navmode & bitflag)) {
 			navmode |= bitflag;
 			FRecorder_SaveEventInt ("NAVMODE", mode);
-			for (i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) {
+			attHold.Set (mode == NAVMODE_HOLDATT);
+			for (i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++) {
+				if (i == NAVMODE_HOLDALT) continue;
 				if (mode == NAVMODE_KILLROT && i == NAVMODE_HLEVEL) continue;
 				// "special rule": let killrot coexist with hlevel
 				if (i != mode) ClrNavMode (i, false, fromstream);
@@ -4155,57 +4159,13 @@ int Vessel::ConsumeDirectKey (char *buffer)
 
 int Vessel::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
-	int res;
-	const Keymap &keymap = g_pOrbiter->keymap;
+	// (only the module: what the keys do otherwise is in ControlsHost.cpp)
+	return modIntf.v->Version() >= 1 ? ((VESSEL2*)modIntf.v)->clbkConsumeBufferedKey (key, down, kstate) : 0;
+}
 
-	// first offer the key to the module
-	if (modIntf.v->Version() >= 1)
-		if (res = ((VESSEL2*)modIntf.v)->clbkConsumeBufferedKey (key, down, kstate)) return res;
-	// If module processes the key, we skip default handler
-
-	if (!down) return 0; // at the moment, only process keydown events
-
-	// Navigation computer modes
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMHoldAltitude)) TglNavMode (NAVMODE_HOLDALT);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMHLevel))       TglNavMode (NAVMODE_HLEVEL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMPrograde))     TglNavMode (NAVMODE_PROGRADE);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMRetrograde))   TglNavMode (NAVMODE_RETROGRADE);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMNormal))       TglNavMode (NAVMODE_NORMAL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMAntinormal))   TglNavMode (NAVMODE_ANTINORMAL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMKillrot))      TglNavMode (NAVMODE_KILLROT);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_RCSEnable))      SetAttMode (attmode >= 1 ? 0 : 1);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_RCSMode))        ToggleAttMode ();
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_Undock))         UndockInteractive ();
-
-	// HUD control (internal view only)
-	if (g_camera->IsInternal()) {
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUD))          g_pane->ToggleHUD();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDMode))      g_pane->SwitchHUDMode();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDReference))
-			if (g_pane->GetHUD())                                      g_pane->GetHUD()->SelectReference();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDTarget))
-			if (g_pane->GetHUD() && g_pane->GetHUD()->Mode() == HUD_DOCKING)    ((HUD_Docking*)g_pane->GetHUD())->SelectReferenceOld();
-	}
-
-	if (KEYMOD_CONTROL (kstate)) {  // CTRL-Key combinations
-
-		switch (key) {
-		case OAPI_KEY_C:        // landing/takeoff clearance request
-			IssueClearanceRequest ();
-			return 1;
-		}
-
-	} else if (KEYMOD_SHIFT (kstate)) { // virtual instrument
-	} else if (KEYMOD_ALT (kstate)) {   // ALT-Key combinations
-
-		switch (key) {
-		case OAPI_KEY_DIVIDE:   // connect/disconnect user input to aerodynamic control surfaces
-			ToggleADCtrlMode ();
-			return 1;
-		}
-
-	}
-	return 0;
+bool Vessel::ModuleEvent (const char *type, const char *event)
+{
+	return modIntf.v->Version() >= 1 && ((VESSEL2*)modIntf.v)->clbkPlaybackEvent (td.SimT1, td.SimT1, type, event);
 }
 
 // =======================================================================
@@ -4311,6 +4271,29 @@ void Vessel::UpdateBodyForces ()
 }
 
 // =======================================================================
+// Attitude hold (controls::AttitudeHold)
+
+void Vessel::HoldAttitude (const Vector &fullpmi)
+{
+	const double M = supervessel ? supervessel->Mass () : mass;
+	auto accel = [&](int a, double I) { return I > 0 && M > 0 ? std::min (MaxAngularMoment (a), MaxAngularMoment (a+1)) / (I * M) : 0.0; };
+	controls::Vec pilot;
+	if (this == g_focusobj && (attmode == 1 || (attmode && g_pOrbiter->TurnAndMove ()))) {
+		auto lvl = [](THGROUP_TYPE plus, THGROUP_TYPE minus) { return g_pOrbiter->ManCtrlLevel (plus, MANCTRL_ANYDEVICE) - g_pOrbiter->ManCtrlLevel (minus, MANCTRL_ANYDEVICE); };
+		pilot = { lvl (THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN), lvl (THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT), lvl (THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT) };
+	}
+	const Matrix &R = s0->R;
+	const controls::Mat rot = {{{R.m11,R.m12,R.m13},{R.m21,R.m22,R.m23},{R.m31,R.m32,R.m33}}};
+	const controls::Vec l = attHold.Step (rot, { s0->omega.x, s0->omega.y, s0->omega.z }, { accel (0, fullpmi.x), accel (2, fullpmi.y), accel (4, fullpmi.z) }, pilot, td.SimDT);
+	auto fire = [&](double level, double own, THGROUP_TYPE plus, THGROUP_TYPE minus) { // (the pilot's levels are applied already)
+		if (level && !own) IncThrusterGroupOverride (level > 0 ? plus : minus, std::fabs (level));
+	};
+	fire (l.x, pilot.x, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
+	fire (l.y, pilot.y, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);
+	fire (l.z, pilot.z, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
+}
+
+// =======================================================================
 // Update thrust levels and resulting body forces
 
 void Vessel::UpdateThrustForces ()
@@ -4383,6 +4366,9 @@ void Vessel::UpdateThrustForces ()
 
 			//sprintf (DBG_MSG, "vrot: x=%e, y=%e, z=%e", vrot.x, vrot.y, vrot.z);
 		}
+
+		// "hold attitude": the pilot's keys go first, then it keeps what they left
+		if (navmode & NAVBIT_HOLDATT) HoldAttitude (*fullpmi);
 
 		// "level horizon" navcomp mode
 		if (navmode_core & NAVBIT_HLEVEL) {
@@ -6272,7 +6258,7 @@ void Vessel::Destroy (const char *reason)
 			const Vessel *v = g_psys->GetVessel (i);
 			if (v != this && !v->Destroyed () && v->GetEnableFocus ()) other = true;
 		}
-		std::string key = g_pOrbiter->keymap.Label (OAPI_LKEY_DlgSelectVessel);
+		std::string key = g_pOrbiter->Controls ().Key ("ships");
 		if (other) flightevent::Post (flightevent::DANGER, title, detail, key.c_str(), "Switch to another vessel");
 		else flightevent::Post (flightevent::DANGER, title, detail, "Esc", "Restart, or load a quicksave"); // (the flight menu, as "flight over")
 	}
@@ -6863,6 +6849,7 @@ void Vessel::ModuleSignalADCtrlmode (DWORD mode)
 
 void Vessel::ModuleSignalNavmode (int mode, bool active)
 {
+	if (mode == NAVMODE_HOLDATT) return; // (newer than the modules: they index their buttons by the mode)
 	if (modIntf.v->Version() >= 1)
 		((VESSEL2*)modIntf.v)->clbkNavMode (mode, active);
 }
@@ -8146,7 +8133,7 @@ double VESSEL::GetManualControlLevel (THGROUP_TYPE thgt, DWORD mode, DWORD devic
 	double lvl = g_pOrbiter->ManCtrlLevel (thgt, device);
 	int md;
 	switch (mode) {
-	case MANCTRL_ATTMODE: md = vessel->attmode; break;
+	case MANCTRL_ATTMODE: md = vessel->attmode && g_pOrbiter->TurnAndMove () ? 3 : vessel->attmode; break;
 	case MANCTRL_REVMODE: md = revmode[vessel->attmode]; break;
 	case MANCTRL_ROTMODE: md = 1; break;
 	case MANCTRL_LINMODE: md = 2; break;

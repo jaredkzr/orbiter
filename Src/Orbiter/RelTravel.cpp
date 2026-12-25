@@ -345,7 +345,7 @@ namespace reltravel {
 		}
 		if (!Resolve ()) { message = "No target"; return false; }
 		if (!vessel->SetRelDrive (settings.accel, false)) { message = "Refused: docked or attached"; return false; }
-		for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++)
+		for (int i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++)
 			if (i != NAVMODE_HOLDALT) vessel->ClrNavMode (i);
 		tArrive = settings.fastest ? 0.0 : td.SimT0 + settings.tripTime;
 		phase = PH_ALIGN;

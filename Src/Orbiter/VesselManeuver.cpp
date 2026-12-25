@@ -198,7 +198,7 @@ void Vessel::UpdateBurn ()
 		if (td.SimT1 < burn.tstart - ALIGN_LEAD) return; // not yet
 		burn.phase = BurnState::ALIGN;
 		burn.aligned = false;
-		for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++)
+		for (int i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++)
 			if (i != NAVMODE_HOLDALT) ClrNavMode (i);
 		if (td.Warp() > 1.0) g_pOrbiter->SetWarpFactor (1.0);
 		LOGOUT ("%s: burn of %.1f m/s, %.1f s from T%+.0f s", name.c_str(), dv, burn.tburn, burn.tstart - tnode);

@@ -662,6 +662,7 @@ void Interpreter::LoadVesselAPI ()
 	lua_pushnumber (L, NAVMODE_NORMAL);        lua_setfield (L, -2, "NORMAL");
 	lua_pushnumber (L, NAVMODE_ANTINORMAL);    lua_setfield (L, -2, "ANTINORMAL");
 	lua_pushnumber (L, NAVMODE_HOLDALT);       lua_setfield (L, -2, "HOLDALT");
+	lua_pushnumber (L, NAVMODE_HOLDATT);       lua_setfield (L, -2, "HOLDATT");
 	lua_setglobal (L, "NAVMODE");
 
 	// store RCS mode identifiers in global RCSMODE table
