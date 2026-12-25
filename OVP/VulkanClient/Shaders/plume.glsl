@@ -207,11 +207,12 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	if (P.shape2.z > 0.5) {
 		// attitude thrusters: a narrow cone whose brightness across falls off
 		// slowly (density times path, about 1/R), with a brighter axis
-		float cone = prof / R * exp (-1.6 * xi) * (0.35 + 0.65 * exp (-6.0 * u * u));
-		e = P.core.rgb * cone * 0.1 * lam;
-		// (white-hot where it leaves the nozzle)
+		float cone = prof / R * (0.3 + 0.7 * exp (-5.0 * u * u));
+		e = P.core.rgb * cone * (0.9 * exp (-5.0 * xi) + 0.12 * exp (-1.6 * xi)) * lam;
+		// (white-hot where it leaves the nozzle, a bright spike along its
+		// axis some way out)
 		float peak = max (P.core.r, max (P.core.g, P.core.b));
-		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 1.2) * exp (-4.0 * u * u) * 0.5);
+		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 2.0) * exp (-4.0 * u * u) * 4.0 + exp (-9.0 * xi) * exp (-12.0 * u * u) / R * 1.5);
 	}
 	// shock cells: a bright Mach disc across the jet in each, and the
 	// oblique shocks between them (the diamonds)
@@ -235,6 +236,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	// seen - and evenly: kept redder, a near-white jet's turned pink; soot
 	// as smoke scattered the sunlight: grey haze, not darker)
 	e *= 1.0 - STREAK_DARK_LOW * streakLow;
+	if (P.shape2.z > 0.5) smoke = P.misc.z * prof / R * exp (-2.2 * xi) * (0.4 + 0.6 * exp (-3.0 * u * u)) * lam;
 	vec4 m = vec4 (e, smoke) * fadeIn * fadeOut;
 
 	// a surface in the way: the jet ends there, and its gas spreads along

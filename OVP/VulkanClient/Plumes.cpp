@@ -1046,6 +1046,10 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	const double sk = isp > 0.0 ? std::clamp ((4400.0 - isp) / 1500.0, 0.0, 1.0) : 0.0;
 	pc.outer[3] = (float)(sk * sk * (3.0 - 2.0 * sk) * (p.type == PlumeType::Solid ? STREAK_SOLID : 1.0));
 	pc.misc[2] = (float)(c.smoke * air);
+	// (attitude jets: the unburnt propellant and condensed gas in the cone,
+	// white in sunlight: seen in front of the lit Earth too, where the glow
+	// alone was lost)
+	if (attitude) pc.misc[2] = (float)((p.type == PlumeType::RCS ? 0.55 : 0.45) * p.level);
 	pc.misc[3] = c.turbulence;
 	pc.misc2[0] = p.tint ? 0.35f : 0.0f;
 	pc.misc2[1] = (float)(p.seed % 1024);

@@ -3042,6 +3042,8 @@ static float SmokeShare (const PlumeInfo &info)
 	return l > 0.0 ? (float)std::clamp (GAIN * lum (info.radiance) / l, 0.0, 1.0) : 1.0f;
 }
 
+static double PlumeSquare (double x) { return x * x; }
+
 void VVessel::CollectPlumes (PlumeRenderer &pr)
 {
 	EmitWake (oapiGetPause () ? 0.0 : oapiGetSimStep ());
@@ -3079,6 +3081,22 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		if (type == PlumeType::Texture) continue; // (the add-on's flame texture)
 		plumeExhaust[i] = 1;
 		double lvl = vessel->GetExhaustLevel (i);
+		// an attitude jet: lit in a flash (a valve opening on gas under
+		// pressure), gone within a tenth of a second after it is cut - an
+		// autopilot's pulses of a frame or two are seen as short jets, not as
+		// a flicker
+		const bool jet = type == PlumeType::RCS || type == PlumeType::ColdGas;
+		float flash = 1.0f;
+		if (jet) {
+			if (i >= jets.size ()) jets.resize (n);
+			JetState &j = jets[i];
+			const double FADE = 0.045, FLASH = 0.05; // [s]
+			j.on = lvl > 0.0 ? j.on + dt : 0.0;
+			j.level = std::max (std::min (lvl, 1.0), j.level * exp (-dt / FADE));
+			if (j.level < 0.02) j.level = 0.0;
+			if (lvl > 0.0) flash = (float)(1.0 + 1.2 * exp (-std::max (j.on - dt, 0.0) / FLASH));
+			lvl = j.level;
+		}
 		if (lvl <= 0.0) continue;
 		VECTOR3 gd = mul (grot, *es.ldir);
 		PlumeDraw pd{};
@@ -3094,6 +3112,10 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.wind = wind;
 		pd.exitRadius = 0.5 * es.wsize * o.scale;
 		pd.length = es.lsize * o.scale * o.length;
+		// (an attitude jet's flame texture is short - 0.6 m on the Delta-glider -
+		// where photographs of thrusters in space show a cone of several
+		// metres: by its spec, the short ones the more, about 1.7 m)
+		if (jet && o.length == 1.0f) pd.length *= 1.0 + 2.0 / (1.0 + PlumeSquare (es.lsize));
 		pd.level = std::min (1.0, lvl);
 		// the thrust: the vacuum rating (the class, 'unknown' when 0) and the
 		// fraction the ambient pressure leaves of it, as the core applies it
@@ -3106,7 +3128,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.ambientPressure = pa;
 		pd.airDensity = rho;
 		pd.type = type;
-		pd.brightness = o.brightness;
+		pd.brightness = o.brightness * flash;
 		pd.flicker = (float)(1.0 - 0.5 * es.modulate * uni (rng));
 		pd.sunlight = sun;
 		pd.tint = es.tex ? (VkTexture*)es.tex : nullptr;
@@ -3229,7 +3251,10 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		if (contrailBand < 0) contrailBand = (int)idx;
 		contrails[idx].Emit (sys, csrc, cvel, cair, g, std::max (1.5 * info.endRadius, 2.0), c.contrail * pd.level, dt, contrailBand == (int)idx);
 	} else if (idx < contrails.size()) contrails[idx].Reset ();
-	if (fade < 0.01 || dt <= 0.0) { r.havePrev = false; return; }
+	// (attitude thrusters: no particles. A puff of 0.3 m sprites as they lit
+	// drew as a handful of loose dots flying off; the jet itself flashes:
+	// CollectPlumes, plume.glsl)
+	if (fade < 0.01 || dt <= 0.0 || type == (int)PlumeType::RCS) { r.havePrev = false; return; }
 	// the smoke leaves the end of the flame, or spreads from the surface the
 	// jet meets
 	bool atSurface = info.hit && info.coverage > 0.5;
