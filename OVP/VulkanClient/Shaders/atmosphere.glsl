@@ -281,16 +281,18 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			const vec3 G = vec3 (0.45, 1.0, 0.3) / 0.8325; // luminance 1
 			const vec3 Y = vec3 (1.0, 0.7, 0.2) / 0.7276;
 			const vec3 R = vec3 (1.0, 0.12, 0.08) / 0.3042;
-			// (the continuum's colour: seen edge-on yellow-green, as photographs
-			// show the band - a camera's green channel takes the green line
-			// strongly - not its own warm cream: exposure plan G4, a look
-			// chosen over physics; seen through its depth, from the ground
-			// or straight down from orbit, near neutral with the green line
-			// in it: that yellow-green over the whole picture had made the
-			// night Earth moss green, the night sky olive)
+			// (the continuum's colour: from orbit, edge-on, yellow-green, as
+			// photographs show the band - a camera's green channel takes the
+			// green line strongly - not its own warm cream: exposure plan G4,
+			// a look chosen over physics; through its depth, from the ground
+			// or straight down from orbit, so that the whole with its lines,
+			// seen through the air, is near neutral overhead, a little blue:
+			// that yellow-green over the whole picture had made the night
+			// Earth moss green, the night sky olive)
 			const vec3 C1 = vec3 (0.62, 1.0, 0.42) / 0.8773;
-			const vec3 C0 = vec3 (1.0, 0.95, 1.15) / 0.9751;
-			vec3 C = mix (C0, C1, smoothstep (5e3, 2.5e4, yellow));
+			const vec3 C0 = vec3 (0.905, 1.0, 1.46) / 1.0130;
+			float above = smoothstep (6e4, 1e5, atm.camPos.w - Rg);
+			vec3 C = mix (C0, C1, smoothstep (mix (4e4, 8e3, above), mix (1.2e5, 4e4, above), yellow));
 			// (columns against the green's, by luminance: sodium and OH's
 			// visible part about 0.2; the red line 60 R at 630 nm's luminous
 			// efficiency 0.27, about 0.065; the pseudo-continuum (NO2, O2
@@ -306,7 +308,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			// stops more than photographs from orbit are given, the band
 			// had burnt out into a thick lime stripe and its haze had
 			// covered the dark Earth)
-			glow *= mix (1.0, 0.25, smoothstep (6e4, 1e5, atm.camPos.w - Rg));
+			glow *= mix (1.0, 0.25, above);
 			// seen from below the layers through the air (its transmittance
 			// along the path: from the ground the glow is brightest about 10
 			// degrees above the horizon, not on it); from above, in front of it

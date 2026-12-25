@@ -477,6 +477,11 @@ public:
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
 	bool SunAtLens (float dir[3], double &irr);
+	/// how much of the star's disc the terrain leaves to the camera (0..1; its hills, not the body's sphere: SunVisibility)
+	double TerrainSunVisibility ();
+	OBJHANDLE hillBody = nullptr;
+	double hillTime = -1.0, hillTarget = 1.0, hillSeen = 1.0;
+	std::vector<ElevationTile> *hillTiles = nullptr;
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
