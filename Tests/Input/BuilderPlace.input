@@ -15,9 +15,7 @@ lua oapi.base_create (M, "Test Base", st0.surf_lng, st0.surf_lat + 300 / R)
 lua nBB = table.getn (oapi.base_objects (M, "Brighton Beach"))
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor "@ui:Test Base"
 click "@ui:Test Base"
 waitfor @builder.ship0

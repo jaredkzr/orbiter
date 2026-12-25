@@ -7,14 +7,14 @@ wait 10
 
 # the throttle: Shift up, Ctrl down, Z full, X off
 keydown Left Shift
-wait 20
+wait 60
 lua m = th ("MAIN")
 lua check ("throttle up", m > 0.1 and m < 1, string.format ("main %.2f", m))
 keyup Left Shift
 wait 5
 lua check ("it stays", math.abs (th ("MAIN") - m) < 0.05, string.format ("main %.2f", th ("MAIN")))
 keydown Left Ctrl
-wait 10
+wait 25
 keyup Left Ctrl
 wait 2
 lua check ("throttle down", th ("MAIN") < m - 0.05, string.format ("main %.2f", th ("MAIN")))

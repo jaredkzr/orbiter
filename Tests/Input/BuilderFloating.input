@@ -10,9 +10,7 @@ lua function st () return oapi.builder_state () end
 lua function objs () return oapi.base_objects (V, "Base 1") or {} end
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.site.float
 lua check ("site", st ().on and st ().step == 0 and st ().body == "Venus", string.format ("step %d on %s", st ().step, st ().body))
 click @builder.site.float

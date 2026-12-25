@@ -1,4 +1,4 @@
-# The builder mode (Src/Orbiter/BuilderView.cpp, base builder M5): Ctrl+B
+# The builder mode (Src/Orbiter/BuilderView.cpp, base builder M5): F7
 # opens it at the site step; the toolbar's Build button closes and opens
 # it; picking Brighton Beach goes to the place step with the camera over
 # the base; Delete and Z go to the builder, not to the delta-glider's trim
@@ -13,9 +13,7 @@ lua function dist (a, b) return math.sqrt ((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)
 wait 10
 lua mode0 = select (2, oapi.get_cameramode ()); tgt0 = oapi.get_cameratarget (); fov0 = oapi.get_cameraaperture (); trim0 = trim ()
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.window
 lua s = st (); check ("open", s and s.on and s.step == 0, s and string.format ("on %s step %d", tostring (s.on), s.step) or "no state")
 
