@@ -62,12 +62,12 @@ void FireballRenderer::ModelTemps (double u, double &Th, double &Ts)
 	// 1890 K to 1700 K, a bright saturated orange under the march's
 	// knee - at 1690 K it was a dark orange and the ball's area was all
 	// its yellow-white cores - FbPlanck)
-	static const double ku[] = { 0.0, 0.1, 0.25, 0.6, 0.9, 1.2, 1.8 };
-	static const double kT[] = { 2350.0, 2250.0, 2150.0, 2000.0, 1750.0, 1500.0, 1200.0 }; // (its core)
-	static const double kS[] = { 1890.0, 1860.0, 1830.0, 1780.0, 1700.0, 1560.0, 1230.0 }; // (its surface: the mixing layer)
-	Th = kT[6], Ts = kS[6];
+	static const double ku[] = { 0.0, 0.1, 0.25, 0.6, 0.9, 1.2, 1.8, 2.4 };
+	static const double kT[] = { 2350.0, 2250.0, 2150.0, 2000.0, 1800.0, 1550.0, 1150.0, 700.0 }; // (its core)
+	static const double kS[] = { 1890.0, 1860.0, 1830.0, 1780.0, 1700.0, 1540.0, 1130.0, 700.0 }; // (its surface: the mixing layer)
+	Th = kT[7], Ts = kS[7];
 	if (u < 0.0) u = 0.0;
-	for (int k = 0; k < 6; k++)
+	for (int k = 0; k < 7; k++)
 		if (u < ku[k + 1]) {
 			double f = (u - ku[k]) / (ku[k + 1] - ku[k]);
 			Th = kT[k] + (kT[k + 1] - kT[k]) * f, Ts = kS[k] + (kS[k + 1] - kS[k]) * f;
@@ -672,11 +672,11 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		if (b.vacuum) {
 			// the free cloud (VACUUM_PLAN.md 3.3): white-hot as it flashes
 			// (its first two frames), its core cooling as it expands
-			// (adiabatically: 2800 K to a dull red by 0.1 s, gone by 0.2), its
+			// (white to orange by 0.1 s, a dull red by 0.25, gone by 0.4), its
 			// droplets and ice lit by the sun; thinning by itself (mode.z, 1 /
 			// s^3), faded out over its last column depths 0.15 to 0.06 - not
 			// cut when its marching ends
-			double Tc = 2800.0 * pow (1.0 + b.t / 0.08, -1.2);
+			double Tc = 2750.0 * pow (1.0 + b.t / 0.3, -1.1);
 			p.heat[0] = (float)Tc;
 			p.centre[3] = p.heat[0];
 			p.heat[1] = 0.0f, p.heat[2] = 0.0f;

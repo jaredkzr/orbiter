@@ -105,7 +105,11 @@ void main ()
 			float sheet = 0.7 * exp (-pow (rh / 1.5, 2.0)) * exp (-zz * zz) * clamp (0.45 + 0.6 * nh, 0.1, 1.5) * smoothstep (0.05, 0.4, rh);
 			rho = (rho + sheet) * above;
 		}
-		float T = max (P.heat.x * exp (-1.6 * rr * rr), 300.0);
+		// (nothing cut flat by the box's faces)
+		vec3 bx = abs (p) / max (max (abs (P.boxMin.xyz), abs (P.boxMax.xyz)), vec3 (1e-3));
+		rho *= 1.0 - smoothstep (0.72, 0.98, max (bx.x, max (bx.y, zg > -1e8 && p.z < 0.0 ? 0.0 : bx.z)));
+		// (its fire drawn out into the streamers: hotter in the dense ones)
+		float T = max (P.heat.x * exp (-0.75 * rr * rr) * (0.86 + 0.16 * n1 + 0.1 * n2), 300.0);
 		imageStore (outA, id, vec4 (rho, T * 1e-3, 0.0, 0.0));
 		// (the march's detail: finer streamers, the same coordinates' kind)
 		imageStore (outC, id, vec4 (nd * (7.0 + 0.8 * lr) + seed.yzx, 0.0));

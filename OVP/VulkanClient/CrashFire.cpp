@@ -74,6 +74,7 @@ void CrashFires::Update (Scene *scene)
 	static bool warm = false;
 	if (!warm) warm = true, CrashBlasts::Warm (scene); // (its textures: not made at a crash)
 	blasts.Update (scene);
+	strikes.Update (scene);
 	for (auto it = fires.begin(); it != fires.end(); ) {
 		Fire &f = *it;
 		double t = simt - f.t0;
@@ -109,7 +110,7 @@ void CrashFires::Update (Scene *scene)
 		// its flames: tongues of a few metres over the spill (lower as they die down)
 		if (fl > 0.01) {
 			if (!f.flames.tex) f.flames.tex = scene->FireballTexture (4), f.flames.emissive = true;
-			double s0 = std::clamp (0.16 * f.R, 1.5, 8.0);
+			double s0 = std::clamp (0.17 * f.R, 1.5, 9.0);
 			double rate = std::clamp (3.0 * f.R, 10.0, 300.0) * D;
 			f.flames.accum += rate * (0.3 + 0.7 * fl) * dt;
 			uint32_t n = (uint32_t)f.flames.accum;
@@ -123,10 +124,10 @@ void CrashFires::Update (Scene *scene)
 					ParticleSystem::Emission e{};
 					e.p1 = spot (1.0) + up * (0.3 * s0), e.p0 = e.p1 - gv * dt;
 					e.vel = gv, e.dir = -up, e.dt = dt;
-					e.v0 = 1.5 + 3.0 * fl, e.spread = 0.6 + 0.4 * fl;
-					e.lifetime = 0.6 + 0.4 * fl;
+					e.v0 = 2.0 + 0.9 * s0 * fl, e.spread = 0.8 + 0.6 * fl;
+					e.lifetime = 0.6 + 0.6 * fl;
 					e.size = 0.8 * s0 * sz * (0.5 + 0.5 * fl), e.growth = 0.6 * s0 * sz;
-					e.alpha = 0.12 + 0.4 * fl, e.slowdown = 1.0;
+					e.alpha = 0.12 + 0.45 * fl, e.slowdown = 0.6;
 					e.emissive = true, e.ramp = true, e.erode = true;
 					// (tongues: each flame drawn as a streak along its rise, of
 					// varying length - phase 5; a row of round puffs before)
@@ -181,7 +182,7 @@ void CrashFires::Update (Scene *scene)
 			f.stem.accum -= n;
 			if (n && sys->Reserve (f.stem, rate, 30.0, ParticleSystem::Class::WreckSmoke, 0.0, f.stem.tex, false)) {
 				ParticleSystem::Emission e{};
-				e.p1 = spot (0.3) + up * (0.5 * Rc), e.p0 = e.p1 - gv * dt;
+				e.p1 = spot (0.35) + up * (0.5 * Rc + 0.22 * f.R * fl), e.p0 = e.p1 - gv * dt;
 				e.vel = gv, e.dir = -up, e.dt = dt;
 				e.v0 = 2.5 + 2.5 * fl, e.spread = 1.0;
 				e.lifetime = 30.0;
@@ -254,6 +255,7 @@ void CrashFires::DrawParticles (Scene *scene)
 	if (!sys) return;
 	double simt = oapiGetSimTime ();
 	blasts.DrawParticles (scene);
+	strikes.DrawParticles (scene);
 	for (const Fire &f : fires)
 		for (const Ring *r : { &f.stem, &f.flames, &f.embers })
 			if (r->sys == sys && simt - r->lastEmit < 1.5 * r->life + 0.1)
@@ -263,6 +265,7 @@ void CrashFires::DrawParticles (Scene *scene)
 void CrashFires::Release (ParticleSystem *sys)
 {
 	blasts.Release (sys);
+	strikes.Release (sys);
 	for (Fire &f : fires)
 		for (Ring *r : { &f.flames, &f.stem, &f.embers })
 			if (sys && r->sys == sys) sys->Release (*r);

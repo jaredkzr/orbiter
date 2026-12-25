@@ -21,6 +21,7 @@
 
 #include "Particles.h"
 #include "CrashBlast.h"
+#include "GroundStrike.h"
 #include <vector>
 
 class Scene;
@@ -48,6 +49,8 @@ public:
 	size_t Count () const { return fires.size(); }
 	/// what the explosions throw out (updated, drawn and lit with the fires)
 	CrashBlasts blasts;
+	/// what hits and slides on the ground throws up
+	GroundStrikes strikes;
 
 private:
 	struct Ring : ParticleRing { double accum = 0.0; VkTexture *tex = nullptr; bool emissive = false; };

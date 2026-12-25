@@ -117,7 +117,7 @@ public:
 		/// a speck carried by the air (an ember): it does not fall or bounce
 		bool floats = false;
 		/// a glowing speck as bright as a fire's sparks are (its colours up to
-		/// some fourteen times a sunlit white), not its texture's own
+		/// some twenty-five times a sunlit white), not its texture's own
 		bool bright = false;
 		static constexpr double JET_GROWTH = 0.65; ///< (particles.glsl)
 		/// its motion relative to the air drawn as a streak over this time

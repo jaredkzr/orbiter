@@ -157,7 +157,7 @@ function L.seat (mode, pos, fov)
 end
 
 -- things done every frame (look.py calls LOOK.step before each) until L.free
-local each
+local each, touched
 function L.free () each = nil end
 function L.step () if each then each () end end
 
@@ -194,6 +194,21 @@ function L.crash (name, class, body, lng, lat, alt, dive, speed)
 	L.fuel (name, 0.6)
 	each = function () if not L.broken () then L.setatt () end end
 end
+-- a ship touching the ground at a place: from h over it (its own height at rest
+-- added), sinking at sink [m/s], attitude held until it touches
+function L.touch (name, body, lng, lat, hdg, h, sink, speed, pitch, bank)
+	local v, hb = vessel.get_interface (name), H (body)
+	local R = oapi.get_size (hb)
+	local back = h / sink * speed / R
+	local lo, la = math.rad (lng) - back * math.sin (math.rad (hdg)) / math.cos (math.rad (lat)), math.rad (lat) - back * math.cos (math.rad (hdg))
+	local ground = oapi.surface_elevation (hb, math.rad (lng), math.rad (lat))
+	local gam = -math.deg (math.atan2 (sink, speed))
+	L.fly (name, "", body, math.deg (lo), math.deg (la), ground + h, hdg, gam, pitch - gam, bank, math.sqrt (sink * sink + speed * speed))
+	L.fuel (name, 0.3)
+	touched = false
+	each = function () if v:get_groundcontact () then touched = true; each = nil else L.setatt () end end
+end
+function L.touched () return touched end
 function L.broken () return oapi.get_debriscount () >= 3 end
 
 -- a crash without the ground: two ships at each other, closing at speed [m/s] (they meet after t [s])

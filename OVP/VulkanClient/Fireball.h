@@ -83,7 +83,7 @@ public:
 	/// a fire's light (its own, on what it lights) at a display exposure far
 	/// above the day's: held down, so that at night its shapes and colours, and
 	/// the ground's about it, are seen (fireball.glsl FbNightGain)
-	static double NightGain (double display) { return display > 1.5 ? std::pow (display / 1.5, -0.75) : 1.0; }
+	static double NightGain (double display) { return display > 1.0 ? (1.0 + 0.15 * std::log (display)) / display : 1.0; }
 	/// a crash's soot ball is marched on to this u, fading into the smoke
 	/// volume's cap over the last FADE_U of it
 	static constexpr double END_U = 3.2, FADE_U = 0.8;

@@ -139,11 +139,11 @@ void main ()
 	float flash = vac ? P.mode.w : P.heat.z;
 	// the fire's own light on its soot: looking in from the soot towards
 	// the fire (the grid: luminance), the colour of its hot gas
-	vec3 inCol = FbPlanck (0.9 * P.heat.x);
+	vec3 inCol = FbPlanck (0.76 * P.heat.x); // (deep orange: yellow on near-black soot is olive)
 	inCol /= max (dot (inCol, vec3 (0.2126, 0.7152, 0.0722)), 1e-4);
 	float kIn = 0.7 * P.tune.w;
 
-	vec3 L = vec3 (0.0);
+	vec3 L = vec3 (0.0), LE = vec3 (0.0); // (all of it; its own, emitted)
 	float T = 1.0, tW = 0.0, wSum = 0.0, zIn = 0.0, zOp = 0.0, tLast = t0;
 	for (int i = 0; i < n; i++) {
 		float t = t0 + (float (i) + jit) * dt;
@@ -171,10 +171,10 @@ void main ()
 			float erfA = tanh (aS * (1.128379 + 0.100886 * aS * aS));
 			float tauS = P.mode.z * P.heat.w * sc * 0.886227 * exp (-b2) * (1.0 - erfA);
 			float sunF = 0.4 + 0.6 * exp (-0.5 * tauS); // (white: light scattered many times fills its shade - at 0.12 its dense core seen from the shade side was a dark, smoke-like blob)
-			S = 0.9 * (sun * phaseV * sunF + amb);
+			S = 0.62 * (sun * phaseV * sunF + amb);
 			// its hot core: a blackbody cooling as it expands (heat.x, the
 			// grid's profile), white as it flashes
-			E = FbPlanck (A.y * 1000.0) * 0.7 * P.tune.w;
+			E = FbPlanck (A.y * 1000.0 * (1.0 + 0.05 * dn)) * 1.4 * P.tune.w;
 			if (flash > 0.0) E = mix (E, vec3 (4.0, 3.7, 3.0), flash);
 		} else {
 			// the noise's coordinates as the grid's (fireball_grid.comp): the
@@ -245,7 +245,7 @@ void main ()
 		}
 		float a = 1.0 - exp (-sig * dt);
 		float w = T * a;
-		L += w * (S + E);
+		L += w * (S + E), LE += w * E;
 		tW += w * t, wSum += w;
 		T *= 1.0 - a;
 		tLast = t;
@@ -263,26 +263,35 @@ void main ()
 	// by channel with a knee, red and green both ended at it long before
 	// blue: the whole ball a flat lemon)
 	{
-		float knee = 1.0 * P.tune.w;
+		float knee = 1.0 * P.tune.w, night = FbNightGain (frame.camera.y * 4.0);
 		vec3 c = L / alpha;
 		float m = max (c.r, max (c.g, c.b)), v = m / knee;
-		if (!vac && m > 1e-4) {
-			// (steeper than the logarithm alone: 0.15 at a sunlit white, 0.9 at 8,
-			// 2.9 at 64 - the hot parts far over the cooler ones, as they are)
-			float peak = 2.9 * pow (log2 (1.0 + 2.0 * v) / 7.0, 1.9);
-			float pale = smoothstep (3.2, 6.6, log2 (1.0 + v));
-			vec3 hue = pow (c / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
+		if (!vac) {
+			// (its own light only: the light on its soot is added as it is -
+			// through one curve the soot's rim was darker than both sides of it,
+			// an outline round every patch)
+			vec3 cE = LE / alpha, cS = max (L - LE, vec3 (0.0)) / alpha;
+			m = max (max (cE.r, max (cE.g, cE.b)), 1e-5), v = m / knee;
+			// (steeper than the logarithm alone: 0.2 at 3 times a sunlit white,
+			// 0.7 at 12, 1.9 at 40 - the hot parts far over the cooler ones)
+			float x = log2 (1.0 + 2.0 * v) / 7.0;
+			float peak = 2.6 * x * x * x;
+			float pale = smoothstep (3.6, 6.6, log2 (1.0 + v));
+			vec3 hue = pow (cE / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
 			// (far over the display's white, at night: a warm yellow-white as on
 			// overexposed film - the tone curve took a clipped red-orange to
 			// pink; the pre-exposure is a quarter of the display's, Scene.h)
-			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * frame.camera.y * 4.0 * FbNightGain (frame.camera.y * 4.0), 1.0)));
+			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * night * frame.camera.y * 4.0, 1.0)));
 			hue = mix (hue, vec3 (1.0, 0.5, 0.15) + vec3 (0.0, 0.2, 0.2) * hue, over);
-			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
-			c = mix (c, hue * peak * knee, dim);
-			c *= FbNightGain (frame.camera.y * 4.0);
+			float ms = max (cS.r, max (cS.g, cS.b));
+			cS *= ms > 0.35 ? (0.35 + 0.5 * (1.0 - exp (-(ms - 0.35) / 0.5))) / ms : 1.0;
+			c = (hue * peak * knee + cS) * night;
 		} else if (vac) {
-			vec3 lin = min (c, 0.6 * knee);
-			c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+			// (its colours kept as it nears white: by the brightest channel)
+			float k = m <= 0.6 * knee ? 1.0 : (0.6 + 1.2 * (1.0 - exp (-(v - 0.6) / 2.4))) / v;
+			// (and towards a warm white: a clipped orange came out pink)
+			c = mix (c, m * vec3 (1.0, 0.9, 0.72), 0.85 * smoothstep (0.8, 2.6, v));
+			c *= k * mix (1.0, night, smoothstep (0.6, 1.5, v));
 		}
 		L = c * alpha;
 	}

@@ -101,17 +101,17 @@ void CrashBlasts::Add (Scene *scene, const Source &s)
 		b.frags.push_back (f);
 	}
 	if (low) {
-		int nc = (int)std::clamp ((s.onWater ? 22.0 : 18.0) * std::sqrt (big), 6.0, 32.0);
+		int nc = (int)std::clamp ((s.onWater ? 28.0 : 18.0) * std::sqrt (big), 6.0, 32.0);
 		for (int i = 0; i < nc; i++) {
 			Frag f;
 			f.kind = s.onWater ? JET : CLOD;
 			double a = TWOPI * (i + U ()) / nc, el = U (0.45, 1.3);
-			double v = V * U (0.5, 1.05) * (s.onWater ? 0.9 : 0.8);
+			double v = V * U (0.5, 1.05) * (s.onWater ? 1.05 : 0.8);
 			VECTOR3 d = _V(cos (a) * cos (el), sin (a) * cos (el), sin (el));
 			f.v = d * v + v0 * 0.25;
 			f.p = _V(d.x, d.y, 0.0) * (0.35 * s.R * U (0.5, 1.2));
 			f.p.z = b.floor + 0.5;
-			f.s = U (0.5, 1.1) * std::pow (big, 0.5);
+			f.s = U (0.5, 1.1) * std::pow (big, 0.5) * (s.onWater ? 1.6 : 1.0);
 			f.k = 0.006 * std::min (s.air, 1.0);
 			f.burn = 3.0;
 			b.frags.push_back (f);
@@ -147,7 +147,7 @@ void CrashBlasts::Sparks (Scene *scene, Blast &b, const VECTOR3 &p, const VECTOR
 	if (!b.sparks.tex) b.sparks.tex = scene->SparkTexture (), b.sparks.emissive = true;
 	double air = std::min (b.s.air, 1.0);
 	static const struct { double v, n, life, size, drag; } T[3] = {
-		{ 2.3, 26.0, 0.8, 0.09, 1.5 }, { 1.15, 22.0, 1.7, 0.11, 0.55 }, { 0.75, 7.0, 2.6, 0.2, 0.2 } };
+		{ 2.3, 44.0, 0.9, 0.13, 1.4 }, { 1.2, 40.0, 1.9, 0.16, 0.5 }, { 0.8, 12.0, 2.8, 0.3, 0.18 } };
 	const int K = 24;
 	double tot = 0.0;
 	for (auto &q : T) tot += q.n * K * k;
@@ -298,16 +298,16 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	bool jet = f.kind == JET;
 	Ring &r = jet ? b.spray : b.earth;
 	if (!r.tex) r.tex = sys->SmokeTexture ();
-	double fade = std::exp (-b.t / (jet ? 0.7 : 0.55));
+	double fade = std::exp (-b.t / (jet ? 1.1 : 0.55));
 	if (fade < 0.06 || f.rest) return;
-	f.accS += v * dt / (0.3 * f.s);
-	uint32_t n = (uint32_t)std::min (f.accS, 60.0);
+	f.accS += v * dt / (0.14 * f.s);
+	uint32_t n = (uint32_t)std::min (f.accS, 90.0);
 	f.accS -= (uint32_t)f.accS;
-	if (!n || !sys->Reserve (r, 20.0 * 60.0, jet ? 1.6 : 2.4, jet ? PClass::Spray : PClass::Dust, 0.0, r.tex, false)) return;
+	if (!n || !sys->Reserve (r, 20.0 * 130.0, jet ? 1.6 : 2.4, jet ? PClass::Spray : PClass::Dust, 0.0, r.tex, false)) return;
 	e.dir = -b.ez, e.v0 = 0.0, e.spread = jet ? 3.5 : 2.0;
 	e.lifetime = jet ? 1.6 : 2.4;
-	e.size = (jet ? 1.6 : 1.9) * f.s, e.growth = (jet ? 1.8 : 1.6) * f.s;
-	e.alpha = (jet ? 0.6 : 0.5) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
+	e.size = (jet ? 2.0 : 1.9) * f.s, e.growth = (jet ? 2.6 : 1.6) * f.s;
+	e.alpha = (jet ? 0.6 : 0.24) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
 	e.tinted = e.cold = true, e.ballistic = jet || vac;
 	if (jet) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = PClass::Spray;
 	else {

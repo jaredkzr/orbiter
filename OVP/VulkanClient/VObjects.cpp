@@ -670,6 +670,7 @@ void VVessel::UpdateTracks ()
 {
 	// wheels and gear on bare ground near the camera leave tracks
 	GroundTracks *gt = scene->Tracks ();
+	if (scene->Fires () && camDist < 8000.0) scene->Fires ()->strikes.Touch (scene, hObj, vessel->GetSurfaceRef (), size);
 	if (!gt) return;
 	DWORD n = std::min (vessel->GetTouchdownPointCount (), (DWORD)3); // (the gear: the first three)
 	OBJHANDLE hp = vessel->GetSurfaceRef ();
@@ -2111,6 +2112,10 @@ void VDebris::Effects ()
 
 	// sliding on the ground: sparks (and a gouge); hitting it: dust
 	VECTOR3 contact = gpos - up * std::min (alt, 0.7 * size);
+	// (by its points of contact: GroundStrikes; in the replay, which has none
+	// of them, by its sliding and its blow alone, below)
+	bool touching = !(info.flags & DEBRIS_ATREST) && scene->Fires () && scene->Fires ()->strikes.Touch (scene, hObj, hp, size);
+	if (touching) info.scrape = info.impact = 0.0;
 	if (info.scrape > 3.0) {
 		double v = info.scrape;
 		sparks.accum += std::min (40.0 * v, 600.0) * D * dt;
@@ -2290,6 +2295,9 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	double lift = FireballRenderer::Lift (u);
 	{
 		VECTOR3 mom = (fbVel - air - up * fbRise) * exp (-brake * dt);
+		// (the surface stops it: a ship diving into the sea took its ball under with it)
+		double md = dotp (mom, up);
+		if (md < 0.0 && fbGround > -1.2 * R) mom -= up * md;
 		fbRise = FireballRenderer::Rise (u, R, fbG) * buoyant;
 		fbVel = air + mom + up * fbRise;
 	}
@@ -2388,9 +2396,9 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			e.vel = air, e.dt = dt;
 			e.v0 = fbWater ? 24.0 : 26.0, e.spread = fbWater ? 7.0 : 10.0;
 			e.lifetime = fbWater ? 1.8 : 4.0;
-			e.size = (fbWater ? 0.08 : 0.2) * R * sz, e.growth = (fbWater ? 1.5 : 2.2) * e.size / e.lifetime;
-			e.alpha = fbWater ? 0.4 : 0.22, e.slowdown = fbWater ? 0.8 : 1.4;
-			e.tinted = true, e.cold = true, e.ballistic = fbWater;
+			e.size = (fbWater ? 0.08 : 0.24) * R * sz, e.growth = (fbWater ? 1.5 : 2.2) * e.size / e.lifetime;
+			e.alpha = fbWater ? 0.4 : 0.3, e.slowdown = fbWater ? 0.8 : 1.4;
+			e.tinted = true, e.cold = true, e.ballistic = fbWater, e.volumetric = !fbWater; // (dust: a low wall rolling out, in the smoke volume - as sprites a row of cotton balls)
 			if (fbWater) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = ParticleSystem::Class::Spray;
 			else vksurf::DustColourGlobal (scene, fbPlanet, fbFoot, e.albedo), e.cls = ParticleSystem::Class::Dust;
 			VECTOR3 ex = length (fbDir) > 0.5 ? fbDir - up * dotp (fbDir, up) : crossp (up, _V(1, 0, 0));

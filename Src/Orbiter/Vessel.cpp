@@ -5540,6 +5540,14 @@ void Vessel::SoundContacts (const std::vector<contact::Point> &pts, int index, d
 	as->Contacts (this, samples, ContactSurface (), td.SimT1, h);
 }
 
+bool Vessel::GearPoint (int id) const
+{
+	// (as SoundContacts: one of the first three points, sprung)
+	if (id < 0 || id >= 3 || id >= (int)ntouchdown_vtx) return false;
+	const TOUCHDOWN_VTX &tv = touchdown_vtx[id];
+	return tv.stiffness > 0.0 && std::sqrt (tv.stiffness / std::max (mass / 3.0, 1.0)) / Pi2 < 5.0;
+}
+
 audio::SurfaceKind Vessel::ContactSurface () const
 {
 	const Planet *pl = proxyplanet;

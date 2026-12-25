@@ -207,8 +207,11 @@ void main ()
 		outReactive = clamp (a, 0.0, 0.9);
 	}
 	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
-		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 14.0;
+		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0;
 		outColor.rgb *= FireNightGain (frame.camera.y * 4.0); // (at night the camera is not open for it: fireball.glsl)
+		// (what it hides of the smoke in front of it, that smoke's light:
+		// a flame inside smoke was a black hole in it)
+		outColor.rgb += fog.rgb * outColor.a;
 	}
 	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under
