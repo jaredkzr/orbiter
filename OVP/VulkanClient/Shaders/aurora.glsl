@@ -49,6 +49,11 @@ vec3 Aurora (vec3 o, vec3 d, float a0, float a1, vec3 pole, vec3 sunDir, float R
 {
 	const int NA = 72;
 	const vec2 REACH = vec2 (0.9051, 0.9585); // (cosines of 0.439 and 0.289 rad: no arc is farther from or nearer to the pole)
+	// (none on the way: both ends in daylight, and so all between, or the
+	// ray's great circle nowhere near an oval)
+	vec3 pa = o + d * a0, pb = o + d * a1, n = cross (o, d);
+	if (min (dot (pa, sunDir) / length (pa), dot (pb, sunDir) / length (pb)) > 0.15) return vec3 (0.0);
+	if (1.0 - AtmSq (dot (pole, n)) / max (dot (n, n), 1e-6) < REACH.x * REACH.x) return vec3 (0.0);
 	vec3 e1 = normalize (cross (pole, abs (pole.y) < 0.9 ? vec3 (0.0, 1.0, 0.0) : vec3 (1.0, 0.0, 0.0)));
 	vec3 e2 = cross (pole, e1);
 	float ds = (a1 - a0) / float (NA);

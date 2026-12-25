@@ -124,11 +124,11 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 	float sigma = pc.mapNorth.w, H = pc.shell.y - pc.shell.x;
 	// (the octaves' phase functions)
 	vec3 ph = vec3 (mix (HG (mu, 0.8), HG (mu, -0.25), 0.3), 0.5 * mix (HG (mu, 0.4), HG (mu, -0.125), 0.3), 0.25 * mix (HG (mu, 0.2), HG (mu, -0.0625), 0.3));
-	vec3 L = vec3 (0.0);
+	vec3 L = vec3 (0.0), src = vec3 (0.0);
 	float T = 1.0, tWeighted = 0.0, wSum = 0.0;
-	float t = t0 + jitter * (70.0 + 0.016 * t0), g = 1.0;
-	for (int i = 0; i < N && t < t1 && T > 0.01; i++) {
-		float dt = 70.0 + 0.016 * t, st = dt * g;
+	float t = t0 + jitter * min (70.0 + 0.016 * t0, 25.0 + 0.07 * t0), g = 1.0;
+	for (int i = 0; i < N && t < t1 && T > 0.02; i++) {
+		float dt = min (70.0 + 0.016 * t, 25.0 + 0.07 * t), st = dt * g;
 		vec3 p = o + d * t;
 		vec2 m = MapPos (p);
 		if (textureLod (skipMap, m, 0.0).r <= 0.0) { t += max (SKIP, dt), g = 1.0; continue; }
@@ -141,29 +141,32 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 			if (g >= 1.0 && i > 0) { t -= 0.875 * dt, g = 0.125; continue; }
 			// energy-conserving integration over the step
 			float Ts = exp (-sigma * dens * st), we = T * (1.0 - Ts);
-			// sunlight reaching p through the cloud (towards the sun, growing steps)
-			float od = 0.0, ds = 50.0, s = 0.0;
-			for (int k = 0; k < 5; k++) {
-				s += ds;
-				od += DensityLow (p + sun * (s - 0.5 * ds), lod + 0.5 * float (k)) * ds;
-				ds *= 2.3;
+			// (behind three quarters of the light taken: as at the last step)
+			if (T > 0.25 || i == 0 || wSum <= 0.0) {
+				// sunlight reaching p through the cloud (towards the sun, growing steps)
+				float od = 0.0, ds = 50.0, s = 0.0;
+				for (int k = 0; k < 5; k++) {
+					s += ds;
+					od += DensityLow (p + sun * (s - 0.5 * ds), lod + 0.5 * float (k)) * ds;
+					ds *= 2.3;
+				}
+				// (beyond: the column's cloud above, whose top is ragged; a low
+				// sun's light comes in between the tops)
+				vec3 q = p + sun * s;
+				vec4 wq = textureLod (weatherMap, MapPos (q), 0.0);
+				float mus = dot (p, sun) / r;
+				od += 0.7 * wq.r * max (0.75 * wq.g * H - (length (q) - pc.shell.x), 0.0) * smoothstep (0.1, 0.4, mus) / max (mus, 0.2);
+				od *= sigma;
+				vec3 sunAtm = AtmSunTransmittance (p, r, dot (p, sun) / r) * pc.shell.w * atm.sunTint.rgb;
+				// single scattering, and octaves of weaker extinction and flatter
+				// phase for the next orders; the light diffused in the cloud (two
+				// streams: 1 / (1 + 0.75 (1 - g) od), a lit top of albedo 0.8):
+				// thick clouds have dark bases, thin ones bright
+				float S = dot (ph, exp (-od * vec3 (1.0, 0.45, 0.2))) + 0.24 / (1.0 + 0.15 * od);
+				float hc = clamp ((h - w.b) / max (w.g - w.b, 0.02), 0.0, 1.0);
+				float sunUp = max (dot (p, sun) / r, 0.0);
+				src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
 			}
-			// (beyond: the column's cloud above, whose top is ragged; a low
-			// sun's light comes in between the tops)
-			vec3 q = p + sun * s;
-			vec4 wq = textureLod (weatherMap, MapPos (q), 0.0);
-			float mus = dot (p, sun) / r;
-			od += 0.7 * wq.r * max (0.75 * wq.g * H - (length (q) - pc.shell.x), 0.0) * smoothstep (0.1, 0.4, mus) / max (mus, 0.2);
-			od *= sigma;
-			vec3 sunAtm = AtmSunTransmittance (p, r, dot (p, sun) / r) * pc.shell.w * atm.sunTint.rgb;
-			// single scattering, and octaves of weaker extinction and flatter
-			// phase for the next orders; the light diffused in the cloud (two
-			// streams: 1 / (1 + 0.75 (1 - g) od), a lit top of albedo 0.8):
-			// thick clouds have dark bases, thin ones bright
-			float S = dot (ph, exp (-od * vec3 (1.0, 0.45, 0.2))) + 0.24 / (1.0 + 0.15 * od);
-			float hc = clamp ((h - w.b) / max (w.g - w.b, 0.02), 0.0, 1.0);
-			float sunUp = max (dot (p, sun) / r, 0.0);
-			vec3 src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
 			L += we * src;
 			tWeighted += we * t;
 			wSum += we;
@@ -243,7 +246,9 @@ void main ()
 			float w = (dx == 0 ? 2.0 : 1.0) * (dy == 0 ? 2.0 : 1.0);
 			vec4 c = nbC[q.y][q.x];
 			fa += w * c, wa += w;
-			if ((dq == 0.0) != (dist == 0.0) || abs (dq - dist) > 0.1 * dist + 200.0) continue;
+			// (a neighbour without cloud counts: at a cloud's thin edge the
+			// march meets it in some pixels and not in others, a halftone)
+			if (dq > 0.0 && dist > 0.0 && abs (dq - dist) > 0.1 * dist + 200.0) continue;
 			f += w * c, m2 += w * c * c, ws += w;
 		}
 	f /= ws;
