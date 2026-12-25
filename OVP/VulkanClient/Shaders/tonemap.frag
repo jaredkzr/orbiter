@@ -198,7 +198,9 @@ void main ()
 		// hundreds of times the sky beside it, and dimming that sky with it
 		// had drawn a dark ring about the light)
 		glare *= EyeGain (L);
-		c *= EyeGain (min (L, local));
+		float k = EyeGain (min (L, local));
+		c *= k;
+		glow *= k; // (what the eye has adapted to does not glow over itself: floodlit walls had burnt out flat)
 	}
 	c = max ((c + glare) * exposure, vec3 (0.0)) + glow;
 	// the picture style's print (Cinematic): contrast about mid-grey - the

@@ -70,6 +70,13 @@ void main ()
 	// ones kept)
 	float lit = max (all - dark - pc.flameFrac * all, 0.2 * (all - dark));
 	float avg = WindowMean (dark, lit);
+	// (the brightest lit parts - floodlit walls at night, a base's domes in
+	// a low sun - kept within reach of the tone curve: what they stand over
+	// the mean beyond KEEP stops taken off by KEEP_SHARE; not the night
+	// sky's own differences, below 2^-22)
+	const float KEEP = 1.4, KEEP_SHARE = 0.3;
+	float top = Top (all - dark - 0.97 * lit);
+	avg += KEEP_SHARE * max (top - KEEP - avg, 0.0) * clamp ((top + 22.0) / 4.0, 0.0, 1.0);
 	// (how much of the image must be lit for the camera to go by it: with
 	// less, the dark around counts too, by degrees - a limit of 2 % had
 	// made the exposure jump by up to 10 stops as a base at night came into
