@@ -63,6 +63,13 @@ void main ()
 	// corners of its square, behind the ground: out at once, before the
 	// noise and the light. All that follows only takes from its opacity; the
 	// noise has one level, no derivatives needed after a neighbour has left)
+	// (spray: a veil of droplets with a shape of its own, not the texture's puff)
+	bool spray = (vInfo & 0x200u) != 0u && ParticleClass (vFlags) == PC_SPRAY;
+	if (spray) {
+		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
+		float env = max (1.0 - dot (q, q), 0.0);
+		t = vec4 (0.5, 0.5, 0.5, env * env);
+	}
 	if (t.a * vColor.a <= 0.001) discard;
 	float zs;
 	if (HALF != 0) {
@@ -80,7 +87,18 @@ void main ()
 	vec3 c;
 	// (erosion noise, drifting with age: within the quadrant)
 	vec2 lq = fract (vUV * 2.0);
-	if ((vInfo & 0x200u) != 0u) {
+	if (spray) {
+		// droplets torn off the water: clots and fine threads thinning into
+		// mist, no billows and no outline (the smoke puffs, small and
+		// eroded, read as cotton balls). Lit evenly - each droplet scatters
+		// for itself -, brighter against the sun
+		float n = textureLod (detailNoise, vec3 (lq * 1.7 + vMisc.z * 7.3, vMisc.w * 0.6 + vMisc.z), 0.0).r * 0.5
+			+ textureLod (detailNoise, vec3 (lq * 5.0 - vMisc.z * 3.1, vMisc.w * 0.9 + 0.37), 0.0).r * 0.5;
+		float clot = smoothstep (0.40, 0.68, n + 0.12 * t.a - 0.10 * vMisc.w);
+		a = t.a * vColor.a * (0.12 + 0.88 * clot);
+		float fwd = max (dot (normalize (vPosView), frame.sunDir.xyz), 0.0);
+		c = vColor.rgb * (vAmb + vSun * (0.55 + 0.6 * fwd * fwd * fwd) + vLoc * 0.7);
+	} else if ((vInfo & 0x200u) != 0u) {
 		// erosion: the thinner parts go first as the puff ages; a trail's
 		// smoke and a wreck's column keep their coverage late in life and
 		// thin out by opacity instead (a widening band, not separate wisps)
@@ -123,7 +141,19 @@ void main ()
 			float wrapL = clamp ((dot (N, normalize (vLocDir)) + 0.35) / 1.35, 0.0, 1.0);
 			loc *= 0.15 + 0.85 * wrapL + 0.6 * (1.0 - t.a) * wrapL;
 		}
-		c = t.rgb * vColor.rgb * (vSun + vAmb + loc + (emissive ? vec3 (1.0) : vec3 (0.0)));
+		// (a contrail: a rounded band, its side away from the sun in its own
+		// shade; lit evenly it was a flat white strip)
+		vec3 sunC = vSun;
+		if (!emissive && ParticleClass (vFlags) == PC_CONTRAIL) {
+			vec2 nn = lq * 2.0 - 1.0;
+			vec2 nr = vec2 (vMisc.x * nn.x - vMisc.y * nn.y, vMisc.y * nn.x + vMisc.x * nn.y);
+			vec3 N = normalize (vec3 (nr, -sqrt (max (1.0 - dot (nn, nn), 0.05))));
+			sunC *= 0.3 + 0.55 * clamp ((dot (N, frame.sunDir.xyz) + 0.5) / 1.5, 0.0, 1.0);
+			// (torn a little by the wake's turbulence, more as it ages)
+			float n = textureLod (detailNoise, vec3 (lq * 1.3 + vMisc.z * 5.1, vMisc.z + vMisc.w), 0.0).r;
+			a *= mix (1.0, smoothstep (0.25, 0.65, n), 0.35 + 0.45 * vMisc.w);
+		}
+		c = t.rgb * vColor.rgb * (sunC + vAmb + loc + (emissive ? vec3 (1.0) : vec3 (0.0)));
 		if ((vFlags & PF_ERODE) != 0u) {
 			// a flame breaking up as it cools: its thinner parts (the
 			// texture's coverage) burn away first, the threshold rising with

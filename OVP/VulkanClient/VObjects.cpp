@@ -3566,8 +3566,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		if (water) { // (the sheet of spray: small, quick droplets falling back)
 			// (pass 2, W1: a fine, translucent sheet of droplet clusters that stay small - 2.5 m sprites
 			// growing to 9 m read as cotton balls of dust - many more of them, so the sheet is as dense)
-			e.size = 0.9 * sizeScale, e.growth = 0.7 * sizeScale;
-			e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+			e.size = 1.4 * sizeScale, e.growth = 2.2 * sizeScale;
+			e.alpha = 0.75 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 			e.slowdown = 1.0;
 		}
 		e.tinted = true, e.cold = true, e.ballistic = true;
@@ -3602,8 +3602,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		e.v0 = 0.15 * radial, e.spread = 1.4 * radial;
 		e.planar = true;
 		e.lifetime = 3.0, e.dt = dt;
-		e.size = 3.0 * sizeScale, e.growth = 2.5 * sizeScale;
-		e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+		e.size = 3.5 * sizeScale, e.growth = 4.0 * sizeScale;
+		e.alpha = 0.4 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 		e.slowdown = 2.5;
 		e.tinted = true, e.cold = true, e.ballistic = false;
 		e.volumetric = false;

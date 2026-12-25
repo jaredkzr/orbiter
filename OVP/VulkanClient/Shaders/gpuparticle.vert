@@ -115,7 +115,7 @@ void main ()
 	vec2 c = vec2 (float (gl_VertexIndex & 1), float (gl_VertexIndex >> 1)) * 2.0 - 1.0;
 	// (lit puffs: only as much of the square as the eroded puff takes, not
 	// to shade its empty rim: a half to a quarter of it)
-	if ((info & 0x200u) != 0u) {
+	if ((info & 0x200u) != 0u && ParticleClass (flags) != PC_SPRAY) { // (spray: a shape of its own, gpuparticle.frag)
 		uint pc_ = ParticleClass (flags);
 		bool band = pc_ == PC_TRAIL || pc_ == PC_WRECK_SMOKE || pc_ == PC_CONTRAIL;
 		float thr = -0.06 + 0.5 * (band ? min (tl, 0.2) : tl);
