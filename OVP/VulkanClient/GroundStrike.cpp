@@ -86,10 +86,10 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 		const int K = 10;
 		for (int i = 0; i < K; i++) {
 			double a = TWOPI * (i + U ()) / K;
-			VECTOR3 ex = fwd, ey = crossp (up, fwd), d = unit (ex * cos (a) + ey * sin (a) + up * U (0.15, 0.6));
+			VECTOR3 ex = fwd, ey = crossp (up, fwd), d = unit (ex * cos (a) + ey * sin (a) + up * U (0.08, 0.4));
 			place (e, at + up * 0.1, gv + slip * 0.3);
 			e.dir = -d;
-			e.v0 = 2.6 * rs * U (0.3, 1.4), e.spread = 1.3 * rs, e.lifetime = 7.0;
+			e.v0 = 2.6 * rs * U (0.3, 1.4), e.spread = 0.9 * rs, e.lifetime = 7.0;
 			e.size = (0.5 + 0.6 * s) * U (0.6, 1.4), e.growth = 0.2 * e.size, e.alpha = 0.13, e.slowdown = 0.001, /* (over 0: not faded near the camera) */ e.ballistic = true;
 			albedo (e, 1.0);
 			Emit (scene, FINE, e, std::min (100.0 * s * dust + 3.0, 350.0), 0.0, K);

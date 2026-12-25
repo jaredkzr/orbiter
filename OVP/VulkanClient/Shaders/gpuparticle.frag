@@ -65,6 +65,13 @@ void main ()
 	// noise and the light. All that follows only takes from its opacity; the
 	// noise has one level, no derivatives needed after a neighbour has left)
 	// (spray: a veil of droplets with a shape of its own, not the texture's puff)
+	// (grains thrown with no air to roll them: a thin sheet, no billows)
+	const bool grains = (vFlags & (PF_SOFT | PF_BALLISTIC)) == (PF_SOFT | PF_BALLISTIC);
+	if (grains) {
+		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
+		float rr = dot (q, q);
+		t = vec4 (0.5, 0.5, 0.8, exp (-3.5 * rr) * (1.0 - smoothstep (0.4, 1.0, rr)));
+	}
 	bool spray = (vInfo & 0x200u) != 0u && ParticleClass (vFlags) == PC_SPRAY;
 	if (spray) {
 		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
@@ -117,11 +124,10 @@ void main ()
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
 		if ((vFlags & PF_SOFT) != 0u) {
 			float rr = length (lq * 2.0 - 1.0);
-			// (with no air to roll it: a thin sheet of grains, no billows)
-			cov = (vFlags & PF_BALLISTIC) != 0u ? exp (-3.5 * rr * rr) * (1.0 - smoothstep (0.6, 1.0, rr))
+			cov = grains ? 1.0
 				: smoothstep (e - 0.12, e + 0.6, thick + 0.9 * (n - 0.5)) * (1.0 - smoothstep (0.25, 0.95, rr)) * 1.3;
 		}
-		a = ((vFlags & (PF_SOFT | PF_BALLISTIC)) == (PF_SOFT | PF_BALLISTIC) ? 1.0 : t.a) * min (cov, 1.0) * vColor.a;
+		a = t.a * min (cov, 1.0) * vColor.a;
 		if (band) a *= mix (1.0, 0.5, smoothstep (0.3, 1.0, vMisc.w));
 		if (dust) a *= mix (1.0, 0.25, smoothstep (0.3, 0.9, vMisc.w));
 		// the billow's normal (sprite axes -> view: turned, facing the camera)
