@@ -233,7 +233,7 @@ void RunwaySlabUV (RunwayHit h, vec2 dpx, vec2 dpy, out vec2 uv, out vec2 dx, ou
 const float RW_GROOVE_P = 1.5 * 0.0254, RW_GROOVE_W = 0.25 * 0.0254;
 float RunwayGrooveShare (float fp) // (1: drawn, 0: their mean)
 {
-	return 1.0 - smoothstep (0.08 * RW_GROOVE_P, 0.22 * RW_GROOVE_P, fp);
+	return 1.0 - smoothstep (0.05 * RW_GROOVE_P, 0.18 * RW_GROOVE_P, fp);
 }
 float RunwayGrooves (RunwayHit h, vec2 dpx, vec2 dpy)
 {
@@ -244,7 +244,7 @@ float RunwayGrooves (RunwayHit h, vec2 dpx, vec2 dpy)
 	float w = RunwayGrooveShare (fp);
 	if (!concrete || w <= 0.0) return 0.0;
 	float hs = max (0.5 * fp, 1e-4);
-	return -0.004 * w * RwStripes (h.s, hs, 0.0, RW_GROOVE_P, RW_GROOVE_W, -1.0);
+	return -0.002 * w * RwStripes (h.s, hs, 0.0, RW_GROOVE_P, RW_GROOVE_W, -1.0);
 }
 
 // The runway's markings and the pavement's variation at the hit (p, dpx, dpy
@@ -269,10 +269,11 @@ void RunwayShade (vec2 p, vec2 dpx, vec2 dpy, RunwayHit h, inout vec3 alb, inout
 		vec2 slab = floor (vec2 (t, s) / 7.62);
 		float tint = GHash (slab + r2.w * 13.0) * 0.035 * (1.0 - smoothstep (2.0, 8.0, fp));
 		var *= 1.0 + tint;
-		// the grooves: dark in their depth (the pavement's albedo is their mean)
+		// the grooves: dark in their depth (faint: worn and dusty; the pavement's
+		// albedo is their mean)
 		float fs = abs (dot (dpx, u)) + abs (dot (dpy, u)), gs = RunwayGrooveShare (fs);
 		float g = gs > 0.0 ? RwStripes (s, hs, 0.0, RW_GROOVE_P, RW_GROOVE_W, -1.0) : 0.0;
-		var *= 1.0 - 0.45 * gs * (g - RW_GROOVE_W / RW_GROOVE_P);
+		var *= 1.0 - 0.16 * gs * (g - RW_GROOVE_W / RW_GROOVE_P);
 	}
 	float stain = clamp (GNoise (p / 5.0 + 11.0) * 0.7 + GNoise (p / 1.7 + 2.0) * 0.3 - 0.45, 0.0, 1.0);
 	var *= 1.0 - 0.18 * stain * (1.0 - smoothstep (1.0, 4.0, fp));
