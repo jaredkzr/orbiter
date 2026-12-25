@@ -21,6 +21,7 @@ namespace {
 	};
 	constexpr uint32_t FLAG_UNLIT = 1;
 	constexpr uint32_t FLAG_ALPHA = 2; // alpha-tested texture (foliage): not opaque to rays
+	constexpr uint32_t FLAG_TERRAIN = 8; // a cluster of terrain tiles
 	constexpr uint32_t FLAG_COMPACT = 4; // a terrain tile's compact vertices (rtvertex.glsl)
 	uint64_t nextGeometryId = 1;
 	RTScene *active = nullptr;
@@ -368,7 +369,8 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 	inst.mask = src[0].p->mat.shadowOnly ? 0x04 : src[0].p->mat.owner ? src[0].p->mat.cabin ? 0x09 : 0x01 : 0x02; // stand-ins, objects (a cabin's), terrain
 	// (stand-ins: closed volumes whose back faces are culled by shadow rays,
 	// so that rays leaving them, e.g. from the plants they stand in for, pass)
-	inst.flags = src[0].p->mat.shadowOnly ? 0 : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+	// (the terrain: its hits left to the shaders, RTTerrainSolid in rtvertex.glsl)
+	inst.flags = src[0].p->mat.shadowOnly ? 0 : offsets ? VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 	inst.accelerationStructureReference = b.addr;
 	memcpy ((VkAccelerationStructureInstanceKHR*)f.instances.mapped + nInst, &inst, sizeof(inst));
 	nInst++;
@@ -380,7 +382,7 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 		rec.idx[0] = (uint32_t)s.iaddr, rec.idx[1] = (uint32_t)(s.iaddr >> 32);
 		rec.firstIndex = s.p->geo.firstIndex;
 		rec.tex = TextureSlot (s.p->tex);
-		rec.flags = (mat.unlit ? FLAG_UNLIT : 0) | (mat.alphaTest ? FLAG_ALPHA : 0) | (s.p->geo.compact ? FLAG_COMPACT : 0);
+		rec.flags = (mat.unlit ? FLAG_UNLIT : 0) | (mat.alphaTest ? FLAG_ALPHA : 0) | (s.p->geo.compact ? FLAG_COMPACT : 0) | (offsets ? FLAG_TERRAIN : 0);
 		rec.owner = mat.owner;
 		memcpy (rec.diffuse, mat.diffuse, sizeof(rec.diffuse));
 		memcpy (rec.emissive, mat.emissive, 3 * sizeof(float));

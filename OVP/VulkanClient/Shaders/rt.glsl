@@ -71,6 +71,13 @@ bool RTCandidateSolid (rayQueryEXT q)
 	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
 }
 
+// (the terrain, as the sun's ray meets it: rtvertex.glsl)
+bool RTGroundBlocks (rayQueryEXT q)
+{
+	return (inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)].flags & RT_TERRAIN) == 0u
+		|| RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
+}
+
 // the sun is not hidden from p by vessels or bases
 float RTSunVisible (vec3 p, vec3 toSun)
 {
@@ -78,7 +85,7 @@ float RTSunVisible (vec3 p, vec3 toSun)
 	rayQueryEXT sq;
 	rayQueryInitializeEXT (sq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT, 0xFF, p, 0.0, toSun, 1e5);
 	while (rayQueryProceedEXT (sq))
-		if (rayQueryGetIntersectionTypeEXT (sq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (sq))
+		if (rayQueryGetIntersectionTypeEXT (sq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (sq) && RTGroundBlocks (sq))
 			rayQueryConfirmIntersectionEXT (sq);
 	return rayQueryGetIntersectionTypeEXT (sq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }

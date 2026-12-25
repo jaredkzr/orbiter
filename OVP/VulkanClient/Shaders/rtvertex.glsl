@@ -9,7 +9,20 @@
 // (needs RTFloats, RTUints)
 
 const uint RT_COMPACT = 4u;
+const uint RT_TERRAIN = 8u; // a cluster of terrain tiles
 const uint RT_TILE_G = 64u, RT_TILE_V = RT_TILE_G + 1u; // (TileRenderer::GRID)
+
+// Whether the terrain blocks the sun's ray where it meets it, at t from its
+// origin, seen from the front (above) or from beneath; dist: the origin's
+// from the camera. The scene's terrain is coarser than the ground drawn (every
+// second row and column): where that lies a little below it, a low sun's rays
+// rise through it from beneath, near their origins - black patches on sunlit
+// ground, and bars along the tiles' rows, were it taken for a hill. What
+// rises from beneath farther away has been in a hill.
+bool RTTerrainSolid (bool front, float t, float dist)
+{
+	return front || t > 0.1 * dist + 20.0;
+}
 
 vec3 RTOctDecode (vec2 e)
 {

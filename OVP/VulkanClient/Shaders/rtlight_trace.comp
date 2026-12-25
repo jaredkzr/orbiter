@@ -34,6 +34,7 @@ const uint RT_ALPHA = 2u; // (rt.glsl)
 bool CandidateSolid (rayQueryEXT q)
 {
 	RTInstance r = inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)];
+	if ((r.flags & RT_TERRAIN) != 0u) return RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
 	if ((r.flags & RT_ALPHA) == 0u) return true;
 	uint prim = uint (rayQueryGetIntersectionPrimitiveIndexEXT (q, false));
 	vec2 bc = rayQueryGetIntersectionBarycentricsEXT (q, false);
