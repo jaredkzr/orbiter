@@ -155,6 +155,11 @@ TEST_CASE ("SavesNewestFirst", "[worlds]")
 	CHECK (v[1].kind == "autosave"); CHECK (v[1].number == 2);
 	CHECK (v[2].kind == "start");    CHECK (v[2].number == 0);
 	CHECK (v[0].when > v[1].when);
+	// (two in one second: by their time in full, not by their kinds)
+	fs::last_write_time (s / "autosave-0002.scn", fs::last_write_time (s / "quick-0003.scn") - std::chrono::milliseconds (1));
+	CHECK (Saves (w.dir)[0].stem == "quick-0003");
+	fs::last_write_time (s / "autosave-0002.scn", fs::last_write_time (s / "quick-0003.scn") + std::chrono::milliseconds (1));
+	CHECK (Saves (w.dir)[0].stem == "autosave-0002");
 }
 
 TEST_CASE ("WorldOfSave", "[worlds]")

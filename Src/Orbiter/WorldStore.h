@@ -25,6 +25,7 @@
 #define __WORLDSTORE_H
 
 #include <ctime>
+#include <filesystem>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -37,6 +38,7 @@ struct SaveInfo {
 	std::string kind;   // "start", "autosave", "quick" (or "" for another .scn)
 	int number = 0;     // (start: 0)
 	std::time_t when = 0; // the file's time
+	std::filesystem::file_time_type time {}; // [start] (in full: two saves in one second)
 };
 
 struct WorldInfo {

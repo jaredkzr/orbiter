@@ -336,11 +336,11 @@ std::vector<SaveInfo> Saves (const std::string &worldDir)
 		s.path = e.path ().string ();
 		s.stem = e.path ().stem ().string ();
 		if (!ParseStem (s.stem, s.kind, s.number)) s.kind.clear (), s.number = 0;
-		s.when = ToTimeT (e.last_write_time (ec));
+		s.time = e.last_write_time (ec), s.when = ToTimeT (s.time);
 		v.push_back (s);
 	}
 	std::sort (v.begin (), v.end (), [](const SaveInfo &a, const SaveInfo &b) {
-		if (a.when != b.when) return a.when > b.when;
+		if (a.time != b.time) return a.time > b.time;
 		if (a.kind != b.kind) return a.kind == "start" ? false : b.kind == "start" ? true : a.kind < b.kind;
 		return a.number > b.number;
 	});
