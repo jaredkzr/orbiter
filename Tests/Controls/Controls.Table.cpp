@@ -261,6 +261,11 @@ TEST_CASE ("What is pressed", "[press]")
 	CHECK (At (t, "W", {}, SEAT) == "");                                  // (held, not pressed)
 	CHECK (At (t, "Del", {}, MAP) == "node_delete");
 
+	CHECK (At (t, "Q", {}, BUILDER) == "build_left");
+	CHECK (At (t, "Q", {"LShift"}, BUILDER) == "build_left_fine");       // (no throttle there)
+	CHECK (At (t, "Z", {"LCtrl"}, BUILDER) == "build_undo");
+	CHECK (At (t, "Z", {}, BUILDER) == "");
+
 	CHECK (Held (t, {"W", "D", "LShift"}, SEAT) == Set {"pitch_down", "yaw_right", "throttle_up"});
 	CHECK (Held (t, {"W", "LShift", "Q"}, CABIN, "DeltaGliderV") == Set {"walk_ahead", "walk_up"});
 	CHECK (Held (t, {"H", "W"}, SEAT) == Set {"move_forward", "pitch_down"});

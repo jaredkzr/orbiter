@@ -137,8 +137,8 @@ public:
 
 private:
 	bool Active (const Function &f, const Context &c) const;
-	bool Matches (const Combo &k, uint16_t down) const;
-	uint16_t OwnMods () const;                    // modifiers which are the key of a function (Shift, the throttle)
+	static bool Matches (const Combo &k, uint16_t down, uint16_t free);
+	uint16_t OwnMods (unsigned place) const;      // modifiers which are the key of a function there (Shift, the throttle)
 	bool Meet (const Function &a, const Function &b, std::string &ship) const;
 	static bool Special (const Function &f) { return f.places == CABIN || f.places == MAP; }
 	std::vector<Clashing> Compare (bool shadowed) const;

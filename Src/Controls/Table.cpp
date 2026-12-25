@@ -299,10 +299,10 @@ bool Table::Swap (const std::string &a, int slot, const std::string &b, Combo ke
 
 bool Table::UsesRcsMode () const { return (bool)KeysOf ("rcs_mode")[0]; }
 
-uint16_t Table::OwnMods () const
+uint16_t Table::OwnMods (unsigned place) const
 {
 	uint16_t m = 0;
-	for (const Function &x : functions) if (x.kind != Kind::With)
+	for (const Function &x : functions) if (x.kind != Kind::With && (x.places & place))
 		for (const Combo &k : KeysOf (x.id)) m |= ModOfKey (k.key);
 	return m;
 }
@@ -466,11 +466,10 @@ bool Table::Active (const Function &x, const Context &c) const
 	return true;
 }
 
-bool Table::Matches (const Combo &k, uint16_t down) const
+bool Table::Matches (const Combo &k, uint16_t down, uint16_t free)
 {
 	if (!k) return false;
 	if (ModOfKey (k.key)) return true;          // (the throttle on Shift: whatever else is held)
-	const uint16_t free = OwnMods ();
 	for (uint16_t kind : {(uint16_t)CTRL, (uint16_t)ALT, (uint16_t)SHIFT}) {
 		const uint16_t want = k.mod & kind, is = down & kind;
 		if (want ? !(is & want) : (is & ~free) != 0) return false;
@@ -480,11 +479,11 @@ bool Table::Matches (const Combo &k, uint16_t down) const
 
 const Function *Table::Pressed (uint8_t key, const char *kstate, const Context &c) const
 {
-	const uint16_t down = ModsDown (kstate);
+	const uint16_t down = ModsDown (kstate), free = OwnMods (c.place);
 	const Function *hit = nullptr;
 	for (const Function &x : functions) {
 		if (!Active (x, c)) continue;
-		for (const Combo &k : KeysOf (x.id)) if (k.key == key && Matches (k, down)) {
+		for (const Combo &k : KeysOf (x.id)) if (k.key == key && Matches (k, down, free)) {
 			if (Special (x)) return x.kind == Kind::Press ? &x : nullptr;   // (it wins, also when it is held)
 			if (!hit && x.kind == Kind::Press) hit = &x;
 		}
@@ -495,13 +494,13 @@ const Function *Table::Pressed (uint8_t key, const char *kstate, const Context &
 bool Table::Held (const Function &x, const char *kstate, const Context &c) const
 {
 	if (!Active (x, c)) return false;
-	const uint16_t down = ModsDown (kstate);
+	const uint16_t down = ModsDown (kstate), free = OwnMods (c.place);
 	for (const Combo &k : KeysOf (x.id)) {
-		if (!k || !(kstate[k.key] & 0x80) || !Matches (k, down)) continue;
+		if (!k || !(kstate[k.key] & 0x80) || !Matches (k, down, free)) continue;
 		if (Special (x)) return true;
 		bool taken = false;
 		for (const Function &y : functions) if (Special (y) && Active (y, c))
-			for (const Combo &q : KeysOf (y.id)) if (q.key == k.key && Matches (q, down)) taken = true;
+			for (const Combo &q : KeysOf (y.id)) if (q.key == k.key && Matches (q, down, free)) taken = true;
 		if (!taken) return true;
 	}
 	return false;
@@ -516,9 +515,9 @@ std::vector<const Function*> Table::HeldNow (const char *kstate, const Context &
 
 bool Table::Uses (uint8_t key, const char *kstate, const Context &c) const
 {
-	const uint16_t down = ModsDown (kstate);
+	const uint16_t down = ModsDown (kstate), free = OwnMods (c.place);
 	for (const Function &x : functions) if (Active (x, c))
-		for (const Combo &k : KeysOf (x.id)) if (k.key == key && Matches (k, down)) return true;
+		for (const Combo &k : KeysOf (x.id)) if (k.key == key && Matches (k, down, free)) return true;
 	return false;
 }
 
