@@ -95,6 +95,7 @@ void main ()
 		float n = textureLod (detailNoise, vec3 (lq * 1.7 + vMisc.z * 7.3, vMisc.w * 0.6 + vMisc.z), 0.0).r * 0.5
 			+ textureLod (detailNoise, vec3 (lq * 5.0 - vMisc.z * 3.1, vMisc.w * 0.9 + 0.37), 0.0).r * 0.5;
 		float clot = smoothstep (0.40, 0.68, n + 0.12 * t.a - 0.10 * vMisc.w);
+		clot = mix (clot, smoothstep (0.25, 0.85, n), smoothstep (2.0, 7.0, vSize)); // (a wide veil: soft)
 		a = t.a * vColor.a * (0.12 + 0.88 * clot);
 		float fwd = max (dot (normalize (vPosView), frame.sunDir.xyz), 0.0);
 		c = vColor.rgb * (vAmb + vSun * (0.55 + 0.6 * fwd * fwd * fwd) + vLoc * 0.7);
