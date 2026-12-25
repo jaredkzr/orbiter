@@ -114,7 +114,9 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	// asphalt: coarse grain, patches, the wheels' tracks polished lighter, oil
 	// between them, a dark gutter by the kerb
 	float c = hw - d; // (from the middle)
-	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.86 + 0.16 * n2 + 0.16 * n1) * mix(1.0, 0.7 + 0.6 * n3, fine);
+	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.90 + 0.10 * n2 + 0.10 * n1) * (0.97 + 0.06 * n3);
+	float gr = 1.0 - smoothstep(0.004, 0.03, px);
+	if (gr > 0.0) asph *= 1.0 + gr * 0.5 * (CityNoise(p, 0.025, 34.0) - 0.5); // (its stones)
 	if (us) asph *= mix(vec3(1.0), vec3(2.0, 1.95, 1.85), kind == 5 || kind == 1 ? 0.8 : 0.35); // (concrete: motorways, suburbs)
 	// the lanes: their number, the lines between them (from the middle [m])
 	float m = kind == 3 || kind == 5 ? max(floor(2.0 * hw / 3.4), 1.0) : max(floor(hw / 3.2), 1.0);

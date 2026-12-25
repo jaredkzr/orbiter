@@ -761,6 +761,20 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			int x = (int)floor ((dotp (d, rm.X) / ROAD_FINE + 0.5) * ROAD_N), y = (int)floor ((dotp (d, rm.Y) / ROAD_FINE + 0.5) * ROAD_N);
 			return x >= 0 && y >= 0 && x < ROAD_N && y < ROAD_N && rm.fine[((size_t)y * ROAD_N + x) * 4] > 66;
 		};
+		std::vector<const Seg*> high; // (raised streets near: no lamp of another street stands in one)
+		for (const Seg &s : segs) if (s.cls >= 0 && (s.flags & 128) && length (s.a - rm.centre) < POST_RANGE + 1000.0) high.push_back (&s);
+		auto inRaised = [&](const VECTOR3 &p) {
+			for (const Seg *s : high) {
+				VECTOR3 ab = s->b - s->a, d = p - s->a;
+				double l2 = dotp (ab, ab), t = l2 > 0.0 ? std::clamp (dotp (d, ab) / l2, 0.0, 1.0) : 0.0;
+				d -= ab * t;
+				VECTOR3 u = unit (s->a);
+				d -= u * dotp (d, u);
+				double r = 0.5 * s->width + 1.2;
+				if (dotp (d, d) < r * r) return true;
+			}
+			return false;
+		};
 		struct Pool { VECTOR3 p; float led; };
 		std::vector<Pool> pools;
 		for (const Seg &s : segs) {
@@ -788,7 +802,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				for (int sd = -1; sd <= 1; sd += 2) {
 					if (!s.kind && ((k & 1) ? sd < 0 : sd > 0)) continue;
 					VECTOR3 foot = p + side * (sd * (0.5 * s.width + 1.0));
-					if (s.cls >= 0 && !(s.flags & 128) && onStreet (foot)) continue;
+					if (s.cls >= 0 && !(s.flags & 128) && (onStreet (foot) || (length (foot - rm.centre) < POST_RANGE + 300.0 && inRaised (foot)))) continue;
 					VECTOR3 lamp = foot + up * (s.kind ? 11.0 : 8.5) - side * (sd * 1.5); // (on its arm over the road)
 					VECTOR3 r = lamp - rm.centre;
 					rm.lamps.insert (rm.lamps.end(), { (float)r.x, (float)r.y, (float)r.z, led });

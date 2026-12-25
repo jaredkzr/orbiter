@@ -538,7 +538,7 @@ namespace {
 				float w = 0.93f + 0.1f * r ();
 				L.tint = { 1.02f * w, 0.95f * w, 0.82f * w };
 				L.win = W_CLASSIC;
-				if (storeys >= 3 && r () < 0.93f) L.shape = S_MANSARD, L.roof = r () < 0.75f ? M_ROOF_METAL : M_ROOF_SLATE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.6f ? RC_WHITE : RC_SAND;
+				if (storeys >= 3 && r () < 0.93f) L.shape = S_MANSARD, L.roof = r () < 0.75f ? M_ROOF_METAL : M_ROOF_SLATE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.65f ? RC_MIDGREY : RC_BLUEGREY; // (weathered zinc)
 				else L.shape = r () < 0.6f ? S_GABLE : S_FLAT, L.roof = L.shape == S_GABLE ? M_ROOF_METAL : M_ROOF_FLAT, L.roofCol = L.shape == S_GABLE ? RC_MIDGREY : RC_NONE, L.pitch = 0.4f;
 				break; }
 			case R_EUROPE: case R_GENERIC: {
