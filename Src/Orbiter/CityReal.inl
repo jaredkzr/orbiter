@@ -699,7 +699,7 @@ std::shared_ptr<const CityMap::RealBlock> CityMap::RealBlockOf (RealCity *f, uin
 	B->b.shrink_to_fit (), B->p.shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
 	realCount += B->b.size () + B->p.size () + 8;
-	if (realCount > 1200000) { // (the older half out)
+	if (realCount > 500000) { // (the older half out)
 		std::vector<uint64_t> u;
 		for (auto &d : realBlocks) u.push_back (d.second.second);
 		if (u.size () > 1) {
@@ -1010,6 +1010,7 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 	Props (row, col, 2, *t, etile);
 	t->shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
-	if (realTrees.size () > 3000) realTrees.clear ();
+	if (realTrees.size () > 3000 || realTreeCount > 300000) realTrees.clear (), realTreeCount = 0;
+	realTreeCount += t->size ();
 	return realTrees.emplace (key, t).first->second;
 }

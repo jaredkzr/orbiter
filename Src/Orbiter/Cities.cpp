@@ -37,6 +37,7 @@ namespace {
 
 	const double CELL = 500.0;      // [m] cell size
 	const size_t MAX_CELLS = 30000; // cached cells (all height filters)
+	const size_t MAX_BUILDINGS = 400000, MAX_STREETS = 300000; // in the cached cells (a real city's are full: 128 and 72 bytes each)
 	const int LIGHT_LEVEL = 10;     // night light tile level read (Earth: ~600 m per texel, global between 56 S and 56 N)
 	const size_t PREFETCH_MAX = 20000; // cells made ahead and not taken (dropped beyond)
 	const size_t LIGHT_TILES = 64;  // cached night light tiles (and absent ones)
@@ -655,7 +656,7 @@ void CityMap::Invalidate (const Vector &p, double radius)
 		std::lock_guard<std::mutex> pk (prefMtx);
 		prefCells.clear (), prefStreets.clear ();
 		std::lock_guard<std::mutex> nk (netMtx);
-		realBlocks.clear (), realTrees.clear (), realCount = 0;
+		realBlocks.clear (), realTrees.clear (), realCount = realTreeCount = 0;
 	}
 	std::vector<std::pair<int,int>> rc;
 	CellsNear (p, radius, rc);
@@ -1079,6 +1080,24 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 	});
 }
 
+/// The cells used longest ago go when there are more than MAX_CELLS, or (looked
+/// at now and then) more than most things in them: down to half
+template<class Map, class Count> static void DropOld (Map &m, size_t most, unsigned &inserts, Count count)
+{
+	if (m.size () <= MAX_CELLS && ++inserts % 512) return;
+	std::vector<std::pair<uint64_t, size_t>> u; // (last use, things)
+	size_t sum = 0;
+	for (auto &c : m) { size_t n = count (c.second); sum += n; u.push_back ({ c.second.used, n }); }
+	if (m.size () <= MAX_CELLS && sum <= most) return;
+	std::sort (u.begin (), u.end (), std::greater<> ());
+	size_t k = 0, n = 0;
+	while (k < u.size () && k < MAX_CELLS / 2 && (k < 64 || n + u[k].second <= most / 2)) n += u[k++].second; // (the latest stay: they may be in use)
+	if (k == u.size ()) return;
+	const uint64_t limit = u[k].first;
+	for (auto i = m.begin (); i != m.end (); )
+		if (i->second.used <= limit) i = m.erase (i); else ++i;
+}
+
 const std::vector<Street> &CityMap::Streets (int row, int col)
 {
 	static const std::vector<Street> none;
@@ -1091,14 +1110,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		it->second.used = ++clock;
 		return it->second.s;
 	}
-	if (streetCells.size() > MAX_CELLS) {
-		std::vector<uint64_t> used;
-		for (auto &c : streetCells) used.push_back (c.second.used);
-		std::nth_element (used.begin(), used.begin() + used.size() / 4, used.end());
-		uint64_t limit = used[used.size() / 4];
-		for (auto i = streetCells.begin(); i != streetCells.end(); )
-			if (i->second.used <= limit) i = streetCells.erase (i); else ++i;
-	}
+	DropOld (streetCells, MAX_STREETS, streetInserts, [](const StreetCell &c) { return c.s.size (); });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
@@ -1157,23 +1169,17 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 
 void CityMap::Trim ()
 {
-	if (cells.size() <= MAX_CELLS) return;
-	std::vector<uint64_t> used;
-	for (auto &c : cells) used.push_back (c.second.used);
-	std::nth_element (used.begin(), used.begin() + used.size() / 4, used.end());
-	uint64_t limit = used[used.size() / 4];
-	for (auto it = cells.begin(); it != cells.end(); )
-		if (it->second.used <= limit) it = cells.erase (it); else ++it;
+	DropOld (cells, MAX_BUILDINGS, cellInserts, [](const CellData &c) { return c.b.size (); });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 {
 	static const std::vector<Building> none;
 	if (!active) return none;
-	Trim ();
 	uint64_t key = CellKey (row, col, minHeight);
 	auto it = cells.find (key);
 	if (it == cells.end()) {
+		Trim ();
 		it = cells.emplace (key, CellData ()).first;
 		bool ahead = false; // (made by Prefetch)
 		{

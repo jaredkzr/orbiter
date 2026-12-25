@@ -313,7 +313,7 @@ namespace cities {
 		std::vector<std::unique_ptr<RealCity>> real;
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
 		std::set<uint64_t> realMaking;
-		size_t realCount = 0;
+		size_t realCount = 0, realTreeCount = 0;
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
 		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);
@@ -356,6 +356,7 @@ namespace cities {
 		struct StreetCell { std::vector<Street> s; uint64_t used = 0; };
 		std::map<uint64_t, StreetCell> streetCells;
 		uint64_t clock = 0;
+		unsigned cellInserts = 0, streetInserts = 0; // (DropOld)
 		std::unique_ptr<std::vector<ElevationTile>> etile;
 		struct Clearing { Vector dir; double r0, r1; };
 		std::vector<Clearing> clear;
