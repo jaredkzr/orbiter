@@ -25,6 +25,7 @@
 #include "ScatterAssets.h"
 #include "VkContext.h"
 #include <deque>
+#include <array>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -57,6 +58,7 @@ namespace vkscatter {
 			float R[9];          // object -> planet frame, scaled (row-major)
 			float size;          // largest extent [m]
 			uint16_t kind;
+			uint8_t tone = 0;    // grass: its colour (GrassTone; 0: the asset's)
 		};
 		struct Cell {
 			int layer;
@@ -67,6 +69,7 @@ namespace vkscatter {
 			bool allImp = false; // all its instances have impostors (far-set candidates)
 			unsigned farBuild = 0, farPending = 0; // far set that has its far instances
 		};
+		std::vector<std::array<float, 3>> tones; // grass colours (GrassTone), made at the start
 		struct Batch { const VkMesh *mesh; uint32_t first, count; int kind; bool impostor = false; float range = 0.0f; const float *tint = nullptr; };
 
 		// far set (active), and the one being built
@@ -122,7 +125,7 @@ namespace vkscatter {
 
 		// this frame
 		std::vector<Batch> batches, shadowBatches;
-		struct RTInst { const VkMesh *mesh; Mat4 M; }; // M: object -> global frame relative to the camera
+		struct RTInst { const VkMesh *mesh; Mat4 M; double dist; }; // M: object -> global frame relative to the camera
 		std::vector<RTInst> rtInst;
 		VECTOR3 origin{};      // camera position the instances are relative to
 		vkc::Buffer buf[vkc::FRAMES_IN_FLIGHT];

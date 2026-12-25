@@ -133,8 +133,9 @@ DetailSample TerrainDetailEval (DetPoint pt, vec3 d, float A, float fade, float 
 	DetailSample ds;
 	ds.grad = vec3 (0.0), ds.height = 0.0, ds.albedo = 1.0, ds.shadow = 1.0;
 	int j1 = min (20, int (floor (log2 (spacing))));
-	// noise octaves
-	for (int j = j1; j >= DET_JMIN && A > 0.0 && PartOn (1); j--) {
+	// noise octaves (down to half a metre where the ground materials lie: they have the finer relief)
+	int j0 = tile.tracks.w > 0.5 ? max (DET_JMIN, -1) : DET_JMIN;
+	for (int j = j1; j >= j0 && A > 0.0 && PartOn (1); j--) {
 		float lambda = exp2 (float (j));
 		float wA = 1.0 - smoothstep (0.15, 0.35, footprint / lambda); // (craters down to 3 to 7 pixels) // (5 to 12 pixels: no aliasing, no grain)
 		if (wA <= 0.0) break;
@@ -595,8 +596,8 @@ void TerrainDetailShading (vec3 posView, inout vec3 Nv, inout vec3 base, vec3 Af
 		// (stones: the body's albedo factor, and the spread between them)
 		ds.albedo *= mix (1.0, atm.pebPrm.x * (1.0 + atm.pebShape2.w * ts / max (hs, 1e-6)), smoothstep (0.001, 0.004, hs));
 	}
-	// grit: grains of a few mm (shading only, never in meshes or physics)
-	if (atm.pebPrm.y > 0.0 && footprint < 0.004 && Af.y > 0.0 && pg > 0.0 && PartOn (8)) {
+	// grit: grains of a few mm (shading only, never in meshes or physics; with the ground materials: theirs)
+	if (atm.pebPrm.y > 0.0 && footprint < 0.004 && tile.tracks.w < 0.5 && Af.y > 0.0 && pg > 0.0 && PartOn (8)) {
 		float gc = 0.0, gt = 0.0;
 		for (int k = -5; k >= -6; k--) {
 			float s = exp2 (float (k));

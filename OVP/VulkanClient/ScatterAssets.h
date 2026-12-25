@@ -33,12 +33,17 @@ namespace vkscatter {
 
 	enum class Kind { ROCK, GRASS, SHRUB, CONIFER, BROADLEAF };
 
+	/// mean colour (linear) of the grass blades' green: the field tints them
+	/// by the ground's colour over it
+	inline constexpr double GRASS_MEAN[3] = { 0.100, 0.135, 0.045 };
+
 	struct Asset {
 		Kind kind;
 		std::string name;
 		std::unique_ptr<VkMesh> mesh;            // full detail
 		std::vector<std::unique_ptr<VkMesh>> lods; // coarser levels of detail (may be empty)
 		std::unique_ptr<VkMesh> impostor; // far away: pictures from 8 directions and above (impostor_inst.vert); may be null
+		std::unique_ptr<VkMesh> solid;    // plants in the ray tracing scene: the leaves as solid scraps (no texture to ask at each card a ray meets)
 		double crownLo = 0.0, crownHi = 0.0, crownR = 0.0; // the crown's extent (plants with impostors) [m]
 		double radius;  // horizontal extent [m]
 		double height;  // [m]

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <thread>
 #ifdef __linux__
@@ -33,23 +34,58 @@ namespace {
 	const double SHADOW_RANGE = 300.0; // [m] rocks casting into the shadow maps
 	const double SHADOW_RANGE_PLANT = 150.0; // [m] plants (many, alpha-tested)
 	const double RT_RANGE = 150.0;     // [m] rocks in the ray tracing scene
-	const double RT_RANGE_PLANT = 260.0; // [m] plants (alpha-tested foliage: slow to trace)
-	const size_t RT_MAX = 4000;
+	const double RT_RANGE_PLANT = 160.0; // [m] plants (beyond: the far set's stand-ins)
+	const double RT_NEAR = 80.0;       // [m] ... also those out of view
+	const size_t RT_MAX = 2500;        // (the nearest)
 	// levels of detail: by size on screen [pixels]
 	const int SLOTS = 5; // per asset: levels of detail 0 to 3, impostor
-	const double FAR_DIST = 700.0;     // [m] far set: instances beyond this distance of its anchor
+	const double FAR_DIST = 500.0;     // [m] far set: instances beyond this distance of its anchor
 	const double FAR_MOVE = 150.0;     // [m] new far set when the camera has moved this far from the anchor
 	const size_t FAR_NEWCELLS = 64;    // ... or this many candidate cells have come since,
 	const uint64_t FAR_MIN_FRAMES = 180; // ... and this many frames have passed since the last one
 	const double FAR_BUDGET = 0.0015;  // [s] building the far set per frame
 	const double RT_PROXY_MIN = 100.0;  // [m] plants with impostors from this distance of the far set's anchor ...
 	const double RT_PROXY_MAX = 1500.0; // ... to this: stand-ins in the ray tracing scene (the near ones are meshes)
-	const double FAR_THIN = 1500.0;    // [m] beyond: a share FAR_THIN/d of the far plants, wider (canopy kept, less overdraw)
+	const double FAR_THIN = 700.0;    // [m] beyond: a share FAR_THIN/d of the far plants, wider (canopy kept, less overdraw)
 	inline int Lod (double px, size_t nLods)
 	{
 		int l = px > 400.0 ? 0 : px > 120.0 ? 1 : px > 30.0 ? 2 : 3;
 		return std::min (l, (int)nLods);
 	}
+	// (trees with impostors: those from this size down, a tenth of the triangles' time)
+	const double IMPOSTOR_PX = 80.0;
+	// (grass: patches of many blades, a level by the width of a blade)
+	inline int GrassLod (double px, size_t nLods)
+	{
+		int l = px > 450.0 ? 0 : px > 200.0 ? 1 : px > 90.0 ? 2 : 3;
+		return std::min (l, (int)nLods);
+	}
+
+	// Grass has the colour of the ground it stands on: a step of luminance
+	// and one from green to dry (TONE_L x TONE_D, tone 1 on; between two
+	// steps either by chance), a batch each
+	const int TONE_L = 14, TONE_D = 4;
+	const double TONE_L0 = 0.012, TONE_LSTEP = 1.28;
+	void ToneColour (int tone, float c[3])
+	{
+		double L = TONE_L0 * std::pow (TONE_LSTEP, (tone - 1) / TONE_D), d = (double)((tone - 1) % TONE_D) / (TONE_D - 1);
+		// (of luminance 1: green as groundmat.glsl's GmGreens has it, dry grass)
+		static const double GREEN[3] = { 0.86, 1.13, 0.42 }, DRY[3] = { 1.27, 1.0, 0.52 };
+		for (int k = 0; k < 3; k++) c[k] = (float)(1.15 * L * (GREEN[k] + d * (DRY[k] - GREEN[k])) / GRASS_MEAN[k]);
+	}
+	uint8_t GrassTone (const float g[3], uint32_t h)
+	{
+		if (g[0] < 0.0f) return 0;
+		double c[3];
+		for (int k = 0; k < 3; k++) c[k] = g[k] <= 0.04045f ? g[k] / 12.92 : std::pow ((g[k] + 0.055) / 1.055, 2.4);
+		double L = std::max (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], 1e-4);
+		double dry = std::clamp (1.0 - (c[1] - c[0]) / std::max (c[1] + c[0], 1e-4) / 0.12, 0.0, 1.0);
+		double u = (h & 0xffff) / 65536.0, v = (h >> 16) / 65536.0;
+		int i = std::clamp ((int)std::floor (std::log (L / TONE_L0) / std::log (TONE_LSTEP) + u), 0, TONE_L - 1);
+		int j = std::clamp ((int)std::floor (dry * (TONE_D - 1) + v), 0, TONE_D - 1);
+		return (uint8_t)(1 + i * TONE_D + j);
+	}
+
 	const double FETCH_BUDGET = 0.003; // [s] reading cells per frame (more while nothing is there yet)
 
 	inline uint64_t Key (int layer, int row, int col)
@@ -226,6 +262,11 @@ void Field::Fetch (int layer, int row, int col, Cell &c)
 		for (int i = 0; i < 9; i++) x.R[i] = (float)(m[i] * f);
 		x.size = (float)(k.size * s.scale);
 		x.kind = (uint16_t)s.asset;
+		if (k.kind == SCATTER_GRASS) {
+			uint64_t h = (uint64_t)(int64_t)(s.pos.x * 64.0) * 0x9e3779b97f4a7c15ull ^ (uint64_t)(int64_t)(s.pos.z * 64.0) * 0xbf58476d1ce4e5b9ull;
+			h = (h ^ (h >> 31)) * 0x94d049bb133111ebull;
+			x.tone = GrassTone (s.ground, (uint32_t)(h >> 32));
+		}
 		if (!k.asset->impostor) c.allImp = false;
 		for (int i = 0; i < 3; i++) lo.data[i] = std::min (lo.data[i], s.pos.data[i]), hi.data[i] = std::max (hi.data[i], s.pos.data[i]);
 		c.inst.push_back (x);
@@ -400,7 +441,12 @@ void Field::Prepare ()
 	origin = cam;
 	VECTOR3 d0 = gp - cam;
 	size_t nk = kinds.size();
+	if (tones.empty ()) {
+		tones.resize (1 + TONE_L * TONE_D);
+		for (int t = 1; t < (int)tones.size (); t++) ToneColour (t, tones[t].data ());
+	}
 	std::vector<std::vector<float>> bucket (nk * SLOTS), sbucket (nk * SLOTS);
+	std::map<uint32_t, std::vector<float>> grass; // (by asset, level of detail and tone)
 	for (const Listing &ls : listing) for (const auto &kv : ls.live) {
 		Cell &c = *kv.second;
 		const SCATTERLAYER &L = layers[c.layer];
@@ -423,14 +469,21 @@ void Field::Prepare ()
 			double f = std::min (1.0, (L.range - d) / (0.15 * L.range));
 			double px = scene->PixelSize (x.size * f, d);
 			if (px < 1.0) continue;
-			int lod = Lod (px, k.asset->lods.size());
-			int slot = (lod == 3 && k.asset->impostor) ? 4 : lod;
+			const bool isGrass = k.kind == SCATTER_GRASS;
+			int lod = isGrass ? GrassLod (px / f, k.asset->lods.size()) : Lod (px, k.asset->lods.size());
+			if (k.asset->impostor && px < IMPOSTOR_PX) lod = 3;
+			int slot = (lod == 3 && k.asset->impostor && px < IMPOSTOR_PX) ? 4 : lod;
 			// object -> global frame relative to the camera (rows)
 			float row[12];
 			for (int i = 0; i < 3; i++) {
 				for (int j = 0; j < 3; j++)
-					row[i*4+j] = (float)((Rp.data[i*3] * x.R[j] + Rp.data[i*3+1] * x.R[3+j] + Rp.data[i*3+2] * x.R[6+j]) * f);
+					row[i*4+j] = (float)((Rp.data[i*3] * x.R[j] + Rp.data[i*3+1] * x.R[3+j] + Rp.data[i*3+2] * x.R[6+j]) * (isGrass && j != 1 ? 1.0 : f)); // (grass: lower, not narrower)
 				row[i*4+3] = (float)rel.data[i];
+			}
+			if (isGrass) {
+				std::vector<float> &g = grass[(uint32_t)x.kind << 16 | (uint32_t)slot << 8 | x.tone];
+				g.insert (g.end (), row, row + 12);
+				continue;
 			}
 			if (inView) bucket[x.kind * SLOTS + slot].insert (bucket[x.kind * SLOTS + slot].end(), row, row + 12);
 			if (shadow && d < (L.kind == SCATTER_ROCK ? SHADOW_RANGE : SHADOW_RANGE_PLANT)) { // (a level coarser)
@@ -438,24 +491,32 @@ void Field::Prepare ()
 				sbucket[x.kind * SLOTS + sl].insert (sbucket[x.kind * SLOTS + sl].end(), row, row + 12);
 			} else if (shadow && L.kind == SCATTER_TREE && k.asset->impostor)
 				sbucket[x.kind * SLOTS + 4].insert (sbucket[x.kind * SLOTS + 4].end(), row, row + 12);
-			if (inView && d < (L.kind == SCATTER_ROCK ? RT_RANGE : RT_RANGE_PLANT) && L.kind != SCATTER_GRASS && rtInst.size() < RT_MAX) {
-				// (the mesh drawn: rays start on its surface)
-				const VkMesh *m = lod ? k.asset->lods[lod - 1].get() : k.asset->mesh.get();
+			// (and those beside and behind the camera near it: their shade is in view)
+			if ((inView || d < RT_NEAR) && d < (L.kind == SCATTER_ROCK ? RT_RANGE : RT_RANGE_PLANT) && L.kind != SCATTER_GRASS) {
+				// (rocks: the mesh drawn, rays start on its surface; plants: their solid
+				// one: asking a texture at each leaf card on the way took most of a forest's frame)
+				const VkMesh *m = k.asset->solid ? k.asset->solid.get() : lod ? k.asset->lods[lod - 1].get() : k.asset->mesh.get();
 				Mat4 M;
 				for (int i = 0; i < 3; i++) {
 					for (int j = 0; j < 3; j++) M.m[j*4+i] = row[i*4+j];
 					M.m[12+i] = row[i*4+3];
 				}
 				M.m[3] = M.m[7] = M.m[11] = 0.0, M.m[15] = 1.0;
-				rtInst.push_back ({ m, M });
+				rtInst.push_back ({ m, M, d });
 			}
 		}
+	}
+
+	if (rtInst.size () > RT_MAX) {
+		std::nth_element (rtInst.begin (), rtInst.begin () + RT_MAX, rtInst.end (), [](const RTInst &a, const RTInst &b) { return a.dist < b.dist; });
+		rtInst.resize (RT_MAX);
 	}
 
 	// upload: the batches of this frame
 	size_t total = 0;
 	for (auto &b : bucket) total += b.size();
 	for (auto &b : sbucket) total += b.size();
+	for (auto &b : grass) total += b.second.size();
 	if (!total) return;
 	vkc::Context *ctx = scene->Client()->Ctx();
 	vkc::Buffer &B = buf[ctx->FrameIndex() % vkc::FRAMES_IN_FLIGHT];
@@ -470,7 +531,8 @@ void Field::Prepare ()
 	float *dst = (float*)B.mapped;
 	uint32_t at = 0; // (instances)
 	auto emit = [&](std::vector<std::vector<float>> &bk, std::vector<Batch> &out) {
-		for (size_t i = 0; i < bk.size(); i++) {
+		for (size_t o = 0; o < bk.size(); o++) { // (the finest levels first, the nearest: they hide the rest)
+			size_t i = o % nk * SLOTS + o / nk;
 			if (bk[i].empty()) continue;
 			const Kind &k = kinds[i / SLOTS];
 			int slot = (int)(i % SLOTS);
@@ -483,6 +545,14 @@ void Field::Prepare ()
 	};
 	emit (bucket, batches);
 	emit (sbucket, shadowBatches);
+	for (auto &g : grass) {
+		const Kind &k = kinds[g.first >> 16];
+		int slot = (g.first >> 8) & 255, tone = g.first & 255;
+		uint32_t n = (uint32_t)(g.second.size() / 12);
+		memcpy (dst + (size_t)at * 12, g.second.data(), g.second.size() * sizeof(float));
+		batches.push_back ({ slot ? k.asset->lods[slot - 1].get() : k.asset->mesh.get(), at, n, k.kind, false, 0.0f, tone ? tones[tone].data () : k.tint });
+		at += n;
+	}
 
 	// (ORBITER_VK_PROFILE: instances and triangles drawn)
 	static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -545,6 +615,11 @@ void Field::BuildFar (const VECTOR3 &P)
 		for (const Listing &ls : listing)
 			for (const auto &kv : ls.live)
 				if (kv.second->allImp) fb.keys.push_back (kv.first);
+		// (the nearest first: they hide the rest)
+		std::vector<std::pair<double, uint64_t>> by;
+		for (uint64_t k : fb.keys) by.push_back ({ length (cells.at (k).centre - P), k });
+		std::sort (by.begin(), by.end());
+		for (size_t k = 0; k < by.size(); k++) fb.keys[k] = by[k].second;
 		fb.next = 0;
 		fb.bucket.assign (kinds.size(), {});
 		fb.range.assign (kinds.size(), 0.0f);

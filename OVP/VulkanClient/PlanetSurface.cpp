@@ -336,17 +336,33 @@ bool TileRenderer::Init (vkc::Context *c, TextureManager *texmgr, VkDescriptorSe
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
 		oapiWriteLog ("VulkanClient: tile meshes with the terrain detail made on the GPU");
 	}
-	VkDescriptorSetLayout sets[4] = { frameLayout, texmgr->Layout(), texmgr->Layout(), atmLayout };
+	// (4, 5: the ground materials' colours and normals, groundmat.glsl)
+	VkDescriptorSetLayout sets[6] = { frameLayout, texmgr->Layout(), texmgr->Layout(), atmLayout, texmgr->Layout(), texmgr->Layout() };
 	// (the prepass pushes two matrices and the water mask's coordinates)
 	compact = !getenv ("ORBITER_VK_TILE_COMPACT") || atoi (getenv ("ORBITER_VK_TILE_COMPACT")) != 0;
 	if (compact) oapiWriteLog ("VulkanClient: surface tiles with compact vertices (24 bytes)");
 	VkPushConstantRange pcr{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, (uint32_t)std::max (sizeof(TilePushConstants), 52 * sizeof(float)) };
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-	plci.setLayoutCount = 4;
+	plci.setLayoutCount = 6;
 	plci.pSetLayouts = sets;
 	plci.pushConstantRangeCount = 1;
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
+	{	// the ground materials (Utils/GroundMat/groundmat.py: its LAYERS' order;
+		// ORBITER_VK_GROUND_MATERIALS=0: none)
+		static const char *const LAYER[] = { "grass", "drygrass", "litter", "gravel", "sand", "dune", "rock", "stony", "snow", "regolith", "dust", "moss" };
+		const char *e = getenv ("ORBITER_VK_GROUND_MATERIALS");
+		std::vector<std::string> col, nrm;
+		for (const char *l : LAYER) col.push_back (std::string ("Ground/") + l + ".dds"), nrm.push_back (std::string ("Ground/") + l + "_norm.dds");
+		if (!e || atoi (e)) {
+			groundTex[0] = texmgr->LoadArray (col, false), groundTex[1] = texmgr->LoadArray (nrm, true);
+			groundMats = groundTex[0] && groundTex[1];
+			if (!groundMats) oapiWriteLog ("VulkanClient: no ground materials (Textures/Ground)");
+		}
+		const std::vector<uint8_t> flat (2 * 4, 128); // (stand-ins: the sets are bound in any case)
+		for (int i = 0; i < 2; i++)
+			if (!groundMats || !groundTex[i]) groundTex[i] = texmgr->CreateArrayLinear (1, 1, 2, flat.data ());
+	}
 
 	VkShaderModule vs = ctx->CreateShaderModule (spv_tile_vert, spv_tile_vert_size);
 	// (with double precision: the terrain detail finer than the meshes)
@@ -434,7 +450,8 @@ bool TileRenderer::Init (vkc::Context *c, TextureManager *texmgr, VkDescriptorSe
 	// ORBITER_VK_TILE_PARTS_OFF: 1 detail noise octaves, 2 craters, 4 pebbles,
 	// 8 grit, 16 playa cracks, 32 far mottling, 64 surface detail, 128 city
 	// ground, 256 tracks, 512 night light points, 1024 water, 2048 local
-	// lights, 4096 aerial perspective, 8192 all of the terrain detail)
+	// lights, 4096 aerial perspective, 8192 all of the terrain detail, 16384
+	// the ground materials)
 	// (a look trade, ORBITER_VK_FAR_DETAIL=<m>: the terrain detail faded out
 	// where a pixel spans more than that much ground, gone at twice; 0, the
 	// default: everywhere)
@@ -705,6 +722,25 @@ size_t PlanetSurface::TileBytes ()
 	return g_meshBytes;
 }
 
+VkDescriptorSet TileRenderer::GroundSet (int i) const { return groundTex[i]->set; }
+
+// The kind of world for the ground materials (GmChoose, groundmat.glsl)
+static int GroundWorld (OBJHANDLE hPlanet)
+{
+	enum { NONE = 0, EARTH = 1, DUSTY = 2, AIRLESS = 3, ICE = 4, LAVA = 5 };
+	static const struct { const char *name; int world; } BODY[] = {
+		{ "Earth", EARTH }, { "Mars", DUSTY }, { "Titan", DUSTY }, { "Venus", LAVA }, { "Io", AIRLESS },
+		{ "Europa", ICE }, { "Enceladus", ICE }, { "Ganymede", ICE }, { "Tethys", ICE }, { "Dione", ICE }, { "Rhea", ICE }, { "Triton", ICE }
+	};
+	char name[256];
+	oapiGetObjectName (hPlanet, name, 256);
+	for (auto &b : BODY) if (!strcmp (name, b.name)) return b.world;
+	PROCSURFACEPARAM pp;
+	bool proc = oapiProcSurfaceParams (hPlanet, &pp);
+	if (oapiPlanetHasAtmosphere (hPlanet)) return proc && pp.surfClass != 5 ? DUSTY : NONE;
+	return AIRLESS;
+}
+
 PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayers> l, bool c)
 	: hPlanet(h), scene(s), layers(std::move (l)), clouds(c)
 {
@@ -723,6 +759,7 @@ PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayer
 		if (const double *me = (const double*)oapiGetObjectParam (hPlanet, OBJPRM_PLANET_MAXELEVATION))
 			maxElev = std::max (0.0, *me);
 		detail = oapiSurfaceDetailParamsEx (hPlanet, &detailPrm, sizeof (detailPrm));
+		groundWorld = tr->GroundMaterials () ? GroundWorld (hPlanet) : 0;
 		static std::mutex logMutex;
 		static std::set<std::string> logged;
 		bool first = false;
@@ -2324,6 +2361,8 @@ void PlanetSurface::Render (Atmosphere *atm)
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tr->Layout(), 0, 1, &fs, 0, nullptr);
 	VkDescriptorSet as = atm->Set ();
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tr->Layout(), 3, 1, &as, 0, nullptr);
+	VkDescriptorSet gs[2] = { tr->GroundSet (0), tr->GroundSet (1) };
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tr->Layout(), 4, 2, gs, 0, nullptr);
 	vkCmdBindIndexBuffer (cmd, tr->IndexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 	if (scene->InProbe ()) {
 		// (the probe's faces, 128 pixels across 90 degrees: tiles thirty
@@ -2485,6 +2524,7 @@ void PlanetSurface::DrawNode (Node *n, bool prepass)
 	VkDescriptorSet sets[2] = { surf->set, mask->set };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tr->Layout(), 1, 2, sets, 0, nullptr);
 	if (!scene->InProbe ()) vkc::Stats ().tileDraws++;
+	if (!clouds && !scene->InProbe ()) pc.tracks[3] = (float)groundWorld;
 	if (detail && !clouds && n->detailSpacing > 0.0f) {
 		pc.detail[0] = n->detailSpacing;
 		pc.detail[1] = n->detailLmesh;

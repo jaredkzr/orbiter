@@ -534,7 +534,7 @@ private:
 	void DrawDisplayMask (); ///< (in the scene's scope with its mask)
 	void KeepDisplays ();    ///< what they show, for the next frame (outside rendering scopes)
 	VkPipeline CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass = false, bool instanced = false, bool impostor = false,
-		MeshShader shader = MeshShader::Mesh);
+		MeshShader shader = MeshShader::Mesh, bool depthEqual = false);
 	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false);
 	void UpdateCamera ();
 	void BuildSphere ();
@@ -577,6 +577,7 @@ private:
 	struct DeferredBuildings { VkBuffer vb, ib, inst; VkDeviceSize instOfs; uint32_t firstIndex, nIndex, count; VkDescriptorSet atmSet; float pr[40]; };
 	std::vector<DeferredBuildings> deferredBuildings;
 	bool deferBuildings = false;
+	bool depthKept = false; // (the scene's depth starts as the prepass's, this frame)
 	double softSunRadius = 0.0; // C3: angular radius of the light's apparent source under an overcast (0: none; the RT sun cone)
 	int probeFace = 0, probeFacesDone = 0;
 	OBJHANDLE probeTarget = nullptr;
@@ -594,6 +595,7 @@ private:
 	VkPipeline meshPrepassInst = VK_NULL_HANDLE;
 	VkPipeline meshOpaqueImp = VK_NULL_HANDLE;   // instanced impostors (far plants)
 	VkPipeline meshPrepassImp = VK_NULL_HANDLE;
+	VkPipeline meshEqualInst = VK_NULL_HANDLE, meshEqualImp = VK_NULL_HANDLE; // (over the prepass's depth)
 	VkPipeline buildOpaque = VK_NULL_HANDLE;     // buildings of the cities
 	VkPipeline buildPrepass = VK_NULL_HANDLE;
 	VkPipeline lampPipe = VK_NULL_HANDLE;         // street lamps

@@ -149,7 +149,7 @@ void SurfaceDetail (vec3 posView, float dist, inout vec3 Nv, inout vec3 base, fl
 	// at a quarter pixel: 2.3 ms of the terrain's 8 in a narrow view))
 	if (tile.detail.w > 0.5) {
 		vec3 up = normalize (Np);
-		vec3 g = DetailGrain (p, type, footprint).yzw * (atm.detail.y * fade * (1.0 - 0.85 * playa));
+		vec3 g = playa > 0.94 ? vec3 (0.0) : DetailGrain (p, type, footprint).yzw * (atm.detail.y * fade * (1.0 - 0.85 * playa));
 		vec3 gp = g - up * dot (g, up);
 		Nv = normalize (Nv - transpose (v2p) * gp);
 		base *= mix (1.0, mix (DetailMottling (p, footprint), 1.0, 0.6 * playa), fade);

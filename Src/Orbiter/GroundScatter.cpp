@@ -33,7 +33,7 @@ namespace {
 
 	const size_t MAX_CELLS = 40000; // cached cells (all layers; forests a few km around)
 	const int COVER_LEVEL = 14;     // finest surface tile level read for the ground cover (about 40 m per texel on Earth)
-	const size_t COVER_TILES = 12;  // cached tiles per layer
+	const size_t COVER_TILES = 24;  // cached tiles per layer
 
 	// the climate gate of procedural worlds (ProcTerrain::GroundAt)
 	const double PROC_COAST_RECHECK = 60.0;  // Ocean: cells with the seabed within this [m] of the datum evaluate the climate per candidate
@@ -44,6 +44,9 @@ namespace {
 	const double PROC_ICE_HI = 6.0;          // ... full density from this
 	const double PROC_SNOW_CUT = 0.9;        // fraction of the objects snow takes away
 	const double PROC_COAST_MIN = 0.35;      // share of the objects left on sediment coasts
+	const double BUILT_REACH = 180.0;        // [m] distances to a base's pavement and buildings asked for (GroundScatter::Built)
+	const double BUILT_CELL = 64.0;          // [m] ... the cells of its grid ...
+	const int BUILT_OFS = 1 << 20;           // ... numbered from here
 	const int PROC_STAT_CELLS = 2000;        // cells after which the cost of a procedural body is logged
 
 	inline uint64_t Mix (uint64_t x)
@@ -200,11 +203,11 @@ bool Cover::Load (int layer, int lvl, int ilat, int ilng, Tile &t)
 	return false;
 }
 
-const Cover::Tile *Cover::Get (int layer, double lat, double lng)
+const Cover::Tile *Cover::Get (int layer, double lat, double lng, int level)
 {
 	if (!tree[layer] && dir[layer].empty()) return nullptr;
 	// the finest tile up to maxLevel that has data
-	for (int lvl = maxLevel; lvl >= 4; lvl--) {
+	for (int lvl = level ? level : maxLevel; lvl >= 4; lvl--) {
 		int nlat = 1 << (lvl - 4), nlng = 2 << (lvl - 4);
 		int ilat = std::clamp ((int)((Pi05 - lat) / Pi * nlat), 0, nlat - 1);
 		int ilng = std::clamp ((int)((lng + Pi) / Pi2 * nlng), 0, nlng - 1);
@@ -229,10 +232,10 @@ const Cover::Tile *Cover::Get (int layer, double lat, double lng)
 	return nullptr;
 }
 
-bool Cover::Sample (double lat, double lng, Vector &rgb, double &water)
+bool Cover::Sample (double lat, double lng, Vector &rgb, double &water, int level)
 {
 	std::lock_guard<std::mutex> lk (mtx);
-	const Tile *t = Get (0, lat, lng);
+	const Tile *t = Get (0, lat, lng, level);
 	if (!t) return false;
 	auto texel = [&](const Tile *t) {
 		int nlat = 1 << (t->lvl - 4), nlng = 2 << (t->lvl - 4);
@@ -308,9 +311,11 @@ bool GroundScatter::LoadAssets (const std::string &file, bool included, double s
 				if (eq == std::string::npos) continue;
 				std::string val = opt.substr (eq + 1);
 				if (key == "cover") a.cover = val;
-				else if (co != std::string::npos && (key == "lat" || key == "lng")) {
+				else if (key == "edge") a.edge = std::max (atof (val.c_str()), 0.01);
+				else if (key == "share") a.share = std::max (atof (val.c_str()), 0.0);
+				else if (co != std::string::npos && (key == "lat" || key == "lng" || key == "elev")) {
 					double x0 = atof (opt.substr (eq + 1, co - eq - 1).c_str()), x1 = atof (opt.substr (co + 1).c_str());
-					if (key == "lat") a.lat0 = x0, a.lat1 = x1; else a.lng0 = x0, a.lng1 = x1;
+					if (key == "lat") a.lat0 = x0, a.lat1 = x1; else if (key == "lng") a.lng0 = x0, a.lng1 = x1; else a.elev0 = x0, a.elev1 = x1;
 				}
 			}
 			a.radius = a.height * (a.kind == TREE ? 0.3 : 0.5);
@@ -407,7 +412,7 @@ void GroundScatter::Load ()
 			if (!a.cover.empty() && a.cover != L.coverName) continue; // (another habitat)
 			L.assets.push_back ((int)i);
 			// (rocks: more small ones)
-			L.weight.push_back (a.kind == ROCK ? pow (a.Size(), -1.5) : 1.0);
+			L.weight.push_back (a.kind == ROCK ? pow (a.Size(), -1.5) : a.share);
 		}
 	}
 	if (!proc) cover = std::make_unique<Cover> (planet); // (procedural worlds have no surface tiles)
@@ -461,27 +466,178 @@ void GroundScatter::CellsNear (int layer, const Vector &p, double radius, std::v
 	}
 }
 
-double GroundScatter::Clearance (const Vector &dir) const
+void GroundScatter::Built::Distance (const Vector &d, double R, double out[BUILT_KINDS]) const
 {
-	if (!basesDone) {
-		auto *self = const_cast<GroundScatter*> (this);
-		self->basesDone = true;
-		for (DWORD i = 0; i < planet->nBase(); i++) {
-			const Base *b = planet->GetBase (i);
-			if (!b->Stock ()) continue; // ([basebuilder] a player's base: its pieces' footprints, below)
-			double lng, lat;
-			b->EquPos (lng, lat);
-			double r = b->FootprintRadius () + 150.0;
-			self->clear.push_back ({ Dir (lat, lng), r, r + 300.0 });
-		}
-		// (vessels placed on the ground: Planet::ClearScatter)
-		for (auto &c : planet->ScatterClearings())
-			self->clear.push_back ({ c.first.unit(), c.second, c.second * 1.2 });
+	for (int k = 0; k < BUILT_KINDS; k++) out[k] = BUILT_REACH;
+	Vector q (d - dir);
+	if (q.length () * R > radius) return;
+	double x = -dotp (q, north) * R, z = dotp (q, east) * R; // (its frame: x south, z east)
+	auto it = grid.find (CellKey (0, (int)floor (x / BUILT_CELL) + BUILT_OFS, (int)floor (z / BUILT_CELL) + BUILT_OFS));
+	if (it == grid.end ()) return;
+	for (int i : it->second) {
+		const basekit::Rect &r = rects[i];
+		double a = r.rotDeg * RAD, c = cos (a), s = sin (a), dx = x - r.x, dz = z - r.z;
+		double lx = std::max (fabs (c * dx + s * dz) - r.hx, 0.0), lz = std::max (fabs (c * dz - s * dx) - r.hz, 0.0);
+		out[kind[i]] = std::min (out[kind[i]], std::hypot (lx, lz));
 	}
+}
+
+std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base *b) const
+{
+	auto B = std::make_shared<Built> ();
+	B->base = b;
+	double lng, lat;
+	b->EquPos (lng, lat);
+	B->dir = Dir (lat, lng);
+	B->east = Vector (-sin (lng), 0, cos (lng));
+	B->north = Vector (-sin (lat) * cos (lng), cos (lat), -sin (lat) * sin (lng));
+	basetext::Doc d;
+	if (!basetext::Parse (b->SourceText (), d)) return B;
+	const basekit::Catalogue &kit = g_pOrbiter->Kit ();
+	auto add = [&](const basekit::Rect &r, BuiltKind k) { B->rects.push_back (r), B->kind.push_back ((uint8_t)k); };
+	std::vector<int> owner;
+	std::vector<basekit::Rect> fp = basekit::Footprints (d, kit, &owner);
+	for (size_t i = 0; i < fp.size (); i++) {
+		const basetext::Object &o = d.objects[owner[i]];
+		std::string key = basekit::Lower (o.keyword);
+		if (key == "runway") {
+			for (const std::string &l : o.lines) { // (the paved overruns)
+				std::istringstream ss (l);
+				std::string w;
+				double v;
+				if ((ss >> w >> v) && basekit::Lower (w) == "overrun") fp[i].hx += v;
+			}
+			add (fp[i], BUILT_RUNWAY);
+			continue;
+		}
+		if (key != "mesh") { add (fp[i], key.compare (0, 4, "lpad") == 0 ? BUILT_PAD : BUILT_OBJECT); continue; }
+		// a mesh: the ground its triangles stand on or lie over (within 5 m of
+		// its foot), in cells of 4 m or an 80th of its size, runs of them as one
+		// rectangle. A box would clear what a road or a yard goes around
+		std::string file;
+		double sx = 1.0, sz = 1.0, sy = 1.0, x, z, rot;
+		for (const std::string &l : o.lines) {
+			std::istringstream ss (l);
+			std::string w;
+			if (!(ss >> w)) continue;
+			w = basekit::Lower (w);
+			if (w == "file") ss >> file;
+			else if (w == "scale" && ss >> sx) { sy = sz = sx; if (ss >> sy) { if (!(ss >> sz)) sz = sx; } }
+		}
+		const Mesh *mesh = file.empty () || !basetext::Place (o, x, z, rot) ? nullptr : g_pOrbiter->LoadMeshGlobal (file.c_str ());
+		Mesh *m = const_cast<Mesh*> (mesh);
+		double x0 = 1e30, x1 = -1e30, z0 = 1e30, z1 = -1e30, y0 = 1e30;
+		for (DWORD g = 0; m && g < m->nGroup (); g++) {
+			const GroupSpec *gs = m->GetGroup (g);
+			for (DWORD v = 0; v < gs->nVtx; v++) {
+				x0 = std::min (x0, gs->Vtx[v].x * sx), x1 = std::max (x1, gs->Vtx[v].x * sx);
+				z0 = std::min (z0, gs->Vtx[v].z * sz), z1 = std::max (z1, gs->Vtx[v].z * sz);
+				y0 = std::min (y0, gs->Vtx[v].y * sy);
+			}
+		}
+		if (x1 < x0 || z1 < z0) { add (fp[i], BUILT_OBJECT); continue; }
+		y0 = std::max (y0, 0.0);
+		double c = std::max ({ 4.0, (x1 - x0) / 80.0, (z1 - z0) / 80.0 });
+		int nx = (int)((x1 - x0) / c) + 1, nz = (int)((z1 - z0) / c) + 1;
+		std::vector<uint8_t> on ((size_t)nx * nz, 0);
+		for (DWORD g = 0; g < m->nGroup (); g++) {
+			const GroupSpec *gs = m->GetGroup (g);
+			for (DWORD t = 0; t + 2 < gs->nIdx; t += 3) {
+				double px[3], pz[3], lo = 1e30;
+				for (int k = 0; k < 3; k++) {
+					const NTVERTEX &v = gs->Vtx[gs->Idx[t + k]];
+					px[k] = (v.x * sx - x0) / c, pz[k] = (v.z * sz - z0) / c, lo = std::min (lo, v.y * sy);
+				}
+				if (lo > y0 + 5.0) continue;
+				// (the cells its outline and inside touch: points over it no farther apart than half a cell)
+				double e = std::max ({ std::hypot (px[1] - px[0], pz[1] - pz[0]), std::hypot (px[2] - px[0], pz[2] - pz[0]), std::hypot (px[2] - px[1], pz[2] - pz[1]) });
+				int n = std::clamp ((int)ceil (2.0 * e), 1, 200);
+				for (int a = 0; a <= n; a++) for (int q = 0; a + q <= n; q++) {
+					double u = (double)a / n, w = (double)q / n;
+					int ix = std::clamp ((int)(px[0] + u * (px[1] - px[0]) + w * (px[2] - px[0])), 0, nx - 1);
+					int iz = std::clamp ((int)(pz[0] + u * (pz[1] - pz[0]) + w * (pz[2] - pz[0])), 0, nz - 1);
+					on[(size_t)iz * nx + ix] = 1;
+				}
+			}
+		}
+		double ar = rot * RAD, ca = cos (ar), sa = sin (ar);
+		for (int iz = 0; iz < nz; iz++)
+			for (int ix = 0; ix < nx; ix++) {
+				if (!on[(size_t)iz * nx + ix]) continue;
+				int e = ix, h = iz + 1;
+				while (e + 1 < nx && on[(size_t)iz * nx + e + 1]) e++;
+				for (; h < nz; h++) { // (the rows under it with the same run)
+					bool all = true;
+					for (int k = ix; k <= e && all; k++) all = on[(size_t)h * nx + k] == 1;
+					if (!all) break;
+				}
+				for (int j = iz; j < h; j++) for (int k = ix; k <= e; k++) on[(size_t)j * nx + k] = 2;
+				double cx = x0 + 0.5 * (ix + e + 1) * c, cz = z0 + 0.5 * (iz + h) * c;
+				add ({ x + ca * cx - sa * cz, z + sa * cx + ca * cz, 0.5 * (e + 1 - ix) * c, 0.5 * (h - iz) * c, rot }, BUILT_OBJECT);
+				ix = e;
+			}
+	}
+	B->radius = 0.0;
+	for (size_t i = 0; i < B->rects.size (); i++) {
+		const basekit::Rect &r = B->rects[i];
+		B->radius = std::max (B->radius, std::hypot (r.x, r.z) + std::hypot (r.hx, r.hz) + BUILT_REACH);
+		// (the grid's cells within reach: those along its length, a runway's not its whole box)
+		double a = r.rotDeg * RAD, ca = cos (a), sa = sin (a), half = 0.5 * BUILT_CELL * sqrt (2.0), reach = BUILT_REACH + half;
+		double ex = fabs (ca) * r.hx + fabs (sa) * r.hz + BUILT_REACH, ez = fabs (sa) * r.hx + fabs (ca) * r.hz + BUILT_REACH;
+		for (int gx = (int)floor ((r.x - ex) / BUILT_CELL); gx <= (int)floor ((r.x + ex) / BUILT_CELL); gx++)
+			for (int gz = (int)floor ((r.z - ez) / BUILT_CELL); gz <= (int)floor ((r.z + ez) / BUILT_CELL); gz++) {
+				double dx = (gx + 0.5) * BUILT_CELL - r.x, dz = (gz + 0.5) * BUILT_CELL - r.z;
+				double lx = std::max (fabs (ca * dx + sa * dz) - r.hx, 0.0), lz = std::max (fabs (ca * dz - sa * dx) - r.hz, 0.0);
+				if (std::hypot (lx, lz) < reach) B->grid[CellKey (0, gx + BUILT_OFS, gz + BUILT_OFS)].push_back ((int)i);
+			}
+	}
+	return B;
+}
+
+// (the clearings of the bases from Config/: made on first use and when a base changes)
+void GroundScatter::InitClearings ()
+{
+	std::vector<std::shared_ptr<const Built>> old = std::move (built);
+	built.clear ();
+	builtGeneration = planet->BaseGeneration ();
+	for (DWORD i = 0; i < planet->nBase (); i++) {
+		const Base *b = planet->GetBase (i);
+		if (!b->Stock () || b->FromText () || b->Floating ()) continue; // ([basebuilder] one made from text: Planet::Clearing)
+		std::shared_ptr<const Built> B;
+		for (auto &o : old) if (o->base == b) B = o;
+		built.push_back (B ? B : MakeBuilt (b));
+	}
+	if (!basesDone) { // (vessels placed on the ground: Planet::ClearScatter)
+		for (auto &c : planet->ScatterClearings ()) clear.push_back ({ c.first.unit (), c.second, c.second * 1.2 });
+		basesDone = true;
+	}
+}
+
+double GroundScatter::Clearance (const Layer &L, const Vector &dir, double *grass) const
+{
 	double f = 1.0;
-	for (const Clearing &c : clear) {
-		double d = (dir - c.dir).length() * R;
-		if (d < c.r1) f = std::min (f, SmoothStep (c.r0, c.r1, d));
+	if (grass) *grass = 1.0;
+	if (L.kind != GRASS) // (ships stand in the grass)
+		for (const Clearing &c : clear) {
+			double d = (dir - c.dir).length() * R;
+			if (d < c.r1) f = std::min (f, SmoothStep (c.r0, c.r1, d));
+		}
+	// grass grows to the edge of what is built, mown along runways and pads;
+	// shrubs and trees keep the strips beside them clear, boulders all of a base's ground
+	struct Keep { double r0, r1; };
+	static const Keep KEEP[4][BUILT_KINDS] = { // objects, pads, runways [m]: none within r0, all from r1
+		{ { 2, 8 }, { 25, 60 }, { 30, 70 } },     // rocks
+		{ { 0.7, 1.5 }, { 0.9, 2 }, { 0.9, 2 } }, // grass
+		{ { 3, 10 }, { 40, 90 }, { 70, 130 } },   // shrubs
+		{ { 10, 25 }, { 60, 120 }, { 110, 180 } } // trees
+	};
+	for (const auto &b : built) {
+		double d[BUILT_KINDS];
+		if ((dir - b->dir).length () * R > b->radius) continue;
+		b->Distance (dir, R, d);
+		if (L.kind == ROCK && L.collide && *std::min_element (d, d + BUILT_KINDS) < BUILT_REACH) return 0.0;
+		for (int k = 0; k < BUILT_KINDS; k++) f = std::min (f, SmoothStep (KEEP[L.kind][k].r0, KEEP[L.kind][k].r1, d[k]));
+		if (grass) *grass = std::min (*grass, 0.4 + 0.6 * SmoothStep (60.0, 150.0, std::min (d[BUILT_PAD] + 40.0, d[BUILT_RUNWAY])));
 	}
 	// [basebuilder] the ground text-made bases' pieces clear
 	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
@@ -497,6 +653,7 @@ void GroundScatter::Invalidate (const Vector &p, double radius)
 		for (auto &c : rc) keys.push_back (CellKey (l, c.first, c.second));
 	}
 	std::unique_lock<std::shared_mutex> lk (makeMtx); // (cells being made ahead: done first)
+	if (basesDone && builtGeneration != planet->BaseGeneration ()) InitClearings ();
 	{
 		std::lock_guard<std::mutex> pk (prefMtx);
 		for (uint64_t k : keys) prefetched.erase (k);
@@ -568,7 +725,7 @@ void GroundScatter::PrepareThreads () const
 		const TerrainDetail *d = em ? em->Detail () : nullptr;
 		if (d && d->Prm().site.on) self->site = d, self->krMax = d->SiteKrMax ();
 	}
-	Clearance (Vector (0, 1, 0)); // (the bases' clearings)
+	self->InitClearings ();
 	if (ElevationManager *em = planet->ElevMgr()) em->Detail (); // (made on first use)
 	threadsReady = true;
 }
@@ -586,12 +743,42 @@ void GroundScatter::Make (int layer, int row, int col, CellData &cd)
 
 void GroundScatter::Finish (std::vector<Instance> &inst, const std::vector<double> &occ) const
 {
-	// (cities: none in buildings)
+	// (cities: none in buildings or on streets)
 	if (std::none_of (occ.begin(), occ.end(), [](double o) { return o >= 0.0; })) return;
 	cities::CityMap *cm = planet->Cities ();
+	struct Seg { Vector a, d; double len, half; };
+	std::vector<Seg> st;
+	if (cm) { // (the streets that pass the objects)
+		Vector mid;
+		for (const Instance &in : inst) mid += in.pos;
+		mid /= (double)inst.size ();
+		double rad = 0.0;
+		for (const Instance &in : inst) rad = std::max (rad, (in.pos - mid).length ());
+		std::vector<std::pair<int,int>> cl;
+		cm->CellsNear (mid, rad + 200.0, cl);
+		for (auto &rc : cl)
+			for (const cities::Street &s : cm->Streets (rc.first, rc.second)) {
+				Seg g{ s.a, s.b - s.a, 0.0, 0.5 * s.width };
+				g.len = g.d.length ();
+				if (g.len <= 0.0) continue;
+				g.d /= g.len;
+				Vector r (mid - g.a);
+				if ((r - g.d * std::clamp (dotp (r, g.d), 0.0, g.len)).length () < rad + g.half + 20.0) st.push_back (g); // (20: heights apart)
+			}
+	}
+	auto street = [&](const Vector &p) {
+		Vector U (p.unit ());
+		for (const Seg &g : st) {
+			Vector r (p - g.a);
+			r -= g.d * std::clamp (dotp (r, g.d), 0.0, g.len);
+			r -= U * dotp (r, U);
+			if (r.length () < g.half + 0.4) return true;
+		}
+		return false;
+	};
 	size_t k = 0;
 	for (size_t i = 0; i < inst.size(); i++) {
-		if (occ[i] >= 0.0 && cm && cm->Occupied (inst[i].pos, occ[i])) continue;
+		if (occ[i] >= 0.0 && cm && (street (inst[i].pos) || cm->Occupied (inst[i].pos, occ[i]))) continue;
 		inst[k++] = inst[i];
 	}
 	inst.resize (k);
@@ -678,6 +865,10 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 		return solid * (1.0 - PROC_SNOW_CUT * g.snow) * (ocean ? PROC_COAST_MIN + (1.0 - PROC_COAST_MIN) * (1.0 - g.coast) : 1.0);
 	};
 
+	// (the texture read finer for what is seen from near: grass keeps off
+	// roads and yards as the picture has them)
+	const int coverLevel = COVER_LEVEL + (L.range <= 100.0 ? 3 : L.range <= 500.0 ? 2 : 1);
+	const double rain = strcmp (planet->Name(), "Earth") ? 0.0 : SmoothStep (12.0, 7.0, fabs (lat0 + 0.5 * dth) * DEG);
 	for (int j = 0; j < ny; j++)
 		for (int i = 0; i < nx; i++) {
 			Rnd rnd (Hash (cs, (uint64_t)(j * nx + i)));
@@ -686,7 +877,8 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			double lat = lat0 + (j + 0.1 + 0.8 * rnd ()) / ny * dth;
 			double lng = lng0 + (i + 0.1 + 0.8 * rnd ()) / nx * dph;
 			Vector dir (Dir (lat, lng));
-			double p = L.density * area * Clearance (dir);
+			double mown = 1.0;
+			double p = L.density * area * Clearance (L, dir, L.kind == GRASS ? &mown : nullptr);
 			if (u >= p * coverMax * rkMax) continue;
 
 			// the climate of a procedural world: none on water, ice floes and slush, fewer on snow
@@ -708,28 +900,55 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			double water = 0.0;
 			bool have = false;
 			if (cover && L.cover != Layer::NONE && L.cover != Layer::SLOPE)
-				have = cover->Sample (lat, lng, rgb, water);
-			p *= CoverFactor (L, rgb, water, have);
+				have = cover->Sample (lat, lng, rgb, water, coverLevel);
+			double cf = CoverFactor (L, rgb, water, have);
+			if (rain > 0.0 && L.cover == Layer::FOREST && have) { // (rain forest: green of any shade)
+				double sum = rgb.x + rgb.y + rgb.z + 1e-3;
+				if (water < 0.5) cf = std::max (cf, rain * SmoothStep (0.345, 0.375, rgb.y / sum) * SmoothStep (0.55, 0.42, sum / 3.0));
+				if (L.kind == TREE) cf *= 1.0 - 0.5 * rain; // (their crowns twice as wide)
+			}
+			// (under trees: less grass, none in the rain forest, and in their shade)
+			double shade = 0.0;
+			if (L.kind == GRASS && have && cover) {
+				double sum = rgb.x + rgb.y + rgb.z + 1e-3, g = rgb.y / sum, open = SmoothStep (0.4, 1.0, mown);
+				double wood = open * SmoothStep (0.345, 0.385, g) * SmoothStep (0.36, 0.2, sum / 3.0);
+				double wet = open * rain * SmoothStep (0.345, 0.375, g) * SmoothStep (0.55, 0.42, sum / 3.0);
+				cf *= (1.0 - 0.5 * wood) * (1.0 - wet);
+				shade = std::max (wood, wet);
+			}
+			p *= cf;
 			if (u >= p * coverMax) continue;
 
 			// cities: fewer plants on built-up ground; none in buildings
 			double urban = 0.0;
-			cities::CityMap *cm = (L.kind == TREE || L.kind == SHRUB || L.collide) ? planet->Cities () : nullptr;
+			cities::CityMap *cm = (L.kind != ROCK || L.collide) ? planet->Cities () : nullptr;
 			if (cm) {
 				urban = cm->Urban (dir);
-				if (L.kind != ROCK) p *= 1.0 - 0.75 * urban;
+				if (L.kind == GRASS) p *= 1.0 - SmoothStep (0.4, 0.9, urban); // (lawns, not between towers)
+				else if (L.kind != ROCK) p *= 1.0 - 0.75 * urban;
 				if (u >= p * coverMax) continue;
 			}
 
-			// the asset (plants: by latitude)
+			// the ground: slope
+			Vector nh (0, 1, 0);
+			double elev = emgr ? emgr->Elevation (lat, lng, 0, etile, &nh) : 0.0;
+			double slope = 1.0 - std::clamp (nh.y, 0.0, 1.0); // (0: flat; 0.3: 45 deg)
 			double alat = fabs (lat) * DEG;
+			if (L.kind == TREE && cover && !proc) { // (the tree line)
+				double line = std::max (4000.0 - 70.0 * std::max (alat - 20.0, 0.0), 300.0);
+				p *= SmoothStep (line + 150.0, line - 150.0, elev);
+				if (u >= p * coverMax) continue;
+			}
+
+			// the asset (plants: by latitude, longitude and elevation)
 			double pick = rnd () * wsum, wlat = 0.0;
 			int asset = -1;
 			std::vector<double> w (L.weight);
 			for (size_t k = 0; k < w.size(); k++) {
 				const Asset &a = assets[L.assets[k]];
 				if (a.kind != ROCK) {
-					w[k] *= SmoothStep (a.lat0 - 5.0, a.lat0, alat) * SmoothStep (a.lat1 + 5.0, a.lat1, alat);
+					w[k] *= SmoothStep (a.lat0 - a.edge, a.lat0, alat) * SmoothStep (a.lat1 + a.edge, a.lat1, alat)
+						* SmoothStep (a.elev0 - 150.0, a.elev0, elev) * SmoothStep (a.elev1 + 150.0, a.elev1, elev);
 					if (a.lng0 > -180.0 || a.lng1 < 180.0) { // (distance outside the longitude range [deg])
 						double x = lng * DEG, out = 0.0;
 						bool wraps = a.lng0 > a.lng1;
@@ -738,13 +957,13 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 							auto dl = [](double p, double q) { double d = fabs (p - q); return std::min (d, 360.0 - d); };
 							out = std::min (dl (x, a.lng0), dl (x, a.lng1));
 						}
-						w[k] *= SmoothStep (5.0, 0.0, out);
+						w[k] *= SmoothStep (a.edge, 0.0, out);
 					}
 				}
 				wlat += w[k];
 			}
 			if (wlat <= 0.0) continue;
-			p *= wlat / wsum;
+			if (L.kind != ROCK) p *= std::min (wlat, 1.0); // (one kind that grows there: as dense as a mixture)
 			pick *= wlat / wsum;
 			for (size_t k = 0; k < w.size(); k++) {
 				if (pick < w[k]) { asset = L.assets[k]; break; }
@@ -753,10 +972,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			if (asset < 0) asset = L.assets.back();
 			if (u >= p * coverMax) continue;
 
-			// the ground: slope
-			Vector nh (0, 1, 0);
-			double elev = emgr ? emgr->Elevation (lat, lng, 0, etile, &nh) : 0.0;
-			double slope = 1.0 - std::clamp (nh.y, 0.0, 1.0); // (0: flat; 0.3: 45 deg)
+			// (slopes)
 			if (L.cover == Layer::SLOPE || L.cover == Layer::BARE)
 				p *= std::min (coverMax, 0.4 + 6.0 * slope);
 			else
@@ -777,8 +993,8 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			double slng = sin (lng), clng = cos (lng), slat = sin (lat), cla = cos (lat);
 			Vector E (-slng, 0, clng), U (dir), N (-slat * clng, cla, -slat * slng);
 			Vector nt (E * nh.x + U * nh.y + N * nh.z);
-			double ta = rnd () * Pi2, tilt = (L.kind == ROCK ? 0.15 : 0.03) * rnd ();
-			Vector up (L.kind == ROCK ? (U * 0.3 + nt * 0.7).unit() : U);
+			double ta = rnd () * Pi2, tilt = (L.kind == ROCK ? 0.15 : L.kind == GRASS ? 0.0 : 0.03) * rnd ();
+			Vector up (L.kind == ROCK ? (U * 0.3 + nt * 0.7).unit() : L.kind == GRASS ? nt.unit() : U); // (grass: patches on the slope)
 			up = (up + (E * cos (ta) + N * sin (ta)) * tilt).unit();
 			Vector x ((E - up * dotp (E, up)).unit());
 			Vector z (crossp (x, up));
@@ -788,10 +1004,14 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			in.asset = asset;
 			in.rot = Matrix (xr.x, up.x, zr.x, xr.y, up.y, zr.y, xr.z, up.z, zr.z);
 			in.scale = exp (log (0.75) + rnd () * (log (1.3) - log (0.75)));
+			if (mown < 1.0) { // (cut short, as wide)
+				in.rot.m12 *= mown, in.rot.m22 *= mown, in.rot.m32 *= mown;
+			}
+			if (have) for (int k = 0; k < 3; k++) in.ground[k] = (float)(rgb.data[k] * (1.0 - 0.3 * shade));
 			in.pos = dir * (R + elev);
 			// (in built-up ground: none in buildings, Finish)
 			inst.push_back (in);
-			occ.push_back (urban > 0.0 ? assets[asset].radius * in.scale + 1.0 : -1.0);
+			occ.push_back (urban <= 0.0 ? -1.0 : L.kind == GRASS ? 0.4 : assets[asset].radius * in.scale + 1.0);
 		}
 	if (proc) {
 		std::lock_guard<std::mutex> sk (statMtx);

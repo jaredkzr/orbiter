@@ -80,6 +80,9 @@ public:
 	/// An array of RGBA8 linear layers (sampler2DArray; layers one after
 	/// another in rgba), with mip levels
 	VkTexture *CreateArrayLinear (uint32_t w, uint32_t h, uint32_t layers, const uint8_t *rgba);
+	/// An array of DDS files of the same size, format and mip levels (names
+	/// under Textures; sampler2DArray); null: one missing or unlike the first
+	VkTexture *LoadArray (const std::vector<std::string> &names, bool linear);
 	/// RGBA8 (sRGB) with the given mip levels (offsets into data; e.g.
 	/// alpha-tested foliage whose coverage the levels preserve)
 	VkTexture *CreateRGBAMips (uint32_t w, uint32_t h, uint32_t nMip, const uint8_t *data,
