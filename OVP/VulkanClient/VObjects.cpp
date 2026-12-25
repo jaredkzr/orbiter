@@ -5157,6 +5157,7 @@ void VPlanet::Update ()
 void VPlanet::RenderSky (int parts)
 {
 	if (!atmosphere) return;
+	if ((parts & SKY_UPDATE) && surface) atmosphere->SetPolarColour (surface->PolarColour ());
 	if (parts & SKY_UPDATE) atmosphere->Update ();
 	if (parts & SKY_DRAW) atmosphere->RenderSky ();
 }

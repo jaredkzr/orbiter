@@ -3,7 +3,7 @@
 
 // The terrain and its texture about a pole: elevation rows averaged across
 // the tiles' edges (Orbitersdk/include/PolarElevation.h), and the
-// photographs' shadows taken out of a surface texture
+// photographs' shadows in a surface texture
 // (OVP/VulkanClient/PolarAlbedo.h)
 
 #include <catch2/catch_test_macros.hpp>
@@ -103,7 +103,7 @@ TEST_CASE("The pole: one height for all longitudes, that of the ground about it"
 	REQUIRE(a[N] == Catch::Approx (1200.0).margin (5.0));
 }
 
-TEST_CASE("Photographs' shadows: gone about the pole that has them, the rest untouched", "[terrain]")
+TEST_CASE("Photographs' shadows: found about the pole that has them, not the other", "[terrain]")
 {
 	const uint16_t GREY = 18 << 11 | 37 << 5 | 18, DARK = 3 << 11 | 7 << 5 | 3;
 	// level 6: rows of tiles of 45 degrees; dark beyond 80 degrees south
@@ -112,15 +112,15 @@ TEST_CASE("Photographs' shadows: gone about the pole that has them, the rest unt
 		d = Dds (64, 64, [&](int y) { return ilat == 3 && y >= 16 * 35 / 45 ? DARK : GREY; });
 		return true;
 	};
-	auto top = [](const std::vector<uint8_t> &d, int y) { uint16_t c; memcpy (&c, d.data() + 128 + y * 16 * 8, 2); return c; };
 	PolarAlbedo p;
-	std::vector<uint8_t> south, north, mid;
-	read (6, 3, 0, south), read (6, 0, 0, north), read (6, 2, 0, mid);
-	auto s0 = south, n0 = north, m0 = mid;
-	p.Apply (south, 6, 3, read), p.Apply (north, 6, 0, read), p.Apply (mid, 6, 2, read);
-	REQUIRE(north == n0);
-	REQUIRE(mid == m0);
-	REQUIRE(top (s0, 15) == DARK);
-	REQUIRE(top (south, 15) == GREY);
-	REQUIRE(top (south, 2) == GREY);
+	REQUIRE(p.Weight (-85.0) == 0.0); // (not known yet)
+	p.Measure (read);
+	REQUIRE(!p.On (0));
+	REQUIRE(p.On (1));
+	REQUIRE(p.Mean ()[0] == Catch::Approx (18.0 / 31.0).margin (1e-6));
+	REQUIRE(p.Mean ()[1] == Catch::Approx (37.0 / 63.0).margin (1e-6));
+	REQUIRE(p.Weight (85.0) == 0.0);
+	REQUIRE(p.Weight (-85.0) == 1.0);
+	REQUIRE(p.Weight (-70.0) == Catch::Approx (0.5));
+	REQUIRE(p.Weight (-59.0) == 0.0);
 }

@@ -171,6 +171,8 @@ public:
 	/// Planet surface (hemisphere textures, level 4 tiles) and mean colour, used
 	/// for reflections of the planet. Call before the first use of the sets.
 	void SetGround (class VkTexture *west, class VkTexture *east, const float colour[3]);
+	/// PlanetSurface::PolarColour
+	void SetPolarColour (const float c[4]) { memcpy (polarColour, c, sizeof(polarColour)); }
 	/// Cloud layer (hemisphere textures) at the given altitude, for cloud shadows
 	void SetClouds (class VkTexture *west, class VkTexture *east, double alt);
 
@@ -213,6 +215,7 @@ private:
 	VECTOR3 oceanT1{}, oceanT2{};
 	VkDescriptorSet sets[NSETS] = {};
 	uint32_t SetIndex () const;
+	float polarColour[4] = { 0, 0, 0, 0 };
 	float groundColour[4] = { 0.5f, 0.5f, 0.5f, 0.0f };
 	float cloudParams[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	// waves on water (a sum of WAVE_COUNT waves, set on the CPU)

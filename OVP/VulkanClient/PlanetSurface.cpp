@@ -238,7 +238,7 @@ void TileLoader::Process (const Request &req, Result &res)
 	PlanetLayers &pl = *req.planet;
 	switch (req.kind) {
 	case SURF:
-		res.ok = pl.ReadSurf (req.lvl, req.ilat, req.ilng, res.data);
+		res.ok = pl.surf && pl.surf->Read (req.lvl, req.ilat, req.ilng, res.data);
 		break;
 	case MASK:
 		res.ok = pl.mask && pl.mask->Read (req.lvl, req.ilat, req.ilng, res.data);
@@ -713,7 +713,12 @@ std::unique_ptr<PlanetSurface> PlanetSurface::Create (OBJHANDLE hPlanet, Scene *
 	layers->surf = std::make_unique<TileLayer> (dir, clouds ? TileLayer::CLOUD : TileLayer::SURF);
 	if (!layers->surf->Valid() || !layers->surf->HasTile (4, 0, 0)) return nullptr;
 	if (!clouds) {
-		if (!oapiPlanetHasAtmosphere (hPlanet)) layers->polar = std::make_unique<PolarAlbedo> ();
+		if (!oapiPlanetHasAtmosphere (hPlanet))
+			layers->polarJob = std::async (std::launch::async, [l = layers.get ()] {
+				PolarAlbedo p;
+				p.Measure ([l] (int lvl, int ilat, int ilng, std::vector<uint8_t> &d) { return l->surf->Read (lvl, ilat, ilng, d); });
+				return p;
+			});
 		layers->mask = std::make_unique<TileLayer> (dir, TileLayer::MASK);
 		if (!layers->mask->Valid()) layers->mask.reset();
 		layers->elev = std::make_unique<TileLayer> (dir, TileLayer::ELEV);
@@ -805,11 +810,21 @@ PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayer
 	}
 }
 
+const float *PlanetSurface::PolarColour ()
+{
+	if (layers->polarJob.valid () && layers->polarJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready) {
+		polar = layers->polarJob.get ();
+		for (int k = 0; k < 3; k++) polarColour[k] = (float)std::pow (polar.Mean ()[k], 2.2);
+		polarColour[3] = (polar.On (0) ? 1.0f : 0.0f) + (polar.On (1) ? 2.0f : 0.0f);
+	}
+	return polarColour;
+}
+
 PlanetSurface::RootData PlanetSurface::ReadRoots (const std::shared_ptr<PlanetLayers> &layers)
 {
 	RootData r;
 	for (int i = 0; i < 2; i++) {
-		r.surfOk[i] = layers->ReadSurf (4, 0, i, r.surf[i]);
+		r.surfOk[i] = layers->surf && layers->surf->Read (4, 0, i, r.surf[i]);
 		r.maskOk[i] = layers->mask && layers->mask->Read (4, 0, i, r.mask[i]) && (vkshore::EncodeShoreField (r.mask[i]), true);
 		std::vector<uint8_t> d;
 		if (layers->elev && layers->elev->Read (4, 0, i, d) && DecodeElv (d, r.elev[i], false)) {
@@ -2320,6 +2335,11 @@ void PlanetSurface::AddRTClusters (Node *n, RTScene *rt, bool churn)
 		if (!p.tex) continue;
 		p.geo = { t->rtId, t->rtVersion, t->vbuf.buffer, 0, t->nVtx, tr->IndexBuffer(), tr->Columns (t->cols).rtFirst, tr->Columns (t->cols).rtCount }; // (without the skirts)
 		p.mat.diffuse[0] = p.mat.diffuse[1] = p.mat.diffuse[2] = p.mat.diffuse[3] = 1.0f;
+		if (polarColour[3] > 0.0f && polar.Weight (asin (std::clamp (unit (t->centre).y, -1.0, 1.0)) * DEG) > 0.5) {
+			// (about a pole whose texture has the photographs' shadows: the mean colour)
+			p.tex = texmgr->White ();
+			for (int k = 0; k < 3; k++) p.mat.diffuse[k] = polarColour[k];
+		}
 		p.mat.light = 1.0f;
 		p.mat.pbr[1] = 1.0f, p.mat.pbr[3] = 1.0f; // matte
 		p.mat.unlit = false;
