@@ -386,6 +386,9 @@ void main ()
 				j += vec3 (szf * cos (phf), szf * sin (phf), czf) * ((rad - rp) * pow (rf.z, 1.0 / 3.0));
 			}
 			if (dot (j, Lv) > 0.0) j = -j;
+			// (a fire on the ground: its points over it. Those under it, half of them, hid it from all the picture for a frame:
+			// seen where there is no history, at the edges as the camera shakes)
+			if (l.spot.w < 0.5) j -= 2.0 * max (dot (j, frame.planetDir.xyz), 0.0) * frame.planetDir.xyz;
 		}
 		// (a look trade, RTLighting::shadowCut: where the light brings too
 		// little to be seen, as displayed, it is taken as unshadowed - the
