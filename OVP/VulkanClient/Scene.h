@@ -249,6 +249,19 @@ public:
 	/// (exclude: a body not counted, e.g. the one the point is on)
 	double SunVisibility (const VECTOR3 &gpos, OBJHANDLE exclude = nullptr) const;
 	void SetObjectLight (double f) { objLight = (float)f; }
+	/// the fill light (PostFX::Look) of the objects drawn next, a share of the
+	/// style's (Sunlight sets it to 1): it stands for the light that sunlit
+	/// things about them throw back, so on the ground it goes with the sun's
+	/// height (GroundFill), for a ship with the sun on it too
+	void SetObjectFill (double f) { objFill = (float)f; }
+	/// the fill light of what stands on the ground at a global position: all of
+	/// it from a sun 9 degrees up, none at the horizon (tile_main.glsl: the same
+	/// for the ground itself)
+	double GroundFill (const VECTOR3 &gpos) const;
+	/// what TerrainSunVisibility keeps of a place between its searches
+	struct HillSight { OBJHANDLE body = nullptr; double time = -1.0, target = 1.0, seen = -1.0; };
+	/// how much of the star's disc the terrain leaves to a place (0..1; its hills, not the body's sphere: SunVisibility)
+	double TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h);
 	/// how dark it is about the objects drawn next (0 day .. 1 night): night-only
 	/// emission (MAP_NIGHT_BIT: windows) scaled by it; 1 unless an object sets it
 	void SetObjectNight (float f) { objNight = f; }
@@ -477,10 +490,9 @@ public:
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
 	bool SunAtLens (float dir[3], double &irr);
-	/// how much of the star's disc the terrain leaves to the camera (0..1; its hills, not the body's sphere: SunVisibility)
-	double TerrainSunVisibility ();
+	/// (TerrainSunVisibility: at the camera; its elevation tiles)
+	HillSight camHills;
 	OBJHANDLE hillBody = nullptr;
-	double hillTime = -1.0, hillTarget = 1.0, hillSeen = 1.0;
 	std::vector<ElevationTile> *hillTiles = nullptr;
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
@@ -802,6 +814,8 @@ private:
 	class VkTexture *fireTex = nullptr, *sparkTex = nullptr, *fragTex = nullptr, *fireballTex[6] = {};
 	OBJHANDLE hSun = nullptr;
 	float objLight = 1.0f;
+	float objFill = 1.0f;    // (SetObjectFill)
+	float groundFill = 1.0f; // (GroundFill at the camera: what is scattered over the ground, buildings)
 	float objNight = 1.0f; // (SetObjectNight)
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };

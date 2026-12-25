@@ -830,7 +830,10 @@ void VVessel::Render (RenderPass pass)
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
 	const bool inCabin = scene->CabinOf (vessel);
 	Mat4 mv = scene->ModelView (gpos, grot);
-	scene->Sunlight (gpos);
+	if (scene->Sunlight (gpos) > 0.0) { // (the fill light: with the sun on the ship, or on the ground about it)
+		const double g = scene->GroundFill (gpos);
+		scene->SetObjectFill (g < 1.0 ? std::max (g, scene->TerrainSunVisibility (gpos, hills)) : 1.0);
+	}
 	scene->SetObjectGlassGlow (glassGlow);
 	if (pass == RenderPass::Depth) SetMotion ();
 	SetHeating ();
@@ -4973,6 +4976,7 @@ void VBase::Render (RenderPass pass)
 	oapiGetRotationMatrix (hBase, &grot);
 	Mat4 mv = scene->ModelView (gpos, grot);
 	scene->Sunlight (gpos);
+	scene->SetObjectFill (scene->GroundFill (gpos));
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
 	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
