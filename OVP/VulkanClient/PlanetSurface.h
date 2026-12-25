@@ -12,6 +12,7 @@
 #include "VkContext.h"
 #include "VkMath.h"
 #include "TileArchive.h"
+#include "PolarAlbedo.h"
 #include <atomic>
 #include <cstdlib>
 #include <condition_variable>
@@ -31,6 +32,14 @@ class TextureManager;
 struct PlanetLayers {
 	std::unique_ptr<TileLayer> surf, mask, elev, elevMod;
 	std::atomic<bool> alive{ true };
+	/// a surface tile's texture (the photographs' shadows at an airless body's poles evened out)
+	bool ReadSurf (int lvl, int ilat, int ilng, std::vector<uint8_t> &data)
+	{
+		if (!surf || !surf->Read (lvl, ilat, ilng, data)) return false;
+		if (polar) polar->Apply (data, lvl, ilat, [this] (int l, int la, int ln, std::vector<uint8_t> &d) { return surf->Read (l, la, ln, d); });
+		return true;
+	}
+	std::unique_ptr<PolarAlbedo> polar; // (airless bodies with a texture of photographs)
 };
 
 /// Elevation grid of one tile: 259x259 heights [m], rows from south to

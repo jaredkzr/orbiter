@@ -238,7 +238,7 @@ void TileLoader::Process (const Request &req, Result &res)
 	PlanetLayers &pl = *req.planet;
 	switch (req.kind) {
 	case SURF:
-		res.ok = pl.surf && pl.surf->Read (req.lvl, req.ilat, req.ilng, res.data);
+		res.ok = pl.ReadSurf (req.lvl, req.ilat, req.ilng, res.data);
 		break;
 	case MASK:
 		res.ok = pl.mask && pl.mask->Read (req.lvl, req.ilat, req.ilng, res.data);
@@ -713,6 +713,7 @@ std::unique_ptr<PlanetSurface> PlanetSurface::Create (OBJHANDLE hPlanet, Scene *
 	layers->surf = std::make_unique<TileLayer> (dir, clouds ? TileLayer::CLOUD : TileLayer::SURF);
 	if (!layers->surf->Valid() || !layers->surf->HasTile (4, 0, 0)) return nullptr;
 	if (!clouds) {
+		if (!oapiPlanetHasAtmosphere (hPlanet)) layers->polar = std::make_unique<PolarAlbedo> ();
 		layers->mask = std::make_unique<TileLayer> (dir, TileLayer::MASK);
 		if (!layers->mask->Valid()) layers->mask.reset();
 		layers->elev = std::make_unique<TileLayer> (dir, TileLayer::ELEV);
@@ -808,7 +809,7 @@ PlanetSurface::RootData PlanetSurface::ReadRoots (const std::shared_ptr<PlanetLa
 {
 	RootData r;
 	for (int i = 0; i < 2; i++) {
-		r.surfOk[i] = layers->surf->Read (4, 0, i, r.surf[i]);
+		r.surfOk[i] = layers->ReadSurf (4, 0, i, r.surf[i]);
 		r.maskOk[i] = layers->mask && layers->mask->Read (4, 0, i, r.mask[i]) && (vkshore::EncodeShoreField (r.mask[i]), true);
 		std::vector<uint8_t> d;
 		if (layers->elev && layers->elev->Read (4, 0, i, d) && DecodeElv (d, r.elev[i], false)) {
