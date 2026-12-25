@@ -28,11 +28,11 @@ namespace {
 	// auto-exposure parameters (see adapt.comp)
 	struct AdaptParams {
 		float dt, key, minLogExp, maxLogExp, lowPct, highPct, speedUp, speedDown;
-		float strength, darkLogLum, pad0;
+		float strength, darkLogLum, minLitFrac;
 		float flameFrac;   // fraction of the image left out as flames (the brightest)
 		float logLumMin, logLumRange, rangeStops, arithmetic;
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
-		float veilX, veilY, veilZ, veilK, invProjX, invProjY, pad2, pad3;
+		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -518,6 +518,7 @@ void PostFX::Meter ()
 	ap.minLogExp = std::log2 (minExposure), ap.maxLogExp = std::log2 (std::max (maxExposure, minExposure));
 	ap.lowPct = meterLow, ap.highPct = meterHigh;
 	ap.flameFrac = meterFlames;
+	ap.minLitFrac = 0.02f;
 	// the camera (exposure plan M1): full compensation, as a reflected-light
 	// meter: the mean luminance L (the light averaged, not its log)
 	// read as EV100 = log2 (L 100 / K), K = 12.5, and a camera at that
@@ -541,6 +542,7 @@ void PostFX::Meter ()
 	ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
 	ap.invProjX = invProj[0], ap.invProjY = invProj[1];
 	ap.invPreExp = 1.0f / preExp;
+	ap.sunU = sunOnScreen ? sunUV[0] : -9.0f, ap.sunV = sunUV[1];
 	ap.nightBias = look.nightBias;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);

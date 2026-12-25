@@ -141,12 +141,21 @@ void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &
 	auto key = std::make_tuple (centreDir.x, centreDir.y, centreDir.z, angRadius);
 	auto it = tiles.find (key);
 	if (it != tiles.end()) { out[0] = (float)it->second.first, out[1] = (float)it->second.second; return; }
+	// the entries: a head for each run that reaches the tile (the sphere its
+	// segments' shading lies in, their first entry and number: a pixel
+	// outside passes over the run), then the segments
 	GpuSeg *g = (GpuSeg*)buf[frame].mapped;
-	uint32_t n = 0;
+	uint32_t nh = 0, heads = 0;
+	for (const Cap &gr : groups) if (reaches (gr)) nh++;
+	if (used + nh >= MAX_GPU) { tiles[key] = { used, 0 }; return; }
+	uint32_t n = nh;
 	bool full = false;
 	for (const Cap &gr : groups) {
 		if (full) break;
 		if (!reaches (gr)) continue;
+		const uint32_t first = used + n;
+		VECTOR3 lo = _V(1e30, 1e30, 1e30), hi = _V(-1e30, -1e30, -1e30);
+		double hw = 0.0;
 		for (uint32_t k = gr.begin; k < gr.end; k++) {
 			const Cand &cd = cand[k];
 			const Seg &s = segs[cd.i];
@@ -162,9 +171,20 @@ void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &
 			e.a[0] = (float)a.x, e.a[1] = (float)a.y, e.a[2] = (float)a.z, e.a[3] = (float)s.hw;
 			e.b[0] = (float)b.x, e.b[1] = (float)b.y, e.b[2] = (float)b.z, e.b[3] = (float)s.depth;
 			e.up[0] = (float)u.x, e.up[1] = (float)u.y, e.up[2] = (float)u.z, e.up[3] = (float)s.kind;
+			for (int m = 0; m < 3; m++)
+				lo.data[m] = std::min (lo.data[m], std::min (a.data[m], b.data[m])), hi.data[m] = std::max (hi.data[m], std::max (a.data[m], b.data[m]));
+			hw = std::max (hw, s.hw);
 		}
+		if (used + n == first) continue;
+		// (the shading reaches 1.8 half widths to the side, whatever the
+		// height over the segment: twice that, for ground that falls away)
+		GpuSeg &h = g[used + heads++];
+		VECTOR3 c = (lo + hi) * 0.5;
+		h = GpuSeg {};
+		h.a[0] = (float)c.x, h.a[1] = (float)c.y, h.a[2] = (float)c.z, h.a[3] = (float)(length (hi - c) + 3.6 * hw + 1.0);
+		h.b[0] = (float)first, h.b[1] = (float)(used + n - first);
 	}
-	out[1] = (float)n;
-	tiles[key] = { used, n };
+	out[1] = (float)heads;
+	tiles[key] = { used, heads };
 	used += n;
 }

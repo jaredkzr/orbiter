@@ -15,7 +15,7 @@
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
-layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure; float avgLogLum; } autoExp;
+layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak; } autoExp; // (adapt.comp)
 layout(set = 3, binding = 0) uniform sampler2D surround; // the light about each place (PostFX::eyeLevel)
 
 layout(push_constant) uniform Params {
@@ -63,41 +63,33 @@ vec3 Curve (vec3 c)
 }
 
 // Lens flare of the sun: ghost images reflected through the image centre
-// at several scales, while the sun's disc is visible
-// (bright in the scene image where it should be; engine flames and sunlit
-// clouds make none)
+// at several scales, while the sun's disc is seen (adapt.comp's peak: the
+// scene image is bright where it should be; engine flames and sunlit
+// clouds make none). Out of focus as a coated lens's are: wide, their edge
+// soft, faint, its red and blue a little apart - not discs
 vec2 SunUV () { return vec2 (pc.sunU, pc.sunV); }
 
-float SunPeak ()
+vec3 Flare (vec2 uv, float vis, float exposure)
 {
-	// the brightest pixel around the sun's position (its disc is only a
-	// few pixels across)
-	vec2 px = 1.0 / vec2 (textureSize (scene, 0));
-	float m = 0.0;
-	for (int y = -4; y <= 4; y++)
-		for (int x = -4; x <= 4; x++) {
-			vec3 c = textureLod (scene, SunUV () + vec2 (x, y) * px, 0.0).rgb;
-			m = max (m, max (c.r, max (c.g, c.b)));
-		}
-	return m;
-}
-
-vec3 Flare (vec2 uv, float vis)
-{
-	const vec4 G[4] = vec4[] (vec4 (-0.6, 0.9, 0.7, 1.0), vec4 (-0.25, 0.6, 1.0, 0.7),
-	                          vec4 (0.45, 1.0, 0.8, 0.5), vec4 (1.4, 0.5, 0.8, 1.0)); // scale, tint
+	const vec4 G[4] = vec4[] (vec4 (-0.6, 0.75, 0.6, 1.0), vec4 (-0.25, 0.55, 1.0, 0.75),
+	                          vec4 (0.45, 1.0, 0.75, 0.5), vec4 (1.4, 0.5, 0.75, 1.0)); // scale, tint
 	vec2 a = vec2 (pc.aspect, 1.0);
 	vec3 f = vec3 (0.0);
 	for (int i = 0; i < 4; i++) {
 		vec2 g = vec2 (0.5) - (SunUV () - 0.5) / G[i].x; // (where the ghost of the sun appears)
-		float r = 0.03 / abs (G[i].x);
-		float d = length ((uv - g) * a);
+		float r = 0.06 / sqrt (abs (G[i].x));
+		float d = length ((uv - g) * a) / r;
+		if (d > 1.3) continue;
 		float w = pow (max (1.0 - length ((g - 0.5) * a) / 0.9, 0.0), 2.0); // (fading towards the edges)
-		// (each ghost a fraction (vis) of the Sun's light spread over its own disc)
-		float a = pc.sunDiscR * pc.sunDiscR / (r * r);
-		f += G[i].yzw * (smoothstep (r, 0.6 * r, d) * w * a);
+		// (each ghost a fraction (vis) of the Sun's light spread over its own disc, the rim a little brighter)
+		float share = pc.sunDiscR * pc.sunDiscR / (r * r);
+		vec3 e = vec3 (0.96, 1.0, 1.05) * d;
+		f += G[i].yzw * (vec3 (1.0) - smoothstep (vec3 (0.45), vec3 (1.2), e)) * ((0.75 + 0.25 * d * d) * w * share);
 	}
-	return f * vis;
+	f *= vis;
+	// (never more than a tenth of white: seen beside the Sun, not over the picture)
+	float m = max (f.r, max (f.g, f.b)) * exposure;
+	return f / (1.0 + m * 10.0);
 }
 
 // 24 taps about the pixel, on a spiral out to 14 pixels of a 1080-line
@@ -130,8 +122,7 @@ vec3 Neighbourhood (vec3 c0, float exposure, out float local)
 		d = TURN * d;
 		float wr = exp (-3.5 * r * r);
 		float m = max (c.r, max (c.g, c.b)), e = max (m - 1.0, 0.0);
-		vec3 ex = max (c - 1.0, vec3 (0.0));
-		g += ex / (1.0 + ex * 0.25) * wr;
+		g += c * (e / (max (m, 1e-6) * (1.0 + e * 0.25)) * wr); // (the colour kept: red and green each at its limit had turned orange fire lemon)
 		wg += wr;
 		wh += wr * min (e * 4.0, 1.0);
 		float l = log2 (max (dot (c, LUM), 1e-20)), w = exp (-0.5 * (l - l0) * (l - l0));
@@ -165,11 +156,10 @@ void main ()
 	// the Sun's light on the screen; and the Sun's stray light
 	vec3 c = texture (scene, vUV).rgb * ((1.0 - pc.bloomStrength) * pc.invPreExp);
 	vec3 glare = texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm * pc.invPreExp);
-	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5) {
-		vec3 f = Flare (vUV, pc.flareStrength * pc.invPreExp);
-		if (f.r + f.g + f.b > 0.0) glare += f * SunPeak (); // (81 samples: only where there is a ghost)
-	}
-	float veil = SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
+	float seen = pc.autoExposure > 0.5 ? autoExp.sunSeen : 1.0;
+	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5 && autoExp.sunPeak > 8.0)
+		glare += Flare (vUV, pc.flareStrength * autoExp.sunPeak * seen, exposure);
+	float veil = seen * SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
 	glare += vec3 (veil);
 	vec3 glow = vec3 (0.0);
 	float local = 0.0;
@@ -199,7 +189,9 @@ void main ()
 		// hundreds of times the sky beside it, and dimming that sky with it
 		// had drawn a dark ring about the light)
 		glare *= EyeGain (L);
-		c *= EyeGain (min (L, local));
+		float k = EyeGain (min (L, local));
+		c *= k;
+		glow *= k; // (what the eye has adapted to does not glow over itself: floodlit walls had burnt out flat)
 	}
 	c = max ((c + glare) * exposure, vec3 (0.0)) + glow;
 	// the picture style's print (Cinematic): contrast about mid-grey - the
