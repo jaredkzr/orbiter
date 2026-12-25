@@ -29,6 +29,7 @@ const uint PF_RAMP = 512u;       // emissive: cools over its life (ParticleRamp:
 const uint PF_ERODE = 1024u;     // emissive: eroded by noise as it ages (flames break up into tongues)
 const uint PF_JET = 2048u;       // a jet's smoke: born narrower than its size of reference, shape.y / JET_GROWTH (ParticleAlpha)
 const uint PF_FLOATS = 4096u;    // a speck carried by the air (an ember): no gravity, no bounce
+const uint PF_SOFT = 16384u;     // thrown dust: no edge to a puff (gpuparticle.frag)
 const uint PF_BRIGHT = 8192u;    // an emissive speck at a fire's brightness (gpuparticle.frag)
 const float JET_GROWTH = 0.65;   // (ParticleSystem::Emission::JET_GROWTH)
 uint ParticleClass (uint flags) { return (flags >> 16) & 0xffu; }
@@ -61,7 +62,7 @@ float ParticleStreak (uint flags)
 // (0.55, 0.28, 0.95), dimming as the ramp does
 // (FireballRenderer::NightGain, fireball.frag: a fire's light at a display
 // exposure far above the day's)
-float FireNightGain (float display) { return display > 1.0 ? (1.0 + 0.15 * log (display)) / display : 1.0; }
+float FireNightGain (float display) { return display > 1.0 ? (1.0 + 0.05 * log (display)) / display : 1.0; }
 
 vec3 ParticleRamp (float t, uint cls, vec3 tint)
 {

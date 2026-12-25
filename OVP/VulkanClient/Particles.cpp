@@ -1844,7 +1844,7 @@ void ParticleSystem::Simulate (const vkframe::Snapshot &now, const VECTOR3 &sunD
 			g.misc[0] = seed++, g.misc[1] = (e.emissive ? 1u : 0u) | (e.reentry ? 2u : 0u) | (e.tinted ? 4u : 0u) | (e.planar ? 8u : 0u)
 				| (e.ballistic ? 16u : 0u) | (e.cold ? 32u : 0u) | (e.volumetric ? 64u : 0u) | (e.speck ? 128u : 0u) | (e.spherical ? 256u : 0u)
 				| (e.trail || e.slowdown < 0.0 ? 512u : 0u) | (e.ramp ? 1024u : 0u) | (e.erode ? 2048u : 0u)
-				| (e.jetSmoke ? 4096u : 0u) | (e.floats ? 8192u : 0u) | (e.bright ? 16384u : 0u);
+				| (e.jetSmoke ? 4096u : 0u) | (e.floats ? 8192u : 0u) | (e.bright ? 16384u : 0u) | (e.soft ? 32768u : 0u);
 			uint32_t rgb = 0;
 			for (int k = 0; k < 3; k++) rgb |= (uint32_t)std::lround (std::clamp (e.albedo[k], 0.0f, 1.0f) * 255.0f) << (8 * k);
 			// (streak: 0 the class's, 255 none, else 2 ms units: particles.glsl ParticleStreak)

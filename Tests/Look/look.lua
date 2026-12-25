@@ -206,7 +206,13 @@ function L.touch (name, body, lng, lat, hdg, h, sink, speed, pitch, bank)
 	L.fly (name, "", body, math.deg (lo), math.deg (la), ground + h, hdg, gam, pitch - gam, bank, math.sqrt (sink * sink + speed * speed))
 	L.fuel (name, 0.3)
 	touched = false
-	each = function () if v:get_groundcontact () then touched = true; each = nil else L.setatt () end end
+	-- (a light touch is over within a step: seen by the jump of its vertical speed)
+	local vs0
+	each = function ()
+		local vs = v:get_horizonairspeedvector ().y
+		if v:get_groundcontact () or (vs0 and vs - vs0 > 0.25 * sink) then touched = true; each = nil else L.setatt () end
+		vs0 = vs
+	end
 end
 function L.touched () return touched end
 function L.broken () return oapi.get_debriscount () >= 3 end

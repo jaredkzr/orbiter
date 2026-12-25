@@ -19,6 +19,7 @@
 #include "smokevol.glsl"
 #define PARTICLE_NO_POOL
 #include "particles.glsl"
+#include "firehue.glsl"
 layout(set = 1, binding = 3) uniform sampler3D detailNoise;
 layout(set = 1, binding = 4) uniform sampler2D prepass; // view depth (w; 0: none)
 layout(set = 1, binding = 23) uniform sampler3D volInteg; // smoke in front: light (rgb), transmittance (a)
@@ -114,7 +115,11 @@ void main ()
 		bool dust = cls == PC_DUST; // (thinning into haze: eroded to its thickest middle it ended as small white balls)
 		float e = 0.22 + 0.5 * (band ? min (vMisc.w, 0.2) : dust ? min (vMisc.w, 0.45) : vMisc.w);
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
-		a = t.a * cov * vColor.a;
+		if ((vFlags & PF_SOFT) != 0u) {
+			float rr = length (lq * 2.0 - 1.0);
+			cov = smoothstep (e - 0.12, e + 0.6, thick + 0.9 * (n - 0.5)) * (1.0 - smoothstep (0.25, 0.95, rr)) * 1.3;
+		}
+		a = t.a * min (cov, 1.0) * vColor.a;
 		if (band) a *= mix (1.0, 0.5, smoothstep (0.3, 1.0, vMisc.w));
 		if (dust) a *= mix (1.0, 0.25, smoothstep (0.3, 0.9, vMisc.w));
 		// the billow's normal (sprite axes -> view: turned, facing the camera)
@@ -208,7 +213,13 @@ void main ()
 	}
 	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
 		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0;
-		outColor.rgb *= FireNightGain (frame.camera.y * 4.0); // (at night the camera is not open for it: fireball.glsl)
+		float disp = frame.camera.y * 4.0;
+		outColor.rgb = FireHue (outColor.rgb * FireNightGain (disp), disp); // (at night the camera is not open for it: fireball.glsl)
+		// (a flame's hot middle held below a flat white)
+		if (ParticleClass (vFlags) == PC_FIRE) {
+			float m = max (outColor.r, outColor.g) * disp;
+			if (m > 0.5) outColor.rgb *= (0.5 + 0.28 * log (m / 0.5)) / m;
+		}
 		// (what it hides of the smoke in front of it, that smoke's light:
 		// a flame inside smoke was a black hole in it)
 		outColor.rgb += fog.rgb * outColor.a;

@@ -57,6 +57,7 @@ bool GroundStrikes::Emit (Scene *scene, int r, ParticleSystem::Emission &e, doub
 		q.emissive = r == SPARKS;
 	}
 	e.cls = CLS[r];
+	e.soft = r == DUST || r == FINE || r == SMOKE;
 	if (!sys->Reserve (q, rate, LIFE[r], e.cls, rate > 0.0 ? 0.0 : 2.0 * k, q.tex, q.emissive)) return false;
 	sys->Emit (q, e, k);
 	return true;
@@ -105,11 +106,11 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			e.dir = -unit (h + up * U (0.1, 0.6));
 			e.v0 = 4.5 * rs * U (0.5, 1.2), e.spread = 4.0 * rs;
 			e.lifetime = big ? 5.0 + 1.5 * std::min (s, 4.0) : 1.5 + 1.8 * s;
-			e.size = big ? 0.8 + 0.9 * s : 0.3 + 0.8 * s, e.growth = e.size * (big ? 0.45 : 0.9);
-			e.alpha = big ? 0.32 : 0.22, e.slowdown = 1.3 * std::min (air, 1.0);
+			e.size = big ? 0.8 + 0.9 * s : 0.35 + 0.8 * s, e.growth = e.size * (big ? 0.45 : 1.5);
+			e.alpha = big ? 0.32 : 0.12, e.slowdown = 1.3 * std::min (air, 1.0);
 			e.volumetric = big;
 			albedo (e, 0.9);
-			Emit (scene, big ? DUST : FINE, e, (big ? 5.0 + 5.0 * vol : 2.0 + 5.0 * vol) * std::min (D, 6.0) * 0.5, 0.0);
+			Emit (scene, big ? DUST : FINE, e, (big ? 5.0 + 5.0 * vol : 3.0 + 9.0 * vol) * std::min (D, 6.0) * 0.5, 0.0);
 		}
 	}
 	// tyre smoke: wheels spun up on a runway
@@ -211,7 +212,7 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 	if (hull) sat = t[0].pos + sat / Pw, sslip = sslip / Pw;
 	double v = length (sslip);
 	bool blow = E > 250.0 && (simt - st.strikeT > 0.3 || E > 3.0 * st.strikeE), slide = hull && v > 1.5 && P > 200.0;
-	if (!blow && !slide) return true;
+	if (!blow && !slide && !(st.g.kind == SURFACE_PAVED && simt - st.skidT < 0.35)) return true;
 	double lng, lat, rad;
 	oapiGlobalToEqu (hp, at, &lng, &lat, &rad);
 	double R = oapiGetSize (hp);
@@ -235,59 +236,105 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 		VECTOR3 fwd = sslip / v;
 		ParticleSystem::Emission b{};
 		b.dt = dt;
-		// sparks: thrown along with the metal, slower than it, in a low fan
-		double rs = std::min (1.6e-3 * P, 4500.0) * G.sparks * std::clamp ((v - 3.0) / 10.0, 0.0, 1.0);
-		st.accSpark += rs * dt;
-		if (st.accSpark >= 1.0) {
-			ParticleSystem::Emission e (b);
-			e.vel = gv + sslip * 0.6, e.p1 = sat + up * 0.06, e.p0 = e.p1 - (gv + sslip) * dt;
-			e.dir = -up, e.v0 = 0.05 * v + 0.8, e.spread = 0.4 * v + 2.0;
-			e.lifetime = 0.75, e.size = 0.05, e.alpha = 1.0, e.slowdown = 0.8 * std::min (air, 1.0);
-			e.emissive = e.ramp = e.speck = e.spherical = e.bright = true;
-			Emit (scene, SPARKS, e, st.accSpark, std::max (rs, 500.0));
-			st.accSpark -= std::floor (st.accSpark);
-		}
-		// its wake of dust: by the way it slides, wider the more it works
+		// (from each point that scrapes, by its share of the work)
 		double w = std::clamp (0.25 * std::cbrt (P / 1e4), 0.2, 2.2);
-		st.accDust += G.dust * dt * v / (0.35 * w);
-		if (st.accDust >= 1.0) {
-			ParticleSystem::Emission e (b);
-			e.vel = gv + sslip * 0.2, e.p1 = sat + up * (0.3 * w), e.p0 = e.p1 - (gv + sslip) * dt;
-			e.dir = air < 0.01 ? -unit (up + fwd * 0.4) : -up;
-			e.v0 = air < 0.01 ? 0.12 * v + 1.0 : 1.2 * w, e.spread = 0.12 * v + 1.5;
-			e.tinted = e.cold = true, e.ballistic = air < 0.01;
-			bool big = w > 0.8 && air > 0.01;
-			e.volumetric = big;
-			e.lifetime = air < 0.01 ? 4.0 : big ? 6.5 : 2.6;
-			e.size = air < 0.01 ? 0.2 : 1.1 * w, e.growth = air < 0.01 ? 0.0 : 0.6 * w;
-			e.alpha = big ? 0.3 : 0.2, e.slowdown = 1.6 * std::min (air, 1.0);
-			for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
-			Emit (scene, big ? DUST : FINE, e, st.accDust, 250.0);
-			st.accDust -= std::floor (st.accDust);
-		}
-		// clods torn out of soft ground
-		st.accClod += (G.clods + G.chips) * dt * std::min (P / 1.5e4, 90.0);
-		if (st.accClod >= 1.0) {
-			ParticleSystem::Emission e (b);
-			e.vel = gv + sslip * 0.45, e.p1 = sat + up * 0.1, e.p0 = e.p1 - (gv + sslip) * dt;
-			e.dir = -up, e.v0 = 1.5 + 0.08 * v, e.spread = 3.0 + 0.3 * v, e.spherical = true;
-			e.lifetime = 2.2, e.speck = true, e.tinted = e.cold = true;
-			e.size = 0.12 * U (0.6, 1.6), e.alpha = 1.0, e.slowdown = 0.2 * std::min (air, 1.0);
-			for (int k = 0; k < 3; k++) e.albedo[k] = 0.45f * st.g.dust[k];
-			Emit (scene, G.clods > G.chips ? CLODS : CHIPS, e, st.accClod, 90.0);
-			st.accClod -= std::floor (st.accClod);
+		double rs = std::min (2.2e-3 * P, 6000.0) * G.sparks * std::clamp ((v - 3.0) / 10.0, 0.0, 1.0);
+		const bool vac = air < 0.01, paved = st.g.kind == SURFACE_PAVED, big = w > 0.8 && !vac;
+		st.accSpark += rs * dt;
+		st.accDust += (paved ? 0.0 : G.dust) * dt * v / (0.25 * w);
+		st.accClod += (G.clods + (paved ? 0.0 : G.chips)) * dt * std::min (P / 1.5e4, 120.0);
+		st.accSmoke += (paved && !vac ? 1.0 : 0.0) * dt * std::min (v / (0.45 * w), 90.0);
+		double nSpark = std::floor (st.accSpark), nDust = std::floor (st.accDust), nClod = std::floor (st.accClod), nSmoke = std::floor (st.accSmoke);
+		st.accSpark -= nSpark, st.accDust -= nDust, st.accClod -= nClod, st.accSmoke -= nSmoke;
+		// (shares rounded at random, so that few of them still go out)
+		auto share = [&](double n, double f) { return std::floor (n * f + U ()); };
+		for (DWORD i = 0; i < n; i++) {
+			if (t[i].gear) continue;
+			double f = (t[i].Jt / dt * length (t[i].slip) + 1e-6) / Pw;
+			if (f < 0.04) continue;
+			const VECTOR3 q = t[i].pos, sv = t[i].slip;
+			auto from = [&](ParticleSystem::Emission &e, double k, double h) { e.vel = gv + sv * k, e.p1 = q + up * h, e.p0 = e.p1 - (gv + sv) * dt; };
+			// sparks: ground off and left behind it, in a fan up and back -
+			// a rooster tail behind what slides
+			if (nSpark > 0.0) for (int m = 0; m < 2; m++) {
+				ParticleSystem::Emission e (b);
+				from (e, m ? 0.75 : 0.4, 0.06);
+				e.dir = -unit (up * (m ? 0.35 : 0.8) - fwd * 0.5);
+				e.v0 = 0.12 * v + 1.0, e.spread = 0.22 * v + 2.0;
+				e.lifetime = m ? 0.7 : 1.1, e.size = 0.05, e.alpha = 1.0, e.slowdown = 0.7 * std::min (air, 1.0);
+				e.emissive = e.ramp = e.speck = e.spherical = e.bright = true;
+				Emit (scene, SPARKS, e, share (nSpark, 0.5 * f), std::max (rs, 500.0));
+			}
+			// its wake of dust, wider the more it works
+			if (nDust > 0.0) {
+				ParticleSystem::Emission e (b);
+				from (e, 0.25, 0.3 * w);
+				e.dir = vac ? -unit (up + fwd * 0.4) : -up;
+				e.v0 = vac ? 0.12 * v + 1.0 : 1.4 * w, e.spread = 0.12 * v + 1.5;
+				e.tinted = e.cold = true, e.ballistic = vac, e.volumetric = big;
+				e.lifetime = vac ? 4.0 : big ? 6.5 : 2.6;
+				e.size = vac ? 0.16 : 1.1 * w, e.growth = vac ? 0.0 : 0.9 * w;
+				e.alpha = big ? 0.3 : 0.14, e.slowdown = 1.6 * std::min (air, 1.0);
+				for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
+				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 6.0 : 1.0), f), vac ? 1200.0 : 250.0);
+			}
+			// on pavement: smoke of what is ground off the hull, grey, drifting up behind it
+			if (nSmoke > 0.0) {
+				ParticleSystem::Emission e (b);
+				from (e, 0.3, 0.25);
+				e.dir = -up, e.v0 = 1.2, e.spread = 0.8 + 0.03 * v;
+				e.lifetime = 3.6, e.size = 0.45 + 0.35 * w, e.growth = 0.9 + 0.5 * w, e.alpha = 0.16, e.slowdown = 1.6;
+				e.tinted = e.cold = true;
+				e.albedo[0] = e.albedo[1] = 0.5f, e.albedo[2] = 0.52f;
+				Emit (scene, SMOKE, e, share (nSmoke, f), 100.0);
+			}
+			// clods torn out of soft ground
+			if (nClod > 0.0) {
+				ParticleSystem::Emission e (b);
+				from (e, 0.4, 0.1);
+				e.dir = -up, e.v0 = 1.8 + 0.09 * v, e.spread = 3.0 + 0.25 * v, e.spherical = true;
+				e.lifetime = 2.2, e.speck = true, e.tinted = e.cold = true;
+				e.size = 0.12 * U (0.6, 1.7), e.alpha = 1.0, e.slowdown = 0.2 * std::min (air, 1.0);
+				for (int k = 0; k < 3; k++) e.albedo[k] = 0.45f * st.g.dust[k];
+				Emit (scene, G.clods > G.chips ? CLODS : CHIPS, e, share (nClod, f), 120.0);
+			}
 		}
 	}
-	// gouges under the hull's points that slide (the gear's: VVessel::UpdateTracks)
+	// gouges under the hull's points that slide, on pavement dark skid marks
+	// (the gear's on bare ground: VVessel::UpdateTracks)
 	unsigned now = 0;
-	if (gt && G.gouge > 0.0 && slide && cam < 3000.0) {
+	const bool onPaved = st.g.kind == SURFACE_PAVED;
+	bool tyres = onPaved && !hull && blow && length (slip) > 15.0;
+	if (tyres) st.skidT = simt; // (a wheel's: while it spins up)
+	if (gt && cam < 3000.0 && ((slide && (onPaved || G.gouge > 0.0)) || (onPaved && !hull && simt - st.skidT < 0.35 && length (slip) > 15.0))) {
+		// (each drawn on from where it was: a point is given to the gouge
+		// that would have come to it - taken by their order, the points
+		// changed places and the gouges went to and fro between them)
+		VECTOR3 pp;
+		MATRIX3 pr;
+		oapiGetGlobalPos (hp, &pp);
+		oapiGetRotationMatrix (hp, &pr);
+		VECTOR3 step = tmul (pr, hull ? sslip : slip) * dt;
+		double reach = 0.6 + 0.35 * length (step);
 		int k = 0;
 		for (DWORD i = 0; i < n && k < 4; i++) {
-			if (t[i].gear || t[i].J <= 0.0) continue;
-			int slot = (t[i].id >= 0 ? t[i].id : (int)i) & 3;
-			if (now >> slot & 1) continue;
+			if ((t[i].gear && hull) || t[i].J <= 0.0) continue;
+			VECTOR3 lp = tmul (pr, t[i].pos - pp);
+			int slot = -1, open = -1;
+			double best = reach;
+			bool near = false;
+			for (int q = 0; q < 4; q++) {
+				if (!(st.tracks >> q & 1)) { if (!(now >> q & 1) && open < 0) open = q; }
+				else if (!(now >> q & 1)) { double d = length (lp - st.gougeAt[q] - step); if (d < best) best = d, slot = q; }
+				if (now >> q & 1 && length (lp - st.gougeAt[q]) < 0.8) near = true; // (one gouge for points side by side)
+			}
+			if (near) continue;
+			if (slot < 0) slot = open;
+			if (slot < 0) continue;
 			double load = t[i].J / dt / 9.81; // [kg]
-			gt->Contact (hObj, 16 + slot, hp, t[i].pos, t[i].n, std::clamp (0.04 * std::cbrt (load), 0.08, 1.2), std::clamp (0.012 * std::cbrt (load) * G.gouge, 0.02, 0.35));
+			if (onPaved) gt->Skid (hObj, 16 + slot, hp, t[i].pos, t[i].n, t[i].gear ? 0.16 : std::clamp (0.05 * std::cbrt (load), 0.1, 1.0), t[i].gear ? 0.55 : std::clamp (0.03 * std::cbrt (load), 0.25, 0.8));
+			else gt->Contact (hObj, 16 + slot, hp, t[i].pos, t[i].n, std::clamp (0.04 * std::cbrt (load), 0.08, 1.2), std::clamp (0.012 * std::cbrt (load) * G.gouge, 0.02, 0.35));
+			st.gougeAt[slot] = lp;
 			now |= 1u << slot, k++;
 		}
 	}
@@ -314,15 +361,15 @@ void GroundStrikes::Update (Scene *scene)
 		if (j.t > j.life || (dotp (j.p, up) < 0.0 && dotp (j.v, up) < 0.0)) { jets[i] = jets.back (), jets.pop_back (); continue; }
 		j.v = j.v / (1.0 + (j.air ? 0.012 : 0.0) * v * dt) - up * (g * dt);
 		j.p += j.v * dt;
-		j.acc += v * dt / (0.16 * j.s);
+		j.acc += v * dt / (0.09 * j.s);
 		double left = 1.0 - j.t / j.life;
 		if (j.acc >= 1.0) {
 			ParticleSystem::Emission e{};
 			e.dt = dt, e.vel = oapiGetGroundVector (j.hp, j.lng, j.lat, 3) + j.v * (j.air ? 0.6 : 1.0);
 			e.p1 = c + j.p, e.p0 = e.p1 - e.vel * dt;
 			e.dir = -up, e.spread = 1.6;
-			e.lifetime = j.air ? 2.6 : 3.0, e.size = 1.5 * j.s, e.growth = j.air ? 1.5 * j.s : 0.0;
-			e.alpha = 0.3 * (0.3 + 0.7 * left), e.slowdown = j.air ? 2.0 : 0.0;
+			e.lifetime = (j.air ? 2.8 : 3.0) * U (0.6, 1.2), e.size = 1.3 * j.s * U (0.7, 1.3), e.growth = j.air ? 2.4 * j.s : 0.0;
+			e.alpha = 0.17 * (0.3 + 0.7 * left), e.slowdown = j.air ? 2.0 : 0.0;
 			e.tinted = e.cold = true, e.ballistic = !j.air;
 			for (int k = 0; k < 3; k++) e.albedo[k] = j.col[k];
 			Emit (scene, FINE, e, std::min (j.acc, 60.0), 900.0);

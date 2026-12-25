@@ -267,7 +267,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 			q.dir = v > 1.0 ? b.Dir (f.v / v) : -b.ez;
 			q.v0 = vac ? 0.0 : 1.0, q.spread = vac ? 0.6 : 2.0;
 			q.lifetime = vac ? 0.16 : std::clamp (5.0 * f.s / std::max (v, 1.0), 0.16, 0.42);
-			q.size = 1.5 * f.s * (0.5 + 0.5 * left), q.growth = vac ? 0.0 : 1.2 * f.s;
+			q.size = 1.0 * f.s * (0.5 + 0.5 * left), q.growth = vac ? 0.0 : 0.9 * f.s;
 			q.alpha = 0.75 * left, q.slowdown = 3.0 * air;
 			q.emissive = q.ramp = q.erode = true;
 			q.streak = vac ? -1.0f : (float)std::clamp (1.2 * f.s / std::max (v, 2.0), 0.02, 0.3);
@@ -298,8 +298,8 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	bool jet = f.kind == JET;
 	Ring &r = jet ? b.spray : b.earth;
 	if (!r.tex) r.tex = sys->SmokeTexture ();
-	double fade = std::exp (-b.t / (jet ? 1.1 : 0.55));
-	if (fade < 0.06 || f.rest) return;
+	double fade = std::exp (-b.t / (jet ? 0.75 : 0.55));
+	if (fade < (jet ? 0.22 : 0.06) || f.rest) return;
 	f.accS += v * dt / (0.14 * f.s);
 	uint32_t n = (uint32_t)std::min (f.accS, 90.0);
 	f.accS -= (uint32_t)f.accS;
@@ -313,6 +313,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	else {
 		for (int k = 0; k < 3; k++) e.albedo[k] = 0.8f * b.dust[k];
 		e.cls = PClass::Dust;
+		e.soft = true;
 	}
 	sys->Emit (r, e, n);
 }

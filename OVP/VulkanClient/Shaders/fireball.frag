@@ -26,6 +26,7 @@
 #define FB_BINDING 0
 #include "fireball.glsl"
 #include "fireball_flow.glsl"
+#include "firehue.glsl"
 layout(set = 1, binding = 1) uniform sampler3D gridA;       // density, temperature [kK], soot
 layout(set = 1, binding = 2) uniform sampler3D gridB;       // optical depth towards the sun, the sky
 layout(set = 1, binding = 3) uniform sampler3D gridC;       // the warp of the noise's coordinates
@@ -272,20 +273,14 @@ void main ()
 			// an outline round every patch)
 			vec3 cE = LE / alpha, cS = max (L - LE, vec3 (0.0)) / alpha;
 			m = max (max (cE.r, max (cE.g, cE.b)), 1e-5), v = m / knee;
-			// (steeper than the logarithm alone: 0.2 at 3 times a sunlit white,
-			// 0.7 at 12, 1.9 at 40 - the hot parts far over the cooler ones)
+			// (steeper than the logarithm alone: 0.12 at 3 times a sunlit white,
+			// 0.5 at 12, 1.4 at 40 - the hot parts far over the cooler ones)
 			float x = log2 (1.0 + 2.0 * v) / 7.0;
-			float peak = 2.6 * x * x * x;
-			float pale = smoothstep (3.6, 6.6, log2 (1.0 + v));
-			vec3 hue = pow (cE / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
-			// (far over the display's white, at night: a warm yellow-white as on
-			// overexposed film - the tone curve took a clipped red-orange to
-			// pink; the pre-exposure is a quarter of the display's, Scene.h)
-			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * night * frame.camera.y * 4.0, 1.0)));
-			hue = mix (hue, vec3 (1.0, 0.5, 0.15) + vec3 (0.0, 0.2, 0.2) * hue, over);
+			float peak = min (1.9 * pow (x, 3.3), 2.4);
+			vec3 hue = FireHue (cE * (peak * knee * night / m), frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
 			float ms = max (cS.r, max (cS.g, cS.b));
 			cS *= ms > 0.35 ? (0.35 + 0.5 * (1.0 - exp (-(ms - 0.35) / 0.5))) / ms : 1.0;
-			c = (hue * peak * knee + cS) * night;
+			c = hue + cS * night;
 		} else if (vac) {
 			// (its colours kept as it nears white: by the brightest channel)
 			float k = m <= 0.6 * knee ? 1.0 : (0.6 + 1.2 * (1.0 - exp (-(v - 0.6) / 2.4))) / v;

@@ -456,12 +456,12 @@ GROUPS = {
 	]},
 	'hit': {'about': 'hits on the ground and slides, hard and light', 'scn': BASE, 'views': [
 		('hit_strike', hit (('Earth', -80.6812, 28.5974), 150, 25, 130, (55, 60, 4), (0, 45, 3), h=20, pitch=-6), 'DG-V flown into the grass at the Cape', {'fresh': True}),
-		('hit_slide', hit (('Earth',) + SLF, 150, 2.5, 70, (28, 110, 2.5), (0, 40, 1)), 'belly landing on the runway', {'fresh': True}),
-		('hit_slide_night', hit (('Earth',) + SLF, 150, 2.5, 70, (28, 110, 2.5), (0, 40, 1), sun=-25), 'belly landing on the runway at night', {'fresh': True}),
-		('hit_soil', hit (('Earth', -115.80, 37.24), 0, 2.5, 70, (28, 110, 2.5), (0, 40, 1)), 'belly landing on the desert', {'fresh': True}),
-		('hit_gear', hit (('Earth',) + SLF, 150, 2.5, 85, (24, 60, 2), (0, 20, 1.5), gear=True), 'a firm landing on the wheels', {'fresh': True}),
-		('hit_wing', hit (('Earth',) + SLF, 150, 1.5, 85, (24, 60, 2), (0, 20, 1.5), gear=True, bank=14), 'a wing tip first', {'fresh': True}),
-		('hit_moon', hit (('Moon', -33.30, 41.20), 0, 4, 45, (24, 80, 2.5), (0, 30, 2), sun=25), 'belly landing on the Moon', {'fresh': True}),
+		('hit_slide', hit (('Earth',) + SLF, 150, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), fov=65), 'belly landing on the runway', {'fresh': True}),
+		('hit_slide_night', hit (('Earth',) + SLF, 150, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), sun=-25, fov=65), 'belly landing on the runway at night', {'fresh': True}),
+		('hit_soil', hit (('Earth', -115.80, 37.24), 0, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), fov=65), 'belly landing on the desert', {'fresh': True}),
+		('hit_gear', hit (('Earth',) + SLF, 150, 2.5, 85, (22, 26, 2), (0, 22, 1.5), gear=True, fov=65), 'a firm landing on the wheels', {'fresh': True}),
+		('hit_wing', hit (('Earth',) + SLF, 150, 1.5, 85, (22, 26, 2), (0, 22, 1.5), gear=True, bank=14, fov=65), 'a wing tip first', {'fresh': True}),
+		('hit_moon', hit (('Moon', -33.30, 41.20), 0, 4, 45, (34, 45, 2.5), (0, 40, 2), sun=25, fov=65), 'belly landing on the Moon', {'fresh': True}),
 	]},
 	'boom': {'about': 'explosions: every kind of crash', 'scn': BASE, 'views': [
 		('boom_land', boom ('Earth', -115.80, 37.24), 'DG-V, hard, by day', {'fresh': True}),

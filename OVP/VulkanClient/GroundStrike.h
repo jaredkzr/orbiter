@@ -8,7 +8,7 @@
 // energy: of a blow (m vn^2 / 2) and of a slide (the friction's work)
 // - a blow: dust rolling out along the ground and drifting off, clods and
 //   chips on real arcs, jets of earth ahead along its path when hard;
-//   on a runway little dust, sparks; without air the dust flies in arcs
+//   on a runway little dust, sparks, smoke, skid marks; without air the dust flies in arcs
 // - a slide: sparks on hard ground, a wake of dust and clods on soft, a
 //   gouge that stays (GroundTracks; not on paved ground)
 // - wheels: a little dust, a puff of tyre smoke on a runway
@@ -42,9 +42,10 @@ private:
 	struct Ground { int kind = SURFACE_ROCK; float dust[3]{}, veg = 0.0f; double lng = 1e9, lat = 1e9; }; // (last looked up)
 	struct State {
 		double strikeT = -1e30, strikeE = 0.0, seenT = -1e30;
-		double accSpark = 0.0, accDust = 0.0, accClod = 0.0;
+		double accSpark = 0.0, accDust = 0.0, accClod = 0.0, accSmoke = 0.0, skidT = -1e30;
 		Ground g;
 		unsigned tracks = 0;  // (bits: the gouges being drawn)
+		VECTOR3 gougeAt[4]{};  // (where each is, planet frame)
 	};
 	std::map<OBJHANDLE, State> objs;
 	/// a jet of earth on its arc (in the ground's frame about lng, lat, rad)
