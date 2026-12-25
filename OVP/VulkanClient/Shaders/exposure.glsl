@@ -17,7 +17,7 @@ layout(push_constant) uniform Params {
 	float speedDown;
 	float strength;    // fraction of the luminance difference compensated
 	float darkLogLum;  // samples below this (log2) count as black
-	float pad0;
+	float minLitFrac;  // lit fraction of the image needed to ignore the black
 	float flameFrac;   // fraction of the image's samples left out as flames: the brightest (0: none)
 	float logLumMin;   // log2 luminance of bin 1 (bin 0: darker): -40
 	float logLumRange; // of bins 1 .. HIST_BINS - 1: 68 stops
@@ -30,11 +30,12 @@ layout(push_constant) uniform Params {
 	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
-	float pad2, pad3;
+	float sunU, sunV;          // the Sun on the screen (texture coordinates; sunU < -1: not in front of the camera)
 } pc;
 
 struct ExposureState {
 	float logExposure; // adapted exposure (log2)
 	float avgLogLum;   // metered scene luminance (log2), for diagnostics
-	float pad0, pad1;
+	float sunSeen;     // how much of the Sun's light the picture shows where it stands (0: something in front of it, 1: free, or off the screen)
+	float sunPeak;     // the brightest pixel there (scene units), for the lens's ghosts
 };

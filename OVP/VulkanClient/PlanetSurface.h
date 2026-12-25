@@ -160,6 +160,8 @@ private:
 
 class PlanetSurface {
 public:
+	/// all surfaces' tile meshes and textures [bytes]
+	static size_t TileBytes ();
 	/// Returns nullptr if the planet has no tiled surface data. With clouds,
 	/// the surface is the planet's cloud layer.
 	static std::unique_ptr<PlanetSurface> Create (OBJHANDLE hPlanet, Scene *scene, bool clouds = false);

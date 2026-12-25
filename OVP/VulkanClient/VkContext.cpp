@@ -1663,16 +1663,16 @@ bool Context::HeapBudget (uint64_t &usage, uint64_t &budget, int heap) const
 	return true;
 }
 
-void Context::HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes) const
+void Context::HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes, uint64_t &liveBytes) const
 {
-	allocations = blocks = 0, blockBytes = 0;
+	allocations = blocks = 0, blockBytes = liveBytes = 0;
 	if (!allocator) return;
 	VmaBudget b[VK_MAX_MEMORY_HEAPS];
 	vmaGetHeapBudgets (allocator, b);
 	const VkPhysicalDeviceMemoryProperties *mp;
 	vmaGetMemoryProperties (allocator, &mp);
 	for (uint32_t i = 0; i < mp->memoryHeapCount; i++)
-		allocations += b[i].statistics.allocationCount, blocks += b[i].statistics.blockCount, blockBytes += b[i].statistics.blockBytes;
+		allocations += b[i].statistics.allocationCount, blocks += b[i].statistics.blockCount, blockBytes += b[i].statistics.blockBytes, liveBytes += b[i].statistics.allocationBytes;
 }
 
 double Context::CpuClock () const

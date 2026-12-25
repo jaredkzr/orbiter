@@ -62,7 +62,7 @@ void SitePush (const SURFDETAILPARAM &d, float p4[4], float p5[4], float p6[4])
 		int32_t refI[4];  // terrain detail: the tile's reference point d0 R [m], integer part
 		float refF[4];    // fraction; w: radius
 		float refRel[4];  // d0 (R + h0) relative to the camera (planet frame); w: R + h0
-		float tracks[4];  // ground tracks on the tile: first entry, count (GroundTracks)
+		float tracks[4];  // ground tracks on the tile: first head, number of heads (GroundTracks)
 	};
 
 	constexpr double SPLIT_PIXELS = 500.0;  // split tiles that cover more than this on screen (at resolution bias 0; GRID quads per edge)
@@ -698,6 +698,11 @@ std::unique_ptr<PlanetSurface> PlanetSurface::Create (OBJHANDLE hPlanet, Scene *
 	oapiWriteLogV ("VulkanClient: tiled %s for %s from %s%s%s", clouds ? "cloud layer" : "surface", name, dir.c_str(),
 		layers->mask ? " (mask)" : "", layers->elev ? " (elevation)" : "");
 	return ps;
+}
+
+size_t PlanetSurface::TileBytes ()
+{
+	return g_meshBytes;
 }
 
 PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayers> l, bool c)
