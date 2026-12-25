@@ -1054,6 +1054,31 @@ template <class S> double PlanetSurface::SampleElevT (const S *src, double lat, 
 	return e0 * (1.0 - wy) + e1 * wy;
 }
 
+// The mesh's nodes are up to four of the elevation data's apart, and the data
+// has one node beyond the tile's edges. The height four nodes out was that of
+// the one: too small a slope in the normals at the edge, and another one than
+// the neighbour's: a line along each edge, fine ribs all over the ground about
+// a pole, where the tiles are slivers. The border node's height such that the
+// slope across the edge is the one between the data's nodes on both sides of
+// it, which both tiles have
+template <class S, class T> double PlanetSurface::BorderElevT (const S *src, const T *n, int i, int j) const
+{
+	const int G = TileRenderer::GRID;
+	const bool bi = i < 0 || i > G, bj = j < 0 || j > G;
+	if (!src || !src->elev || bi == bj) return 0.0; // (the corners: not used)
+	const double dlat = (n->latmax - n->latmin) / G, dlng = (n->lngmax - n->lngmin) / G;
+	const double edge = bi ? (i < 0 ? n->latmax : n->latmin) : (j < 0 ? n->lngmin : n->lngmax);
+	const double lo = bi ? src->latmin : src->lngmin, hi = bi ? src->latmax : src->lngmax;
+	const double node = (hi - lo) / (ElevGrid::N - 3), step = bi ? dlat : dlng;
+	if (std::min (std::fabs (edge - lo), std::fabs (edge - hi)) > 0.01 * node) return 0.0; // (inside the data)
+	if (bi && std::fabs (edge) > PI05 - 0.5 * node) return 0.0; // (a pole)
+	const double at = bi ? n->lngmin + j * dlng : n->latmax - i * dlat;
+	auto h = [&](double x) { return bi ? SampleElevT (src, x, at) : SampleElevT (src, at, x); };
+	const double out = bi ? (i < 0 ? 1.0 : -1.0) : (j < 0 ? -1.0 : 1.0); // (the way beyond the edge)
+	const double slope = (h (edge + out * node) - h (edge - out * node)) / (2.0 * node);
+	return h (edge - out * step) + 2.0 * step * slope - h (edge + out * step);
+}
+
 template <class S> double PlanetSurface::SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const
 {
 	if (amp) *amp = 0.0;
@@ -1099,7 +1124,7 @@ void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const Ele
 			double lng = n->lngmin + (j - 1) * dlng;
 			VECTOR3 d = SurfaceDir (lat, lng);
 			double a = 0.0, f = 0.0, pl = 0.0;
-			double h = SurfaceElevT (src, lat, lng, lmin, &a, &f, &pl);
+			double h = SurfaceElevT (src, lat, lng, lmin, &a, &f, &pl) + BorderElevT (src, n, i - 1, j - 1);
 			A[3 * (i*W + j)] = (float)a, A[3 * (i*W + j) + 1] = (float)f, A[3 * (i*W + j) + 2] = (float)pl;
 			D[i*W + j] = d;
 			P[i*W + j] = d * (radius + h);
@@ -1412,7 +1437,7 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 			double lng = n->lngmin + (j - 1) * dlng;
 			double a = 0.0, f = 0.0, pl = 0.0;
 			float *p = &pts[4 * (i * W + j)];
-			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl) - (double)href);
+			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl) + BorderElevT (src, n, i - 1, j - 1) - (double)href);
 			p[1] = (float)a, p[2] = (float)f, p[3] = (float)pl;
 		}
 	}
