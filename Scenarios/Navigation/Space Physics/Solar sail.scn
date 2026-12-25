@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>Solar sail</h1>
-<p>Initial test for a solar sail. Demonstrator for radiation pressure effects. Make sure to enable 'Radiation pressure' in the Launchpad Parameters tab.</p>
+<p>Initial test for a solar sail. Demonstrator for radiation pressure effects. Make sure to turn on 'Radiation pressure' in Settings, Simulation.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

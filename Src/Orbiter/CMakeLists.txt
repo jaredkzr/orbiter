@@ -96,6 +96,9 @@ set(common_src
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
+	WorldStart.cpp
+	ShipList.cpp
+	ShipListLoad.cpp
 	ShipDefs.cpp
 	WorldSession.cpp
 	ConvexDecomposition.cpp

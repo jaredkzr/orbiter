@@ -175,7 +175,8 @@ std::vector<::CommandLine::Key>& orbiter::CommandLine::KeyList() const
 		{ KEY_MAXSYSTIME, "maxsystime", 'T', true},
 		{ KEY_MAXSIMTIME, "maxsimtime", 't', true},
 		{ KEY_FRAMECOUNT, "maxframes", '_', true},
-		{ KEY_PLUGIN, "plugin", 'p', true}
+		{ KEY_PLUGIN, "plugin", 'p', true},
+		{ KEY_DEVELOPER, "developer", 'd', false}
 	};
 	return keyList;
 }
@@ -230,6 +231,9 @@ void orbiter::CommandLine::ApplyOption(const Key* key, const std::string& value)
 	case KEY_PLUGIN:
 		cfg.LoadPlugins.push_back(value);
 		break;
+	case KEY_DEVELOPER:
+		cfg.bDeveloper = true;
+		break;
 	}
 }
 
@@ -255,6 +259,7 @@ void orbiter::CommandLine::PrintHelpAndExit() const
 	std::cout << "  --maxsystime=<t>, -T <t>: Terminate session after <t> seconds\n";
 	std::cout << "  --maxsimtime=<t>, -t <t>: Terminate session at simulation time <t>\n";
 	std::cout << "  --maxframes=<f>: Terminate session after <f> time frames\n";
+	std::cout << "  --developer, -d: The old launcher with all its pages, and ship building (also: Developer = TRUE in Orbiter.cfg)\n";
 	std::cout << "  --plugin=<pg>, -p <pg>: Load plugin <pg> (from Modules\\Plugin\\<pg>.dll)\n";
 	std::cout << std::endl;
 

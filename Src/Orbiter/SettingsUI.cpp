@@ -337,7 +337,7 @@ void SettingsUI::PageDisplay ()
 	static const char *fpsPos[] = { "Off", "Top left", "Top right" };
 	ComboRow ("Frame rate", "Frames per second, frame time and the 1% low, with a graph, in an info box at the top.", &u.FPS, fpsPos, 3);
 #ifndef _WIN32
-	ToggleRow ("Live scene behind the launchpad", "Off: a plain background, less work for the graphics card. Applies the next time the launchpad opens.",
+	if (orbiter->Developer ()) ToggleRow ("Live scene behind the launchpad", "Off: a plain background, less work for the graphics card. Applies the next time the launchpad opens.",
 		&u.bLaunchpadBackdrop);
 #else
 	static const char *focus[] = { "Click to focus", "Click for child windows", "Focus follows the mouse" };

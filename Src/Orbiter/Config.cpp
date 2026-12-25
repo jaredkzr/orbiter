@@ -227,7 +227,8 @@ CFG_UIPRM CfgUIPrm_default = {
 	4,          // SelVesselRange "nearby" range for vessel selection dialog (100km)
 	false,      // bSelVesselFlat (no flat assemblies) in vessel selection dialog)
 	1.0f,       // UIScale (interface size 100 %)
-	true        // bLaunchpadBackdrop (a live scene behind the launchpad)
+	true,       // bLaunchpadBackdrop (a live scene behind the launchpad)
+	false       // bDeveloper
 };
 
 CFG_DEMOPRM CfgDemoPrm_default = {
@@ -275,7 +276,8 @@ CFG_CMDLINEPRM CfgCmdlinePrm_default = {
 	0.0,                // Max sys time (0 = unlimited)
 	0.0,                // Max sim time (0 = unlimited)
 	std::string(),      // launch scenario (empty: open Launchpad dialog)
-	std::list<std::string>() // list of plugins to load
+	std::list<std::string>(), // list of plugins to load
+	false               // the developer switch
 };
 
 CFG_WINDOWPOS CfgWindowPos_default = {
@@ -790,6 +792,7 @@ bool Config::Load(const char *fname)
 	if (GetReal (ifs, "UIScale", d) && d >= 0.5 && d <= 2.5)
 		CfgUIPrm.UIScale = (float)d;
 	GetBool (ifs, "LaunchpadBackdrop", CfgUIPrm.bLaunchpadBackdrop);
+	GetBool (ifs, "Developer", CfgUIPrm.bDeveloper); // [start]
 
 	// demo parameters
 	GetBool (ifs, "DemoMode", CfgDemoPrm.bDemo);
@@ -1406,6 +1409,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "UIScale = " << CfgUIPrm.UIScale << '\n';
 		if (CfgUIPrm.bLaunchpadBackdrop != CfgUIPrm_default.bLaunchpadBackdrop || bEchoAll)
 			ofs << "LaunchpadBackdrop = " << BoolStr (CfgUIPrm.bLaunchpadBackdrop) << '\n';
+		if (CfgUIPrm.bDeveloper != CfgUIPrm_default.bDeveloper || bEchoAll)
+			ofs << "Developer = " << BoolStr (CfgUIPrm.bDeveloper) << '\n';
 	}
 
 	if (memcmp (&CfgDemoPrm, &CfgDemoPrm_default, sizeof(CFG_DEMOPRM)) || bEchoAll) {

@@ -81,6 +81,9 @@ set(headless_src
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
+	WorldStart.cpp
+	ShipList.cpp
+	ShipListLoad.cpp
 	ShipDefs.cpp
 	WorldSession.cpp
 	ConvexDecomposition.cpp
@@ -233,6 +236,10 @@ set(headless_src
 	${PLATFORM_DIR}/posix/PosixPlatform.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	${PLATFORM_DIR}/posix/WorldsPage.cpp
+	${PLATFORM_DIR}/posix/WorldsWindow.cpp
+	${PLATFORM_DIR}/posix/MissionsWindow.cpp
+	${PLATFORM_DIR}/posix/WorldShell.cpp
+	${PLATFORM_DIR}/posix/PlayerRun.cpp
 )
 
 # [creator] Creator mode (the vessel editor, Creator/; its launchpad page): a list of its own, for merging

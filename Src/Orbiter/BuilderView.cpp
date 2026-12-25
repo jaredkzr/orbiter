@@ -150,6 +150,18 @@ void BuilderView::SetOn (bool o)
 	}
 }
 
+void BuilderView::OpenAt (const std::string &bodyName, const std::string &baseName, double lng, double lat)
+{
+	SetOn (true);
+	Planet *pl = on ? g_psys->GetPlanet (bodyName.c_str ()) : nullptr;
+	if (!pl) return;
+	ChooseBody (pl);
+	if (!baseName.empty () && pl->GetBase (baseName.c_str ())) GoToBase (baseName);
+	else pivLng = Wrap (lng), pivLat = lat, mapDirty = true;
+	PlaceCamera ();
+	g_camera->CancelBlend ();
+}
+
 void BuilderView::Key (int key, bool ctrl, bool shift)
 {
 	if (key == OAPI_KEY_ESCAPE) { // (one step back at a time: a drag, a ghost, a selection, the mode)

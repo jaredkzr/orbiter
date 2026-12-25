@@ -71,6 +71,8 @@ public:
 		std::string situation; // "In orbit", "Landed at Brighton Beach", ...
 		std::string date;      // "14 Mar 2001, 12:42 UTC"
 		std::string system;    // planetary system
+		std::string playback;  // [start] the recording it names ("": none, or the one of its own name)
+		std::vector<std::string> classes; // [start] its ships' classes, each once
 	};
 	static ScenarioInfo ReadInfo (const std::string &path);
 

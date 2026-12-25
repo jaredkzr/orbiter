@@ -27,6 +27,11 @@ Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const st
 /// a ship on an orbit about the body, now
 Result ToOrbit (Planet *pl, const OrbitRequest &q, const std::string &cls, const std::string &name);
 
+/// [start] a ship standing on the ground at a place [rad], heading hdg [rad]
+Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::string &cls, const std::string &name);
+/// a place's state (as PadRefusal): water, another ship there
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls);
+
 /// a pad's state for a class (cls empty: occupancy only): "" free, else the reason it is refused
 std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls);
 /// a runway start's state (as PadRefusal)

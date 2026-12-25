@@ -8,6 +8,7 @@
 #include "Input.h"
 #include "Select.h"
 #include "Keymap.h"
+#include <functional>
 #include <stdio.h>
 #ifdef _WIN32
 #include <commctrl.h>
@@ -246,6 +247,12 @@ public:
 	void SetPredictTarget (const Body *target) { predictTarget = target; }
 	class MapView *GetMapView () const { return mapView; }
 	class BuilderView *Builder () const { return builderView; } // [basebuilder]
+	/// [start] The one developer switch (--developer, Developer = TRUE in Orbiter.cfg, or a test's
+	/// ORBITER_LAUNCHPAD_* / ORBITER_CREATOR_* variable): the old launcher and ship building are shown
+	bool Developer () const;
+	/// [start] The player's worlds (PlayerRun.cpp): the sessions of a program
+	/// started without a scenario, unless Developer ()
+	bool PlayerMode () const { return playerMode; }
 	/// [basebuilder] M6: the focus vessel deleted or destroyed with no other (intact,
 	/// focusable) vessel to fly: the world's last ship lost (the session goes on)
 	bool LastShipLost () const;
@@ -424,6 +431,16 @@ public:
 	std::string LatestQuicksave () const;
 	/// End the session and the application (not back to the launchpad)
 	void RequestExit () { bExitRequested = bPlatformClose = true; }
+	class WorldShell *Shell () const { return worldShell; } ///< the world's map (null: not in a world of the player's)
+	/// The mission's end: back to the player's world
+	void RequestWorld () { toWorld = bPlatformClose = true; }
+	/// The next session opens on its map (not in the ship)
+	void OpenMapNext () { mapNext = true; }
+	/// The world of the session deleted: once it has ended, without a save
+	void RequestWorldDelete () { dropWorld = toWorld = bPlatformClose = true; }
+	bool RenameWorld (const std::string &to, std::string &err);
+	/// The session goes on in a new world that starts from this moment
+	bool SaveWorldAs (const std::string &to, std::string &err);
 	bool PlatformMouseCaptured () const { return bKeepFocus; }
 	bool IsBackdrop () const { return bBackdrop; }
 
@@ -433,6 +450,11 @@ private:
 	bool RunLaunchpad (std::string &scenario);  // false: exit the application
 	bool RunBackdrop (std::string &scenario);   // the launchpad over a live scene; false: exit
 	void RunSession (const std::string &scenario);
+	void RunPlayer ();                          // [start] the player's worlds and missions, until the program ends (PlayerRun.cpp)
+	bool RunScreen (ImGuiDialog &dlg, const std::function<bool ()> &done); // [start] a dialog without a session; false: the window was closed
+	void MakeWorldShell ();                     // [start] as a world's session starts
+	bool toWorld = false, mapNext = false, dropWorld = false; // [start]
+	class WorldShell *worldShell = nullptr;     // [start]
 	void RunCreator ();                         // [creator] the hangar and the flights started from it (Creator/HangarSession.cpp)
 	bool RunHangar ();                          // [creator] the hangar's session; true: a flight asked for
 	void ApplyVideoSettings ();                 // the window's size and mode from the configuration
@@ -501,6 +523,9 @@ private:
 	mutable basekit::Catalogue kit; // [basebuilder] Config/BaseKit/Catalogue.cfg
 	mutable std::once_flag kitOnce;
 	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
+	bool playerMode = false;   // [start]
+	bool ExitSave () const;    // [start]
+	bool MayAutosave () const; // [start]
 	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
 	const Body     *predictTarget = nullptr;

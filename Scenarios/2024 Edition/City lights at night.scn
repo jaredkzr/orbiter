@@ -1,7 +1,7 @@
 BEGIN_HYPERDESC
 <h1>City lights at night</h1>
 <p>Improved rendering of city lights: Flying over Tampa/Florida at night.</p>
-<p>Make sure you have enabled the <i>Planet night lights</i> option in the Launchpad <i>Visual effects</i> tab.</p>
+<p>Make sure you have enabled the <i>Night lights</i> option in Settings, Scenery.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

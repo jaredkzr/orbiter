@@ -1,0 +1,128 @@
+# [start] The program as a player starts it (Src/Platform/posix/PlayerRun.cpp,
+# WorldShell.h): no scenario and no developer switch. A first world is made
+# and opens on its map, the old world beside it (no Format in its world.cfg)
+# is neither listed nor touched; into the ship and back to the map; a ship
+# put on a pad; a base made; a save; a second world, which has neither;
+# back in the first both are there; its duplicate has the base; a ship
+# builder's entry nowhere. Worlds go to TestWorlds3 (PlayerTest.cmake).
+
+timeout 240
+waitfor @shell.stepin
+wait 10
+lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("first world", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and there ("My world/Saves/start.scn"), oapi.world_dir ())
+lua local v = vessel.get_focusinterface (); check ("a ship", v ~= nil and v:get_flightstatus () % 2 == 1 and vessel.get_count () == 1, "not one landed ship")
+
+# into the ship: cockpit, time runs; back to the map, which saves
+click @shell.stepin
+wait 30
+lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "camera outside")
+keydown Left Ctrl
+key Q
+keyup Left Ctrl
+waitfor @shell.dock.put
+wait 20
+lua check ("saved on leaving", there ("My world/Saves/autosave-0001.scn"), "no autosave")
+
+# a ship on a pad, the old one stays the player's
+click @shell.dock.put
+waitfor @shell.where.orbit
+waitfor @shell.pin.Cape_Canaveral
+click @shell.pin.Cape_Canaveral
+waitfor @shell.site.Pad_2
+click @shell.site.Pad_2
+waitfor @shell.put.DG-S
+click @shell.put.DG-S
+wait 3
+click @shell.put.only
+wait 20
+lua check ("put", vessel.get_count () == 2 and vessel.get_interface ("GS-01") ~= nil and vessel.get_focusinterface ():get_name () == "GL-01", vessel.get_count () .. " ships")
+
+# a base of this world's, and a save
+lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base", math.rad (-80.75), math.rad (28.7))
+wait 5
+lua check ("base made", base ("Test Base"), "no base")
+keydown Left Ctrl
+key S
+keyup Left Ctrl
+wait 10
+lua check ("saved", there ("My world/Saves/quick-0001.scn"), "no quick-0001")
+
+# a second world: only the stock bases, one ship
+click @shell.world
+waitfor @worlds.new
+wait 3
+lua check ("no old world", there ("Old world/world.cfg"), "the old world is gone")
+click @worlds.new
+waitfor @worlds.new.name
+wait 3
+click @worlds.new.name
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Second
+wait 3
+click @worlds.new.create
+wait 60
+waitfor @shell.stepin
+lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("second world", oapi.world_dir ():find ("TestWorlds3/Second$") ~= nil, oapi.world_dir ())
+lua check ("its own", not base ("Test Base") and vessel.get_count () == 1, "the first world's base or ship is there")
+
+# the first again, then its duplicate
+click @shell.world
+waitfor @worlds.item.My_world
+click @worlds.item.My_world
+wait 3
+click @worlds.duplicate
+waitfor @worlds.ask.ok
+wait 5
+click @worlds.ask.ok
+wait 5
+lua check ("duplicated", there ("My world 2/world.cfg"), "no copy")
+click @worlds.open
+wait 60
+waitfor @shell.stepin
+lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("duplicate", oapi.world_dir ():find ("TestWorlds3/My world 2$") ~= nil and base ("Test Base") and vessel.get_count () == 2, oapi.world_dir ())
+click @shell.world
+waitfor @worlds.item.My_world
+click @worlds.item.My_world
+wait 3
+click @worlds.open
+wait 60
+waitfor @shell.stepin
+lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("first again", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and base ("Test Base") and vessel.get_count () == 2, oapi.world_dir ())
+
+# a second base, not saved by hand, then a mission: it has neither base; back
+# in the world both are there (saved before the mission opened)
+lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base B", math.rad (-80.85), math.rad (28.8))
+wait 5
+click @shell.dock.missions
+waitfor @missions.search
+wait 5
+click @missions.search
+text DG-S ready
+wait 5
+click @ui:DG-S ready for takeoff
+wait 3
+click @missions.fly
+wait 90
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("mission", vessel.get_interface ("GL-01S") ~= nil, "not in the mission")
+lua check ("mission's bases", not base ("Test Base") and not base ("Test Base B") and base ("Cape Canaveral"), "a player's base in a mission")
+keydown Left Ctrl
+key Q
+keyup Left Ctrl
+wait 90
+waitfor @shell.stepin
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("back", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and base ("Test Base") and base ("Test Base B") and vessel.get_count () == 2, oapi.world_dir ())
+lua oapi.write_log ("Player.input: at its end")
+click @shell.quit
+wait 60
