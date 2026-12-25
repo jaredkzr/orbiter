@@ -4068,9 +4068,12 @@ namespace {
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
 	// is its irradiance [units of sunlight] up to a fifth of its range, the
-	// inverse square beyond: 6 lights the pad 100 m away with ~2 % of
-	// sunlight (~2000 lux, a floodlit stadium), not twice the sun
-	constexpr double FLOOD_IRRADIANCE = 0.01;
+	// inverse square beyond, for the range of a launch pad's (400 m): 6 gives
+	// some 600 lux at 80 m. Shorter ranges, weaker lamps (its square): the
+	// aprons' masts (250 m) 200 lux, the lamps over hangar doors (150 m) 40.
+	// (It was 0.01 at any range: thousands of lux, every pool of light clipped
+	// beside windows of 40 cd/m^2)
+	constexpr double FLOOD_IRRADIANCE = 0.001, FLOOD_RANGE = 400.0;
 }
 
 VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (h)), scene(s)
@@ -4607,7 +4610,7 @@ void VBase::CollectLights (std::vector<LightSource> &out)
 		l.range = fl.range;
 		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / (0.04 * fl.range * fl.range);
 		l.umbra = fl.umbra, l.penumbra = fl.penumbra;
-		for (int k = 0; k < 3; k++) l.col[k] = (float)(FLOOD_IRRADIANCE * fl.col[k]);
+		for (int k = 0; k < 3; k++) l.col[k] = (float)(FLOOD_IRRADIANCE * (fl.range * fl.range) / (FLOOD_RANGE * FLOOD_RANGE) * fl.col[k]);
 		out.push_back (l);
 	}
 }

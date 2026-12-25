@@ -34,6 +34,7 @@ namespace {
 	const double CELL = 500.0;      // [m] cell size
 	const size_t MAX_CELLS = 30000; // cached cells (all height filters)
 	const int LIGHT_LEVEL = 10;     // night light tile level read (Earth: ~600 m per texel, global between 56 S and 56 N)
+	const size_t PREFETCH_MAX = 20000; // cells made ahead and not taken (dropped beyond)
 	const size_t LIGHT_TILES = 64;  // cached night light tiles (and absent ones)
 	const double NEAR_CENTRES = 80e3; // [m] centres a point may belong to
 	const double CORE_RANGE = 30e3; // [m] high-rise cores a point may be near
@@ -630,6 +631,13 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	double reach = 0.0;
 	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
 	radius += reach;
+	{
+		makeWait++;
+		std::unique_lock<std::shared_mutex> mk (makeMtx); // (none being made ahead from what was)
+		makeWait--;
+		std::lock_guard<std::mutex> pk (prefMtx);
+		prefCells.clear (), prefStreets.clear ();
+	}
 	std::vector<std::pair<int,int>> rc;
 	CellsNear (p, radius, rc);
 	std::set<uint64_t> near;
@@ -654,7 +662,12 @@ bool CityMap::Changes (unsigned since, std::vector<Change> &out) const
 void CityMap::Clear (const Vector &p, double radius)
 {
 	if (!active) return;
-	if (basesDone) clear.push_back ({ p.unit(), radius, radius * 1.2 + 20.0 });
+	if (basesDone) {
+		makeWait++;
+		std::unique_lock<std::shared_mutex> mk (makeMtx);
+		makeWait--;
+		clear.push_back ({ p.unit(), radius, radius * 1.2 + 20.0 });
+	}
 	Invalidate (p, radius * 1.2 + 20.0);
 }
 
@@ -795,12 +808,59 @@ bool CityMap::Zoned (const Grid &g, int64_t bi, int64_t bj, const Vector &bdir, 
 	return z.built > 0.0 && z.rb () < std::min (1.0, z.built * 1.6);
 }
 
-void CityMap::Make (int row, int col, double minHeight, CellData &cd)
+void CityMap::PrepareThreads () const
 {
-	cd.b.clear();
+	if (threadsReady) return;
+	{
+		std::unique_lock<std::shared_mutex> lk (makeMtx);
+		Clearance (Vector (0, 1, 0)); // (the bases' clearings)
+		if (ElevationManager *em = planet->ElevMgr()) em->Detail (); // (made on first use)
+	}
+	threadsReady = true;
+}
+
+void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
+{
+	if (!active || !threadsReady) return;
+	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
+	}
+	// (the thread's elevation tiles, per planet's cities)
+	struct Tiles { uint64_t owner = 0; std::unique_ptr<std::vector<ElevationTile>> t; };
+	thread_local Tiles tiles[2];
+	thread_local unsigned next = 0;
+	Tiles *tl = nullptr;
+	for (Tiles &t : tiles) if (t.owner == serial) tl = &t;
+	if (!tl) {
+		tl = &tiles[next++ & 1];
+		tl->owner = serial;
+		tl->t = std::make_unique<std::vector<ElevationTile>> (16);
+	}
+	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
+	std::shared_lock<std::shared_mutex> lk (makeMtx);
+	if (doStreets) {
+		std::vector<Street> s;
+		MakeStreets (row, col, s, tl->t.get());
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (prefStreets.size() >= PREFETCH_MAX) prefStreets.clear();
+		prefStreets[key] = std::move (s);
+	} else {
+		std::vector<Building> b;
+		Make (row, col, minHeight, b, tl->t.get());
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (prefCells.size() >= PREFETCH_MAX) prefCells.clear();
+		prefCells[key] = std::move (b);
+	}
+}
+
+void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
+{
+	out.clear();
 	ElevationManager *emgr = planet->ElevMgr();
-	uint32_t nCleared = 0; // [basebuilder] (buildings a base's piece clears: still counted, so the others keep their looks)
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
+				uint32_t nth = 0; // (the block's buildings, those left out too - low ones, [basebuilder] cleared ones - so that each keeps its looks)
 				const Style &st = *g.st;
 				double s0 = g.Line (0, bi), s1 = g.Line (0, bi + 1), t0 = g.Line (1, bj), t1 = g.Line (1, bj + 1);
 				// the block: zoned
@@ -833,6 +893,7 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 				// turned by quarter turns q
 				// storeys of sh [m], h the height above the ground [m]
 				auto emit = [&](double x, double z, double w, double d, double h, int q, int k, int storeys, double sh) {
+					nth++;
 					if (h < minHeight) return;
 					double s = alongS ? lc + x : dc + z, t = alongS ? dc + z : lc + x;
 					double wx, wy, ax, ay;
@@ -852,19 +913,19 @@ void CityMap::Make (int row, int col, double minHeight, CellData &cd)
 					Vector fz (crossp (fx, up));
 					// the ground: sunk to its lowest corner; not on steep slopes
 					Vector nh (0, 1, 0);
-					double elev = emgr ? emgr->Elevation (la, lo, 0, etile.get(), &nh) : 0.0;
+					double elev = emgr ? emgr->Elevation (la, lo, 0, etile, &nh) : 0.0;
 					double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1); // (tan)
 					if (slope > (k == HOUSE ? 0.35 : 0.2)) return;
 					double sink = 0.5 * sqrt (w * w + d * d) * slope + 0.3;
-					if (cleared) { nCleared++; return; }
+					if (cleared) return;
 					Building b;
 					b.pos = up * (R + elev - sink);
 					b.rot = Matrix (fx.x, up.x, fz.x, fx.y, up.y, fz.y, fx.z, up.z, fz.z);
 					b.w = (float)w, b.d = (float)d, b.h = (float)(h + sink);
 					b.sunk = (float)sink, b.storey = (float)sh, b.storeys = (uint16_t)std::max (1, storeys);
 					b.kind = (uint8_t)k, b.style = (uint8_t)g.style;
-					b.seed = (uint32_t)Hash (rb.s, cd.b.size() + nCleared);
-					cd.b.push_back (b);
+					b.seed = (uint32_t)Hash (rb.s, nth);
+					out.push_back (b);
 				};
 				double pLot = std::min (1.0, built * 1.3);
 				switch (kind) {
@@ -988,7 +1049,12 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 	if (!active) return none;
 	uint64_t key = CellKey (row, col, 0.0);
 	auto it = streetCells.find (key);
-	if (it != streetCells.end()) { it->second.used = ++clock; return it->second.s; }
+	if (it != streetCells.end()) {
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (!prefStreets.empty ()) prefStreets.erase (key); // (made ahead for nothing)
+		it->second.used = ++clock;
+		return it->second.s;
+	}
 	if (streetCells.size() > MAX_CELLS) {
 		std::vector<uint64_t> used;
 		for (auto &c : streetCells) used.push_back (c.second.used);
@@ -999,6 +1065,24 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 	}
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		auto pi = prefStreets.find (key);
+		if (pi != prefStreets.end()) {
+			sc.s = std::move (pi->second);
+			prefStreets.erase (pi);
+			return sc.s;
+		}
+	}
+	PrepareThreads ();
+	std::shared_lock<std::shared_mutex> lk (makeMtx);
+	MakeStreets (row, col, sc.s, etile.get());
+	return sc.s;
+}
+
+void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vector<ElevationTile> *etile)
+{
+	out.clear();
 	ElevationManager *emgr = planet->ElevMgr();
 	// each block's streets on its lower sides (s0, t0), if it or its
 	// neighbour across them is built up (the other sides: the neighbours')
@@ -1021,17 +1105,16 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 				Vector d (g.ToDir (x, y));
 				double la, lo;
 				LatLng (d, la, lo);
-				d *= R + (emgr ? emgr->Elevation (la, lo, 0, etile.get()) : 0.0); // (on the ground)
+				d *= R + (emgr ? emgr->Elevation (la, lo, 0, etile) : 0.0); // (on the ground)
 				if (i) {
 					// (not over water)
 					LatLng ((prev + d).unit(), la, lo);
-					if (!Water (la, lo)) sc.s.push_back ({ prev, d, (float)w, (uint8_t)(avenue ? 1 : 0) });
+					if (!Water (la, lo)) out.push_back ({ prev, d, (float)w, (uint8_t)(avenue ? 1 : 0) });
 				}
 				prev = d;
 			}
 		}
 	});
-	return sc.s;
 }
 
 void CityMap::Trim ()
@@ -1054,7 +1137,20 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 	auto it = cells.find (key);
 	if (it == cells.end()) {
 		it = cells.emplace (key, CellData ()).first;
-		Make (row, col, minHeight, it->second);
+		bool ahead = false; // (made by Prefetch)
+		{
+			std::lock_guard<std::mutex> pk (prefMtx);
+			auto pi = prefCells.find (key);
+			if (pi != prefCells.end()) it->second.b = std::move (pi->second), prefCells.erase (pi), ahead = true;
+		}
+		if (!ahead) {
+			PrepareThreads ();
+			std::shared_lock<std::shared_mutex> lk (makeMtx);
+			Make (row, col, minHeight, it->second.b, etile.get());
+		}
+	} else { // (made ahead for nothing)
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (!prefCells.empty ()) prefCells.erase (key);
 	}
 	it->second.used = ++clock;
 	return it->second.b;

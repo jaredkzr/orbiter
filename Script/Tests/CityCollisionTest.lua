@@ -70,8 +70,36 @@ local function find_target(h, lng, lat)
 	return nil
 end
 
+-- cells made ahead on threads (the client's way) hold the same buildings as
+-- those made here, for the collisions; the tall ones alone look as among all
+local function same(a, b)
+	if #a ~= #b then return false end
+	for i = 1, #a do
+		for _, k in ipairs({"lng", "lat", "elev", "width", "depth", "height", "hdg", "seed"}) do
+			if a[i][k] ~= b[i][k] then return false end
+		end
+	end
+	return true
+end
+
+local function test_prefetch(h)
+	local lng, lat = math.rad(2.33), math.rad(48.86) -- (Paris)
+	local all = oapi.city_buildings(h, lng, lat, 3000)
+	local n = oapi.city_prefetch(h, lng, lat, 3000, 1.0) -- (1 m: all of them, kept apart from those above)
+	local ahead = oapi.city_buildings(h, lng, lat, 3000, 1.0)
+	check("Prefetch", #all > 1000 and same(all, ahead), string.format("%d buildings of %d cells the same made on threads (%d)", #all, n, #ahead))
+	oapi.city_prefetch(h, lng, lat, 3000, 15.0)
+	local tall = oapi.city_buildings(h, lng, lat, 3000, 15.0)
+	local seed = {}
+	for _, b in ipairs(all) do seed[string.format("%.9f %.9f", b.lng, b.lat)] = b.seed end
+	local k = 0
+	for _, b in ipairs(tall) do if seed[string.format("%.9f %.9f", b.lng, b.lat)] == b.seed then k = k + 1 end end
+	check("Tiers", #tall > 50 and k == #tall, string.format("%d of the %d tall buildings look the same in both sets", k, #tall))
+end
+
 local function main()
 	proc.wait_frames(2)
+	test_prefetch(oapi.get_objhandle("Earth"))
 	local ves = vessel.get_interface("GL")
 	local h = oapi.get_objhandle("Earth")
 	local R = oapi.get_size(h)

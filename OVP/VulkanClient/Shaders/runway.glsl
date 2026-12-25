@@ -226,19 +226,25 @@ void RunwaySlabUV (RunwayHit h, vec2 dpx, vec2 dpy, out vec2 uv, out vec2 dx, ou
 }
 
 // the transverse grooves of a concrete runway (saw-cut, 1/4 in wide every
-// 1.5 in, 1/4 in deep): their height [m] at the hit, faded where the
-// pixel's footprint along the runway covers them; 0 on asphalt
+// 1.5 in, 1/4 in deep): their height [m] at the hit; 0 on asphalt. Gone
+// before the pixel's footprint along the runway reaches a quarter of their
+// spacing: the bump is taken from the derivatives over 2 x 2 pixels, and
+// finer grooves made a raster of dots and lines (RunwayShade: their mean)
+const float RW_GROOVE_P = 1.5 * 0.0254, RW_GROOVE_W = 0.25 * 0.0254;
+float RunwayGrooveShare (float fp) // (1: drawn, 0: their mean)
+{
+	return 1.0 - smoothstep (0.08 * RW_GROOVE_P, 0.22 * RW_GROOVE_P, fp);
+}
 float RunwayGrooves (RunwayHit h, vec2 dpx, vec2 dpy)
 {
 	vec4 r0 = frame.runways[4 * h.i], r1 = frame.runways[4 * h.i + 1], r2 = frame.runways[4 * h.i + 2];
 	float fp = abs (dot (dpx, r0.zw)) + abs (dot (dpy, r0.zw));
 	float L = r1.x;
 	bool concrete = r2.y < 0.5 || h.s < r1.z + r2.z || h.s > L - r1.w - r2.z;
-	float w = 1.0 - smoothstep (0.006, 0.02, fp);
+	float w = RunwayGrooveShare (fp);
 	if (!concrete || w <= 0.0) return 0.0;
-	const float P = 1.5 * 0.0254, G = 0.25 * 0.0254;
 	float hs = max (0.5 * fp, 1e-4);
-	return -0.004 * w * RwStripes (h.s, hs, 0.0, P, G, -1.0);
+	return -0.004 * w * RwStripes (h.s, hs, 0.0, RW_GROOVE_P, RW_GROOVE_W, -1.0);
 }
 
 // The runway's markings and the pavement's variation at the hit (p, dpx, dpy
@@ -263,6 +269,10 @@ void RunwayShade (vec2 p, vec2 dpx, vec2 dpy, RunwayHit h, inout vec3 alb, inout
 		vec2 slab = floor (vec2 (t, s) / 7.62);
 		float tint = GHash (slab + r2.w * 13.0) * 0.035 * (1.0 - smoothstep (2.0, 8.0, fp));
 		var *= 1.0 + tint;
+		// the grooves: dark in their depth (the pavement's albedo is their mean)
+		float fs = abs (dot (dpx, u)) + abs (dot (dpy, u)), gs = RunwayGrooveShare (fs);
+		float g = gs > 0.0 ? RwStripes (s, hs, 0.0, RW_GROOVE_P, RW_GROOVE_W, -1.0) : 0.0;
+		var *= 1.0 - 0.45 * gs * (g - RW_GROOVE_W / RW_GROOVE_P);
 	}
 	float stain = clamp (GNoise (p / 5.0 + 11.0) * 0.7 + GNoise (p / 1.7 + 2.0) * 0.3 - 0.45, 0.0, 1.0);
 	var *= 1.0 - 0.18 * stain * (1.0 - smoothstep (1.0, 4.0, fp));

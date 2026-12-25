@@ -61,12 +61,13 @@ namespace vkcity {
 
 	/// parts of a shape (building.frag); P_CURVED: a cylinder's wall (windows
 	/// about its circumference)
-	enum Part { P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6 };
+	enum Part { P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7 };
 
 	/// shapes; S_BARREL, S_ARCH, S_CYL: the bases' (HANGAR: walls and a round
-	/// roof across x, along z; HANGAR3: an arch from the ground, along z; TANK)
+	/// roof across x, along z; HANGAR3: an arch from the ground, along z; TANK);
+	/// S_LAMP: a street lamp's post, its arm of 1.5 m towards -z (CityField)
 	enum Shape { S_BOX, S_FLAT, S_PLANT, S_GABLE, S_HIP, S_MANSARD, S_SETBACK, S_SETBACK2, S_PYRAMID, S_SHED,
-		S_BARREL, S_ARCH, S_CYL, NSHAPE };
+		S_BARREL, S_ARCH, S_CYL, S_LAMP, NSHAPE };
 
 	/// where a base stands, for its buildings' looks (Kit::MakeBase)
 	struct BaseEnv {
@@ -116,6 +117,8 @@ namespace vkcity {
 		/// to 1): rows of their 3x4 transforms (scaled) appended to rows; below
 		/// the roofs (a flat roof is not inside its box), tiers of setbacks
 		static void RTBoxes (int shape, const BInst &inst, std::vector<float> &rows);
+		/// A city building's roof as seen from above (linear colour; any thread)
+		void RoofColour (int shape, const BInst &inst, float rgb[3]) const;
 
 	private:
 		void MakeShapes ();
@@ -127,6 +130,7 @@ namespace vkcity {
 		std::vector<uint16_t> cidx;
 		Range range[NSHAPE] = {};
 		VkTexture *tex = nullptr;
+		std::vector<float> mean; // the materials' mean colour (linear, three each)
 		std::vector<int> styles; // per CITYBUILDING::style: region (Kit.cpp)
 	};
 

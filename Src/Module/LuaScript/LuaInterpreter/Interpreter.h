@@ -595,6 +595,7 @@ protected:
 	static int oapi_surface_playa(lua_State* L);
 	static int oapi_scatter_objects(lua_State* L);
 	static int oapi_site_material(lua_State* L);
+	static int oapi_city_prefetch(lua_State* L);
 	static int oapi_city_buildings(lua_State* L);
 	static int oapi_scatter_changes (lua_State *L); // [basebuilder]
 	static int oapi_city_changes (lua_State *L);

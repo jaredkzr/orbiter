@@ -19,6 +19,13 @@ around each base's pad in its configuration file.
         one), its ground (roads, aprons) as a mesh of its own, and its
         floodlights for the Vulkan client
 
+    basekit.py service [Base ...]
+        what SERVICE adds to bases with pads and halls of their own: towers,
+        masts and tanks about their pads, more halls, aprons and roads
+        between them (a block of its own in the configuration, the ground's
+        description, the floodlights; then the ground mesh: ground.py build,
+        the kit's lights: kitlights.py)
+
 Each Earth base on land gets at least one vertical launch pad, hover pads
 and a runway; what it lacks is added, on free land (clear of its own
 objects), without water, as flat as can be found within 4 km. The layout
@@ -844,13 +851,13 @@ def vk_name (title):
 
 def update_vk (path, L, title):
 	"""the base's floodlights (Config/VK/Bases). Their colour r g b is the
-	lamp's brightness: its glow's, and as a light r g b x 0.01 of sunlight
+	lamp's brightness: its glow's, and as a light r g b x 0.001 of sunlight
 	(the Vulkan client's FLOOD_IRRADIANCE, VObjects.cpp) out to a fifth of the
 	range (80 m), the inverse square beyond: 6 lights the pad 100 m away with
 	~2 % of sunlight, a floodlit stadium"""
 	lines = ["; Lights of %s for the Vulkan client (base frame [m]: x south, y up, z east)" % title,
 		"; FLOODLIGHT x y z  dx dy dz  range[m]  r g b  umbra penumbra [deg]",
-		"; r g b: the lamp's brightness (its glow; about 6 for a xenon flood). As a light it gives r g b x 0.01",
+		"; r g b: the lamp's brightness (its glow; about 6 for a xenon flood). As a light it gives r g b x 0.001",
 		"; of sunlight (VObjects.cpp FLOOD_IRRADIANCE) out to a fifth of the range, the inverse square beyond",
 		"; (made by Utils/BaseKit/basekit.py: floodlights about the pad)"]
 	for f in L.floods:
@@ -888,6 +895,109 @@ def cmd_layout (gridfile, cfgdirs, meshdir=None, vkdir=None):
 			ground.make (b, L, os.path.join (cfgdirs[0], b + ".cfg"), meshdir, tex="Concrete.dds")
 		print ("%-15s %2d objects, %d new pads, %d runways" % (b, len (L.objs), len (L.pads), len (L.runways)))
 
+SBEGIN, SEND = ";; BaseKit service: about the base's own pads (Utils/BaseKit/basekit.py service)", ";; BaseKit service end"
+GSBEGIN, GSEND = ";; BaseKit service grade", ";; BaseKit service grade end"
+
+# Base frame (x south, z east [m]), as the configuration files. pads: (x, z,
+# ROT) of the base's own; what a pad gets, where the base's objects leave
+# room (from a pad: x to its right, z ahead; a tower behind it)
+SERVICE = {
+	"Baikonur": {
+		"pads": [(-2, 903, 0.0), (-4960, -1916, 57.0), (-4694, -1502, 59.0), (-8441, 18150, 135.0),
+			(-17095, -27151, 60.0), (-16772, -26668, 60.0), (-14858, -7508, 117.0)],
+		"meshes": [("assembly", -5262, -2085, 84.0, 94, 64), ("assembly", -5380, -2098, 84.0, 94, 64), # (the great halls behind the sheds)
+			("office", -4860, -2420, 174.0, 42, 18), ("office", -4920, -2414, 174.0, 42, 18), ("office", -4980, -2408, 174.0, 42, 18),
+			("control", -4560, -1900, 57.0, 44, 32), ("radome", -4400, -2200, 0.0, 34, 18),
+			("watertower", -5060, -2140, 0.0, 22, 22), ("office", -330, 540, 0.0, 42, 18), ("control", -160, 480, 0.0, 44, 32)],
+		"aprons": [((-5163, -2272), 84.0, 200, 60), ((-5320, -2160), 84.0, 230, 70), ((-4830, -2100), 52.0, 90, 130), ((-250, 690), 0.0, 170, 50)],
+		"roads": [([(-5040, -2300), (-4560, -2130)], 10.0), ([(-4560, -2130), (-4690, -1700)], 10.0), ([(-4690, -1700), (-4960, -1800)], 10.0),
+			([(-4560, -2130), (-2500, -1100)], 10.0), ([(-2500, -1100), (-600, 250)], 10.0), ([(-600, 250), (-250, 640)], 10.0),
+			([(-250, 690), (-90, 830)], 10.0), ([(-600, 250), (-700, -140)], 10.0), ([(-5320, -2130), (-5540, -1420)], 8.0),
+			([(-5540, -1420), (-4960, -1800)], 8.0), ([(-4560, -2130), (-4246, -2120)], 8.0), ([(-5040, -2300), (-5000, -2440)], 6.0)],
+	},
+}
+
+def cmd_service (names):
+	import ground
+	cfgs = ground.base_cfgs ()
+	for name in names or sorted (SERVICE):
+		S = SERVICE[name]
+		blocked = [] # (what stands there: outlines)
+		def strip_block (t, a, b):
+			i = t.find (a)
+			return t if i < 0 else t[:i] + t[t.index (b, i) + len (b):].lstrip ("\r\n")
+		texts = {}
+		for path in cfgs[name]:
+			t = open (path, encoding="latin-1", newline="").read ()
+			texts[path] = strip_block (strip_block (t, SBEGIN, SEND), GSBEGIN, GSEND)
+		first = cfgs[name][0]
+		with open (first, "w", encoding="latin-1", newline="") as f: f.write (texts[first])
+		blocked = [o for (o, kind, what) in ground.buildings (first)] + [o for (o, c, b) in ground.pads (first)]
+		objs, floods, grades, polys = [], [], [], []
+		def put (mesh, x, z, rot, w, d, own=None):
+			q = ground.place_rect (-w / 2, -d / 2, w / 2, d / 2, (x, z), rot)
+			if any (ground.overlaps (ground.ccw (ground.grow (q, 6.0)), o) for o in blocked if o is not own):
+				print ("%s: no room for %s at %.0f %.0f" % (name, mesh, x, z))
+				return False
+			blocked.append (q)
+			objs.append ((mesh, x, z, rot))
+			return True
+		def apron (x, z, rot, w, d):
+			polys.append (([list (p) for p in ground.place_rect (-w / 2, -d / 2, w / 2, d / 2, (x, z), rot)]))
+		for k, (px, pz, rot) in enumerate (S["pads"]):
+			c, sn = math.cos (math.radians (rot)), math.sin (math.radians (rot))
+			P = lambda lx, lz: (px + c * lx - sn * lz, pz + sn * lx + c * lz)
+			own = min (blocked, key=lambda o: math.hypot (sum (q[0] for q in o) / len (o) - px, sum (q[1] for q in o) / len (o) - pz))
+			# (the tower on the side with room: its arms towards the pad)
+			for side in (0, 180, 90, 270):
+				a = math.radians (side)
+				if put ("tower_grey" if k % 2 else "tower_red", *P (53 * math.sin (a), -53 * math.cos (a)), rot - side, 12, 30, own): break
+			for (lx, lz) in ((-62, -62), (62, -62), (-62, 62), (62, 62)): put ("mast", *P (lx, lz), rot, 4, 4)
+			for (mesh, w, d, at) in (("watertower", 22, 22, ((-150, -40), (150, -40), (-150, 60), (0, 160))),
+				("spheres", 50, 30, ((170, -30), (-170, -30), (170, 70), (0, 190))), ("tanks", 32, 32, ((160, 60), (-160, 60), (90, 170), (-90, 170)))):
+				for (lx, lz) in at:
+					if put (mesh, *P (lx, lz), rot + 90, w, d): break
+			for (lx, lz, w, d) in ((0, -70, 180, 60), (0, 70, 180, 60), (-70, 0, 40, 80), (70, 0, 40, 80)): apron (*P (lx, lz), rot, w, d)
+			for (lx, lz) in ((0, -100), (0, 100), (-100, 0), (100, 0)):
+				(x, z), l = P (lx, lz), math.hypot (100, 15)
+				floods.append ((x, 25, z, (px - x) / l, 15 / l, (pz - z) / l))
+			grades.append ((px, pz, 200.0, 180.0, (90.0 - rot) % 360.0, 0, 101 + k))
+		for (mesh, x, z, rot, w, d) in S["meshes"]: put (mesh, x, z, rot, w, d)
+		for ((x, z), rot, w, d) in S["aprons"]: apron (x, z, rot, w, d)
+		# the configuration
+		out = [SBEGIN]
+		for (mesh, x, z, rot) in objs:
+			out += ["MESH", "\tFILE BaseKit\\%s" % mesh, "\tPOS %.1f -0.3 %.1f" % (x, z), "\tROT %.1f" % rot, "\tOWNMATERIAL", "\tSHADOW", "END"]
+		out.append (SEND)
+		gr = [GSBEGIN, "BEGIN_GRADE"] + ["%.1f %.1f %.1f %.1f %.1f %d %d" % g for g in grades] + ["END_GRADE", GSEND]
+		for path, t in texts.items ():
+			nl = "\r\n" if "\r\n" in t else "\n"
+			i = re.search (r"^\s*END_OBJECTLIST", t, re.M).start ()
+			i = t.rindex ("\n", 0, i + 1) + 1 if "\n" in t[:i + 1] else i
+			t = t[:i] + nl.join (out) + nl + t[i:]
+			i = re.search (r"^BEGIN_OBJECTLIST", t, re.M).start ()
+			if "BEGIN_GRADE" in t[:i]: # (one list only: into it)
+				j = t.index ("END_GRADE")
+				t = t[:j] + nl.join ([GSBEGIN] + gr[2:-2] + [GSEND]) + nl + t[j:]
+			else: t = t[:i] + nl.join (gr) + nl + t[i:]
+			with open (path, "w", encoding="latin-1", newline="") as f: f.write (t)
+		# the ground's description: this part marked
+		dp = os.path.join (ground.DESC_DIR, name + ".json")
+		desc = __import__ ("json").load (open (dp))
+		for k in ("strips", "polys"): desc[k] = [g for g in desc[k] if not g.get ("service")]
+		desc["polys"] += [{"pts": p, "mat": "apron", "tex": "Concrete.dds", "y": 0.03, "service": 1} for p in polys]
+		desc["strips"] += [{"pts": [list (p) for p in pts], "w": w, "mat": "asphalt", "tex": "Concrete.dds", "y": 0.05, "service": 1} for pts, w in S["roads"]]
+		ground.write_desc (name, desc)
+		# the pads' floodlights
+		vp, title = ground.vk_path (first)
+		t = open (vp).read ()
+		a = t.find ("; BEGIN servicelights")
+		if a >= 0: t = t[:a] + t[t.index ("\n", t.index ("; END servicelights", a)) + 1:]
+		L = ["; BEGIN servicelights", "; (made by Utils/BaseKit/basekit.py service: about the base's own pads)"]
+		L += ["FLOODLIGHTH %.0f %.0f %.0f  %.3f %.3f %.3f  400  6 5.6 5  60 100" % f for f in floods] + ["; END servicelights"]
+		with open (vp, "w", newline="\n") as f: f.write (t.rstrip ("\n") + "\n" + "\n".join (L) + "\n")
+		print ("%s: %d objects, %d floodlights" % (name, len (objs), len (floods)))
+
 if __name__ == "__main__":
 	a = sys.argv[1:]
 	if not a: print (__doc__); sys.exit (1)
@@ -897,4 +1007,5 @@ if __name__ == "__main__":
 	elif a[0] == "layout":
 		dirs = [x for x in a[2:] if not x.startswith ("--") and x not in (opt ("--meshes"), opt ("--vk"))]
 		cmd_layout (a[1], dirs, opt ("--meshes"), opt ("--vk"))
+	elif a[0] == "service": cmd_service (a[1:])
 	else: print (__doc__); sys.exit (1)

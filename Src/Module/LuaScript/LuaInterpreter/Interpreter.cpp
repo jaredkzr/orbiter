@@ -1144,6 +1144,7 @@ void Interpreter::LoadAPI ()
 		{"surface_playa", oapi_surface_playa},
 		{"scatter_objects", oapi_scatter_objects},
 		{"site_material", oapi_site_material},
+		{"city_prefetch", oapi_city_prefetch},
 		{"city_buildings", oapi_city_buildings},
 		{"scatter_changes", oapi_scatter_changes}, // [basebuilder]
 		{"city_changes", oapi_city_changes},
@@ -7107,6 +7108,25 @@ int Interpreter::oapi_scatter_cached (lua_State *L) { OBJHANDLE h = lua_toObject
 /*** @function city_cached @tparam handle hplanet @treturn int */
 int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityCachedCells (h) : 0); return 1; }
 
+/*** @function city_prefetch @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius @tparam number minheight
+  cells within radius made ahead on four threads (oapiCityPrefetchCell; test hook) */
+int Interpreter::oapi_city_prefetch (lua_State *L)
+{
+	OBJHANDLE hPlanet = lua_toObject (L, 1);
+	double lng = luaL_checknumber (L, 2), lat = luaL_checknumber (L, 3), radius = luaL_checknumber (L, 4), minH = luaL_checknumber (L, 5);
+	if (!hPlanet) return 0;
+	VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * oapiGetSize (hPlanet);
+	int nc = oapiCityCells (hPlanet, p, radius, nullptr, 0);
+	std::vector<int> cells (2 * nc);
+	oapiCityCells (hPlanet, p, radius, cells.data (), nc);
+	std::vector<std::thread> th;
+	for (int k = 0; k < 4; k++)
+		th.emplace_back ([&, k]() { for (int c = k; c < nc; c += 4) oapiCityPrefetchCell (hPlanet, cells[2*c], cells[2*c+1], minH, false); });
+	for (auto &t : th) t.join ();
+	lua_pushinteger (L, nc);
+	return 1;
+}
+
 int Interpreter::oapi_city_buildings (lua_State *L)
 {
 	OBJHANDLE hPlanet;
@@ -7115,6 +7135,7 @@ int Interpreter::oapi_city_buildings (lua_State *L)
 	double lng = luaL_checknumber (L,2);
 	double lat = luaL_checknumber (L,3);
 	double radius = luaL_checknumber (L,4);
+	double minH = luaL_optnumber (L,5,0.0); // (only buildings this tall)
 	double R = oapiGetSize (hPlanet);
 	VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * R;
 	lua_newtable (L);
@@ -7124,9 +7145,9 @@ int Interpreter::oapi_city_buildings (lua_State *L)
 	oapiCityCells (hPlanet, p, radius, cells.data(), nc);
 	std::vector<CITYBUILDING> b;
 	for (int c = 0; c < nc; c++) {
-		int nb = oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], 0.0, nullptr, 0);
+		int nb = oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], minH, nullptr, 0);
 		b.resize (nb);
-		oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], 0.0, b.data(), nb);
+		oapiCityCell (hPlanet, cells[2*c], cells[2*c+1], minH, b.data(), nb);
 		for (const CITYBUILDING &x : b) {
 			double r = length (x.pos);
 			double dist = length (x.pos - p * (r / R));
