@@ -1445,7 +1445,7 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 		md.scale = fs;
 		md.org = n->centre * ((double)href / radius);
 	}
-	md.sea = href == 0.0f;
+	md.sea = std::fabs (href) < 0.5f; // (the data's own sea level: some cm from 0)
 	for (size_t k = 0; k + 3 < pts.size () && md.sea; k += 4) md.sea = pts[k] == 0.0f && pts[k + 1] == 0.0f;
 	md.detailSpacing = (float)spacingOf (src);
 	double lmesh = std::max (lmin, detailPrm.lambdaMin);
