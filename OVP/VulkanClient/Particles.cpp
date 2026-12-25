@@ -23,6 +23,9 @@
 #include "particle_sortkeys.comp.h"
 #include "particle_sort.comp.h"
 #include "particle_sort_local.comp.h"
+#include "particle_batches.comp.h"
+#include "sprite_depth.frag.h"
+#include "sprite_full.frag.h"
 #include "smoke_splat.comp.h"
 #include "smoke_resolve.comp.h"
 #include "smoke_march.frag.h"
@@ -209,7 +212,7 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 	sortKeys = ctx->CreateBuffer (CAPACITY * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 	for (auto &b : blockListBuf) b = ctx->CreateBuffer ((CAPACITY / BLOCK) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 	for (auto &b : drawArgs)
-		b = ctx->CreateBuffer (4 * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+		b = ctx->CreateBuffer (4 * (1 + SPRITE_BATCHES) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
 			VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false);
 	for (auto &b : drawRead) {
 		b = ctx->CreateReadbackBuffer (4 * sizeof(uint32_t));
@@ -553,6 +556,7 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 	sortLayout = layoutOf ({ setLayout }, CS, 4 * sizeof(uint32_t));
 	sortPipe = compute (spv_particle_sort_comp, spv_particle_sort_comp_size, sortLayout);
 	sortLocalPipe = compute (spv_particle_sort_local_comp, spv_particle_sort_local_comp_size, sortLayout);
+	batchPipe = compute (spv_particle_batches_comp, spv_particle_batches_comp_size, sortLayout);
 	volSplatPipe = compute (spv_smoke_splat_comp, spv_smoke_splat_comp_size, updateLayout);
 	volResolvePipe = compute (spv_smoke_resolve_comp, spv_smoke_resolve_comp_size, updateLayout);
 	marchPipe = compute (spv_smoke_march_comp, spv_smoke_march_comp_size, updateLayout);
@@ -642,6 +646,16 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 			VkPipelineMultisampleStateCreateInfo hms = ms;
 			hms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 			VkPipelineDepthStencilStateCreateInfo hds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+			if (const char *e = getenv ("ORBITER_VK_SPRITES_FRONT")) spritesFront = atoi (e) != 0;
+			if (spritesFront) {
+				// near to far: each sprite under what is there (times the
+				// transmittance so far), pixels behind the scene's surfaces and
+				// full ones rejected by the depth (DrawSprites)
+				hcb[0].srcColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+				hcb[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+				hds.depthTestEnable = VK_TRUE;
+				hds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+			}
 			VkGraphicsPipelineCreateInfo hgpi = gpi;
 			hgpi.pNext = &hrci;
 			hgpi.pStages = hst;
@@ -684,6 +698,32 @@ bool ParticleSystem::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSetL
 			cgpi.pDepthStencilState = &cds;
 			cgpi.layout = sprCompLayout;
 			VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &cgpi, nullptr, &sprCompPipe));
+			if (spritesFront) {
+				// the depth of the scene's surfaces at half size, and the full
+				// pixels closed: depth only
+				sprDepthLayout = layoutOf ({ frameLayout, sprCompSetLayout }, VK_SHADER_STAGE_FRAGMENT_BIT, 16);
+				VkPipelineRenderingCreateInfo drci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+				drci.depthAttachmentFormat = ctx->depthFormat;
+				VkPipelineColorBlendStateCreateInfo dcbs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+				VkPipelineDepthStencilStateCreateInfo dds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+				dds.depthTestEnable = dds.depthWriteEnable = VK_TRUE;
+				dds.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+				VkGraphicsPipelineCreateInfo dgpi = cgpi;
+				dgpi.pNext = &drci;
+				dgpi.pColorBlendState = &dcbs;
+				dgpi.pDepthStencilState = &dds;
+				dgpi.layout = sprDepthLayout;
+				auto depthPipe = [&](const unsigned char *code, size_t size) {
+					VkShaderModule m = ctx->CreateShaderModule (code, size);
+					cst[1].module = m;
+					VkPipeline p;
+					VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &dgpi, nullptr, &p));
+					vkDestroyShaderModule (ctx->device, m, nullptr);
+					return p;
+				};
+				sprDepthPipe = depthPipe (spv_sprite_depth_frag, spv_sprite_depth_frag_size);
+				sprFullPipe = depthPipe (spv_sprite_full_frag, spv_sprite_full_frag_size);
+			}
 			vkDestroyShaderModule (ctx->device, cvs, nullptr);
 			vkDestroyShaderModule (ctx->device, cfs, nullptr);
 		}
@@ -827,10 +867,10 @@ void ParticleSystem::Shutdown ()
 	if (sprCompPool) vkDestroyDescriptorPool (ctx->device, sprCompPool, nullptr);
 	if (sprCompSetLayout) vkDestroyDescriptorSetLayout (ctx->device, sprCompSetLayout, nullptr);
 	ctx->DestroyImage (sprColor), ctx->DestroyImage (sprMask), ctx->DestroyImage (sprDepth);
-	for (VkPipeline p : { emitPipe, updatePipe, updateRTPipe, lightPipe, lightRTPipe, splatPipe, sumPipe, flameSplatPipe, flameTransPipe, sortKeysPipe, sortPipe, sortLocalPipe, drawBlend,
+	for (VkPipeline p : { emitPipe, updatePipe, updateRTPipe, lightPipe, lightRTPipe, splatPipe, sumPipe, flameSplatPipe, flameTransPipe, sortKeysPipe, sortPipe, sortLocalPipe, batchPipe, sprDepthPipe, sprFullPipe, drawBlend,
 		volSplatPipe, volResolvePipe, volMarchPipe, marchPipe, thickPipe, blurPipe, screenCompPipe })
 		if (p) vkDestroyPipeline (ctx->device, p, nullptr);
-	for (VkPipelineLayout l : { emitLayout, updateLayout, updateRTLayout, drawLayout, thickLayout, sortLayout, volMarchLayout, blurLayout })
+	for (VkPipelineLayout l : { emitLayout, updateLayout, updateRTLayout, drawLayout, thickLayout, sortLayout, volMarchLayout, blurLayout, sprDepthLayout })
 		if (l) vkDestroyPipelineLayout (ctx->device, l, nullptr);
 	vkDestroyDescriptorPool (ctx->device, dpool, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, setLayout, nullptr);
@@ -1900,7 +1940,8 @@ void ParticleSystem::Simulate (const vkframe::Snapshot &now, const VECTOR3 &sunD
 	// draw order: the sprites of all rings far to near (their list compacted
 	// over the allocated blocks, a bitonic sort over a power of two)
 	const uint32_t sortBase = 0;
-	up.ground[2] = (float)n;
+	const bool front = spritesHalf && spritesFront && drawHalf; // (near to far: DrawSprites)
+	up.ground[2] = front ? -(float)n : (float)n;
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sortKeysPipe);
 	bindSets (updateLayout, false);
 	vkCmdDispatch (cmd, groups, 1, 1);
@@ -1919,6 +1960,10 @@ void ParticleSystem::Simulate (const vkframe::Snapshot &now, const VECTOR3 &sunD
 		for (uint32_t j = k >> 1; j >= SORT_TILE; j >>= 1) sortStep (sortPipe, j, k, n / 256);
 		sortStep (sortLocalPipe, 1, k, n / SORT_TILE);
 	}
+	// (near to far: in batches, few while there are few sprites - a batch
+	// costs a full-screen pass)
+	batches[fi] = !front ? 0 : prevDrawn < 400 ? 1 : prevDrawn < 3000 ? 4 : SPRITE_BATCHES;
+	if (front) sortStep (batchPipe, batches[fi], 0, 1);
 	barrier (CS, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT |
 		VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
 		VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_HOST_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT); // (nearVol read back)
@@ -1997,7 +2042,8 @@ void ParticleSystem::DrawSprites (VkDescriptorSet frameSet)
 	memcpy (pc.body, drawBody, sizeof(drawBody));
 	memcpy (pc.camVel, drawCamVel, sizeof(drawCamVel));
 	vkCmdPushConstants (cmd, drawLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-	vkCmdDrawIndirect (cmd, drawArgs[fi].buffer, 0, 1, 4 * sizeof(uint32_t));
+	if (half && batches[fi]) DrawFront (cmd, frameSet, s);
+	else vkCmdDrawIndirect (cmd, drawArgs[fi].buffer, 0, 1, 4 * sizeof(uint32_t));
 	drawPending = false;
 	if (half) {
 		ctx->EndTarget ();
@@ -2006,6 +2052,68 @@ void ParticleSystem::DrawSprites (VkDescriptorSet frameSet)
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sprCompPipe);
 		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sprCompLayout, 0, 1, &sprCompSet, 0, nullptr);
 		vkCmdDraw (cmd, 3, 1, 0, 0);
+	}
+}
+
+void ParticleSystem::DrawFront (VkCommandBuffer cmd, VkDescriptorSet frameSet, const VkDescriptorSet *s)
+{
+	// The sprites near to far, in batches. A cloud of dust is hundreds of
+	// puffs deep and opaque after some ten: far to near, all of them were
+	// shaded (12 ms). The depth buffer starts with the scene's surfaces (what
+	// is under the ground is not shaded either); after each batch the pixels
+	// that are full are closed. The same picture: under-blending
+	uint32_t fi = ctx->FrameIndex ();
+	const VkPipelineStageFlags2 FT = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+	const VkAccessFlags2 DW = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, DR = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+	const VkImageLayout CA = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, SR = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DA = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	auto begin = [&](bool colour) {
+		VkRenderingAttachmentInfo c[2]{};
+		for (int k = 0; k < 2; k++) {
+			c[k].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+			c[k].imageView = k ? sprMask.view : sprColor.view;
+			c[k].imageLayout = CA;
+			c[k].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, c[k].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		}
+		VkRenderingAttachmentInfo d{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+		d.imageView = sprDepth.view, d.imageLayout = DA;
+		d.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, d.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+		ri.renderArea = { {0, 0}, sprExtent };
+		ri.layerCount = 1;
+		ri.colorAttachmentCount = colour ? 2 : 0, ri.pColorAttachments = c;
+		ri.pDepthAttachment = &d;
+		vkCmdBeginRendering (cmd, &ri);
+	};
+	const VkViewport open{ 0.0f, 0.0f, (float)sprExtent.width, (float)sprExtent.height, 0.0f, 1.0f };
+	VkViewport shut = open;
+	shut.minDepth = 1.0f; // (the triangle at the nearest depth)
+	auto depthPass = [&](bool first) {
+		vkCmdEndRendering (cmd);
+		if (!first) vkc::ImageBarrier (cmd, sprColor.image, VK_IMAGE_ASPECT_COLOR_BIT, CA, SR,
+			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+		vkc::ImageBarrier (cmd, sprDepth.image, VK_IMAGE_ASPECT_DEPTH_BIT, DA, DA, FT, DW, FT, DR | DW);
+		begin (false);
+		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, first ? sprDepthPipe : sprFullPipe);
+		VkDescriptorSet ds[2] = { frameSet, sprCompSet };
+		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sprDepthLayout, 0, 2, ds, 0, nullptr);
+		if (!first) vkCmdSetViewport (cmd, 0, 1, &shut);
+		vkCmdDraw (cmd, 3, 1, 0, 0);
+		if (!first) vkCmdSetViewport (cmd, 0, 1, &open);
+		vkCmdEndRendering (cmd);
+		if (!first) vkc::ImageBarrier (cmd, sprColor.image, VK_IMAGE_ASPECT_COLOR_BIT, SR, CA,
+			VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		else vkc::ImageBarrier (cmd, sprColor.image, VK_IMAGE_ASPECT_COLOR_BIT, CA, CA,
+			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		vkc::ImageBarrier (cmd, sprMask.image, VK_IMAGE_ASPECT_COLOR_BIT, CA, CA,
+			VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		vkc::ImageBarrier (cmd, sprDepth.image, VK_IMAGE_ASPECT_DEPTH_BIT, DA, DA, FT, DW, FT, DR | DW);
+		begin (true);
+		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawHalf);
+		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout, 0, 3, s, 0, nullptr);
+	};
+	for (uint32_t k = 0; k < batches[fi]; k++) {
+		depthPass (k == 0);
+		vkCmdDrawIndirect (cmd, drawArgs[fi].buffer, 4 * (k + 1) * sizeof(uint32_t), 1, 4 * sizeof(uint32_t));
 	}
 }
 

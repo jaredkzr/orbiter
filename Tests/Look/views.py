@@ -358,6 +358,18 @@ GROUPS = {
 		('plume_shuttlea', plume ('ShuttleA', 'MAIN', (0.75, 0.3, -0.8), 2.0), 'Shuttle-A main engines'),
 		('plume_contrail', plume ('DeltaGlider', 'MAIN', (0.6, 0.15, -0.9), 14, at=(-80.0, 28.5, 10500, 60, 2, 2, 240), frames=300), 'contrail, 10.5 km'),
 	]},
+	'jets': {'about': 'attitude jets, hover dust on the runway', 'scn': BASE, 'views': [
+		('jet_dg_aft', plume ('DeltaGlider', 'ATT_PITCHUP,ATT_YAWLEFT', (0.7, 0.35, -0.8), 1.3, frames=6), 'DG attitude jets from behind'),
+		('jet_dg_roll', plume ('DeltaGlider', 'ATT_BANKLEFT', (0.3, 0.3, 1.0), 1.6, frames=6), 'DG, rolling'),
+		('jet_dg_retro', plume ('DeltaGlider', 'ATT_BACK', (0.8, 0.2, 0.7), 1.5, frames=6), 'DG, translating back'),
+		('jet_dgv', plume ('DeltaGliderV', 'ATT_PITCHUP,ATT_YAWLEFT', (0.6, 0.4, 0.75), 1.4, frames=6), 'DG-V attitude jets'),
+		('jet_dgv_aft', plume ('DeltaGliderV', 'ATT_PITCHUP,ATT_YAWLEFT', (0.7, 0.35, -0.8), 1.3, frames=6), 'DG-V attitude jets from behind'),
+		('jet_shuttlea', plume ('ShuttleA', 'ATT_PITCHUP,ATT_YAWLEFT', (0.75, 0.3, -0.8), 1.8, frames=6), 'Shuttle-A attitude jets'),
+		('jet_atlantis', plume ('Atlantis', 'ATT_PITCHUP,ATT_YAWLEFT', (0.7, 0.35, -0.8), 1.4, frames=6), 'Atlantis attitude jets'),
+		('jet_dg_air', plume ('DeltaGlider', 'ATT_PITCHUP,ATT_YAWLEFT', (0.7, 0.35, -0.8), 1.3, at=(-80.3, 28.5, 1500, 60, 10, 3, 120), frames=6), 'DG attitude jets in air'),
+		('jet_dg_night', plume ('DeltaGlider', 'ATT_PITCHUP,ATT_YAWLEFT', (0.7, 0.35, -0.8), 1.3, sun=-40, frames=6), 'DG attitude jets, night side'),
+		('dust_dgv_slf', hover ('DeltaGliderV', 'Earth', -80.6829961, 28.5974944, 4, (0.8, 0.25, 0.7), 2.2), 'DG-V, hover dust on the runway'),
+	]},
 	'fx': {'about': 'dust, crashes, splashes', 'scn': BASE, 'views': [
 		('fx_dust_earth', hover ('DeltaGlider', 'Earth', -115.80, 37.24, 5, (0.8, 0.25, 0.7), 2.2), 'hover dust, Nevada'),
 		('fx_dust_moon', hover ('DeltaGlider', 'Moon', -33.30, 41.20, 5, (0.8, 0.25, 0.7), 2.2, sun=20), 'hover dust, the Moon'),
