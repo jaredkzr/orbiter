@@ -27,7 +27,7 @@ struct PlumeParams { // must match PlumeRenderer::Params
 	vec4 boxMax;
 	vec4 hit;      // where the jet meets a surface (xyz, plume space), w: its heat there (0: no surface)
 	vec4 hitN;     // the surface normal (xyz, plume space, towards the jet), w: jet radius there
-	vec4 hit2;     // reach of the gas spreading along the surface, fraction of the jet blocked, -, -
+	vec4 hit2;     // reach of the gas spreading along the surface, fraction of the jet blocked, how far it cools as it expands in vacuum (0..1), -
 };
 
 const uint MAX_PLUMES = 64u; // per frame slot
@@ -204,6 +204,15 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	// hot core, cooling as the jet mixes
 	float lam = mix (1.0, 0.3 + 1.4 * n2, min (turb, 1.0)) * (1.0 - STREAK_DARK * streak);
 	vec3 e = P.core.rgb * rho * exp (-3.0 * xi * xi) * lam;
+	// in vacuum: the gas cools as it expands, its light falls far faster than
+	// its density - brilliant at the nozzle, then a see-through bell paling
+	// into its own colour (by the density alone the whole bell was an opaque
+	// white balloon)
+	if (P.hit2.z > 0.0) {
+		float s = P.hit2.z * smoothstep (1.2, 5.0, R);
+		vec3 hue = P.core.rgb / max (max (P.core.r, max (P.core.g, P.core.b)), 1e-6);
+		e *= pow (max (R, 1.0), -2.4 * P.hit2.z) * pow (max (hue, vec3 (1e-3)), vec3 (2.5 * s));
+	}
 	if (P.shape2.z > 0.5) {
 		// attitude thrusters: a narrow cone whose brightness across falls off
 		// slowly (density times path, about 1/R), with a brighter axis

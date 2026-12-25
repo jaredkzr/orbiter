@@ -255,18 +255,27 @@ void main ()
 	}
 	float alpha = 1.0 - T;
 	if (alpha < 1e-4) discard;
-	// its light compressed channel by channel as a camera's sensor clips
-	// (red first, then green: an orange brighter than its knee goes
-	// yellow, then white - the fire of photographs), with a knee at a
-	// sunlit white: the display's curve above that mixes towards white
-	// and turned the ball's saturated orange a pale peach. Its body (its
-	// red channel at the knee, its green well under it) stays a saturated
-	// orange, its hottest cores a yellow-white
+	// its light compressed as a camera exposed for the scene shows a fire: the
+	// brightness by the brightest channel on a logarithmic scale (the gas is
+	// up to some fifty times a sunlit white, and its billows' hot and cooler
+	// parts are to be told apart), the colour the fire's own - a red-orange
+	// where it cools - paling to a yellow-white only in the hottest. (Channel
+	// by channel with a knee, red and green both ended at it long before
+	// blue: the whole ball a flat lemon)
 	{
 		float knee = 1.0 * P.tune.w;
 		vec3 c = L / alpha;
-		vec3 lin = min (c, 0.6 * knee);
-		c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+		float m = max (c.r, max (c.g, c.b)), v = m / knee;
+		if (!vac && m > 1e-4) {
+			float peak = 1.9 * log2 (1.0 + v) / log2 (65.0); // (0.3 at a sunlit white, 1.9 at 64)
+			float pale = smoothstep (1.0, 6.5, log2 (1.0 + v));
+			vec3 hue = pow (c / m, vec3 (mix (1.0, 0.3, pale)));
+			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
+			c = mix (c, hue * peak * knee, dim);
+		} else if (vac) {
+			vec3 lin = min (c, 0.6 * knee);
+			c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+		}
 		L = c * alpha;
 	}
 	// aerial perspective: the air in front dims it; where it hides the

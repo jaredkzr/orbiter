@@ -1055,6 +1055,12 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	pc.misc2[1] = (float)(p.seed % 1024);
 	pc.misc2[2] = p.sunlight;
 	pc.bend[0] = (float)bx, pc.bend[1] = (float)by, pc.bend[2] = (float)bendScale, pc.bend[3] = (float)stiff;
+	{
+		// (the hot, transparent jets: a solid motor's glowing alumina does not
+		// cool with the gas, and the faint ones are faint as they are)
+		double real = RealRadiance (c);
+		pc.hit2[2] = p.type == PlumeType::Solid || real <= 1.0 ? 0.0f : (float)(vac * Clamp01 (log10 (real) / 1.4));
+	}
 	if (hit) {
 		pc.hit[0] = (float)hitP.x, pc.hit[1] = (float)hitP.y, pc.hit[2] = (float)hitP.z, pc.hit[3] = (float)hitHeat;
 		pc.hitN[0] = (float)hitN.x, pc.hitN[1] = (float)hitN.y, pc.hitN[2] = (float)hitN.z, pc.hitN[3] = (float)hitR;
