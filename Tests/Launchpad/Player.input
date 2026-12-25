@@ -43,9 +43,7 @@ lua check ("put", vessel.get_count () == 2 and vessel.get_interface ("GS-01") ~=
 lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base", math.rad (-80.75), math.rad (28.7))
 wait 5
 lua check ("base made", base ("Test Base"), "no base")
-keydown Left Ctrl
-key S
-keyup Left Ctrl
+key F5
 wait 10
 lua check ("saved", there ("My world/Saves/quick-0001.scn"), "no quick-0001")
 

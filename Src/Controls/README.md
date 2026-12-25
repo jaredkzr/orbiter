@@ -1,7 +1,7 @@
 # Controls
 
 One table of functions and keys for the game and its ships, and the flying that belongs to it. Pure C++, no Orbiter;
-nothing uses it yet: the core still reads `Keymap`.
+the game's side of it is `Src/Orbiter/ControlsHost` (what a key does now, what the ship is told) and `ControlsUI` (the settings page, the key sheet, this ship's keys while Tab is held).
 
 | File | What |
 |---|---|
@@ -27,4 +27,8 @@ A ship's file
     brakes     | none                                  what every ship has, but not this one
     + laser    | Laser | Alt+Z | Ctrl+Z | key L        a function of its own: label, Kerbal key, Orbiter key
 
-Tests: `Tests/Controls`. `reactions.py record <file>` notes what each stock ship does at every key, `compare` finds what has changed.
+Texts name a key by its function: `{gear}` in a scenario's description, `oapiFunctionKey ("gear")` in a module, `oapi.function_key` in Lua.
+Scripts and their simulated keys always use the Orbiter layout as delivered. `ORBITER_KEYS=Kerbal` or `Orbiter` starts with that layout
+and leaves the player's `Controls.cfg` alone (the input tests).
+
+Tests: `Tests/Input/Keys.input`; `Tests/Controls`. `reactions.py record <file>` notes what each stock ship does at every key, `compare` finds what has changed.

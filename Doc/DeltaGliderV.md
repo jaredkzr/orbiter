@@ -227,32 +227,33 @@ The cabin seats a pilot, in the middle under the three-pane windscreen, and four
 to see the panels; F8 goes from the glass cockpit to the first, then to the second, then to the glass cockpit again:
 
 - **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
-  every page change them, or Ctrl and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
-- **From the pilot's seat** (the SEAT key, or Ctrl+Left): Main ahead, Docking on the left, Reactors on the right, Systems
-  below Main, and free look (drag with the right mouse button, or Alt and the arrow keys; looking back, the head leans round
+  every page change them, or Alt and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
+- **From the pilot's seat** (the SEAT key, or Alt+Left): Main ahead, Docking on the left, Reactors on the right, Systems
+  below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
   the headrest). Everything works there as on its page. The page keys under Main lead back.
 
-Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back). With the living
-module aboard, Ctrl+Left leads on into it.
+Alt+Left once more is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
+module aboard, Alt+Left leads on into it.
 
-**Out of the seat** (Alt+W, SEAT once more while seated, or Ctrl+Up from a passenger's seat): the pilot moves about the cabin, the
+**Out of the seat** (O, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
 airlocks and the living module. In free fall they float; with weight (on the ground, in the air, under thrust) they walk, step
 over sills, stoop under door frames and climb down into the footwell. Walls, furniture and shut doors stop them.
 
 | | |
 |---|---|
 | W A S D | ahead, left, back, right, the way the head is turned |
-| E, Q | floating: up, down. On foot: climb up, get down |
+| Shift, Ctrl | floating: up, down. On foot: climb up, get down |
+| Q, E | turn left, right |
 | right mouse button | look round, all the way |
-| click | use what is under the pointer; words beside it say what a click does |
-| Alt+W | back to the pilot's seat |
+| F, click | use what is under the pointer, or straight ahead; words beside it say what that does |
+| O | back to the pilot's seat |
 
 Within reach (about 1.2 m) every switch of the panel works as from the seat, the right button on guards, main throttles and wheel
 brakes too. Besides: both airlocks' doors and hatches, by the leaf or
 the hand wheel beside it, under the same rules as their switches (none shuts on the one in it); the seats, to sit down in; the two
 suit lockers in the nose. In the living module: table, each bed by itself (the table goes first), drawers, lockers, the food warmer,
 the washroom's door, reading lamps, the water dispenser, the keys on its panel; without weight the drink pouches and the checklist float when let go.
-While out of the seat these letters are the pilot's: A and D do not reach the ship.
+While out of the seat these letters are the pilot's: they do not reach the ship.
 
 **Small things.** On the rear wall, on the ship's right-hand side, is a rack with a pen, a torch, a multitool, a roll
 of tape and a drink pouch. Out of the seat, a click takes one in hand; another lets go of it; hold the button and release to throw it
@@ -425,23 +426,27 @@ with the tanks well down. Test: `DGVHoverTest`.
 
 ## Keys
 
-| Key | |
-|---|---|
-| G | landing gear |
-| K | nose cone |
-| U | top hatch |
-| D | radiator (deploy / stow) |
-| Alt+B | bay doors (not above 5 kPa dynamic pressure) |
-| Ctrl+B | airbrake |
-| Alt+R | retro covers |
-| Ctrl+L | landing lights |
-| Alt+L | docking light |
-| Ctrl+Alt+L | wing and fin floodlights |
-| Alt+K | cabin light |
-| Alt+P | payload window |
-| Alt+G | gimbal panel |
-| Alt+W | out of the seat, and back (virtual cockpit) |
-| Alt+Q | quick start (every system on, reactors on at once) |
+The keys a new player has; the Orbiter layout's old ones behind them. Settings, Controls changes them, and Tab held shows
+them in flight. Everything here has its switch on the panel too: rest the pointer on it for its key.
+
+| Key | Orbiter layout | |
+|---|---|---|
+| G | G | landing gear |
+| 1 / 2 | B / Ctrl+B | airbrake out / in |
+| 3 | K | nose cone |
+| 4 | Alt+B | bay doors (not above 5 kPa dynamic pressure) |
+| 5 | D | radiator (deploy / stow) |
+| 6 | Alt+R | retro covers |
+| 7, 8 | O, Ctrl+O | outer, inner airlock |
+| 9 | U | top hatch |
+| Y, Ins | none | hover: hold level, hold vertical speed |
+| Alt+B | none | parking brake |
+| U | Ctrl+L | landing lights |
+| Alt+1 to Alt+5 | Ctrl+N, Ctrl+Y, Alt+L, Ctrl+Alt+L, Alt+K | navigation lights, strobes, docking light, floodlights, cabin light |
+| Alt+P | Alt+P | payload window |
+| Alt+G | Alt+G | gimbal panel |
+| O | Alt+W | out of the seat, and back (3D cockpit) |
+| Alt+Q | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
 switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
@@ -499,13 +504,13 @@ tank and supply pack are fixed to the ship.
 computer, receiver, reaction wheels, heater, radio, camera. In the bay the ship feeds it (200 W from main bus A, bay breaker);
 its slot on the Docking page shows its charge. A minute after its release its computer folds the wings out (40 s) and
 switches wheels, radio and camera on. The wings turn after the sun about their long axis; with the sun along that axis they give nothing,
-so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD (LShift+E)
+so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD
 shows power, heat and alerts and works its switches. Folded, its battery lasts about 14 hours. Like every ship's, its
 systems run only while it, or the ship it is aboard, is the one flown. Channels: `sys:...`, `sat:wings` (0 to 1),
 `sat:turn`; scenario: `WINGS <out> <turn> <seconds since its release, -1: done>` and `SYS` lines. Another payload gets
 systems with the key `systems` in its file; the wings are the satellite mesh's.
 
-**In the living module** (Ctrl+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
+**In the living module** (Alt+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
 table for four, by night the table folds down against the rear wall and four beds come out. The wall panel beside the washroom shows
 its air, temperature and the days the supplies last. Its keys, also in the payload window:
 

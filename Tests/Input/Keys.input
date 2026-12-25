@@ -1,0 +1,84 @@
+# The keys a player starts with (the Kerbal layout), pressed as a player does: throttle on Shift and Ctrl, turning and
+# moving together, hold attitude, the view, time; then a key given to another function in the settings, and exchanged.
+
+lua v = vessel.get_focusinterface ()
+lua function th (g) return v:get_thrustergrouplevel (THGROUP[g]) end
+wait 10
+
+# the throttle: Shift up, Ctrl down, Z full, X off
+keydown Left Shift
+wait 20
+lua m = th ("MAIN")
+lua check ("throttle up", m > 0.1 and m < 1, string.format ("main %.2f", m))
+keyup Left Shift
+wait 5
+lua check ("it stays", math.abs (th ("MAIN") - m) < 0.05, string.format ("main %.2f", th ("MAIN")))
+keydown Left Ctrl
+wait 10
+keyup Left Ctrl
+wait 2
+lua check ("throttle down", th ("MAIN") < m - 0.05, string.format ("main %.2f", th ("MAIN")))
+key Z
+wait 2
+lua check ("full", th ("MAIN") > 0.99, string.format ("main %.2f", th ("MAIN")))
+key X
+wait 2
+lua check ("off", th ("MAIN") == 0, string.format ("main %.2f", th ("MAIN")))
+
+# turning and moving at the same time, with the throttle in the other hand
+keydown W
+keydown H
+keydown Left Shift
+wait 10
+lua check ("nose down", th ("ATT_PITCHDOWN") > 0.1, string.format ("pitch down %.2f", th ("ATT_PITCHDOWN")))
+lua check ("forward", th ("ATT_FORWARD") > 0.1, string.format ("forward %.2f", th ("ATT_FORWARD")))
+lua check ("with the throttle", th ("MAIN") > 0.02, string.format ("main %.2f", th ("MAIN")))
+keyup W
+keyup H
+keyup Left Shift
+key X
+wait 3
+lua check ("let go", th ("ATT_PITCHDOWN") == 0 and th ("ATT_FORWARD") == 0, "RCS off")
+
+# hold attitude: the turn stops, and it is off again at the second press
+key T
+wait 2
+lua check ("hold", v:get_navmode (NAVMODE.HOLDATT), "hold attitude on")
+wait 400
+lua w = v:get_angvel ()
+lua check ("still", math.sqrt (w.x^2 + w.y^2 + w.z^2) < 2e-3, string.format ("%.5f rad/s", math.sqrt (w.x^2 + w.y^2 + w.z^2)))
+key T
+wait 2
+lua check ("hold off", not v:get_navmode (NAVMODE.HOLDATT), "hold attitude off")
+
+# faster, slower, real time
+key .
+wait 2
+lua check ("faster", oapi.get_tacc () > 1.5, "x" .. oapi.get_tacc ())
+key /
+wait 2
+lua check ("real time", oapi.get_tacc () == 1, "x" .. oapi.get_tacc ())
+
+# the settings: Landing gear's key becomes L, which Move right has: exchanged
+key F6
+waitfor @settings.controls
+click @settings.controls
+waitfor @keys.search
+click @keys.search
+text landing gear
+wait 3
+waitfor @keys.gear
+click @keys.gear
+wait 5
+key L
+waitfor @keys.assign.swap
+click @keys.assign.swap
+wait 5
+key F6
+wait 5
+lua check ("exchanged", oapi.function_key ("gear") == "L" and oapi.function_key ("move_right") == "G", oapi.function_key ("gear") .. ", " .. oapi.function_key ("move_right"))
+keydown G
+wait 8
+lua check ("moves right", th ("ATT_RIGHT") > 0.1, string.format ("right %.2f", th ("ATT_RIGHT")))
+keyup G
+exit

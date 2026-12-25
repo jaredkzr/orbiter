@@ -1003,6 +1003,7 @@ void Interpreter::LoadAPI ()
 		{"set_trajectorytarget", oapi_set_trajectorytarget},
 		{"set_mapview", oapi_set_mapview},
 		{"get_mapview", oapi_get_mapview},
+		{"function_key", oapi_function_key},
 		{"open_mfdwindow", oapi_open_mfdwindow},
 		{"close_mfdwindow", oapi_close_mfdwindow},
 		{"get_mfdwindowmode", oapi_get_mfdwindowmode},
@@ -5015,6 +5016,19 @@ int Interpreter::oapi_set_mapview (lua_State *L)
 		ok = h && oapiSetMapCentre (h);
 	}
 	lua_pushboolean (L, ok);
+	return 1;
+}
+
+/***
+The key of a function in the player's settings, as text for a hint.
+
+@function function_key
+@tparam string function the function's name in Config/Controls/Functions.cfg, such as "gear"
+@treturn string its key ("G", "Alt+1"), "" if it has none
+*/
+int Interpreter::oapi_function_key (lua_State *L)
+{
+	lua_pushstring (L, oapiFunctionKey (luaL_checkstring (L, 1)));
 	return 1;
 }
 
