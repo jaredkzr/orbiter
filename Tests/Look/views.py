@@ -230,7 +230,7 @@ GROUPS = {
 		('sky_overcast_10km', ground ('Earth', 10.0, 0.0, 10000, 90, -10, sun=45), 'over an overcast, from 10 km'),
 		('sky_lagoon', ground ('Earth', -80.606, 28.498, 40, 330, -8, sun=40), 'the Banana River at the Cape, from 40 m'),
 		('sky_pond', ground ('Earth', -80.6286, 28.6045, 3, 80, -2, sun=40), 'the pond at pad 39A, from 3 m'),
-		('sky_surf', ground ('Earth', -80.560, 28.440, 120, 350, -12, sun=40), 'the ocean beach at the Cape, from 120 m'),
+		('sky_surf', ground ('Earth', -80.600, 28.330, 60, 350, -10, sun=40), 'the ocean beach at the Cape, from 120 m'),
 		('sky_shore_air', ground ('Earth', -80.60, 28.38, 2500, 0, -20, sun=40), 'lagoons and ocean at the Cape, from 2.5 km'),
 	]},
 	'moon': {'about': 'the Moon', 'scn': BASE, 'views': [

@@ -409,6 +409,10 @@ void main()
 		float a = cloudA * tile.params.y;
 		// near the camera the volumetric clouds replace the layer
 		if (tile.params.w > 0.0) a *= smoothstep(0.75 * tile.params.w, tile.params.w, length(vPosView));
+		// from above the layer, beyond the ground's horizon, a line of sight
+		// crosses it twice: only its near side (without depth the far one's
+		// haze was over it, where its tiles were drawn later: Venus)
+		if (hasAtm && dot(vPosView, vNormalView) > 0.0 && length(atm.camPos.xyz) > length(pPlanet)) a = 0.0;
 		// seen from below: the underside, shaded by the cloud's own thickness
 		if (dot(vPosView, normalize(vNormalView)) > 0.0) col *= mix(1.0, 0.35, a);
 		if (hasAtm) {

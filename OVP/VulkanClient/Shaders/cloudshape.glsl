@@ -23,21 +23,25 @@ vec3 CloudColumn (sampler3D shape, float a, vec3 x)
 	if (a <= 0.0) return vec3 (0.0);
 	float f = smoothstep (0.0, 0.7, a);
 	vec3 y = CLOUD_TURN * x;
-	// clusters of 5 to 10 km, clouds of 1 to 3 km (each spread to 0..1)
+	// clusters of 5 to 10 km, clouds of 1 to 3 km, single ones of 500 m
+	// (each spread to 0..1)
 	float n1 = smoothstep (0.30, 0.72, textureLod (shape, y / 31000.0, 0.0).r);
 	float n2 = smoothstep (0.30, 0.72, textureLod (shape, x / 11300.0, 0.0).r);
-	float n = 0.45 * n1 + 0.55 * n2;
+	float n3 = smoothstep (0.30, 0.72, textureLod (shape, y / 4100.0, 0.0).r);
+	float n = 0.4 * n1 + 0.4 * n2 + 0.2 * n3;
 	// cover: the noise over a threshold that falls with the opacity
-	float c = clamp ((n - 0.88 * (1.0 - f)) / 0.3, 0.0, 1.0) * smoothstep (0.0, 0.06, a);
+	float c = clamp ((n - 0.86 * (1.0 - f)) / 0.36, 0.0, 1.0) * smoothstep (0.0, 0.06, a);
 	// tops: low where the layer is thin, towers where it is thick
-	float top = mix (0.17, 0.80, f * f) * mix (0.3, 1.25, n);
-	float base = 0.05 * n1 * (1.0 - 0.5 * f);
+	float top = mix (0.17, 0.80, f * f) * mix (0.25, 1.25, n);
+	// bases: flat under single clouds, hanging in rolls under a closed layer
+	float base = 0.05 * n1 * (1.0 - 0.5 * f) + 0.06 * f * n3;
 	return vec3 (c, clamp (top + base, 0.0, 1.0), base);
 }
 
 // density (0..1) at the point x, h: height in the shell (0..1), w: the
-// weather map there, lod: of the noise; detail: with the small billows
-float CloudDensity (sampler3D shape, sampler3D det, vec3 x, float h, vec4 w, float lod, bool detail)
+// weather map there, lod: of the noise; detail: 0: none, 1: with the small
+// billows, up to 2: the smallest too (near the camera)
+float CloudDensity (sampler3D shape, sampler3D det, vec3 x, float h, vec4 w, float lod, float detail)
 {
 	float t = (h - w.b) / max (w.g - w.b, 0.02);
 	if (w.r <= 0.0 || t <= 0.0 || t >= 1.0) return 0.0;
@@ -50,11 +54,15 @@ float CloudDensity (sampler3D shape, sampler3D det, vec3 x, float h, vec4 w, flo
 	b = smoothstep (0.25, 0.95, b);
 	float d = 0.6 * s + 0.4 * b - (1.0 - c);
 	if (d <= 0.0) return 0.0;
-	if (detail) {
+	if (detail > 0.0) {
 		// the small ones eat the edges: wisps at the base, knobs above
-		float e = textureLod (det, x / 610.0, lod + 1.0).r;
-		e = mix (e, 1.0 - e, clamp (t * 5.0, 0.0, 1.0));
-		d -= 0.2 * e;
+		float up = clamp (t * 5.0, 0.0, 1.0);
+		float e = textureLod (det, x / 530.0, lod + 0.5).r;
+		d -= 0.28 * mix (e, 1.0 - e, up);
+		if (detail > 1.0 && d > 0.0) {
+			e = textureLod (det, x.zxy / 140.0, lod).r;
+			d -= 0.14 * (detail - 1.0) * mix (e, 1.0 - e, up);
+		}
 	}
 	return clamp (d * 5.0, 0.0, 1.0) * mix (0.4, 1.0, t); // (thicker towards the top)
 }

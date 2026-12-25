@@ -30,7 +30,7 @@ float CloudLayerDetail(float a, vec3 p, float pxSize)
 	float n1 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, CLOUD_TURN * p / 31000.0, 0.0).r) - 0.5;
 	float n2 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, p / 11300.0, 0.0).r) - 0.5;
 	float n3 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, CLOUD_TURN * p / 4100.0, 0.0).r) - 0.5;
-	float n = 0.5 + 0.45 * n1 + 0.55 * n2 * smoothstep(900.0, 350.0, pxSize) + 0.3 * n3 * smoothstep(300.0, 100.0, pxSize);
+	float n = 0.5 + 0.4 * n1 + 0.4 * n2 * smoothstep(900.0, 350.0, pxSize) + 0.2 * n3 * smoothstep(300.0, 100.0, pxSize);
 	float c = smoothstep(-0.1, 0.5, n - (1.0 - a) * (1.0 - a)) * smoothstep(0.0, 0.3, a);
 	// (thin cloud keeps a veil of the layer's own)
 	return mix(a, mix(0.45 * a, max(a, 0.85), c), 0.75 * w);

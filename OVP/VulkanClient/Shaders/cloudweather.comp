@@ -65,7 +65,7 @@ void main ()
 		float h = (length (p) - pc.shell.x) / H;
 		vec2 m = MapPos (p);
 		if (any (lessThan (m, vec2 (0.0))) || any (greaterThan (m, vec2 (1.0)))) break;
-		float d = CloudDensity (shapeNoise, detailNoise, p + pc.noise.xyz, h, textureLod (weatherMap, m, 0.0), lod, false);
+		float d = CloudDensity (shapeNoise, detailNoise, p + pc.noise.xyz, h, textureLod (weatherMap, m, 0.0), lod, 0.0);
 		if (d > 0.02) top = h;
 		od += d * dt;
 	}
