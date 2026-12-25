@@ -128,11 +128,12 @@ bool TraceRT (vec3 o, vec3 d, float tMin, out RTHit h)
 	vec3 col = base * (1.0 - metal) * (frame.ambient.rgb + sun * NoL);
 	col += r.emissive.rgb * texel.rgb;
 	// own reflections: the environment probe
-	if (r.pbr.z > 0.0 && frame.probe.x > 0.5) {
+	float ps = r.pbr.z > 0.0 ? ProbeShare (p) : 0.0;
+	if (ps > 0.0) {
 		vec3 R = reflect (d, N);
 		vec3 env = textureLod (envProbe, mat3 (frame.viewToGlobal) * R, rough * frame.probe.y).rgb;
 		vec3 F0 = mix (vec3 (0.04 * r.pbr.w), base, metal);
-		col += env * F0 * r.pbr.z;
+		col += env * F0 * (r.pbr.z * ps);
 	}
 	h.radiance = col;
 	return true;

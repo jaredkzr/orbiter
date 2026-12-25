@@ -107,6 +107,7 @@ namespace {
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
+		float probePos[4];     // the reflections' probe: its place (view), w: 1/range [1/m]
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -2850,6 +2851,19 @@ void Scene::FillFrameUniforms (void *pfu)
 			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
 		}
 	}
+	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
+	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
+		VECTOR3 gp;
+		MATRIX3 R;
+		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
+		VECTOR3 P = tmul (R, camPos - gp);
+		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
+		if (alt < 15e3) {
+			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
+			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0);
+			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
+		}
+	}
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];
@@ -2863,6 +2877,16 @@ void Scene::FillFrameUniforms (void *pfu)
 			fu.skyAmb[k][0] = (float)(v.x * skyAmbientScale), fu.skyAmb[k][1] = (float)(v.y * skyAmbientScale), fu.skyAmb[k][2] = (float)(v.z * skyAmbientScale);
 			fu.skyAmb[k][3] = (float)(m.m[k][0] * skyAmbientScale);
 		}
+	}
+	// the reflections' probe: the surroundings of the focus vessel, and of
+	// what is near it only (a night runway mirrored the daylight about a
+	// vessel elsewhere)
+	if (OBJHANDLE hT = oapiCameraTarget ()) {
+		VECTOR3 p;
+		oapiGetGlobalPos (hT, &p);
+		VECTOR3 v = view.TransformPoint (p - camPos);
+		fu.probePos[0] = (float)v.x, fu.probePos[1] = (float)v.y, fu.probePos[2] = (float)v.z;
+		fu.probePos[3] = (float)(1.0 / std::max (PROBE_RANGE, 4.0 * oapiGetSize (hT)));
 	}
 	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = 0.0f;
 	if (!inProbe) softSunRadius = 0.0; // (C3: only the main view sets it)
@@ -4085,8 +4109,8 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 			pc.emissive[0] = m.emissive.r * displayGain, pc.emissive[1] = m.emissive.g * displayGain, pc.emissive[2] = m.emissive.b * displayGain;
 			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : 0.0f;
-			pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b;
-			pc.specular[3] = m.power;
+			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
+			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 			pc.light[3] = objNight;
 			const PBRParams &pp = mesh->PBR (mat);
@@ -4260,7 +4284,7 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 		pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 		if (tint) for (int c = 0; c < 3; c++) pc.diffuse[c] *= tint[c];
 		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = 0.0f;
-		pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b, pc.specular[3] = m.power;
+		pc.specular[0] = pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 		pc.light[3] = objNight;
 		pc.pbr[0] = pp.metalness, pc.pbr[1] = pp.roughness, pc.pbr[2] = pp.reflectivity, pc.pbr[3] = pp.f0;

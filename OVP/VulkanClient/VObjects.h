@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "VkMesh.h" // (VDebris::built: VkMesh::Part)
+#include "BaseLamps.h" // (VBase::lampSeen)
 #include "Contrail.h"
 namespace vkscatter { class Gallery; class Field; }
 class TornMap;
@@ -470,6 +471,8 @@ private:
 	void ReadLights ();
 	/// what holds each of them (BaseLamps.h)
 	std::unique_ptr<VkMesh> lampMesh;
+	std::vector<vklamps::Extent> lampSeen; // (of each group)
+	bool LampsShown (std::vector<uint8_t> &groups) const;
 	void MakeLamps ();
 	bool Night () const;
 	/// how dark it is at the base (0 day .. 1 night: the sun below the horizon)

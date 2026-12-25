@@ -13,7 +13,6 @@
 #include "ScatterField.h"
 #include "CityField.h"
 #include "CityKit.h"
-#include "BaseLamps.h"
 #include "VkMesh.h"
 #include "VulkanClient.h"
 #include "Particles.h"
@@ -4928,6 +4927,21 @@ void VBase::ReadLights ()
 		oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name, lights.size (), floods.size ());
 }
 
+// the lamps' models seen from the camera (groups: which of the mesh's); false: none
+bool VBase::LampsShown (std::vector<uint8_t> &groups) const
+{
+	if (!lampMesh) return false;
+	VECTOR3 gpos, cam = scene->CameraPos (), p;
+	scene->ObservedPos (hBase, gpos);
+	if (length (gpos - cam) > LAMP_MESH_RANGE) return false;
+	MATRIX3 grot;
+	oapiGetRotationMatrix (hBase, &grot);
+	p = tmul (grot, cam - gpos);
+	groups.resize (lampSeen.size ());
+	for (size_t i = 0; i < lampSeen.size (); i++) groups[i] = lampSeen[i].r <= 0.0 || length (p - lampSeen[i].c) < lampSeen[i].r;
+	return true;
+}
+
 void VBase::MakeLamps ()
 {
 	std::vector<vklamps::Lamp> l;
@@ -4950,7 +4964,7 @@ void VBase::MakeLamps ()
 	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
 	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
 	vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
-	std::vector<VkMesh::Part> parts = vklamps::Build (l);
+	std::vector<VkMesh::Part> parts = vklamps::Build (l, lampSeen);
 	const size_t nl = lights.size (), nf = floods.size ();
 	std::vector<Light> li;
 	std::vector<Flood> fl;
@@ -5014,6 +5028,7 @@ void VBase::Render (RenderPass pass)
 	scene->Sunlight (gpos);
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
+	scene->SetBaseObject (true);
 	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
 	for (auto &m : ground) scene->DrawMesh (m.get(), pulled, pass);
 	scene->SetBaseGround (false);
@@ -5026,7 +5041,9 @@ void VBase::Render (RenderPass pass)
 	}
 	scene->SetObjectNight (1.0f);
 	// (its lamps' posts and masts: thinner than a pixel far off)
-	if (lampMesh && length (gpos - scene->CameraPos ()) < LAMP_MESH_RANGE) scene->DrawMesh (lampMesh.get(), mv, pass);
+	std::vector<uint8_t> lampVis;
+	if (LampsShown (lampVis)) scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
+	scene->SetBaseObject (false);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
 		vkcity::Kit *kit = scene->BaseKit ();
@@ -5126,7 +5143,8 @@ void VBase::RenderShadow (ShadowMap &sm)
 	Mat4 model = Mat4::FromRotTrans (grot, gpos - sm.Centre());
 	for (auto &m : structures) sm.DrawMesh (m.get(), model);
 	for (auto &m : bldMesh) sm.DrawMesh (m.get(), model);
-	if (lampMesh && length (gpos - scene->CameraPos ()) < LAMP_MESH_RANGE) sm.DrawMesh (lampMesh.get(), model);
+	std::vector<uint8_t> lampVis;
+	if (LampsShown (lampVis)) sm.DrawMesh (lampMesh.get(), model, nullptr, &lampVis);
 	if (!trains.empty ()) {
 		for (auto &st : trStatic) if (trMesh[st.first]) sm.DrawMesh (trMesh[st.first].get(), model * st.second);
 		std::vector<TrainCar> cars;
