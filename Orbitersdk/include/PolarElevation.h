@@ -56,10 +56,46 @@ namespace oapi {
 		return c > 1.0 / 256.0 ? 1 : 3;
 	}
 
-	/// Average the rows of an elevation tile near the poles (above).
-	/// h, stride, lvl, ilat: as PolarElevationRows below.
+	/// The row of a tile that lies on the pole itself, one height for all
+	/// longitudes: the mean of the row next to it, of eight tiles about the
+	/// pole (the same ones for each tile). Data has none of its own there
+	/// (the Moon's south pole: zeros, 1200 m below the ground about it, or
+	/// heights from elsewhere: a spike on the horizon), and at some levels the
+	/// row next to it is spoilt by them too: then halfway to the one after.
 	template<typename T>
-	void PolarElevationMean (T *h, int stride, int lvl, int ilat, const PolarNeighbours<T> &neighbour)
+	void PolarElevationPole (T *h, int stride, int lvl, int ilat, int ilng, const PolarNeighbours<T> &neighbour)
+	{
+		const int G = stride - 3, nlat = 1 << (lvl - 4), nlng = 2 * nlat;
+		std::vector<T> t ((size_t)stride * stride);
+		for (int s = 0; s < 2; s++) {
+			if (ilat != (s ? 0 : nlat - 1)) continue;
+			auto row = [&](T *q, int i) { return q + (size_t)(s ? G + 1 - i : 1 + i) * stride; }; // (i rows from the pole)
+			double m[4] = {0, 0, 0, 0};
+			int cnt = 0;
+			for (int g = 0; g < nlng; g += std::max (1, nlng / 8)) {
+				if (!neighbour (g - ilng, t.data())) continue;
+				for (int i = 1; i < 4; i++)
+					for (int j = 1; j <= G; j++) m[i] += (double)row (t.data(), i)[j] / G;
+				cnt++;
+			}
+			if (!cnt) continue;
+			for (double &v : m) v /= cnt;
+			const bool spoilt = std::fabs (m[1] - m[2]) > 4.0 * std::fabs (m[2] - m[3]) + 5.0;
+			const double pole = spoilt ? m[2] : m[1];
+			auto set = [&](T &q, double v) { if (std::is_integral<T>::value) q = (T)std::lround (v); else q = (T)v; };
+			T *r0 = row (h, 0), *r1 = row (h, 1), *r2 = row (h, 2), *rb = row (h, -1);
+			for (int k = 0; k < stride; k++) {
+				if (spoilt) set (r1[k], 0.5 * (pole + (double)r2[k]));
+				set (r0[k], pole);
+				set (rb[k], 2.0 * pole - (double)r1[k]);
+			}
+		}
+	}
+
+	/// Average the rows of an elevation tile near the poles (above).
+	/// h, stride, lvl, ilat: as PolarElevationRows below; ilng: its longitude index.
+	template<typename T>
+	void PolarElevationMean (T *h, int stride, int lvl, int ilat, int ilng, const PolarNeighbours<T> &neighbour)
 	{
 		const double PI = 3.14159265358979323846;
 		const int G = stride - 3, n = PolarReach (lvl, ilat);
@@ -111,6 +147,7 @@ namespace oapi {
 				else p[k] = (T)v;
 			}
 		}
+		PolarElevationPole<T> (h, stride, lvl, ilat, ilng, neighbour);
 	}
 
 	/// Resample the rows of an elevation tile near the poles (above).

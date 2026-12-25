@@ -249,7 +249,7 @@ INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double 
 	}
 	INT16 *elev = LoadRawElevationTile (lvl, ilat, ilng, tgt_res);
 	if (elev) // (towards the poles: the rows averaged, with the tiles east and west)
-		oapi::PolarElevationMean<INT16> (elev, elev_stride, lvl, ilat, [&](int k, INT16 *h) {
+		oapi::PolarElevationMean<INT16> (elev, elev_stride, lvl, ilat, ilng, [&](int k, INT16 *h) {
 			const int nlng = 2 << (lvl - 4);
 			INT16 *t = LoadRawElevationTile (lvl, ilat, ((ilng + k) % nlng + nlng) % nlng, tgt_res);
 			if (t) memcpy (h, t, (size_t)elev_stride * elev_stride * sizeof(INT16));

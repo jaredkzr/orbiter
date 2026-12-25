@@ -250,7 +250,7 @@ void TileLoader::Process (const Request &req, Result &res)
 		if (res.ok) { // (as the core, ElevationManager::LoadElevationTile: towards the poles, rows averaged or resampled)
 			float *h = res.elev.h.data();
 			if (pl.elev->Procedural ()) oapi::PolarElevationRows (h, ElevGrid::N, req.lvl, req.ilat);
-			else oapi::PolarElevationMean<float> (h, ElevGrid::N, req.lvl, req.ilat, [&](int k, float *t) {
+			else oapi::PolarElevationMean<float> (h, ElevGrid::N, req.lvl, req.ilat, req.ilng, [&](int k, float *t) {
 				const int nlng = 2 << (req.lvl - 4);
 				ElevGrid g;
 				if (!pl.elev->Read (req.lvl, req.ilat, ((req.ilng + k) % nlng + nlng) % nlng, d) || !DecodeElv (d, g, false)) return false;
