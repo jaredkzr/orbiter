@@ -139,6 +139,11 @@ void GroundCull::Look (const CelestialBody *body, double rmax, double alt0, cons
 		}
 	parallel::For (pts.size (), GRAIN, [&] (size_t i, size_t i1) {
 		static thread_local std::vector<ElevationTile> tiles (4);
+		static thread_local unsigned owner = 0;
+		if (emgr && owner != emgr->Serial ()) { // (another planet, or another session's)
+			for (ElevationTile &t : tiles) t.Clear ();
+			owner = emgr->Serial ();
+		}
 		for (; i < i1; i++) {
 			Point &p = pts[i];
 			if (p.rad > rmax) { p.C = 1e30; continue; }
