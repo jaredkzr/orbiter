@@ -4,11 +4,11 @@ airbrake_out | key B
 airbrake_in | key Ctrl+B
 nose_cone | key K
 radiator | key D
-retro_doors | event RCOVER CLOSE OPEN | state anim RCOVER
+retro_doors | event RCOVER CLOSE OPEN | state anim 2
 airlock_outer | key O
 airlock_inner | key Ctrl+O
 hatch | key U | label Top hatch
 ship_window | key Ctrl+Space | label Control dialog
-+ ladder | Ladder | none | none | event LADDER CLOSE OPEN | state anim LADDER
++ ladder | Ladder | none | none | event LADDER CLOSE OPEN | state anim 22
 scramjet_up | held Alt+Num +
 scramjet_down | held Alt+Num -
