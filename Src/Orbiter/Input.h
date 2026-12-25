@@ -69,6 +69,7 @@ private:
 	std::vector<DIDEVICEINSTANCE> devices;
 	std::vector<OAPI_CONTROLLERSTATE> states;
 	std::vector<bool> stateValid;
+	bool joyOff = false; // "Disabled" chosen in the settings since the start: no gamepad by itself either
 #endif
 };
 
