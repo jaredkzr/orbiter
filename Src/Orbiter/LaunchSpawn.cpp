@@ -10,9 +10,12 @@
 #include "Vessel.h"
 #include "Camera.h"
 #include "Log.h"
+#include "ShipList.h"
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <map>
+#include <sstream>
 
 extern Orbiter *g_pOrbiter;
 extern PlanetarySystem *g_psys;
@@ -64,13 +67,39 @@ std::string Name (const std::string &cls, const std::string &name)
 	return UniqueName (cls, [](const std::string &n) { return g_psys->GetVessel (n.c_str (), true) != nullptr; });
 }
 
+/// [start] the lines a ship of the class has in a save when it stands on the ground (Ships.cfg: the gear down)
+std::vector<std::string> GroundLines (const std::string &cls)
+{
+	std::ifstream ifs (std::string (g_pOrbiter->Cfg ()->CfgDirPrm.ConfigDir) + "/Launchpad/Ships.cfg");
+	const shiplist::Lists l = shiplist::Parse (ifs);
+	const shiplist::Ship *s = shiplist::Find (l.ships, cls);
+	return s ? s->ground : std::vector<std::string> ();
+}
+
+/// [start] a ship on the ground made as a save makes it, with its own lines
+Vessel *FromLines (const std::string &n, const std::string &cls, const VESSELSTATUS2 &vs, const std::vector<std::string> &lines)
+{
+	std::string text = std::string ("STATUS Landed ") + ((Planet*)vs.rbody)->Name () + "\n";
+	if (vs.base) text += std::string ("BASE ") + ((Base*)vs.base)->Name () + Fmt (":%d\n", (int)vs.port + 1);
+	else text += Fmt ("POS %.8f %.8f\nHEADING %.4f\n", vs.surf_lng * DEG, vs.surf_lat * DEG, vs.surf_hdg * DEG);
+	for (const std::string &s : lines) text += s + "\n";
+	std::stringbuf buf (text + "FUEL 1\nEND\n");
+	std::ifstream in;
+	static_cast<std::ios&> (in).rdbuf (&buf); // (the save's reader takes a file stream)
+	Vessel *v = new Vessel (g_psys, n.c_str (), cls.c_str (), in); TRACENEW
+	return v;
+}
+
 Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 {
 	Result r;
 	if (name.find_first_of (" \t:") != std::string::npos) { r.err = "the name may not hold spaces or colons"; return r; } // (a save could not read it back)
 	std::string n = Name (cls, name);
 	if (g_psys->GetVessel (n.c_str (), true)) { r.err = "a ship is named " + n + " already"; return r; }
-	r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW
+	std::vector<std::string> lines;
+	if (vs.status == 1 && !(vs.base && strchr (((Base*)vs.base)->Name (), ':'))) lines = GroundLines (cls); // (a base's name with a colon could not be read back)
+	if (!lines.empty ()) r.v = FromLines (n, cls, vs, lines);
+	else { r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW }
 	g_pOrbiter->InsertVessel (r.v);
 	g_pOrbiter->SetFocusObject (r.v);
 	LOGOUT ("Launch: %s (%s)", n.c_str (), cls.c_str ());
@@ -207,7 +236,7 @@ Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::stri
 	vs.rbody = (OBJHANDLE)pl;
 	vs.status = 1;
 	vs.surf_lng = lng, vs.surf_lat = lat;
-	vs.surf_hdg = hdg < 0.0 ? hdg + 2.0 * PI : hdg;
+	vs.surf_hdg = hdg - 2.0 * PI * floor (hdg / (2.0 * PI)); // (0 to 360 deg)
 	vs.arot.x = 10.0; // (no orientation given: set down level)
 	return Make (cls, name, vs);
 }

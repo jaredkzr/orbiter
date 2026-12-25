@@ -24,6 +24,7 @@ namespace shiplist {
 		std::string prefix;   // of its ships' names (GL: GL-01, GL-02, ...)
 		std::string title, line;
 		int where = 0;        // the places it can stand at
+		std::vector<std::string> ground; // its lines in a save when it stands on the ground (the gear down)
 		std::string picture;  // the file ("" none)
 		bool addon = false;
 	};

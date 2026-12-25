@@ -69,7 +69,7 @@ double DayTime (const Place &p, double mjd)
 	return mjd + (wait < 0.0 ? wait + 1.0 : wait) * day;
 }
 
-std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd)
+std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd, const std::vector<std::string> &ground)
 {
 	std::ostringstream os;
 	char buf[256];
@@ -81,8 +81,10 @@ std::string Text (const Place &p, const std::string &cls, const std::string &shi
 	   << "BEGIN_HUD\n  TYPE " << (p.status.empty () ? "Orbit\n  REF AUTO" : "Surface") << "\nEND_HUD\n\n"
 	   << "BEGIN_MFD Left\n  TYPE Surface\nEND_MFD\n\nBEGIN_MFD Right\n  TYPE Orbit\n  PROJ Ship\n  REF " << p.body << "\nEND_MFD\n\n"
 	   << "BEGIN_SHIPS\n" << ship << ":" << cls << "\n";
-	if (!p.status.empty ()) os << p.status;
-	else {
+	if (!p.status.empty ()) {
+		os << p.status;
+		for (const std::string &g : ground) os << "  " << g << "\n";
+	} else {
 		// a circular orbit, 50 deg before noon over the day side (the
 		// sun's ecliptic longitude: the frame's x points to the equinox)
 		const double n = mjd - 51544.5, g = (357.528 + 0.9856003 * n) * RAD;
@@ -93,7 +95,7 @@ std::string Text (const Place &p, const std::string &cls, const std::string &shi
 		snprintf (buf, sizeof (buf), "  RVEL %.4f %.4f %.4f\n", -v * std::sin (a) * std::cos (inc), v * std::sin (inc), v * std::cos (a) * std::cos (inc));
 		os << buf;
 	}
-	os << "END\nEND_SHIPS\n";
+	os << "  FUEL 1\nEND\nEND_SHIPS\n"; // (all tanks: a save that names none has them empty)
 	return os.str ();
 }
 

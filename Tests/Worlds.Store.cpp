@@ -373,13 +373,15 @@ TEST_CASE ("AWorldBeginsByDay", "[start]")
 			CHECK (t < mjd + 30.0);
 			CHECK (std::fabs (worldstart::DayTime (p, t) - t) < 1e-9); // (day already: at once)
 		}
-		const std::string text = worldstart::Text (p, "Deltaglider", "GL-01", 61398.7);
+		const std::string text = worldstart::Text (p, "Deltaglider", "GL-01", 61398.7, { "GEAR 1 1.0000" });
 		std::string err;
 		Touch (r.dir / "s.scn", text);
 		INFO (p.id);
 		CHECK (CheckSave ((r.dir / "s.scn").string (), err));
 		CHECK (worldstart::SystemOf ((r.dir / "s.scn").string ()) == "Sol");
 		CHECK (text.find ("GL-01:Deltaglider\n  STATUS ") != std::string::npos);
+		CHECK (text.find ("  FUEL 1\nEND\n") != std::string::npos); // (without it the tanks are empty)
+		CHECK ((text.find ("  GEAR 1 1.0000\n") != std::string::npos) == !p.status.empty ()); // (up on an orbit)
 	}
 	// (at the Cape, 80.7 deg west: the morning is in the afternoon, UTC)
 	double t = worldstart::DayTime (worldstart::Places ()[0], 61398.0);
@@ -397,13 +399,14 @@ TEST_CASE ("ShipNames", "[start]")
 
 TEST_CASE ("PrebuiltShipsOnly", "[start]")
 {
-	std::istringstream is ("; a note\nShip = Deltaglider | GL | Delta-glider | A line | pad runway ground orbit\n"
+	std::istringstream is ("; a note\nShip = Deltaglider | GL | Delta-glider | A line | pad runway ground orbit | GEAR 1 1.0000; X 2\n"
 		"Ship = Gone | GO | Not installed | x | pad\nShip = broken\nHide = Wheel\nHide = DGV_*\n");
 	shiplist::Lists l = shiplist::Parse (is);
 	CHECK (l.ships.size () == 2);
 	auto s = shiplist::Offered (l, { "Addon/XR2", "deltaglider", "DGV_tank", "wheel" });
 	REQUIRE (s.size () == 2);
 	CHECK (s[0].title == "Delta-glider");
+	CHECK (s[0].ground == std::vector<std::string> ({ "GEAR 1 1.0000", "X 2" }));
 	CHECK (s[0].where == (shiplist::PAD | shiplist::RUNWAY | shiplist::GROUND | shiplist::ORBIT));
 	CHECK ((s[1].title == "XR2" && s[1].addon && s[1].cls == "Addon/XR2"));
 	CHECK (shiplist::Find (s, "DELTAGLIDER") == &s[0]);

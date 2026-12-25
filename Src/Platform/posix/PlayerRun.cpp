@@ -143,7 +143,7 @@ bool MakeFirstWorld (Orbiter *o, const std::string &root, std::string &save, std
 	if (!k) { err = "No ship is installed that could start there."; return false; }
 	const double now = (double)std::time (nullptr) / 86400.0 + 40587.0;
 	worlds::WorldInfo w;
-	if (!worlds::Create (root, worlds::FreeName (root, "My world"), "fresh", worldstart::Text (p, k->cls, worldstart::ShipName (k->prefix, {}), worldstart::DayTime (p, now)), w, err)) return false;
+	if (!worlds::Create (root, worlds::FreeName (root, "My world"), "fresh", worldstart::Text (p, k->cls, worldstart::ShipName (k->prefix, {}), worldstart::DayTime (p, now), k->ground), w, err)) return false;
 	save = (fs::path (w.dir) / "Saves" / "start.scn").string ();
 	return true;
 }
