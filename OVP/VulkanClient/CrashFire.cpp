@@ -252,7 +252,7 @@ double CrashFires::Below (const VECTOR3 &gpos, double reach, VECTOR3 &at, double
 		if (f.strength <= 0.02) continue;
 		VECTOR3 c, up, east, north;
 		Frame (f, c, up, east, north);
-		double d = length (gpos - c), I = 14.0 * f.strength;
+		double d = length (gpos - c), I = 7.0 * f.strength;
 		if (d > reach + f.R || I <= best) continue;
 		best = I, at = c + up * (0.2 * f.R), size = std::sqrt (f.half * f.width);
 	}

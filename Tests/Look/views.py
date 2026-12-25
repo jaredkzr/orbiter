@@ -151,7 +151,7 @@ def boom (body, lng, lat, sun=35, dive=30, speed=100, alt=40, cam=(125, -25, 4),
 	def f (g, shoot):
 		g.sun (body, lng, lat, sun)
 		if how == 'collide':
-			for n in ('S', 'S2'): g.lua ('LOOK.orbit ("%s", "%s", "%s", %g, %g, 0.3, 0.8, 0.4)' % (n, cls, body, alt, sun)); g.wait (3)
+			for n in ('S', 'SB'): g.lua ('LOOK.orbit ("%s", "%s", "%s", %g, %g, 0.3, 0.8, 0.4)' % (n, cls, body, alt, sun)); g.wait (3)
 			g.lua ('LOOK.collide ("%s", "%s", %g, %g, %g, 1.5)' % (cls, body, alt, sun, speed)); g.wait (1)
 			g.lua ('LOOK.about ("S", 0.8, 0.3, -0.7, %g, %g)' % (cam[0], fov)); g.settle (4, 4)
 		else:

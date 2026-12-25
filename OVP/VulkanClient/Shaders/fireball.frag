@@ -242,7 +242,7 @@ void main ()
 			if (P.below.w > 0.0 && soot > 0.1 && T > 0.05) {
 				vec3 lf = P.below.xyz - pb;
 				float d2 = dot (lf, lf), R2 = P.below2.x * P.below2.x;
-				float I = P.below.w * R2 / (R2 + d2);
+				float I = P.below.w * R2 / (R2 + 2.0 * d2);
 				if (I > 0.02) {
 					vec3 df_ = lf * inversesqrt (max (d2, 1e-4));
 					float tf = 0.0;
@@ -250,7 +250,7 @@ void main ()
 						vec4 Af = textureLod (gridA, FbGridCoord ((pb + df_ * ((k == 0 ? 1.2 : 3.5) * cell) - P.boxMin.xyz) * isz, slab), 0.0);
 						tf += Af.x * (FB_SIGMA_FLAME + FB_SIGMA_SOOT * Af.z) * (k == 0 ? 2.0 : 3.5) * cell;
 					}
-					S_ += (1.6 * alb * I * (0.85 * exp (-0.6 * tf * sigB) + 0.15 * exp (-0.15 * tf * sigB))) * vec3 (1.0, 0.42, 0.1);
+					S_ += (1.6 * alb * I * (0.85 * exp (-0.6 * tf * sigB) + 0.15 * exp (-0.15 * tf * sigB))) * vec3 (1.0, 0.36, 0.07);
 				}
 			}
 			vec3 E_ = (1.0 - alb) * FbPlanck (Tk) * P.tune.w;

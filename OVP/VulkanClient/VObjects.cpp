@@ -2898,7 +2898,7 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		// its shadow rays over the lit ground of the Moon 5-11 ms at 1440p)
 		double f = pow (1.0 + (simt - flashT) / 0.08, -3.0);
 		float I = (float)(std::min (1.0, flashR / 10.0) * 6.0 * f);
-		if (f > 0.02 && I > 0.01f) add (gpos, I, fireCol, 10.0 * std::max (flashR, 2.0), 0.0, 0.0);
+		if (f > 0.02 && I > 0.01f) add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, 10.0 * std::max (flashR, 2.0), 0.0, 0.0);
 	}
 	float I = 0.0f;
 	double range = 0.0;
@@ -2912,7 +2912,9 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		float b = (float)(1.2 * flameF * (0.85 + 0.15 * sin (simt * 23.0) * sin (simt * 7.3)));
 		if (b > I) I = b, range = 8.0 * std::max (size, 1.0);
 	}
-	if (I > 0.01f) add (gpos, I, fireCol, range, 0.0, 0.0);
+	// (held down in the dark as the fire is: at a night's exposure it lit the
+	// smoke over it to a flat white)
+	if (I > 0.01f) add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, range, 0.0, 0.0);
 }
 
 void VDebris::CollectFireballs (FireballRenderer &fr)
