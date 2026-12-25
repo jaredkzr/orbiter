@@ -60,8 +60,12 @@ namespace vklamps {
 	/// them, those a little within a mesh brought out of it
 	void Survey (std::vector<Lamp> &lamps, const std::vector<Solid> &solids, const std::function<double (double, double)> &groundY);
 
-	/// The models holding the lamps (empty: none needed)
-	std::vector<VkMesh::Part> Build (std::vector<Lamp> &lamps);
+	/// Where a part of the models is seen from: within r of c, base frame [m] (r 0: from everywhere)
+	struct Extent { VECTOR3 c{ 0, 0, 0 }; double r = 0.0; };
+
+	/// The models holding the lamps (empty: none needed). The small ones (insets, stakes, lamps on
+	/// walls) are apart, by squares of the ground, to be drawn near them only: seen (one for each part)
+	std::vector<VkMesh::Part> Build (std::vector<Lamp> &lamps, std::vector<Extent> &seen);
 
 	/// (ORBITER_VK_LAMP_LOG)
 	void Log (const std::string &base, const std::vector<Lamp> &lamps);
