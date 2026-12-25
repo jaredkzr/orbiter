@@ -211,7 +211,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	if (P.hit2.z > 0.0) {
 		float s = P.hit2.z * smoothstep (1.2, 5.0, R);
 		vec3 hue = P.core.rgb / max (max (P.core.r, max (P.core.g, P.core.b)), 1e-6);
-		e *= pow (max (R, 1.0), -2.4 * P.hit2.z) * pow (max (hue, vec3 (1e-3)), vec3 (2.5 * s));
+		e *= pow (max (R, 1.0), -1.5 * P.hit2.z) * pow (max (hue, vec3 (1e-3)), vec3 (2.0 * s));
 	}
 	if (P.shape2.z > 0.5) {
 		// attitude thrusters: a narrow cone whose brightness across falls off
@@ -221,7 +221,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 		// (white-hot where it leaves the nozzle, a bright spike along its
 		// axis some way out)
 		float peak = max (P.core.r, max (P.core.g, P.core.b));
-		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 2.0) * exp (-4.0 * u * u) * 4.0 + exp (-9.0 * xi) * exp (-12.0 * u * u) / R * 1.5);
+		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 2.0) * exp (-4.0 * u * u) * 4.0 * clamp (0.12 / P.shape.x, 0.25, 1.0) + exp (-9.0 * xi) * exp (-12.0 * u * u) / R * 1.5);
 	}
 	// shock cells: a bright Mach disc across the jet in each, and the
 	// oblique shocks between them (the diamonds)

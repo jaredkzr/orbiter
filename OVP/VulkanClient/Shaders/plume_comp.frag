@@ -71,4 +71,5 @@ void main ()
 		outColor = c[best];
 		outReactive = m[best];
 	}
+	outColor.a = max (outColor.a - 0.003, 0.0) / 0.997; // (sprite_full.frag)
 }

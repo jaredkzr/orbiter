@@ -269,8 +269,8 @@ void main ()
 		float m = max (c.r, max (c.g, c.b)), v = m / knee;
 		if (!vac && m > 1e-4) {
 			float peak = 1.9 * log2 (1.0 + 2.0 * v) / 7.0; // (0.4 at a sunlit white, 1.9 at 64)
-			float pale = smoothstep (1.0, 6.5, log2 (1.0 + v));
-			vec3 hue = pow (c / m, vec3 (mix (1.0, 0.42, pale)));
+			float pale = smoothstep (2.0, 7.0, log2 (1.0 + v));
+			vec3 hue = pow (c / m, vec3 (mix (1.0, 0.5, pale)));
 			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
 			c = mix (c, hue * peak * knee, dim);
 		} else if (vac) {
