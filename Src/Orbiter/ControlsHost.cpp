@@ -692,3 +692,9 @@ void Orbiter::CameraKeys (const std::function<bool (const char*)> &is)
 	if (is ("zoom_out")) IncFOV ( 0.4 * g_camera->Aperture () * td.UiDT ());
 	if (is ("zoom_in"))  IncFOV (-0.4 * g_camera->Aperture () * td.UiDT ());
 }
+
+DLLEXPORT const char *oapiFunctionKey (const char *function)
+{
+	static std::string key;
+	return (key = function ? g_pOrbiter->Controls ().Key (function) : std::string ()).c_str ();
+}

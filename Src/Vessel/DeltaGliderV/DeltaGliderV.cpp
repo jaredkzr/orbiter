@@ -2006,6 +2006,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:touched") { c->value = cockpit->Touched (); return 1; }
 			if (name == "dgv:view") { c->value = CockpitView (); return 1; }
 			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
+			if (name == "dgv:out") { c->value = cockpit->Free () ? 1 : 0; return 1; }   // out of the seat, with weight or without
 			if (name == "dgv:on_foot") { c->value = cockpit->Free () && cockpit->Walks () ? 1 : 0; return 1; }
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:lock_inner") { c->value = airlock.Pos (osys::Airlock::INNER); return 1; }
@@ -2025,6 +2026,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (!std::strcmp ((const char*)context, "toggle:outer_valve")) return ToggleAirlock (osys::Airlock::OUTER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_in")) return ToggleNose (osys::Airlock::INNER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_out")) return ToggleNose (osys::Airlock::OUTER) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "use")) return cockpit->UseInFront () ? 1 : 0;   // (the use key: DgvHint shows on what)
 		if (!std::strncmp ((const char*)context, "use:", 4)) {   // (as a click on it: DgvRoam)
 			const OBJHANDLE m = cockpit->LivingModule ();
 			return suits.Toggle ((const char*)context + 4) || (m && oapiVesselAction (m, (const char*)context)) ? 1 : 0;

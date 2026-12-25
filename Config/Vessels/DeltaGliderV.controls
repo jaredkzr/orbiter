@@ -20,10 +20,11 @@ cabin_light | key Alt+K | state channel sys:ctrl:lt_cabin
 payload_window | key Alt+P | state channel dgv:payload_window
 gimbals | key Alt+G | state channel dgv:gimbal_panel
 quick_start | key Alt+Q
-leave_seat | key Alt+W | state channel dgv:on_foot
+leave_seat | key Alt+W | state channel dgv:out
 walk_ahead | held W
 walk_back | held S
 walk_left | held A
 walk_right | held D
 walk_up | held E
 walk_down | held Q
+use | action use

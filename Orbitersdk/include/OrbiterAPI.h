@@ -4101,6 +4101,13 @@ OAPIFUNC bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double 
 OAPIFUNC bool oapiVesselAction (OBJHANDLE hVessel, const char *action);
 
 /**
+ * \brief The key of a function, as text for a hint ("G", "Alt+1").
+ * \param function the function's name in Config/Controls/Functions.cfg ("gear", "nav_lights")
+ * \return its key in the player's settings, "" if it has none. Valid until the next call.
+ */
+OAPIFUNC const char *oapiFunctionKey (const char *function);
+
+/**
  * \brief Returns the position of the current focus object in the global reference frame.
  * \param pos pointer to vector receiving coordinates
  * \note The global reference frame is the heliocentric ecliptic system at ecliptic and

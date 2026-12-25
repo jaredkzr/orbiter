@@ -924,6 +924,54 @@ bool DgvCockpit::Cycle ()
 	return true;
 }
 
+DgvCockpit::Keyed DgvCockpit::ControlUnder (double x, double y) const
+{
+	static const struct { const char *part; Keyed is; } HAS[] = {
+		{"LeverGear", {"Landing gear", {"gear"}}}, {"LeverAirbrake", {"Airbrake", {"airbrake_out"}}}, {"LeverNosecone", {"Nose cone", {"nose_cone"}}},
+		{"TogHatch", {"Top hatch", {"hatch"}}}, {"TogBay", {"Payload bay doors", {"bay_doors"}}}, {"TogRetro", {"Retro doors", {"retro_doors"}}},
+		{"TogRadiator", {"Radiator", {"radiator"}}}, {"TogLockInner", {"Inner airlock", {"airlock_inner"}}}, {"TogLockOuter", {"Outer airlock", {"airlock_outer"}}},
+		{"KeyLanding", {"Landing light", {"landing_light"}}}, {"KeyNav", {"Navigation lights", {"nav_lights"}}}, {"KeyStrobe", {"Beacon, strobes", {"strobes"}}},
+		{"KeyCabin", {"Cabin light", {"cabin_light"}}}, {"KeyDockLight", {"Docking light", {"docking_light"}}}, {"KeyFlood", {"Floodlights", {"floodlights"}}},
+		{"TogParkBrk", {"Parking brake", {"parking_brake"}}}, {"LeverBrakeL", {"Wheel brakes", {"brakes", "brake_left"}}}, {"LeverBrakeR", {"Wheel brakes", {"brakes", "brake_right"}}},
+		{"KeyLevel", {"Hover: hold level", {"hover_level"}}}, {"KeyHoldVS", {"Hover: hold vertical speed", {"hover_speed"}}}, {"KeyHoldAlt", {"Hold altitude", {"hold_altitude"}}},
+		{"KeyKillR", {"Stop rotation", {"stop_rotation"}}}, {"KeyHrlvl", {"Level with the horizon", {"level"}}}, {"KeyProG", {"Prograde", {"prograde"}}},
+		{"KeyRetG", {"Retrograde", {"retrograde"}}}, {"KeyNmlP", {"Orbit normal", {"normal"}}}, {"KeyNmlM", {"Orbit antinormal", {"antinormal"}}},
+		{"LeverMainL", {"Main engines", {"throttle_up", "throttle_down"}}}, {"LeverMainR", {"Main engines", {"throttle_up", "throttle_down"}}},
+		{"LeverHover", {"Hover engines", {"hover_up", "hover_down"}}}, {"WheelTrim", {"Trim", {"trim_down", "trim_up"}}},
+		{"RotRcsMode", {"RCS", {"rcs"}}}, {"RotAfCtrl", {"Control surfaces", {"surfaces"}}}, {"KeyHudColour", {"HUD colour", {"hud_colour"}}},
+		{"LeverDockRelease", {"Undock", {"undock"}}}, {"KeyPayload", {"Payload", {"payload_window"}}},
+	};
+	if (!shown || view >= PASSENGER) return {};
+	const Sight s = Camera ();
+	const VECTOR3 dir = unit (s.dir + s.right * (x * s.tx) + s.up * (y * s.ty));
+	const char *hit = nullptr;
+	double best = 9, u, v, t;
+	for (int p = 0; p < NPAGE; p++) if (InView (p))
+		for (size_t i = 0; i < page[p].parts.size (); i++)
+			if (OnQuad (p, (int)i, s.eye, dir, u, v, t) && t < best) best = t, hit = page[p].parts[i].name;
+	if (hit) for (const auto &h : HAS) if (!std::strcmp (h.part, hit)) return h.is;
+	return {};
+}
+
+bool DgvCockpit::InFront (double &x, double &y)
+{
+	if (!Free () || ship.Host ().CrewLocked ()) return false;
+	x = pointX, y = pointY;
+	if (std::fabs (x) <= 1 && std::fabs (y) <= 1 && !Under (x, y).empty ()) return true;
+	x = y = 0;
+	return !Under (0, 0).empty ();
+}
+
+bool DgvCockpit::UseInFront ()
+{
+	double x, y;
+	if (!InFront (x, y)) return false;
+	const VECTOR3 at = _V ((x + 1) / 2, (1 - y) / 2, 0);   // (as a click there)
+	const bool r = Mouse (AID_VIEW, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED, at);
+	Mouse (AID_VIEW, PANEL_MOUSE_LBUP, at);
+	return r;
+}
+
 void DgvCockpit::GetUp ()
 {
 	if (ship.Host ().CrewLocked ()) return;

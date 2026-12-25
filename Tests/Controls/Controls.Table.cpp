@@ -162,8 +162,8 @@ TEST_CASE ("Every function has a name, a group and a ship", "[table]")
 	const Table t = Whole ();
 	CHECK (t.Functions ().size () > 180);
 	std::set<std::string> labels;
-	// no ship takes these yet: the DG-V and the Shuttle-A choose the load first; the DG-V's cabin knows the mouse for the rest
-	const Set nobody = {"payload_release", "turn_left", "turn_right", "use"};
+	// no ship takes this yet: the DG-V and the Shuttle-A choose the load first
+	const Set nobody = {"payload_release"};
 	for (const Function &f : t.Functions ()) {
 		INFO (f.id);
 		CHECK (!f.label.empty ());
@@ -267,7 +267,7 @@ TEST_CASE ("What is pressed", "[press]")
 	CHECK (At (t, "Z", {}, BUILDER) == "");
 
 	CHECK (Held (t, {"W", "D", "LShift"}, SEAT) == Set {"pitch_down", "yaw_right", "throttle_up"});
-	CHECK (Held (t, {"W", "LShift", "Q"}, CABIN, "DeltaGliderV") == Set {"walk_ahead", "walk_up"});
+	CHECK (Held (t, {"W", "LShift", "Q"}, CABIN, "DeltaGliderV") == Set {"turn_left", "walk_ahead", "walk_up"});
 	CHECK (Held (t, {"H", "W"}, SEAT) == Set {"move_forward", "pitch_down"});
 	CHECK (Held (t, {"LAlt", "W"}, SEAT) == Set {"trim_down"});
 	CHECK (Held (t, {"RShift"}, SEAT) == Set {});
