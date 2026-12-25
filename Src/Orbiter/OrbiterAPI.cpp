@@ -237,6 +237,18 @@ DLLEXPORT bool oapiGetDebrisTriangles (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *
 	return DebrisGroup (hDebris, i, grp, false) && grp->hMesh;
 }
 
+struct DebrisHoldRef { std::shared_ptr<const Debris::Geometry> geom; };
+
+DLLEXPORT DEBRISHOLDHANDLE oapiHoldDebris (OBJHANDLE hDebris)
+{
+	return g_psys->isDebris ((Body*)hDebris) ? new DebrisHoldRef { ((const Debris*)hDebris)->Geom () } : nullptr;
+}
+
+DLLEXPORT void oapiReleaseDebris (DEBRISHOLDHANDLE hHold)
+{
+	delete hHold;
+}
+
 DLLEXPORT DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel)
 {
 	return ((Vessel*)hVessel)->DamageVersion();

@@ -3062,6 +3062,17 @@ OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
  */
 OAPIFUNC bool oapiGetDebrisTriangles (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
 
+/// A hold on a piece's triangles (\ref oapiHoldDebris)
+typedef const struct DebrisHoldRef *DEBRISHOLDHANDLE;
+
+/**
+ * \brief Keeps what oapiGetDebrisTriangles returned for a piece (the lists its
+ *   DEBRISGROUPs point to) for a thread to read, whatever becomes of the piece,
+ *   until it is released with oapiReleaseDebris.
+ */
+OAPIFUNC DEBRISHOLDHANDLE oapiHoldDebris (OBJHANDLE hDebris);
+OAPIFUNC void oapiReleaseDebris (DEBRISHOLDHANDLE hHold);
+
 /**
  * \brief A number that changes when the parts of a vessel that are shown
  *   change (parts broken off; in the instant replay, by the time shown).

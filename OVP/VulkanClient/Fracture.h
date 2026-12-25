@@ -84,9 +84,9 @@ namespace fracture {
 	int Cut (const NTVERTEX *v, const Memo &memo, const std::function<bool (int)> &sideOf, const std::function<int (const VECTOR3 &)> &partAt, double h,
 		std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose);
 
-	/// Work for later (walls), on a few threads kept for it: in order of
-	/// asking, beside the frames
-	void Later (std::function<void ()> job);
+	/// Work for later (walls, a piece's skin), on a few threads kept for it,
+	/// beside the frames: in order of asking, those first before all others
+	void Later (std::function<void ()> job, bool first = false);
 
 	/// fn (i) for all of 0..n-1 on a few threads, done on return
 	void Share (size_t n, const std::function<void (size_t)> &fn, unsigned threads = 4);

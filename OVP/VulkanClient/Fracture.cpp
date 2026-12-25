@@ -462,13 +462,16 @@ namespace {
 		}
 		~Background ()
 		{
-			{ std::lock_guard<std::mutex> lk (m); stop = true; jobs.clear (); }
+			{ std::lock_guard<std::mutex> lk (m); stop = true; }
 			cv.notify_all ();
 			for (auto &t : threads) t.join ();
 		}
-		void Add (std::function<void ()> &&job)
+		void Add (std::function<void ()> &&job, bool first)
 		{
-			{ std::lock_guard<std::mutex> lk (m); jobs.push_back (std::move (job)); }
+			{
+				std::lock_guard<std::mutex> lk (m);
+				(first ? urgent : jobs).push_back (std::move (job));
+			}
 			cv.notify_one ();
 		}
 	private:
@@ -476,11 +479,12 @@ namespace {
 		{
 			std::unique_lock<std::mutex> lk (m);
 			for (;;) {
-				cv.wait (lk, [this] { return stop || !jobs.empty (); });
+				cv.wait (lk, [this] { return stop || !urgent.empty () || !jobs.empty (); });
 				if (stop) return;
 				{
-					std::function<void ()> job = std::move (jobs.front ());
-					jobs.pop_front ();
+					auto &q = urgent.empty () ? jobs : urgent;
+					std::function<void ()> job = std::move (q.front ());
+					q.pop_front ();
 					lk.unlock ();
 					job ();
 				} // (what it held is let go here, unlocked)
@@ -488,7 +492,7 @@ namespace {
 			}
 		}
 		std::vector<std::thread> threads;
-		std::deque<std::function<void ()>> jobs;
+		std::deque<std::function<void ()>> urgent, jobs;
 		std::mutex m;
 		std::condition_variable cv;
 		bool stop = false;
@@ -505,10 +509,10 @@ void Share (size_t n, const std::function<void (size_t)> &fn, unsigned threads)
 	for (auto &t : pool) t.join ();
 }
 
-void Later (std::function<void ()> job)
+void Later (std::function<void ()> job, bool first)
 {
 	static Background bg;
-	bg.Add (std::move (job));
+	bg.Add (std::move (job), first);
 }
 
 double WallDepth (double vesselSize)

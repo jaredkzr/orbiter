@@ -14,7 +14,9 @@
 #include "Particles.h"
 #include "Fracture.h"
 #include <atomic>
+#include <chrono>
 #include <future>
+#include <mutex>
 #include "WaterSpray.h"
 #include <memory>
 #include <vector>
@@ -112,6 +114,10 @@ public:
 	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
 	/// what is known of its skin for a break-up (null: damage off)
 	std::shared_ptr<TornMap> Torn () const { return torn; }
+	/// While the pieces of its latest break are being made (on threads), it is
+	/// shown as before it; it and they change together
+	void Hold (bool on) { held = on, heldFrames = on ? heldFrames + 1 : 0; }
+	int HeldFrames () const { return heldFrames; }
 	int VisEvent (DWORD msg, DWORD_PTR context) override;
 	MESHHANDLE GetMesh (UINT idx) override;
 
@@ -147,16 +153,29 @@ private:
 	/// The walls, made from the triangles at the tear, on a thread: there a few
 	/// frames later (for a new pose the old ones stay until then)
 	struct WallJob {
-		std::vector<fracture::Tri> tris;
-		std::vector<std::pair<size_t, uint32_t>> srcs;   // (mesh and group of each source)
-		std::vector<Mat4> back;                          // (the vessel's frame -> the group's, unposed)
-		std::vector<std::vector<NTVERTEX>> walls;
-		std::shared_ptr<TornMap> torn;                   // (for the rays; null: among tris)
+		struct Src {                      // a group of a mesh, as it was
+			size_t m; uint32_t g;
+			const MESHGROUP *mg;
+			Mat4 xf, pose, back;          // (its mesh in the vessel, its group's pose; the vessel's frame -> the group's, unposed)
+			size_t first;                 // (its triangles in near)
+			std::vector<BYTE> mask;       // (MeshRec: hidden, cutState, cutKeep, cutLose)
+			std::vector<uint8_t> state;
+			std::vector<NTVERTEX> keep, lose;
+		};
+		std::vector<Src> srcs;
+		std::vector<uint8_t> near;                       // the triangles at the tear (TornMap::NearCut; empty: all)
+		std::vector<std::vector<NTVERTEX>> walls;        // (by source)
+		std::shared_ptr<TornMap> torn;                   // (for the rays; null: among the triangles)
 		double size; uint32_t seed;
-		std::atomic<bool> done{ false };
+		std::atomic<bool> done{ false }, drop{ false };
+		std::mutex running;
 		void Run ();
 	};
 	std::shared_ptr<WallJob> wallJob;
+	std::vector<std::shared_ptr<WallJob>> wallJobs;      // (it, and those dropped that may still run: they read the meshes)
+	void StopWalls ();
+	bool held = false;             // (Hold)
+	int heldFrames = 0;
 	void FinishWalls (WallJob &job);
 	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
 	void PrepareTorn ();
@@ -242,6 +261,14 @@ public:
 	~VDebris ();
 	void Build ();
 	void Finish ();
+	/// Build on a thread beside the frames: only if all it needs was found by
+	/// WarmSource (Free); Ready: done; Finish waits for it
+	bool Free () const { return warm && free; }
+	void Start ();
+	bool Started () const { return job.valid (); }
+	bool Ready () const { return job.valid () && job.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }
+	bool Pending () const { return !finished; }
+	OBJHANDLE Source () const { return source; } ///< the vessel it broke off as it was found then (null: none)
 	/// (before Builds in parallel, on the main thread: its vessel's structure
 	/// brought up to date, its meshes found - loaded if need be - here)
 	void WarmSource ();
@@ -275,7 +302,16 @@ private:
 	std::unique_ptr<VkMesh> walls;
 	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; Mat4 xf; bool mirrored; };
 	std::vector<SrcMesh> srcMeshes;  // (WarmSource's: the source vessel's meshes, for CutPiece)
-	bool warm = false;
+	/// (WarmSource's: a group of it as the core has it, its texture and material)
+	struct PieceGroup { DEBRISGROUP dg; bool byTri, window; VkMesh::Part base; };
+	std::vector<PieceGroup> groups;
+	DEBRISINFO made{};               // (as it was when found)
+	DEBRISHOLDHANDLE hold = nullptr; // (what groups point to)
+	OBJHANDLE source = nullptr;
+	DWORD sourceParts = 0;
+	double sourceSize = 0.0;
+	std::future<void> job;
+	bool warm = false, free = false, finished = false;
 	DEBRISINFO info{};
 	/// effects: the fireball when it broke off (propellant burning), the
 	/// fire and smoke while it burns, sparks where it slides on the ground,
