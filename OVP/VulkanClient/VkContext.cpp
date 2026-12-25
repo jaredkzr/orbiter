@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include <chrono>
+#include <ctime>
 #include "VkContext.h"
 #include "GfxSettings.h"
 #include "Fsr4.h"
@@ -852,8 +853,26 @@ bool Context::BeginFrame ()
 	return true;
 }
 
-static double NowMs ()
+static bool CpuTimeClock ()
 {
+	static const bool on = [] { const char *e = getenv ("ORBITER_CPU_CLOCK"); return e && *e == '1'; } ();
+	return on;
+}
+
+double Context::WaitTotal () const
+{
+	return CpuTimeClock () ? 0.0 : waitTotal;
+}
+
+double Context::SectionMs ()
+{
+#ifdef __linux__
+	if (CpuTimeClock ()) {
+		timespec t;
+		clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t);
+		return t.tv_sec * 1e3 + t.tv_nsec * 1e-6;
+	}
+#endif
 	return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
 }
 
@@ -872,15 +891,15 @@ std::string Context::DeviceStamp () const
 
 void Context::BeginCpuFrame ()
 {
-	cpuLast = NowMs (), cpuLastWait = waitTotal;
+	cpuLast = SectionMs (), cpuLastWait = WaitTotal ();
 }
 
 void Context::CpuMark (const char *name)
 {
 	if (!cpuTiming) return;
-	double t = NowMs ();
-	cpuMarks.push_back ({ name, std::max (0.0, t - cpuLast - (waitTotal - cpuLastWait)) });
-	cpuLast = t, cpuLastWait = waitTotal;
+	double t = SectionMs ();
+	cpuMarks.push_back ({ name, std::max (0.0, t - cpuLast - (WaitTotal () - cpuLastWait)) });
+	cpuLast = t, cpuLastWait = WaitTotal ();
 }
 
 void Context::GpuMark (const char *name)
@@ -1692,7 +1711,7 @@ void Context::HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blo
 
 double Context::CpuClock () const
 {
-	return NowMs () - waitTotal;
+	return SectionMs () - WaitTotal ();
 }
 
 VkShaderModule Context::CreateShaderModule (const unsigned char *code, size_t size)

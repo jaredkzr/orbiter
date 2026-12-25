@@ -267,7 +267,10 @@ namespace vkc {
 		void CpuAdd (const char *name, double ms) { if (cpuTiming) cpuMarks.push_back ({ name, ms }); }
 		const std::vector<std::pair<const char*, double>> &CpuTimes () const { return cpuMarks; }
 		void ClearCpuTimes () { cpuMarks.clear (); }
-		double WaitTotal () const { return waitTotal; } // [ms] all waits on the GPU so far
+		double WaitTotal () const; // [ms] all waits on the GPU so far (0 with ORBITER_CPU_CLOCK: they take no CPU time)
+		/// the clock of the CPU's sections [ms]: the wall's, with ORBITER_CPU_CLOCK=1 the thread's own CPU
+		/// time (CoreStats.h: comparable while other programs take the cores)
+		static double SectionMs ();
 		/// [ms] a steady clock less the waits on the GPU: differences are CPU time
 		double CpuClock () const;
 		/// The device for logs: name, driver and its version, as key="value" pairs

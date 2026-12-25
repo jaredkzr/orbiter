@@ -10,6 +10,10 @@
 #define __CORESTATS_H
 
 #include <chrono>
+#include <cstdlib>
+#ifdef __linux__
+#include <time.h>
+#endif
 
 namespace corestats {
 
@@ -24,18 +28,38 @@ namespace corestats {
 	inline const char *const COUNTNAME[NCOUNT] = { "+groundpoints", "+watersteps" };
 	inline double count[NCOUNT] = {};
 
+	/// ORBITER_CPU_CLOCK=1: the times here and the graphics client's CPU sections are the calling
+	/// thread's own CPU time, not the clock's: comparable while other programs take the cores
+	/// (waits don't count; the caches and the clock rate are still shared)
+	inline bool CpuTime ()
+	{
+		static const bool on = [] { const char *e = getenv ("ORBITER_CPU_CLOCK"); return e && *e == '1'; } ();
+		return on;
+	}
+	inline double NowMs ()
+	{
+#ifdef __linux__
+		if (CpuTime ()) {
+			timespec t;
+			clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t);
+			return t.tv_sec * 1e3 + t.tv_nsec * 1e-6;
+		}
+#endif
+		return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	}
+
 	/// adds the time since it was made, or since the last part ended, to a part
 	class Clock {
 	public:
 		void End (Part p)
 		{
-			auto t = std::chrono::steady_clock::now ();
-			total[p] += std::chrono::duration<double, std::milli> (t - t0).count ();
+			double t = NowMs ();
+			total[p] += t - t0;
 			t0 = t;
 		}
-		void Skip () { t0 = std::chrono::steady_clock::now (); }
+		void Skip () { t0 = NowMs (); }
 	private:
-		std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now ();
+		double t0 = NowMs ();
 	};
 }
 

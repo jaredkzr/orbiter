@@ -2579,13 +2579,12 @@ double g_coreStepTimes[3] = { 0.0, 0.0, 0.0 };
 
 VOID Orbiter::UpdateWorld ()
 {
-	using clk = std::chrono::steady_clock;
-	auto ms = [](clk::time_point a, clk::time_point b) { return std::chrono::duration<double, std::milli> (b - a).count (); };
-	auto t0 = clk::now ();
+	auto ms = [](double a, double b) { return b - a; };
+	auto t0 = corestats::NowMs ();
 	// the global frame's origin (deep space), then module pre-timestep callbacks
 	if (bRunning && td.SimDT) UpdateOrigin ();
 	if (bRunning) ModulePreStep ();
-	auto t1 = clk::now ();
+	auto t1 = corestats::NowMs ();
 
 	// update world
 	g_bStateUpdate = true;
@@ -2608,11 +2607,11 @@ VOID Orbiter::UpdateWorld ()
 	}
 	if (replay && replay->Active()) replay->Update ();
 	if (pDlgMgr) pDlgMgr->UpdateDialogs(); // SHOULD BE DONE BY GRAPHICS CLIENT!
-	auto t2 = clk::now ();
+	auto t2 = corestats::NowMs ();
 
 	// module post-timestep callbacks
 	if (bRunning) ModulePostStep ();
-	auto t3 = clk::now ();
+	auto t3 = corestats::NowMs ();
 	g_coreStepTimes[0] = ms (t0, t1), g_coreStepTimes[1] = ms (t1, t2), g_coreStepTimes[2] = ms (t2, t3);
 	corestats::total[corestats::PRE] += g_coreStepTimes[0], corestats::total[corestats::POST] += g_coreStepTimes[2];
 
