@@ -114,14 +114,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			Emit (scene, big ? DUST : FINE, e, (big ? 5.0 + 5.0 * vol : 4.0 + 11.0 * vol) * std::min (D, 6.0) * 0.5, 0.0, K);
 		}
 	}
-	// tyre smoke: wheels spun up on a runway
-	if (gear && st.g.kind == SURFACE_PAVED && v > 15.0 && !vac) {
-		ParticleSystem::Emission e (b);
-		place (e, at + up * 0.15, gv + slip * 0.25);
-		e.v0 = 0.8, e.spread = 2.0, e.lifetime = 1.6, e.size = 0.5, e.growth = 1.4, e.alpha = 0.3, e.slowdown = 1.5;
-		e.albedo[0] = e.albedo[1] = e.albedo[2] = 0.75f;
-		Emit (scene, SMOKE, e, 6.0 + std::min (v / 4.0, 20.0), 0.0);
-	}
+	if (Log ()) oapiWriteLogV ("VulkanClient: strike %.3g J (scale %.2f) on kind %d, slip %.1f m/s%s, air %.2f", E, s, st.g.kind, v, gear ? ", gear" : "", air);
 	if (gear && s < 0.7) return;
 	// clods (soft ground), chips (hard): thrown ahead and up, bouncing
 	for (int pass = 0; pass < 2; pass++) {
@@ -171,7 +164,6 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 	}
 	// the earth opened where it struck
 	if (s > 1.2 && G.gouge > 0.0 && !gear && scene->Tracks ()) scene->Tracks ()->Scorch (hp, at, up, 0.55 * s + 0.3 * size, 0.03 * s * G.gouge);
-	if (Log ()) oapiWriteLogV ("VulkanClient: strike %.3g J (scale %.2f) on kind %d, slip %.1f m/s%s, air %.2f", E, s, st.g.kind, v, gear ? ", gear" : "", air);
 }
 
 bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double size)
@@ -308,6 +300,19 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 	const bool onPaved = st.g.kind == SURFACE_PAVED;
 	bool tyres = onPaved && !hull && blow && length (slip) > 15.0;
 	if (tyres) st.skidT = simt; // (a wheel's: while it spins up)
+	if (onPaved && !hull && simt - st.skidT < 0.35 && length (slip) > 15.0 && air > 0.01) {
+		// their smoke, laid along their path
+		double sl = length (slip), left = 1.0 - (simt - st.skidT) / 0.35;
+		for (DWORD i = 0; i < n; i++) {
+			if (!t[i].gear || t[i].J <= 0.0) continue;
+			ParticleSystem::Emission e{};
+			e.dt = dt, e.vel = gv + slip * 0.12, e.p1 = t[i].pos + up * 0.2, e.p0 = e.p1 - (gv + slip) * dt;
+			e.dir = -up, e.v0 = 0.7, e.spread = 0.8;
+			e.lifetime = 2.0 * U (0.7, 1.2), e.size = 0.45 * U (0.7, 1.3), e.growth = 1.8, e.alpha = 0.1 + 0.3 * left, e.slowdown = 1.5;
+			e.tinted = e.cold = true, e.albedo[0] = e.albedo[1] = e.albedo[2] = 0.7f;
+			Emit (scene, SMOKE, e, std::floor (sl * dt / 0.18 + U ()), 3.0 * sl / 0.18);
+		}
+	}
 	if (gt && cam < 3000.0 && ((slide && (onPaved || G.gouge > 0.0)) || (onPaved && !hull && simt - st.skidT < 0.35 && length (slip) > 15.0))) {
 		// (each drawn on from where it was: a point is given to the gouge
 		// that would have come to it - taken by their order, the points

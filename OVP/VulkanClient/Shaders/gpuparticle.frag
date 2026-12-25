@@ -126,6 +126,12 @@ void main ()
 		if (dust) a *= mix (1.0, 0.25, smoothstep (0.3, 0.9, vMisc.w));
 		// the billow's normal (sprite axes -> view: turned, facing the camera)
 		vec2 nn = t.rg * 2.0 - 1.0;
+		// (a puff without an edge: shaded as a ball where the texture's billows
+		// end - their outline was drawn in light and shade)
+		if ((vFlags & PF_SOFT) != 0u) {
+			float k = (vFlags & PF_BALLISTIC) != 0u ? 0.0 : 0.6 * smoothstep (0.2, 0.9, t.a);
+			nn = mix ((lq * 2.0 - 1.0) * 0.6, nn, k), thick = max (thick, 0.7);
+		}
 		vec2 nr = vec2 (vMisc.x * nn.x - vMisc.y * nn.y, vMisc.y * nn.x + vMisc.x * nn.y);
 		vec3 N = normalize (vec3 (nr, -sqrt (max (1.0 - dot (nn, nn), 0.0))));
 		vec3 L = frame.sunDir.xyz;
