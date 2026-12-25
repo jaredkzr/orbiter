@@ -221,7 +221,7 @@ void main ()
 	}
 	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
 		float disp = frame.camera.y * 4.0;
-		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0 * mix (1.0, 2.5, smoothstep (1.5, 20.0, disp)); // (sparks in the dark: brighter than what is about them)
+		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0 * mix (1.0, 7.0, smoothstep (1.5, 20.0, disp)); // (sparks in the dark: brighter than what is about them)
 		outColor.rgb *= FireNightGain (disp);
 		if ((vFlags & PF_RAMP) != 0u) outColor.rgb = FireHue (outColor.rgb, disp); // (not a flash's white glow; at night the camera is not open for it: fireball.glsl)
 		// (a flame's hot middle held below a flat white)

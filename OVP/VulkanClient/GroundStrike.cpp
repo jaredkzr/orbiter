@@ -394,7 +394,7 @@ void GroundStrikes::CollectLights (Scene *scene, std::vector<LightSource> &light
 		const State &st = o.second;
 		if (st.glowT != simt || st.glow < 0.1) continue;
 		LightSource l{};
-		double I = 1.5 * st.glow * G * U (0.7, 1.2);
+		double I = 4.0 * st.glow * G * U (0.7, 1.2);
 		l.pos = st.glowAt, l.dir = _V(0, 0, 1);
 		l.col[0] = (float)I, l.col[1] = (float)(0.55 * I), l.col[2] = (float)(0.2 * I);
 		l.range = 6.0 + 16.0 * st.glow;
