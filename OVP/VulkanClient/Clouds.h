@@ -128,6 +128,8 @@ public:
 	VkImageView ShadowView () const { return shadow.view; }
 	VkSampler ClampSampler () const { return clampSampler; }
 	VkSampler RepeatSampler () const { return repeatSampler; }
+	VkImageView ShapeMipView () const { return shapeMipView; } ///< the shape noise with its mips
+	VkSampler MipSampler () const { return mipSampler; }
 	bool Active () const { return active; }
 	float shadowMap[4] = {}, shadowNoise[4] = {}, shadowShell[4] = {};
 
