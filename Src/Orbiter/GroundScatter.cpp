@@ -640,8 +640,7 @@ double GroundScatter::Clearance (const Layer &L, const Vector &dir, double *gras
 		if (grass) *grass = std::min (*grass, 0.4 + 0.6 * SmoothStep (60.0, 150.0, std::min (d[BUILT_PAD] + 40.0, d[BUILT_RUNWAY])));
 	}
 	// [basebuilder] the ground text-made bases' pieces clear
-	double m = L.kind == GRASS ? 0.5 : CLEAR_MARGIN;
-	return f * SmoothStep (m, m + (L.kind == GRASS ? 1.5 : CLEAR_FADE), planet->Clearing ().Distance (dir));
+	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
 }
 
 void GroundScatter::Invalidate (const Vector &p, double radius)
