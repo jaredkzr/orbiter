@@ -77,6 +77,9 @@ public:
 	VkMesh (vkc::Context *ctx, TextureManager *texmgr, const std::vector<Part> &parts);
 	~VkMesh ();
 
+	/// CPU copies of the geometry (Group: firstIndex, vertexOffset)
+	const std::vector<NTVERTEX> &Vertices () const { return vtx; }
+	const std::vector<uint16_t> &Indices () const { return idx; }
 	uint32_t nGroup () const { return (uint32_t)groups.size(); }
 	const Group &GetGroup (uint32_t i) const { return groups[i]; }
 	const MATERIAL &Material (uint32_t i) const { return materials[i]; }

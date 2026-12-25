@@ -856,7 +856,7 @@ def update_vk (path, L, title):
 	range (80 m), the inverse square beyond: 6 lights the pad 100 m away with
 	~2 % of sunlight, a floodlit stadium"""
 	lines = ["; Lights of %s for the Vulkan client (base frame [m]: x south, y up, z east)" % title,
-		"; FLOODLIGHT x y z  dx dy dz  range[m]  r g b  umbra penumbra [deg]",
+		"; FLOODLIGHT x y z  dx dy dz  range[m]  r g b  umbra penumbra [deg] (FLOODLIGHTH: y above the ground)",
 		"; r g b: the lamp's brightness (its glow; about 6 for a xenon flood). As a light it gives r g b x 0.01",
 		"; of sunlight (VObjects.cpp FLOOD_IRRADIANCE) out to a fifth of the range, the inverse square beyond",
 		"; (made by Utils/BaseKit/basekit.py: floodlights about the pad)"]
