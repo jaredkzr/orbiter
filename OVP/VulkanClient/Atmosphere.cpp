@@ -1407,10 +1407,12 @@ void Atmosphere::Update ()
 	u.misc[3] = airglow * 2.55e-5f;
 	memcpy (u.detail, detail, sizeof(detail));
 	memcpy (u.aurora, aurora, sizeof(aurora));
-	// (at their real brightness - a bright display, IBC III-IV, 10-100 kR
-	// in the green line: about 1e-2-1e-1 cd/m^2 for a curtain; the shader's
-	// emission at strength 1 about 1e4 times that: exposure plan M2)
-	u.aurora[3] *= 1e-4f;
+	// (at their real brightness - the shader's emission at strength 1 is
+	// about 1e4 times a bright display's, IBC III-IV, 10-100 kR in the
+	// green line, about 1e-2-1e-1 cd/m^2 for a curtain: exposure plan M2;
+	// a moderate one, a quarter of it: the bright one, at the night
+	// exposure EV100 -8, was a clipped patch of pink and mint)
+	u.aurora[3] *= 2.5e-5f;
 	memcpy (u.ozone, ozone, sizeof(ozone));
 	memcpy (u.overcastSun, overcastSun, sizeof(overcastSun));
 	memcpy (u.overcastPrm, overcastPrm, sizeof(overcastPrm));
