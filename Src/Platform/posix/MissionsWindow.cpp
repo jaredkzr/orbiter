@@ -5,6 +5,7 @@
 #include "Orbiter.h"
 #include "Config.h"
 #include "Vessel.h"
+#include "ShipList.h"
 #include "UiTheme.h"
 #include "UiAnchor.h"
 #include "IconsLucide.h"
@@ -74,13 +75,16 @@ void MissionsWindow::Scan ()
 	if (!cfg.empty () && cfg.back () != '/') cfg += '/';
 	std::ifstream ifs (cfg + "Launchpad/Missions.cfg");
 	std::vector<std::string> hide;
+	types.clear ();
+	for (const shiplist::Ship &s : shiplist::Load (cfg)) types[Lower (s.cls)] = s.title;
 	for (std::string line; std::getline (ifs, line);) {
 		const size_t e = line.find ('=');
 		if (line.empty () || line[0] == ';' || e == std::string::npos) continue;
 		const std::string key = Trim (line.substr (0, e)), val = line.substr (e + 1);
 		if (key == "Hide") for (const std::string &h : Split (val, ';')) hide.push_back (h);
-		if (key != "Collection") continue;
 		const std::vector<std::string> f = Split (val, '|');
+		if (key == "Name" && f.size () == 2) types[Lower (f[0])] = f[1];
+		if (key != "Collection") continue;
 		if (f.size () == 3) colls.push_back ({ f[0], f[1], Split (f[2], ';') });
 	}
 	colls.push_back ({ "More", "More missions", {} });
@@ -98,7 +102,14 @@ void MissionsWindow::Scan ()
 	// (the demo copies last, so that of two the other is kept)
 	std::sort (found.begin (), found.end (), [&](const std::string &a, const std::string &b) { return demo (a) != demo (b) ? demo (b) : Lower (a) < Lower (b); });
 	std::set<std::string> texts, names;
+	std::map<std::string, bool> there; // (classes looked up)
+	auto installed = [&](const std::string &cls) {
+		auto it = there.find (cls);
+		return it != there.end () ? it->second : there[cls] = Vessel::ClassExists (cls.c_str ());
+	};
 	for (const std::string &rel : found) {
+		const std::vector<std::string> &classes = Info (rel).classes;
+		if (!std::all_of (classes.begin (), classes.end (), installed)) continue; // (a ship of it is not installed)
 		std::ifstream f (dir + rel + ".scn", std::ios::binary);
 		std::string text ((std::istreambuf_iterator<char> (f)), std::istreambuf_iterator<char> ());
 		if (!texts.insert (text).second) continue; // (the same file in two folders: once)
@@ -119,6 +130,13 @@ const PosixLaunchpad::ScenarioInfo &MissionsWindow::Info (const std::string &rel
 {
 	auto it = infos.find (rel);
 	return it != infos.end () ? it->second : infos[rel] = PosixLaunchpad::ReadInfo (dir + rel + ".scn");
+}
+
+/// what the mission's ship is (a class without a name: its own)
+std::string MissionsWindow::Type (const PosixLaunchpad::ScenarioInfo &inf) const
+{
+	auto it = types.find (Lower (inf.cls));
+	return it != types.end () ? it->second : inf.cls;
 }
 
 /// a mission's row: its picture, what it is, how it goes. True: chosen; open: opened (double click)
@@ -146,7 +164,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 	ImGui::SetCursorScreenPos (next);
 	ImGui::Dummy (ImVec2 (0, 0));
 	const PosixLaunchpad::ScenarioInfo &inf = Info (m.rel);
-	std::string sub = inf.vessel;
+	std::string sub = Type (inf);
 	for (const std::string &t : { inf.situation.empty () || inf.situation == "In flight" ? inf.body : inf.situation }) if (!t.empty ()) sub += (sub.empty () ? "" : ", ") + t;
 	dl->PushClipRect (p, ImVec2 (p.x + rw - bw - ui::Px (6), p.y + rh), true);
 	ui::PushFont (f.medium, ui::SIZE_BODY);
@@ -209,8 +227,6 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		if (described != sel) {
 			described = sel, whole = false;
 			desc = PosixLaunchpad::ReadDescription (dir + sel + ".scn", false);
-			missing.clear ();
-			for (const std::string &c : Info (sel).classes) if (!Vessel::ClassExists (c.c_str ())) missing += (missing.empty () ? "" : ", ") + c;
 			recording = IsRecording (sel, dir + sel + ".scn");
 		}
 		const float iw = ImGui::GetContentRegionAvail ().x, bh = ImGui::GetFrameHeight () * 1.5f;
@@ -221,11 +237,10 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		ImGui::TextUnformatted (sel.substr (sel.find_last_of ('/') == std::string::npos ? 0 : sel.find_last_of ('/') + 1).c_str ());
 		ui::PopFont ();
 		const PosixLaunchpad::ScenarioInfo &info = Info (sel);
-		std::string meta = info.vessel;
+		std::string meta = Type (info);
 		for (const std::string &m : { info.body, info.situation, info.date }) if (!m.empty ()) meta += (meta.empty () ? "" : "   ") + m;
 		playerui::Wrapped (meta, ui::TEXT_DIM);
 		if (recording) Wrapped ("Recording", ui::ACCENT);
-		if (!missing.empty ()) Wrapped ("Not installed: " + missing, ui::WARNING), uianchor::SetItem ("missions.missing");
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 		size_t shown = 0;
 		for (const auto &b : desc) {

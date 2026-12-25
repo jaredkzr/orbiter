@@ -333,7 +333,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 			break;
 		case SHIPS:
 			if (t == "END") flush ();
-			else if (!line.empty() && !isspace ((unsigned char)line[0]) && vessel.empty()) {
+			else if (vessel.empty() && !t.empty() && t[0] != ';') { // (its first line, indented or not)
 				size_t c = t.find (':');
 				vessel = Trim (t.substr (0, c));
 				cls = c == std::string::npos ? vessel : Trim (t.substr (c + 1));

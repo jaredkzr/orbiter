@@ -3,8 +3,9 @@
 // =======================================================================
 // [start] The missions (scenarios) a player can open from the world, in
 // collections (Config/Launchpad/Missions.cfg): without the tests and the
-// saves, copies shown once, recordings marked. The world waits meanwhile:
-// it is saved before, and the mission's end returns to it.
+// saves and those with a ship that is not installed, copies shown once,
+// recordings marked. The world waits meanwhile: it is saved before, and the
+// mission's end returns to it.
 // =======================================================================
 
 #ifndef __MISSIONSWINDOW_H
@@ -32,6 +33,7 @@ private:
 	/// how well a list's entries fit a scenario (the longest one's length, 0: none)
 	static size_t Fit (const std::vector<std::string> &what, const std::string &rel);
 	const PosixLaunchpad::ScenarioInfo &Info (const std::string &rel);
+	std::string Type (const PosixLaunchpad::ScenarioInfo &inf) const;
 	bool Row (const Mission &m, bool &open);
 	Orbiter *orbiter;
 	bool scanned = false;
@@ -41,7 +43,7 @@ private:
 	int tab = 0;
 	std::vector<Mission> list;     // by collection, then title
 	std::map<std::string, PosixLaunchpad::ScenarioInfo> infos;
-	std::string missing;           // (the chosen one's ships that are not installed)
+	std::map<std::string, std::string> types; // what a class is called (its name in small letters)
 	bool recording = false;        // (the chosen one flies itself)
 	bool whole = false;            // (its long text shown to the end)
 	std::vector<PosixLaunchpad::TextBlock> desc;
