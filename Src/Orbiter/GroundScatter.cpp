@@ -965,15 +965,15 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 
 			// cities: fewer plants on built-up ground; none in buildings
 			double urban = 0.0;
-			cities::CityMap *cm = (L.kind != ROCK || L.collide) ? planet->Cities () : nullptr;
+			cities::CityMap *cm = planet->Cities ();
 			uint8_t land;
 			const bool mapped = cm && !tree && cm->Mapped (dir, &land);
 			if (mapped) { // (a city's map: its trees are placed one by one; the others on its green)
 				if (L.kind == TREE) return;
-				p *= land == cities::L_WOOD || land == cities::L_FARM ? 1.0 : land == cities::L_PARK || land == cities::L_GRASS ? 0.2 : 0.0; // (elsewhere mown or paved)
+				p *= land == cities::L_WOOD || land == cities::L_FARM ? 1.0 : L.kind != ROCK && (land == cities::L_PARK || land == cities::L_GRASS) ? 0.2 : 0.0; // (elsewhere mown or paved)
 				urban = 1.0;
 				if (u >= p * coverMax) return;
-			} else if (cm && !tree) {
+			} else if (cm && !tree && (L.kind != ROCK || L.collide)) {
 				urban = cm->Urban (dir);
 				if (L.kind == GRASS) p *= 1.0 - SmoothStep (0.4, 0.9, urban); // (lawns, not between towers)
 				else if (L.kind != ROCK) p *= 1.0 - 0.75 * urban;
@@ -997,6 +997,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			std::vector<double> w (L.weight);
 			for (size_t k = 0; k < w.size(); k++) {
 				const Asset &a = assets[L.assets[k]];
+				if (tree && a.kind == TREE && (a.name == "spruce" || a.name == "fir" || (a.name == "pine" && alat > 40.0))) w[k] *= 0.06; // (towns plant broad leaves)
 				if (a.kind != ROCK) {
 					w[k] *= SmoothStep (a.lat0 - a.edge, a.lat0, alat) * SmoothStep (a.lat1 + a.edge, a.lat1, alat)
 						* SmoothStep (a.elev0 - 150.0, a.elev0, elev) * SmoothStep (a.elev1 + 150.0, a.elev1, elev);

@@ -110,7 +110,10 @@ double CityMap::Carve (double lat, double lng) const
 	// (a river between quays; natural banks slope)
 	const bool quay = styles[f->style].net != Style::GRID;
 	double r = quay ? RIVER_DEPTH * SmoothStep (0.3, -1.5, rd) : 3.2 * SmoothStep (0.5, -9.0, rd);
-	return std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
+	r = std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
+	if (r <= 0.0) return 0.0;
+	const double g = ground->Ground (lat, lng); // (not under the sea's surface, that would show in it)
+	return std::isnan (g) ? r : std::min (r, std::max (0.0, g - 0.5));
 }
 
 bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const
@@ -176,19 +179,21 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	// the walk's pieces
 	struct V { P2 p; double half, walk; uint8_t cls, flags; bool front; };
 	std::vector<V> v;
+	double round = 0.0, about = 0.0; // [m] (of it a roundabout)
 	for (uint32_t k = F.h0; k < F.h0 + F.n; k++) {
 		const uint32_t h = C.walk[k];
 		const OsmCity::Edge &e = C.edges[h >> 1];
 		const OsmCity::Way &w = C.ways[e.way];
 		const bool front = (w.cls >= W_PRIMARY && w.cls <= W_PEDESTRIAN) || (w.cls == W_LINK && !us);
 		const bool high = e.raised && std::max (e.ha, e.hb) > 1.5f;
+		about += e.len, round += w.flags & WF_ROUND ? e.len : 0.0;
 		for (uint32_t i = 0; i + 1 < e.n; i++) {
 			PF p = h & 1 ? C.pts[e.p0 + e.n - 1 - i] : C.pts[e.p0 + i];
 			v.push_back ({ { p.x, p.y }, 0.5 * w.w, w.walk, w.cls, w.flags, front && !high && !(w.flags & WF_BRIDGE) });
 		}
 	}
 	const int n = (int)v.size ();
-	if (n < 2) return;
+	if (n < 2 || (round > 0.6 * about && F.area < 60000.0)) return; // (nothing on a roundabout's island)
 	auto P = [&](int i) { return v[((i % n) + n) % n].p; };
 	auto dirn = [&](int i) { return Unit (P (i + 1) - P (i)); };
 
@@ -224,9 +229,10 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	auto onLand = [&](const Obb &o) {
 		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R) return false;
 		if (open (o.c, 2.0)) return false;
+		const double bank = us ? 0.0 : 9.0; // [m] (the quays are free)
 		P2 z{ -o.u.y, o.u.x };
 		int k = 0;
-		for (int i = 0; i < 4; i++) { P2 q = o.c + o.u * ((i & 1 ? 0.42 : -0.42) * o.w) + z * ((i & 2 ? 0.42 : -0.42) * o.d); float sd; k += LandOpen (C.Land (q.x, q.y, &sd)); if (sd < 1.0f) return false; }
+		for (int i = 0; i < 4; i++) { P2 q = o.c + o.u * ((i & 1 ? 0.42 : -0.42) * o.w) + z * ((i & 2 ? 0.42 : -0.42) * o.d); float sd, rd; k += LandOpen (C.Land (q.x, q.y, &sd, &rd)); if (sd < 1.0f || rd < bank) return false; }
 		return k < 2;
 	};
 	auto emit = [&](const Obb &o, double h, int k, int storeys, double sh) {
@@ -305,7 +311,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		put (o);
 		if (k < 0.35 + 0.35 * z.core) {
 			double h = std::max (28.0, z.hMax * (0.25 + 0.75 * z.core) * (0.3 + 0.75 * rise * rise * rise) * (r () < 0.05 ? 1.7 : 1.0));
-			h = std::min (h, 8.0 * std::min (w, d)); // (no needles)
+			h = std::min (h, 6.0 * std::min (w, d)); // (no needles)
 			bool podium = h > 70.0 && r () < 0.55;
 			double g = podium ? r (0.55, 0.78) : r (0.82, 1.0), tw = std::min (w * g, r (38.0, 60.0)), td = std::min (d * g, r (30.0, 46.0));
 			if (podium) { int m = (int)r (2.0, 6.0); emit (o, m * 4.3 + 1.0, LOWRISE, m, 4.3); }
@@ -776,8 +782,8 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			auto top = [&](double s, P2 p) {
 				double h = C.Height (e, s);
 				double g = bridge ? ea + (eb - ea) * s / e.len : elevAt (p.x, p.y); // (a bridge from bank to bank)
-				double arch = water && h < 1.0 ? std::min (1.6, 0.02 * e.len) * 4.0 * s / e.len * (1.0 - s / e.len) : 0.0;
-				return std::pair<double, double> (g + h + arch + 0.06, h);
+				double lie = !bridge ? -0.05 + 0.11 * std::min (1.0, h / 0.4) : h < 0.1 && (s < 0.1 || s > e.len - 0.1) ? 0.0 : 0.06; // (a ramp's foot runs into the ground)
+				return std::pair<double, double> (g + h + lie, h);
 			};
 			double s = 0.0;
 			int nth = 0;
@@ -785,14 +791,15 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				P2 a{ C.pts[e.p0 + i].x, C.pts[e.p0 + i].y }, b{ C.pts[e.p0 + i + 1].x, C.pts[e.p0 + i + 1].y };
 				const double l = Len (b - a);
 				// (pieces of 22 m at most, cut where the crossings at its ends begin)
-				double cut[4] = { 0.0, std::clamp (e.ja + 1.0 - s, 0.0, l), std::clamp (e.len - e.jb - 1.0 - s, 0.0, l), l };
-				if (e.ja < 0.0f) cut[1] = 0.0;
-				if (e.jb < 0.0f) cut[2] = l;
-				if (cut[1] > cut[2]) cut[1] = cut[2] = 0.5 * (cut[1] + cut[2]);
+				// (and where a ramp leaves the ground)
+				const double sl = std::max (1e-4, C.Slope (e));
+				double cut[6] = { 0.0, e.ja < 0.0f ? 0.0 : e.ja + 1.0 - s, e.jb < 0.0f ? l : e.len - e.jb - 1.0 - s, bridge ? 0.0 : e.ha / sl - s, bridge ? 0.0 : e.len - e.hb / sl - s, l };
+				for (double &c : cut) c = std::clamp (c, 0.0, l);
+				std::sort (cut, cut + 6);
 				std::vector<double> at{ 0.0 };
-				for (int g = 0; g < 3; g++) {
+				for (int g = 0; g < 5; g++) {
 					const double x0 = at.back (), x1 = cut[g + 1];
-					if (x1 - x0 < 0.4 && g < 2) continue;
+					if (x1 - x0 < 0.4 && (g < 4 || at.size () > 1)) continue;
 					const int m = std::max (1, (int)ceil ((x1 - x0) / 22.0));
 					for (int k = 1; k <= m; k++) at.push_back (x0 + (x1 - x0) * k / m);
 				}
@@ -802,7 +809,7 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 					if (c.x < bx[0] || c.x >= bx[1] || c.y < bx[2] || c.y >= bx[3]) continue;
 					auto [t0, h0] = top (s0, p);
 					auto [t1, h1] = top (s1, q);
-					if (!bridge && std::max (h0, h1) < 0.3) continue;
+					if (!bridge && std::max (h0, h1) < 0.03) continue;
 					const double ground = std::min (elevAt (p.x, p.y), elevAt (q.x, q.y)), hc = 0.5 * (h0 + h1);
 					const bool slab = bridge && (water || hc > 2.5);
 					const uint32_t sd = (uint32_t)Hash (0xdec0 + ei, nth);
@@ -943,7 +950,7 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 				if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
 				float sd;
 				uint8_t k = C.Land (p.x, p.y, &sd);
-				double d = k == L_WOOD ? 0.62 : k == L_PARK ? 0.07 + 0.5 * SmoothStep (0.05, 0.45, Noise (seed ^ 0x7a2f, p.x / 60.0, p.y / 60.0)) : k == L_CEMETERY ? 0.25 : k == L_GRASS ? 0.05 : k == L_SCHOOL ? 0.03 : 0.0;
+				double d = k == L_WOOD ? 0.62 : k == L_PARK ? 0.12 + 0.6 * SmoothStep (0.05, 0.45, Noise (seed ^ 0x7a2f, p.x / 60.0, p.y / 60.0)) : k == L_CEMETERY ? 0.25 : k == L_GRASS ? 0.05 : k == L_SCHOOL ? 0.03 : 0.0;
 				if (d <= 0.0 || sd < 2.0f || r () > d || onWay (p, 1.5)) continue;
 				add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_WOOD ? r (9.0, 17.0) : r (7.0, 14.0), r.s);
 			}
