@@ -304,6 +304,9 @@ public:
 	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
 	void MeterSubject (const std::vector<LightSource> &ls);
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
+	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
+	float nearGround = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
 	/// giant's decks and gas (green): the unscattered share (direct) and the
 	/// share diffused by the clouds on the way (diffuse); false if no decks

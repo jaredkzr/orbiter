@@ -504,6 +504,9 @@ void VulkanClient::CameraExposure ()
 	if (FireballRenderer *fb = scene->Fireballs ())
 		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
 	postfx->meterFlames = (float)(fl * night);
+	// (the cockpit: its instruments and lamps are not a floodlit wall)
+	postfx->litWeight = oapiCameraInternal () ? 0.0f : (float)night * scene->nearGround;
+	postfx->litLamps = 0.005f + 0.004f * scene->subjectOnScreen; // (a ship's lit windows, near)
 	// G1 (the user: the focused object properly exposed): the focused
 	// vessel metered by the light falling on it, in place of the frame's
 	// mean as far as it fills the screen (Scene::MeterSubject)

@@ -31,6 +31,9 @@ layout(push_constant) uniform Params {
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
 	float sunU, sunV;          // the Sun on the screen (texture coordinates; sunU < -1: not in front of the camera)
+	float litWhite;            // night on the ground: lit surfaces are shown at most at this share of white (log2)
+	float litWeight;           // how far that rule holds (0: not at all)
+	float litLamps;            // the brightest share of the picture taken for lamps, windows and glints, not surfaces
 } pc;
 
 struct ExposureState {

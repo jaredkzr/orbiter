@@ -60,6 +60,7 @@ public:
 		float white = 0.0f;         ///< the shoulder reaches white at this many times white (0: never)
 		float fill = 0.0f;          ///< the fill light: a share of the sunlight on a vessel (Scene)
 		float nightBias = 0.0f;     ///< the key lower by this many stops per stop the light is below EV100 10
+		float litWhite = 0.0f;      ///< lit surfaces at night shown at most at this share of white, before the print (0: no such rule)
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
 		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
 	} look;
@@ -90,6 +91,10 @@ public:
 	/// fraction of the image's samples (the brightest) left out of the
 	/// metering: engine flames at night (0: none)
 	float meterFlames = 0.0f;
+	/// how far the rule for lit surfaces at night (look.litWhite) holds: outside, by night, near the ground
+	float litWeight = 0.0f;
+	/// the brightest share of the picture that is taken for lamps, windows and glints there, not for lit surfaces
+	float litLamps = 0.005f;
 	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its

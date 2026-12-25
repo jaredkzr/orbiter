@@ -2238,7 +2238,7 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
-	subjectWeight = 0.0f;
+	subjectWeight = subjectOnScreen = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2265,6 +2265,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	// the exposure jumping as the camera came near)
 	if (inside) v = -fwd, w = 1.0;
 	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
+	subjectOnScreen = (float)w;
 	if (w <= 0.0) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
@@ -2852,6 +2853,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
+	if (!inProbe) nearGround = 0.0f;
 	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
 		VECTOR3 gp;
 		MATRIX3 R;
@@ -2860,8 +2862,9 @@ void Scene::FillFrameUniforms (void *pfu)
 		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
 		if (alt < 15e3) {
 			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
-			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0);
+			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
 			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
+			nearGround = (float)(g * g * (3.0 - 2.0 * g));
 		}
 	}
 	// the night sky's light: its moments turned from the Galactic frame into view space
