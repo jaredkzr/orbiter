@@ -242,6 +242,9 @@ void WorldShell::TurnOn ()
 	if (openPut) card = WHERE, openPut = false;
 	PlaceCamera ();
 	LOGOUT ("World map: on");
+	std::vector<std::string> cls;
+	for (const shiplist::Ship &s : ships) cls.push_back (s.cls);
+	orbiter->ReadShipsAhead (cls); // (the ship boarded next: made without a stop)
 }
 
 void WorldShell::TurnOff ()

@@ -93,6 +93,7 @@ public:
 	static constexpr uint32_t SKY_LUT_W = 256, SKY_LUT_H = 128;
 	void AllocSkyLutSets (VkDescriptorSet &sky, VkDescriptorSet &comp) const;
 	void FreeSkyLutSets (VkDescriptorSet sky, VkDescriptorSet comp) const;
+	void WriteSkyLut (VkDescriptorSet set, VkImageView light) const; ///< the table's light in an atmosphere's set (null: none)
 	VkDescriptorSet SkyLutNone () const { return skyLutNoneSet; }
 	VkSampler SkyLutSampler () const { return skyLutSampler; }
 	VkPipeline SkyLutPipe () const { return skyLutPipe; }
@@ -163,6 +164,7 @@ public:
 	/// camera in the air; outside rendering scopes; the uniforms written
 	/// later in this frame's recording)
 	void ComputeSkyLut ();
+	void CreateSkyLut ();
 	/// the sky is drawn (the air covers some of the view)
 	bool SkyVisible () const { return visible; }
 	double AtmRadius () const { return atmRadius; }

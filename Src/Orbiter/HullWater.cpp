@@ -82,7 +82,12 @@ Model Build (const std::vector<convex::Polytope> &hulls, const std::function<int
 	std::vector<double> wv;     // filled share
 	std::vector<Vector> cv;     // centre of the filled share
 	auto idx = [&](int i, int j, int k) { return ((size_t)i * ny + j) * nz + k; };
+	// (the first grid is mostly too fine: only its cells are counted then, not
+	// filled - the count, and so the next grid, the same)
+	bool counting = true;
 	for (int pass = 0; pass < 8; pass++) {
+		const bool mirror = fabs (0.5 * (lo.x + hi.x)) < 0.25 * h;
+		if (mirror || pass == 7) counting = false; // (the mirror symmetry goes by the filling)
 		// (a cell of margin about the bodies: the flood starts there)
 		nx = (int)ceil (ext.x / h - 1e-9) + 2, ny = (int)ceil (ext.y / h - 1e-9) + 2, nz = (int)ceil (ext.z / h - 1e-9) + 2;
 		o = lo + (ext - Vector (nx * h, ny * h, nz * h)) * 0.5;
@@ -93,7 +98,7 @@ Model Build (const std::vector<convex::Polytope> &hulls, const std::function<int
 		// same values: 0.1-0.25 s for a vessel's or a piece's hulls, needed in
 		// the step they reach the water)
 		struct Near { int q; bool ball; std::vector<int> f; }; // (a hull reaching into a cell: what of it a point of the cell may be outside of)
-		auto row = [&](int i, std::vector<int> &hx, std::vector<int> &hy, std::vector<Near> &cand) {
+		auto row = [&](int i, std::vector<int> &hx, std::vector<int> &hy, std::vector<Near> &cand, std::vector<Near> *quarter) {
 			double x0 = o.x + i * h, x1 = x0 + h;
 			hx.clear();
 			for (size_t q = 0; q < hulls.size(); q++)
@@ -149,55 +154,93 @@ Model Build (const std::vector<convex::Polytope> &hulls, const std::function<int
 					for (int q = 0; q < 8 && all && !full; q++)
 						all = in (Vector (q & 1 ? x1 : x0, q & 2 ? y1 : y0, q & 4 ? z1 : z0));
 					if (all) { wv[id] = 1.0, cv[id] = c; continue; }
-					const int S = 8; // (sub-samples per axis)
-					int nin = 0;
-					Vector cs;
-					double pz[S];
-					for (int d = 0; d < S; d++) pz[d] = z0 + (d + 0.5) / S * h;
-					for (int a = 0; a < S; a++) {
-						const double px = x0 + (a + 0.5) / S * h;
-						for (int b = 0; b < S; b++) {
-							const double py = y0 + (b + 0.5) / S * h;
-							// (in, for the samples of a line together)
-							int64_t any[S] = { 0 };
-							for (size_t e = 0; e < nc; e++) {
+					[&] {
+						const int S = 8; // (sub-samples per axis)
+						int nin = 0;
+						Vector cs;
+						double pz[S];
+						for (int d = 0; d < S; d++) pz[d] = z0 + (d + 0.5) / S * h;
+						// (by quarters, a quarter of the cell's width and length: only the hulls
+						// that reach into it, only the faces that cut it)
+						size_t nqs[4] = { 0, 0, 0, 0 };
+						for (int qt = 0; qt < 4; qt++) {
+							std::vector<Near> &near4 = quarter[qt];
+							size_t &nq = nqs[qt];
+							const int a0 = (qt >> 1) * (S/2), b0 = (qt & 1) * (S/2);
+							const double qx0 = x0 + a0 * h / S, qx1 = qx0 + 0.5 * h, qy0 = y0 + b0 * h / S, qy1 = qy0 + 0.5 * h;
+							bool whole = false;
+							for (size_t e = 0; e < nc && !whole; e++) {
 								const Near &nr = cand[e];
 								const convex::Polytope &P = hulls[nr.q];
-								int64_t out[S] = { 0 };
-								if (nr.ball) {
-									const double dx = px - P.centre.x, dy = py - P.centre.y, r2 = P.radius * P.radius, cz = P.centre.z, s = dx*dx + dy*dy;
-									for (int d = 0; d < S; d++) out[d] |= -(int64_t)(s + (pz[d] - cz) * (pz[d] - cz) > r2);
-								}
+								if (nq == near4.size()) near4.push_back ({});
+								Near &nn = near4[nq];
+								nn.q = nr.q, nn.ball = nr.ball, nn.f.clear();
+								bool sep = false;
 								for (int g : nr.f) {
 									const convex::Face &f = P.f[g];
-									const double s = f.n.x*px + f.n.y*py, nz = f.n.z, fd = f.d;
-									for (int d = 0; d < S; d++) out[d] |= -(int64_t)(s + nz*pz[d] > fd);
+									const double ax = f.n.x*qx0, bx = f.n.x*qx1, ay = f.n.y*qy0, by = f.n.y*qy1, az = f.n.z*z0, bz = f.n.z*z1;
+									if (std::min (ax, bx) + std::min (ay, by) + std::min (az, bz) > f.d + 1e-9) { sep = true; break; }
+									if (std::max (ax, bx) + std::max (ay, by) + std::max (az, bz) > f.d - 1e-9) nn.f.push_back (g);
 								}
-								int64_t left = 0;
-								for (int d = 0; d < S; d++) any[d] |= ~out[d];
-								for (int d = 0; d < S; d++) left |= ~any[d];
-								if (!left) break;
+								if (sep) continue;
+								nq++;
+								whole = nn.f.empty() && !nn.ball;
 							}
-							for (int d = 0; d < S; d++) if (any[d]) nin++, cs += Vector (px, py, pz[d]);
 						}
-					}
-					wv[id] = nin / (double)(S * S * S);
-					cv[id] = nin ? cs / (double)nin : c;
+						for (int a = 0; a < S; a++) {
+							const double px = x0 + (a + 0.5) / S * h;
+							for (int b = 0; b < S; b++) {
+								const int qt = (a >= S/2) * 2 + (b >= S/2);
+								const size_t nq = nqs[qt];
+								if (!nq) continue;
+								const double py = y0 + (b + 0.5) / S * h;
+								// (in, for the samples of a line together)
+								int64_t any[S] = { 0 };
+								for (size_t e = 0; e < nq; e++) {
+									const Near &nr = quarter[qt][e];
+									const convex::Polytope &P = hulls[nr.q];
+									int64_t out[S] = { 0 };
+									if (nr.ball) {
+										const double dx = px - P.centre.x, dy = py - P.centre.y, r2 = P.radius * P.radius, cz = P.centre.z, s = dx*dx + dy*dy;
+										for (int d = 0; d < S; d++) out[d] |= -(int64_t)(s + (pz[d] - cz) * (pz[d] - cz) > r2);
+									}
+									for (int g : nr.f) {
+										const convex::Face &f = P.f[g];
+										const double s = f.n.x*px + f.n.y*py, nz = f.n.z, fd = f.d;
+										for (int d = 0; d < S; d++) out[d] |= -(int64_t)(s + nz*pz[d] > fd);
+									}
+									int64_t left = 0;
+									for (int d = 0; d < S; d++) any[d] |= ~out[d];
+									for (int d = 0; d < S; d++) left |= ~any[d];
+									if (!left) break;
+								}
+								if (counting) {
+									int64_t one = 0;
+									for (int d = 0; d < S; d++) one |= any[d];
+									if (one) { wv[id] = 1.0, cv[id] = c; return; }
+									continue;
+								}
+								for (int d = 0; d < S; d++) if (any[d]) nin++, cs += Vector (px, py, pz[d]);
+							}
+						}
+						wv[id] = nin / (double)(S * S * S);
+						cv[id] = nin ? cs / (double)nin : c;
+					} ();
 				}
 			}
 		};
 		{
 			parallel::For ((size_t)nx, 1, [&] (size_t i, size_t i1) {
 				static thread_local std::vector<int> hx, hy;
-				static thread_local std::vector<Near> cand;
-				for (; i < i1; i++) row ((int)i, hx, hy, cand);
+				static thread_local std::vector<Near> cand, quarter[4];
+				for (; i < i1; i++) row ((int)i, hx, hy, cand, quarter);
 			});
 		}
 		// mirror symmetry about x = 0 (most vessels: their hulls, a mesh's convex
 		// decomposition, are not): both sides of each pair of cells take the
 		// union of their walls and the larger filling
 		m.symmetric = false;
-		if (fabs (0.5 * (lo.x + hi.x)) < 0.25 * h) {
+		if (mirror) {
 			double wt = 0.0, wm = 0.0;
 			for (int i = 0; i < nx; i++)
 				for (int j = 0; j < ny; j++)
@@ -260,7 +303,12 @@ Model Build (const std::vector<convex::Polytope> &hulls, const std::function<int
 					if (sealed) cells.push_back ({ c, 1.0, -1 });
 					else if (wv[id] > 0.0) cells.push_back ({ cv[id], wv[id], -1 });
 				}
-		if (cells.size() <= (size_t)MAX_CELLS || pass == 7) break;
+		if (cells.size() <= (size_t)MAX_CELLS || pass == 7) {
+			if (!counting) break;
+			counting = false, pass--; // (it fits: filled now)
+			continue;
+		}
+		counting = false;
 		h *= cbrt ((double)cells.size() / MAX_CELLS) * 1.03;
 	}
 	m.h = h;

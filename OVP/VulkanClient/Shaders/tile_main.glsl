@@ -105,6 +105,8 @@ vec4 ValueNoiseD(vec3 p, float cell, int period)
 #include "ocean.glsl"
 
 #include "tilewater.glsl"
+#include "skylut.glsl"
+layout(set = ATM_SET, binding = 11) uniform sampler2D skyViewLut; // (its light)
 
 // Tracks of wheels and imprints of gear: a groove with raised edges (the
 // nearest segment), the tyres' tread across it, the disturbed soil a
@@ -450,9 +452,11 @@ void main()
 		// further: a glow, not dots)
 		vec2 muv = vUV * tile.maskUV.zw + tile.maskUV.xy, mt = 2.0 * hm; // (a texel)
 		vec3 ml = vec3(0.0);
-		for (int i = -1; i <= 1; i++)
-			for (int j = -1; j <= 1; j++)
-				ml += texture(maskTex, clamp(muv + vec2(i, j) * 1.5 * mt, hm, 1.0 - hm)).rgb * ((i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) / 16.0);
+		vec2 mx = dFdx(muv), my = dFdy(muv);
+		if (night > 0.0) // (none by day)
+			for (int i = -1; i <= 1; i++)
+				for (int j = -1; j <= 1; j++)
+					ml += textureGrad(maskTex, clamp(muv + vec2(i, j) * 1.5 * mt, hm, 1.0 - hm), mx, my).rgb * ((i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) / 16.0);
 		// the mask's texel [m] (shore foam), from derivatives: here, in uniform control flow
 		float texM = 0.0;
 		if (atm.shorePrm.x > 0.0 && atm.shorePrm.w > 0.0) {
@@ -474,7 +478,7 @@ void main()
 		vec3 nPl = pPl / rPl;
 		float latP = asin(clamp(nPl.y, -1.0, 1.0));
 		vec2 gm = vec2(atan(nPl.z, nPl.x) * cos(latP), latP) * rPl; // (east, north [m])
-		vec2 jx = dFdx(gm), jy = dFdy(gm), mx = dFdx(muv), my = dFdy(muv);
+		vec2 jx = dFdx(gm), jy = dFdy(gm);
 		float mpx = max(max(length(jx), length(jy)), 1e-6); // (metres a pixel, the narrower way)
 		float lvP = max(log2(3.0 * mpx / LIGHT_CELL), 0.0); // (the grid's level: cells 3 pixels wide)
 		float pts = 1.0 - smoothstep(2.5, 4.0, lvP);
@@ -530,8 +534,11 @@ void main()
 				// above the horizon)
 				float rh = dot(R, N);
 				if (rh < 0.02) R = normalize(R + N * (0.02 - rh));
-				vec3 T;
-				vec3 sky = AtmTonemap(Inscatter(normalize(mat3(atm.viewToPlanet) * R), ATM_NONE, T));
+				vec3 T, Rp = normalize(mat3(atm.viewToPlanet) * R);
+				// (the sky as it is drawn, from its table: the march, up to 16
+				// steps for every pixel of the sea, where there is none)
+				vec3 sky = AtmTonemap(atm.oceanVar.z > 0.5 ? textureLod(skyViewLut, SkyLutUv(Rp, float(textureSize(skyViewLut, 0).y), false), 0.0).rgb / SKYLUT_SCALE
+					: Inscatter(Rp, ATM_NONE, T));
 				// screen-space reflections (traced with the smooth surface),
 				// displaced by the waves
 				vec3 dN = Nw - N;

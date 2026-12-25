@@ -370,6 +370,10 @@ public:
 	// Load a mesh from file, and store it persistently in the mesh manager
 	const Mesh *LoadMeshGlobal (const char *fname);
 	const Mesh *LoadMeshGlobal (const char *fname, LoadMeshClbkFunc fClbk);
+	/// The meshes and textures of ship classes a player is about to choose from, loaded in the
+	/// background: of those whose configuration asks for it (ReadAhead = <folder of Meshes and
+	/// Textures>, ReadAheadHull = <its mesh with the hull>)
+	void ReadShipsAhead (const std::vector<std::string> &classes);
 
 	// graphics client shortcuts
 	inline SURFHANDLE LoadTexture (const char *fname, DWORD flags = 0)

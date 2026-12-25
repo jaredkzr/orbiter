@@ -10,6 +10,9 @@
 #define __MESH_H
 
 #define OAPI_IMPLEMENTATION
+#include <memory>
+#include <string>
+#include <vector>
 #include <d3d.h>
 #include <d3dtypes.h>
 #include <iostream>
@@ -256,7 +259,19 @@ public:
 	// If firstload is used, it is set to true if the mesh was loaded from
 	// file, and false if the mesh was in memory already
 
+	/// Meshes read ahead on a thread, so that the ship they belong to can be made without a stop:
+	/// names as LoadMesh takes them; hull: those whose collision hulls are worked out too (into
+	/// the cache on disk); texDir: a folder of texture files to be read once (the system's file cache)
+	void Prefetch (const std::vector<std::string> &names, const std::vector<std::string> &hull, const std::string &texDir);
+	/// Main thread, once a frame: takes what is read, a texture at a time
+	void PrefetchStep ();
+
 private:
+	const Mesh *Add (const char *fname, Mesh *mesh);
+	Mesh *TakePrefetched (const char *fname); // (null: not read ahead; waits for one being read)
+	void StopPrefetch ();
+	struct PrefetchJob;
+	std::shared_ptr<PrefetchJob> prefetch;
 	struct MeshBuffer {
 		Mesh *mesh;
 		DWORDLONG crc;

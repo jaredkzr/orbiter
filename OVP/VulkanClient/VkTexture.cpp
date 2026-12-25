@@ -327,7 +327,7 @@ VkTexture *TextureManager::CreateSurface (uint32_t w, uint32_t h)
 	tex->renderTarget = true;
 	live.insert (tex);
 	VkImage image = tex->img.image;
-	ctx->ImmediateSubmit ([image](VkCommandBuffer cmd) {
+	ctx->Upload ([image](VkCommandBuffer cmd) {
 		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 			VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -338,7 +338,7 @@ VkTexture *TextureManager::CreateSurface (uint32_t w, uint32_t h)
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-	});
+	}, vkc::Buffer (), 0);
 	tex->set = AllocSet (tex->img.view);
 	return tex;
 }
@@ -718,6 +718,7 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 		stagingBuf = staging.buffer;
 	}
 	uint32_t nUpload = (uint32_t)mipOffsets.size();
+	const VkPipelineStageFlags2 readers = deferred ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; // (ray tracing and compute passes read them too)
 
 	auto record = [&](VkCommandBuffer cmd) {
 		auto barrier = [&](uint32_t mip, uint32_t count, VkImageLayout from, VkImageLayout to,
@@ -761,19 +762,18 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 			vkCmdBlitImage (cmd, tex->img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				tex->img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
 			barrier (i-1, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-				VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+				VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT);
 		}
 		uint32_t first = (nUpload < nMip ? nMip - 1 : 0);
 		barrier (first, nMip - first, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT);
 	};
 	if (deferred) {
 		VkCommandBuffer cmd = ctx->Rec ();
 		ctx->EndTarget (); // transfers are recorded outside rendering scopes
 		record (cmd);
 	} else {
-		ctx->ImmediateSubmit (record);
-		ctx->DestroyBuffer (staging);
+		ctx->Upload (record, staging, dataSize);
 	}
 
 	VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};

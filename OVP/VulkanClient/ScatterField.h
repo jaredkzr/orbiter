@@ -25,6 +25,7 @@
 #include "ScatterAssets.h"
 #include "VkContext.h"
 #include <deque>
+#include <future>
 #include <array>
 #include <memory>
 #include <unordered_map>
@@ -39,7 +40,7 @@ namespace vkscatter {
 		/// the planet has ground scatter
 		bool Active () const { return active; }
 		/// cells still to read (the loading's hold: VulkanClient::WarmUp)
-		bool Busy () const { return active && (!pending.empty () || !inflightKeys.empty ()); }
+		bool Busy () const { return active && (Pendings () || !inflightKeys.empty ()); }
 		/// Read cells, sort the instances, upload them (before the shadow maps)
 		void Prepare ();
 		void Render (RenderPass pass);
@@ -65,9 +66,7 @@ namespace vkscatter {
 			std::vector<Inst> inst;
 			VECTOR3 centre{};    // planet frame
 			double radius = 0.0;
-			uint64_t used = 0;   // frame
 			bool allImp = false; // all its instances have impostors (far-set candidates)
-			unsigned farBuild = 0, farPending = 0; // far set that has its far instances
 		};
 		std::vector<std::array<float, 3>> tones; // grass colours (GrassTone), made at the start
 		struct Batch { const VkMesh *mesh; uint32_t first, count; int kind; bool impostor = false; float range = 0.0f; const float *tint = nullptr; };
@@ -80,16 +79,16 @@ namespace vkscatter {
 			std::vector<Batch> batches;
 			std::unique_ptr<VkMesh> rtProxy; // ray tracing: stand-ins of the plants (crowns) that block the sun
 		} far;
+		// (built on a thread: its instances and stand-ins, then their copies into the
+		// buffers made here for them)
+		struct FarJob;
 		struct FarBuild {
-			bool active = false;
 			unsigned id = 0;
-			VECTOR3 anchor{};
-			std::vector<uint64_t> keys;
-			size_t next = 0;
-			std::vector<std::vector<float>> bucket; // per kind
-			std::vector<float> range;               // per kind: of its layer
-			std::vector<VkMesh::Part> proxy;        // (parts of up to 65535 vertices)
+			std::shared_ptr<FarJob> job;
+			std::future<void> done;
 		} fb;
+		static void MakeFar (FarJob &job);
+		static void CopyFar (FarJob &job);
 		void BuildFar (const VECTOR3 &P);
 		uint64_t farFrame = 0; // when the last far set was started
 		bool farStale = false; // [basebuilder] cells of the far set were dropped (a change): built again
@@ -106,15 +105,36 @@ namespace vkscatter {
 		std::vector<SCATTERLAYER> layers;
 		double maxRange = 0.0;
 		std::unordered_map<uint64_t, Cell> cells; // (read; empty ones too)
+		std::vector<std::vector<Inst>> gone; // (instances of cells dropped while a far set is made from them)
+		void Drop (uint64_t key);
+		struct Pending { uint64_t key; int layer, row, col; double d; bool stale = false; };
+		struct Listed {        // a cell within a layer's range: its state here
+			uint64_t key;
+			enum State : uint8_t { MISSING, EMPTY, READ } state;
+		};
+		struct Live {          // a cell with instances (what each frame asks of it)
+			uint64_t key;
+			VECTOR3 centre;
+			double radius;
+			const Inst *inst;
+			uint32_t n;
+			unsigned farIn, farPending; // the far set that has its far instances; the one being built
+			bool allImp;
+			bool farOnly;        // all its instances are the far set's
+		};
+		static Live MakeLive (uint64_t key, const Cell &c) { return { key, c.centre, c.radius, c.inst.data (), (uint32_t)c.inst.size (), 0, 0, c.allImp, false }; }
 		struct Listing {       // the cells of a layer near the camera
 			bool valid = false;
 			VECTOR3 P{};         // camera position listed from (planet frame)
-			std::vector<uint64_t> keys;
-			std::vector<std::pair<uint64_t, Cell*>> live; // those read, not empty
+			std::vector<Listed> cells; // (sorted by key)
+			std::vector<Live> live;    // those read, not empty
+			std::vector<Pending> pending; // those to read, farthest first
 		};
 		std::vector<Listing> listing; // per layer
-		struct Pending { uint64_t key; int layer, row, col; double d; bool stale = false; };
-		std::vector<Pending> pending; // cells to read, farthest first
+		bool Pendings () const { for (const Listing &ls : listing) if (!ls.pending.empty ()) return true; return false; }
+		std::vector<int> listCells;   // (a list being made: kept for its memory)
+		std::vector<uint64_t> listKeys;
+		std::vector<Listed> listNew;
 		// (cells made by the core on worker threads, oapiScatterPrefetchCell;
 		// read in the order they were sent, nearest first, when made)
 		std::deque<Pending> inflight;
@@ -123,7 +143,10 @@ namespace vkscatter {
 		unsigned generation = 0;
 		uint64_t frame = 0;
 
-		// this frame
+		// this frame (the sorted instances: kept for their memory)
+		struct Row { float v[12]; };
+		std::vector<std::vector<Row>> bucket, sbucket, grass;
+		std::vector<uint32_t> grassUsed;
 		std::vector<Batch> batches, shadowBatches;
 		struct RTInst { const VkMesh *mesh; Mat4 M; double dist; }; // M: object -> global frame relative to the camera
 		std::vector<RTInst> rtInst;

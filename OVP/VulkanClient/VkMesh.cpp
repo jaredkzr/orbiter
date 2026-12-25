@@ -128,6 +128,40 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &pa
 	}
 }
 
+VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, std::vector<NTVERTEX> &&v, std::vector<uint16_t> &&ix,
+	const std::vector<Range> &ranges, const MATERIAL &mat, vkc::Buffer vtxUpload, vkc::Buffer idxUpload)
+	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ()), vtx(std::move (v)), idx(std::move (ix))
+{
+	MATERIAL def{};
+	def.diffuse = { 1, 1, 1, 1 };
+	def.ambient = { 1, 1, 1, 1 };
+	materials.push_back (def);
+	pbr.push_back (PBRParams::FromMaterial (def));
+	materials.push_back (mat);
+	pbr.push_back (PBRParams ());
+	for (const Range &r : ranges) {
+		Group g;
+		g.firstIndex = r.firstIndex, g.nIndex = r.nIndex, g.vertexOffset = r.vertexOffset;
+		g.material = 1;
+		g.tex = nullptr;
+		g.transparent = IsTransparent (mat, g);
+		groupTexIdx.push_back (SPEC_NONE), groupMtrlIdx.push_back (SPEC_NONE);
+		groups.push_back (g);
+	}
+	nTemplateMtrl = materials.size();
+	VkBufferUsageFlags rt = VK_BUFFER_USAGE_TRANSFER_DST_BIT | (ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0);
+	auto take = [&] (vkc::Buffer up, VkDeviceSize size, VkBufferUsageFlags usage) {
+		vkc::Buffer b = ctx->CreateBuffer (size, usage | rt, false);
+		ctx->CopyInFrame (up.buffer, 0, b.buffer, 0, size);
+		vkc::Context *cx = ctx;
+		ctx->DeferDestroy ([cx, up] () mutable { cx->DestroyBuffer (up); });
+		return b;
+	};
+	vbuf = take (vtxUpload, vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+	ibuf = take (idxUpload, idx.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+}
+
 namespace {
 	std::vector<VkMesh*> editedMeshes; // (meshes with vertex edits made between frames)
 }
