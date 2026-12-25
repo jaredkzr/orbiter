@@ -5,4 +5,7 @@ Cargo bay doors | K
 Speedbrake | Ctrl+B
 Ku-band antenna | Ctrl+U
 Robot arm (RMS) dialog | Ctrl+Space
+Robot arm: grapple | 8
+Robot arm: stow | 9
+Leave the ship in a suit | E
 Ascent autopilot | MFD: Ascent (engage)
