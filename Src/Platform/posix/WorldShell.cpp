@@ -712,7 +712,6 @@ void WorldShell::DrawHeader ()
 		page = WORLDS;
 	}
 	uianchor::SetItem ("shell.world");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("Your worlds: load, new, save, rename, ...");
 	if (ground) {
 		ImGui::SameLine (0, ui::Px (16));
 		if (ui::SecondaryButton (ICON_LC_ARROW_LEFT "  Map", ImVec2 (0, h))) ToGlobe ();
@@ -790,7 +789,7 @@ void WorldShell::DrawLeft ()
 		}
 		ImGui::Dummy (ImVec2 (0, ui::Px (10)));
 		ui::SectionHeader ("Your ships");
-		if (all.empty ()) ui::TextDim ("None. Put one somewhere.");
+		if (all.empty ()) ui::TextDim ("None");
 		for (Vessel *v : all) {
 			if (ui::ListRow ((std::string ("##v") + v->Name ()).c_str (), ICON_LC_ROCKET, v->Name (), Where (v).c_str (), card == SHIP && ship == v->Name (), nullptr,
 					v == g_focusobj ? ui::ACCENT : ui::TEXT_DIM)) {
@@ -812,10 +811,10 @@ void WorldShell::DrawBaseList (const Base *b)
 {
 	const Planet *pl = b->RefPlanet ();
 	Title (b->Name ());
-	ui::TextDim ("%s, %s", b->Stock () ? "Stock base" : "Your base", pl->Name ());
+	ui::TextDim ("%s", pl->Name ());
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	ui::SectionHeader ("Pads and runways");
-	if (!b->nPad () && !b->nRwy ()) ui::TextDim ("None here. Click a place on the ground.");
+	if (!b->nPad () && !b->nRwy ()) ui::TextDim ("None");
 	const float bh = ImGui::GetFrameHeight () * 1.35f;
 	auto row = [&](const Site &s) {
 		std::string no = SiteRefusal (s, ""), state = no.empty () ? "free" : no;
@@ -1085,18 +1084,18 @@ void WorldShell::DrawRight ()
 	case WHERE: DrawWhere (); break;
 	case ORBIT: DrawOrbitForm (); DrawPut (); break;
 	case BASE:
-		if (site.kind == Site::NONE) { Title ("Put a ship here"); ui::TextDim ("Everything is taken. Click a place on the ground."); break; }
+		if (site.kind == Site::NONE) { Title ("Put a ship here"); ui::TextDim ("All pads are taken"); break; }
 		Title (SiteName (site));
 		{
 			const std::string no = SiteRefusal (site, "");
-			ui::TextDim ("%s, %s. %s", base.c_str (), body.c_str (), no.empty () ? "Free." : (Capital (no) + ".").c_str ());
+			ui::TextDim ("%s", no.empty () ? base.c_str () : Capital (no).c_str ());
 		}
 		DrawPut ();
 		break;
 	case PLACE: {
 		Title ("This place");
 		const std::string no = SiteRefusal (site, "");
-		ui::TextDim ("%s, %s. %s", Coord (site.lng, site.lat).c_str (), body.c_str (), no.empty () ? "Free ground." : (Capital (no) + ".").c_str ());
+		ui::TextDim ("%s%s%s", Coord (site.lng, site.lat).c_str (), no.empty () ? "" : ". ", Capital (no).c_str ());
 		if (!ground) {
 			ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  See it from nearby", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) ShowPlace (site.lng, site.lat);
@@ -1122,22 +1121,19 @@ void WorldShell::DrawContinue ()
 	const std::string where = Where (v);
 	if (lost) {
 		Title (std::string (v->Name ()) + " is lost");
-		Wrapped ("Put another ship somewhere and go on.", ui::TEXT_DIM);
 		ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 		if (Big (ICON_LC_ROCKET "   Put a ship") || primary) card = WHERE, primary = false;
 		uianchor::SetItem ("shell.stepin");
 		return;
 	}
 	Title (std::string (v->Name ()) + ", " + where);
-	if (first) Wrapped ("A " + (k ? k->title : std::string ("ship")) + ", fuelled and ready, by day. Get in and fly. "
-		"Or open the map, click a base or any place on the ground and put another ship there.", ui::TEXT_DIM);
-	else {
-		std::string t = k ? k->title + ". " : "";
-		if (v->GetStatus () == FLIGHTSTATUS_LANDED) t += "Landed.";
-		else if (const SurfParam *sp = v->GetSurfParam ()) {
+	{
+		std::string t = k ? k->title : "";
+		const SurfParam *sp = v->GetSurfParam ();
+		if (sp && v->GetStatus () != FLIGHTSTATUS_LANDED) {
 			char b[64];
-			snprintf (b, sizeof (b), sp->alt < 1e5 ? "%.1f km up." : "%.0f km up.", sp->alt * 1e-3);
-			t += b;
+			snprintf (b, sizeof (b), sp->alt < 1e5 ? "%.1f km" : "%.0f km", sp->alt * 1e-3);
+			t += (t.empty () ? "" : ", ") + std::string (b);
 		}
 		Wrapped (t, ui::TEXT_DIM);
 	}
@@ -1183,7 +1179,6 @@ void WorldShell::DrawShipCard ()
 void WorldShell::DrawWhere ()
 {
 	Title ("Put a ship");
-	Wrapped ("Choose where: a base below, or click any place on the map.", ui::TEXT_DIM);
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	const float bh = ImGui::GetFrameHeight () * 1.35f;
 	if (ui::SecondaryButton ((std::string (ICON_LC_ORBIT) + "  Into " + body + " orbit").c_str (), ImVec2 (-FLT_MIN, bh))) {
@@ -1199,7 +1194,7 @@ void WorldShell::DrawWhere ()
 	ui::SectionHeader (("Bases, " + body).c_str ());
 	const Planet *pl = Body ();
 	ImGui::BeginChild ("##wherebases", ImVec2 (0, 0));
-	if (pl && !pl->nBase ()) ui::TextDim ("None on %s. Click a place on the map.", body.c_str ());
+	if (pl && !pl->nBase ()) ui::TextDim ("None");
 	for (DWORD i = 0; pl && i < pl->nBase (); i++) {
 		const Base *b = pl->GetBase (i);
 		char d[32];
@@ -1218,7 +1213,6 @@ void WorldShell::DrawWhere ()
 void WorldShell::DrawOrbitForm ()
 {
 	Title (body + " orbit");
-	ui::TextDim ("A round orbit, starting now.");
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	auto field = [&](const char *label, const char *id, const char *anchor, double *v, double lo, double hi, const char *fmt) {
 		ImGui::AlignTextToFramePadding ();
@@ -1235,7 +1229,7 @@ void WorldShell::DrawOrbitForm ()
 void WorldShell::DrawPut ()
 {
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
-	ui::SectionHeader ("Put a ship here");
+	ui::SectionHeader ("Ship");
 	const int need = site.kind == Site::PAD ? shiplist::PAD : site.kind == Site::RUNWAY ? shiplist::RUNWAY : site.kind == Site::ORBIT ? shiplist::ORBIT : shiplist::GROUND;
 	const float footer = ImGui::GetFrameHeight () * 3.05f + ui::Px (30) + (error.empty () ? 0.0f : ImGui::GetTextLineHeightWithSpacing () * 2);
 	auto fits = [&](const shiplist::Ship &s) { return (s.where & need) != 0; };

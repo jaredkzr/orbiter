@@ -286,13 +286,7 @@ void WorldsWindow::DrawList ()
 	}
 	uianchor::SetItem ("worlds.new");
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
-	char rule[400], every[64] = "";
-	const double min = orbiter->Cfg ()->CfgLogicPrm.WorldAutosaveMin;
-	if (min > 0.0) snprintf (every, sizeof (every), "every %g minutes of flight, ", min);
-	snprintf (rule, sizeof (rule), "A world saves itself: %swhen you leave a ship for the map, and before anything else opens. "
-		"The last five of these are kept. \xE2\x80\x9CSave\xE2\x80\x9D (Ctrl+S) makes one that stays.", every);
-	const float ruleH = ImGui::CalcTextSize (rule, nullptr, false, ImGui::GetContentRegionAvail ().x).y + ui::Px (4) + 3.0f * ImGui::GetStyle ().ItemSpacing.y;
-	ImGui::BeginChild ("##wwl", ImVec2 (0, -ruleH));
+	ImGui::BeginChild ("##wwl", ImVec2 (0, 0));
 	for (const worlds::WorldInfo &wi : list) {
 		const std::string f = Folder (wi);
 		const std::string when = When (wi.lastPlayed);
@@ -307,14 +301,12 @@ void WorldsWindow::DrawList ()
 	}
 	ui::ScrollFade ();
 	ImGui::EndChild ();
-	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
-	Wrapped (rule, ui::TEXT_DIM);
 }
 
 void WorldsWindow::DrawWorld (Result &res)
 {
 	const worlds::WorldInfo *wi = Selected ();
-	if (!wi) { Title ("No worlds yet"); ui::TextDim ("Make one with New world."); return; }
+	if (!wi) { Title ("No worlds yet"); return; }
 	const bool open = IsOpen (*wi);
 	int si = -1;
 	for (size_t i = 0; i < saves.size (); i++) if (saves[i].stem == selSave) si = (int)i;
@@ -323,7 +315,7 @@ void WorldsWindow::DrawWorld (Result &res)
 	const worlds::SaveInfo *save = si >= 0 ? &saves[si] : nullptr;
 
 	Title (wi->name);
-	ui::TextDim ("%sMade %s, last played %s", open ? "Open now. " : "", When (wi->created).c_str (), When (wi->lastPlayed).c_str ());
+	ui::TextDim ("%s", When (wi->lastPlayed).c_str ());
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	const float iw = ui::Px (320), bh = ImGui::GetFrameHeight () * 1.35f;
 	ImVec2 top = ImGui::GetCursorPos ();
@@ -390,7 +382,6 @@ void WorldsWindow::DrawNew (Result &res)
 {
 	const std::vector<worldstart::Place> &places = worldstart::Places ();
 	Title ("New world");
-	ui::TextDim ("Its time, ships and bases go on from here. You can go anywhere later.");
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	ui::TextDim ("Name");
 	ImGui::SetNextItemWidth (-FLT_MIN);
@@ -452,8 +443,6 @@ void WorldsWindow::DrawName ()
 	const Ask what = ask;
 	if (!BeginQuestion ("##wwask", 520)) ask = NO;
 	Title (what == RENAME ? "Rename " + wi->name : what == DUPLICATE ? "Duplicate " + wi->name : "Save as a new world");
-	Wrapped (what == RENAME ? "Its saves stay with it." : what == DUPLICATE ? "A copy with all its saves. From here on the two go their own ways."
-		: "The new world starts from this moment, and you go on in it. This one stays as it is.", ui::TEXT_DIM);
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	ImGui::SetNextItemWidth (-FLT_MIN);
 	if (focusName) ImGui::SetKeyboardFocusHere (), focusName = false;
@@ -476,7 +465,7 @@ void WorldsWindow::DrawName ()
 			: what == DUPLICATE ? worlds::Duplicate (root, from, askName, made, error)
 			: IsOpen (*wi) ? orbiter->RenameWorld (askName, error) : worlds::Rename (root, from, askName, error);
 		if (done) {
-			note = what == SAVEAS ? "Saved as a new world. You are in it now." : what == RENAME ? "Renamed." : "Duplicated.";
+			note = what == SAVEAS ? "Saved." : what == RENAME ? "Renamed." : "Duplicated.";
 			std::string n (askName);
 			n.erase (0, n.find_first_not_of (" \t"));
 			n.erase (n.find_last_not_of (" \t") + 1);
@@ -496,8 +485,7 @@ void WorldsWindow::DrawDelete (Result &res)
 	if (!BeginQuestion ("##wwdel", 520)) deleting = false;
 	Title ("Delete " + wi->name + "?");
 	char n[200];
-	snprintf (n, sizeof (n), "The world, its ships and bases and its %d save%s are removed for good.%s", (int)saves.size (), saves.size () == 1 ? "" : "s",
-		open ? " You are in it now: another world opens." : "");
+	snprintf (n, sizeof (n), "Its ships, bases and %d save%s are gone for good.", (int)saves.size (), saves.size () == 1 ? "" : "s");
 	Wrapped (n, ui::TEXT_DIM);
 	if (!error.empty ()) Wrapped (error, ui::WARNING);
 	ImGui::Dummy (ImVec2 (0, ui::Px (10)));

@@ -175,7 +175,6 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::SameLine (ImGui::GetContentRegionMax ().x - ImGui::GetFrameHeight ());
 	if (ui::IconButton (ICON_LC_X, "Close (Esc)")) res = CLOSED;
 	uianchor::SetItem ("missions.close");
-	ui::TextDim ("Ready-made flights of their own. Your world is saved first and waits for you.");
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 	const float ch = ImGui::GetContentRegionAvail ().y;
 	ImGui::BeginChild ("##mlist", ImVec2 (ui::Px (640), ch));
@@ -195,14 +194,13 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		if (Row (m, open)) sel = m.rel;
 		if (open) sel = m.rel, res = FLY;
 	}
-	if (coll < 0) ui::TextDim (list.empty () ? "No missions are installed." : "No mission of that name.");
+	if (coll < 0) ui::TextDim (list.empty () ? "None installed" : "None found");
 	ui::ScrollFade ();
 	ImGui::EndChild ();
 	ImGui::EndChild ();
 	ImGui::SameLine (0, ui::Px (24));
 	ImGui::BeginChild ("##mdetail", ImVec2 (0, ch));
-	if (sel.empty ()) ui::TextDim ("Choose a mission on the left.");
-	else {
+	if (!sel.empty ()) {
 		if (described != sel) {
 			described = sel;
 			desc = PosixLaunchpad::ReadDescription (dir + sel + ".scn", false);
@@ -221,8 +219,8 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		std::string meta = info.vessel;
 		for (const std::string &m : { info.body, info.situation, info.date }) if (!m.empty ()) meta += (meta.empty () ? "" : "   ") + m;
 		playerui::Wrapped (meta, ui::TEXT_DIM);
-		if (recording) Wrapped ("A recording: it flies by itself, and you watch.", ui::ACCENT);
-		if (!missing.empty ()) Wrapped ("This mission needs a ship that is not installed: " + missing + ". Something plain would stand in for it.", ui::WARNING), uianchor::SetItem ("missions.missing");
+		if (recording) Wrapped ("Recording", ui::ACCENT);
+		if (!missing.empty ()) Wrapped ("Not installed: " + missing, ui::WARNING), uianchor::SetItem ("missions.missing");
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 		for (const auto &b : desc) {
 			if (b.type == PosixLaunchpad::TextBlock::HEADING) ui::PushFont (f.strong, ui::SIZE_BODY);

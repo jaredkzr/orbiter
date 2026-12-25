@@ -95,7 +95,7 @@ void StartScreen::Display ()
 	ImGui::PopTextWrapPos ();
 	ui::PopFont ();
 	uianchor::SetItem ("start.title");
-	playerui::Wrapped (text, ui::TEXT_DIM);
+	if (!text.empty ()) playerui::Wrapped (text, ui::TEXT_DIM);
 	ImGui::Dummy (ImVec2 (0, ui::Px (12)));
 	const ImVec2 sz (-FLT_MIN, ImGui::GetFrameHeight () * 1.5f);
 	for (size_t i = 0; i < offers.size (); i++) {
@@ -214,7 +214,6 @@ void Orbiter::RunPlayer ()
 		for (const worlds::WorldInfo &i : list) if (FolderOf (i.dir) == st.world) w = &i;
 		if (!w && !st.world.empty ()) {
 			title = "\xE2\x80\x9C" + st.world + "\xE2\x80\x9D is gone";
-			text = "The world you played last is not in the worlds folder any more. Open another one, or make a new one.";
 			offerSaves (list[0].dir, ("Open " + list[0].name).c_str ());
 			if (offers.size () > 1) offers.resize (1);
 			return;
@@ -224,13 +223,11 @@ void Orbiter::RunPlayer ()
 		std::string err;
 		if (openingFailed) {
 			title = "Orbiter ended while it opened \xE2\x80\x9C" + w->name + "\xE2\x80\x9D";
-			text = "Nothing in the world is lost. Try again; if it happens again, open an earlier save, or look at the graphics settings.";
 			offerSaves (w->dir, "Try again");
 		} else if (saves.empty () || !worlds::CheckSave (saves[0].path, err)) {
 			title = "The last save of \xE2\x80\x9C" + w->name + "\xE2\x80\x9D cannot be opened";
-			text = (saves.empty () ? std::string ("The world has no saves.") : err + " The file is left as it is.");
+			text = (saves.empty () ? std::string ("The world has no saves.") : err);
 			offerSaves (w->dir, nullptr);
-			if (offers.empty ()) text += " There is no other save in this world.";
 		} else save = saves[0].path;
 	};
 
