@@ -87,6 +87,10 @@ std::string KeysOf (Orbiter *o, const Row &r)
 		const std::string k = o->Controls ().Key (id, r.ids.size () == 1);
 		if (!k.empty ()) s += (s.empty () ? "" : "  ") + k;
 	}
+	for (const char *m : {"", "Alt+", "Ctrl+", "Shift+"}) { // (the four arrows in one)
+		const std::string a (m);
+		if (s == a + "Left  " + a + "Right  " + a + "Up  " + a + "Down") return a + "Arrows";
+	}
 	return s;
 }
 
@@ -121,6 +125,7 @@ std::vector<Section> Sheet (Orbiter *o, Vessel *v)
 	}
 	for (const Function &f : c.player.Functions ()) {
 		if (!c.player.HasKey (f.id) || !ShipHas (c, v, f)) continue;
+		if (f.places == controls::CABIN && !(s && s->Has ("leave_seat"))) continue;
 		Row r = row (f, false);
 		if (r.ids.empty ()) continue;
 		auto at = std::find_if (out.begin () + (s && !out.empty () ? 1 : 0), out.end (), [&](const Section &x) { return x.title == f.group; });

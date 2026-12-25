@@ -1,8 +1,8 @@
 ; Shuttle-A: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
-gear | key G
-nose_cone | key K | label Docking port
-airlock_outer | key O
-airlock_inner | key Ctrl+O
+gear | key G | state anim 5
+nose_cone | key K | state anim 2 | label Docking port
+airlock_outer | key O | state anim 3
+airlock_inner | key Ctrl+O | state anim 4
 pods_up | held Ctrl+Num 0 | label Pod thrust up
 pods_down | held Ctrl+Num . | label Pod thrust down
 pod_angle | event POD "3 SET 0" "3 SET 1.570796" "3 SET 3.141593" | state anim 0

@@ -1,7 +1,7 @@
 ; Space Shuttle Atlantis: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
-gear | key G
-airbrake_out | key Ctrl+B | label Speedbrake
-bay_doors | key K | label Cargo bay doors
+gear | key G | state anim 2
+airbrake_out | key Ctrl+B | state anim 8 | label Speedbrake
+bay_doors | key K | state anim 0 | label Cargo bay doors
 antenna | key Ctrl+U | label Ku-band antenna
 arm_grapple | key 8
 arm_stow | key 9

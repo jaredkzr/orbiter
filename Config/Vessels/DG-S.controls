@@ -1,14 +1,14 @@
 ; Delta-glider S: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
-gear | key G
-airbrake_out | key B
+gear | key G | state anim 7
+airbrake_out | key B | state anim 4
 airbrake_in | key Ctrl+B
-nose_cone | key K
-radiator | key D
+nose_cone | key K | state anim 17
+radiator | key D | state anim 16
 retro_doors | event RCOVER CLOSE OPEN | state anim 2
-airlock_outer | key O
-airlock_inner | key Ctrl+O
-hatch | key U | label Top hatch
+airlock_outer | key O | state anim 11
+airlock_inner | key Ctrl+O | state anim 12
+hatch | key U | state anim 13 | label Top hatch
 ship_window | key Ctrl+Space | label Control dialog
-+ ladder | Ladder | none | none | event LADDER CLOSE OPEN | state anim 22
++ ladder | Ladder | none | none | event LADDER CLOSE OPEN | state anim 20
 scramjet_up | held Alt+Num +
 scramjet_down | held Alt+Num -
