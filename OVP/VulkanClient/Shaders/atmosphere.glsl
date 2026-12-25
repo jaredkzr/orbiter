@@ -56,7 +56,7 @@ layout(set = ATM_SET, binding = 0) uniform Atmosphere {
 	vec4 oceanT1;       // the sea field (W3, OceanFft): t1 (xyz), long patch [m] (w)
 	vec4 oceanT2;       //   t2 (xyz), ripple patch [m] (w)
 	vec4 oceanD;        //   the camera from the anchor (xyz, planet frame), on (w: 1)
-	vec4 oceanVar;      //   mean-square slope of the layers (x, y)
+	vec4 oceanVar;      //   mean-square slope of the layers (x, y); z: the sky-view table holds this view's sky (skylut.glsl)
 	vec4 oceanMipVar[2]; //   the long layer's levels 0..5 (as drawn)
 	vec4 nearHaze;      // C4 (T4): haze near the ground: scattering at the surface [1/m] (rgb; extinction: about the largest, grey), scale height [m] (w; 0: none)
 	vec4 saltFlat[24];  // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them (Config/VK/Playa.cfg)
