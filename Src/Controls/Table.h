@@ -133,12 +133,13 @@ public:
 	std::vector<const Function*> HeldNow (const char *kstate, const Context &c) const;
 	/// Is this key the game's in this place, for any function? (a ship nobody has described gets the others)
 	bool Uses (uint8_t key, const char *kstate, const Context &c) const;
+	/// The modifiers held are those of the key; free: those which do not count
+	static bool Matches (const Combo &k, uint16_t down, uint16_t free);
 	/// Do turning and moving share keys, so that the RCS mode decides?
 	bool UsesRcsMode () const;
 
 private:
 	bool Active (const Function &f, const Context &c) const;
-	static bool Matches (const Combo &k, uint16_t down, uint16_t free);
 	uint16_t OwnMods (unsigned place) const;      // modifiers which are the key of a function there (Shift, the throttle)
 	bool Meet (const Function &a, const Function &b, std::string &ship) const;
 	static bool Special (const Function &f) { return f.places == CABIN || f.places == MAP; }
