@@ -83,11 +83,11 @@ float RTSunVisible (vec3 p, vec3 toSun)
 	return rayQueryGetIntersectionTypeEXT (sq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
-bool TraceRT (vec3 o, vec3 d, float tMin, out RTHit h)
+bool TraceRT (vec3 o, vec3 d, float tMin, uint mask, out RTHit h)
 {
 	if (!RayFinite (o, d, 1e5) || !(tMin < 1e5)) return false;
 	rayQueryEXT rq;
-	rayQueryInitializeEXT (rq, tlas, gl_RayFlagsNoneEXT, 0xFB, o, tMin, d, 1e5); // (no shadow stand-ins)
+	rayQueryInitializeEXT (rq, tlas, gl_RayFlagsNoneEXT, mask, o, tMin, d, 1e5);
 	while (rayQueryProceedEXT (rq))
 		if (rayQueryGetIntersectionTypeEXT (rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (rq))
 			rayQueryConfirmIntersectionEXT (rq);

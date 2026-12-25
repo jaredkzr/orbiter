@@ -247,6 +247,7 @@ private:
 		uint32_t rtVersion = 0;
 		int meshElevLvl = -1; // level of the elevation tile the mesh was built from (0: sphere)
 		bool meshDetailed = false; // the mesh has the terrain detail's geometry
+		bool sea = false;          // the mesh is flat at the sea's level all over (AddRTClusters)
 		int vessel = -1;      // nearest vessel on the ground (groundVessels)
 		double pixPerRad = 1.0; // the screen scale its split went by (smaller out of view: Select)
 		double viewPixPerRad = 1.0; // the view's scale if it is in view, else the scale out of view (its children's: Select)
@@ -326,6 +327,7 @@ private:
 		float detailSpacing = 0.0f, detailLmesh = 0.0f;
 		int elevLvl = 0;
 		bool detailed = false;
+		bool sea = false;    // flat at the sea's level all over (Node::sea)
 		float decErr[6];     // (as Node::decErr)
 		std::vector<uint32_t> packed; // compact vertices (Pack), their scale and origin
 		float scale = 1.0f;

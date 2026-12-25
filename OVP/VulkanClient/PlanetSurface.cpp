@@ -1346,6 +1346,7 @@ void PlanetSurface::ApplyMesh (Node *n, MeshData &md)
 	n->rtVersion++;
 	n->meshElevLvl = md.elevLvl;
 	n->meshDetailed = md.detailed;
+	n->sea = md.sea;
 	memcpy (n->decErr, md.decErr, sizeof(n->decErr));
 }
 
@@ -1444,6 +1445,8 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 		md.scale = fs;
 		md.org = n->centre * ((double)href / radius);
 	}
+	md.sea = href == 0.0f;
+	for (size_t k = 0; k + 3 < pts.size () && md.sea; k += 4) md.sea = pts[k] == 0.0f && pts[k + 1] == 0.0f;
 	md.detailSpacing = (float)spacingOf (src);
 	double lmesh = std::max (lmin, detailPrm.lambdaMin);
 	md.detailLmesh = (lmesh >= md.detailSpacing) ? 1e30f : (float)lmesh;
@@ -2007,6 +2010,7 @@ void PlanetSurface::Prepare ()
 			n->rtVersion++;
 			n->meshElevLvl = r.md.elevLvl;
 			n->meshDetailed = true;
+			n->sea = r.md.sea;
 			n->vscale = r.md.scale, n->vorg = r.md.org;
 			for (float &e : n->decErr) e = 1e30f; // (until read back)
 			errPending[slot].push_back ({ n->lvl, n->ilat, n->ilng, n->rtVersion });
@@ -2265,8 +2269,10 @@ void PlanetSurface::AddRTClusters (Node *n, RTScene *rt, bool churn)
 	std::vector<std::array<float, 3>> ofs;
 	parts.reserve (tiles.size());
 	ofs.reserve (tiles.size());
+	bool sea = true;
 	for (Node *t : tiles) {
 		if (!t->vbuf.buffer) continue;
+		sea = sea && t->sea;
 		RTScene::Part p{};
 		p.tex = TexFor (t, &Node::surf, p.mat.uv);
 		if (!p.tex) continue;
@@ -2281,6 +2287,7 @@ void PlanetSurface::AddRTClusters (Node *n, RTScene *rt, bool churn)
 		ofs.push_back ({ (float)d.x, (float)d.y, (float)d.z });
 	}
 	if (parts.empty()) return;
+	if (sea) for (RTScene::Part &p : parts) p.mat.sea = true;
 	if (!n->rtCluster) n->rtCluster = RTNewGeometryId ();
 	rt->AddCluster (n->rtCluster, parts.data(), reinterpret_cast<const float (*)[3]> (ofs.data()), (uint32_t)parts.size(),
 		scene->ModelView (ppos + mul (prot, n->centre), prot), churn);
