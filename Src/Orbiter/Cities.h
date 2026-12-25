@@ -54,6 +54,7 @@
 
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
+#include "CityOsm.h"
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -81,7 +82,7 @@ namespace cities {
 
 	struct Grid; struct Zone; struct NetSite; struct District; // (Cities.cpp, CityNet.inl)
 
-	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4, BRIDGE = 5 };
+	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4, BRIDGE = 5, DECK = 6 }; // (BRIDGE: stone; storeys 1 a pier, 2 a quay's wall. DECK: a road on its top; storeys: its class, one-way, lanes)
 
 	/// A building: a box (later: the client's model of its kind and style)
 	struct Building {
@@ -101,6 +102,25 @@ namespace cities {
 		Vector a, b;    ///< [m]
 		float width;    ///< [m]
 		uint8_t kind;   ///< 0 street, 1 avenue
+		// (cities with a map file:)
+		uint8_t cls = 0xff;     ///< WayClass (0xff: made up, with neither of the following)
+		uint8_t flags = 0;      ///< WayFlag, STREET_RAISED
+		uint8_t lanes = 0;
+		float walk = 0.0f;      ///< the pavement's width [m]
+		float ja = 0.0f, jb = 0.0f; ///< from its ends on to the edge of the asphalt it meets [m] (< 0: within it)
+		float s = 0.0f;         ///< along its way at a [m]
+	};
+	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
+	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
+
+	/// The dressing of a city with a map file: small things about the lots, no obstacles
+	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5 };
+	struct Prop {
+		Vector pos;     ///< its middle on the ground (planet frame [m]; PROP_TREE: the direction)
+		Vector fwd;     ///< its length's direction
+		float l, w, h;  ///< length, width, height [m]
+		uint8_t kind;
+		uint32_t seed;
 	};
 
 	struct Style {
@@ -205,6 +225,19 @@ namespace cities {
 		/// eighth of the data (sea level left out) within about 180 m, at
 		/// nodes 0.0025 deg apart, interpolated; NaN where there are none
 		double Ground (double lat, double lng);
+		/// How much lower the ground is at a point than the banks about it [m]:
+		/// in the rivers and ponds of a city's map (any thread)
+		double Carve (double lat, double lng) const;
+		/// The map's ground on n x n points step [m] apart about c (planet
+		/// frame), columns along X, rows along Y (unit vectors): its kind
+		/// (LandKind), the signed distance to the water (known within reach
+		/// [m]; > 0: land); false: no map there (any thread)
+		bool LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const;
+		/// whether a city's map covers a point; the kind of its ground there (any thread)
+		bool Mapped (const Vector &dir, uint8_t *kind = nullptr) const;
+		/// The dressing of a cell without its trees (any thread, after PrepareThreads); its trees
+		void Dressing (int row, int col, std::vector<Prop> &out);
+		std::shared_ptr<const std::vector<Prop>> Trees (int row, int col, std::vector<ElevationTile> *etile);
 		/// whether a point (planet frame) is within margin [m] of a building's footprint
 		bool Occupied (const Vector &p, double margin);
 
@@ -257,6 +290,32 @@ namespace cities {
 		bool CellHas (int row, int col, const Vector &d) const;
 		void MakeNet (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
 		void MakeNetStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
+		// cities with a map file (CityReal.inl)
+		struct RealBlock;
+		struct RealCity {
+			std::string path;
+			double lat, lng, hlat, hlng; // [rad]
+			int id = 0, style = 0;
+			std::mutex mtx;
+			std::shared_ptr<const OsmCity> city;
+			std::atomic<const OsmCity*> ready{ nullptr };
+			std::atomic<bool> bad{ false };
+		};
+		void LoadReal (const std::string &dir);
+		RealCity *RealAt (double lat, double lng) const;
+		const OsmCity *Real (RealCity *f) const; // (read on first use)
+		bool RealBox (const RealCity *f, int row, int col, double box[4]) const;
+		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
+		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
+		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void MakeRealStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
+		void Props (int row, int col, int what, std::vector<Prop> &out, std::vector<ElevationTile> *etile);
+		std::vector<std::unique_ptr<RealCity>> real;
+		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
+		std::set<uint64_t> realMaking;
+		size_t realCount = 0;
+		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
+		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)

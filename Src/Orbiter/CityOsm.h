@@ -1,0 +1,135 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// =======================================================================
+// A city's real streets, water, parks, rails and land use, from its map file
+// (Config/Cities/OpenStreetMap/<name>.ocm, made by Utils/Cities/osm_build.py;
+// the files are (c) OpenStreetMap contributors, ODbL 1.0: see their
+// LICENCE.txt; this code is not derived from them). Cities.h fills its
+// blocks with buildings (CityReal.inl).
+//
+// Everything here depends on the file alone: any thread, any order, the same
+// result. The plane: x east, y north of the file's centre [m], by longitude
+// and latitude.
+//
+//   Ways      streets by class and rails, as the map has them; no tunnels
+//   Edges     pieces of ways between the nodes where streets meet
+//   Faces     walks along the streets with the street on the right: round a
+//             block, or round a group of streets
+//   Heights   how high over the ground a street runs: bridges over other
+//             streets, their ramps
+//   Land      the kind of ground and the signed distance to the water
+// =======================================================================
+
+#ifndef __CITYOSM_H
+#define __CITYOSM_H
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <functional>
+#include <vector>
+
+namespace cities {
+
+	struct PF { float x, y; };
+
+	/// classes of ways (the file's)
+	enum WayClass : uint8_t { W_MOTORWAY = 0, W_TRUNK, W_PRIMARY, W_SECONDARY, W_TERTIARY, W_STREET, W_LIVING, W_PEDESTRIAN, W_SERVICE,
+		W_RAMP, W_LINK, W_RAIL = 12, W_LIGHTRAIL, W_TRAM };
+	enum WayFlag : uint8_t { WF_ONEWAY = 1, WF_BRIDGE = 2, WF_ROUND = 4, WF_RESIDENTIAL = 8, WF_PASSAGE = 16, WF_WATER = 64 /* a bridge over water */ };
+	/// kinds of ground (the file's)
+	enum LandKind : uint8_t { L_NONE = 0, L_WATER, L_PARK, L_WOOD, L_GRASS, L_RESIDENTIAL, L_COMMERCE, L_RETAIL, L_INDUSTRY, L_RAILWAY, L_PARKING,
+		L_FARM, L_SCHOOL, L_SQUARE, L_SAND, L_WORKS, L_AIRPORT, L_PITCH, L_CEMETERY, L_SEA, L_RIVER };
+	inline bool LandWet (uint8_t k) { return k == L_WATER || k == L_SEA || k == L_RIVER; }
+	inline bool LandGreen (uint8_t k) { return k == L_PARK || k == L_WOOD || k == L_GRASS || k == L_PITCH || k == L_CEMETERY || k == L_FARM; }
+	inline bool LandOpen (uint8_t k) { return LandGreen (k) || LandWet (k) || k == L_PARKING || k == L_SQUARE || k == L_SAND || k == L_RAILWAY || k == L_AIRPORT; } ///< (no buildings)
+
+	/// how wide the ways are, what crosses over what (a style's)
+	struct WayRules { bool us = false; };
+
+	class OsmCity {
+	public:
+		struct Way { uint8_t cls, flags; int8_t layer; uint8_t lanes; float w, walk; uint32_t p0, n; }; ///< w: its width, walk: the pavement's [m]
+		struct Edge { uint32_t way, p0, n; int a, b; float len, s0; float ja, jb; float ha, hb; uint8_t raised; };
+			///< points p0 .. p0+n-1 of Points; nodes a, b; s0: along its way [m]; ja, jb: how far past its end the crossing's asphalt reaches (< 0: nothing crosses it); ha, hb: heights over the ground
+		struct Seg { PF a, b; float half, walk; uint32_t edge; float s; }; ///< a straight piece (s: along its edge)
+		struct Area { uint8_t kind; float x0, x1, y0, y1; uint32_t r0, nr, row0; int j0, nj; }; ///< (row0, j0, nj: its edges by the rows of tiles they pass)
+		struct Ring { uint32_t p0, n; };
+		struct Face { uint32_t h0, n; float x0, x1, y0, y1; double area; }; ///< half edges (edge * 2 + (backwards)) of Walk
+
+		static std::shared_ptr<const OsmCity> Load (const std::string &path, const WayRules &rules, std::string &err);
+		/// the file's centre and half extents [deg], its date
+		static bool Header (const std::string &path, double &lat, double &lng, double &hlat, double &hlng, std::string &date);
+
+		double lat0, lng0, hlat, hlng; // [rad]
+		double R, kx;                  // [m]: x = (lng - lng0) kx, y = (lat - lat0) R
+		std::vector<PF> pts;           // the ways' points
+		std::vector<Way> ways;
+		std::vector<Edge> edges;
+		std::vector<Seg> segs;
+		std::vector<Area> areas;
+		std::vector<Ring> rings;
+		std::vector<PF> apts;          // the areas' points
+		std::vector<uint32_t> walk;    // the faces' half edges
+		std::vector<Face> faces;
+		std::vector<uint32_t> decks;   // the edges that are bridges or raised
+		void FacesNear (double x0, double x1, double y0, double y1, std::vector<uint32_t> &out) const; ///< faces with streets or ground in a box
+		std::vector<std::vector<uint32_t>> node; // the edges at a node (edge * 2 + (it ends there))
+
+		/// segments within r of a point's (box) - also twice; fn returns false: enough
+		template <class F> void SegsNear (double x, double y, double r, F fn) const
+		{
+			int i0 = CellX (x - r), i1 = CellX (x + r), j0 = CellY (y - r), j1 = CellY (y + r);
+			for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+				size_t c = (size_t)j * nx + i;
+				for (uint32_t k = cellStart[c]; k < cellStart[c + 1]; k++) if (!fn (segs[cellSeg[k]], cellSeg[k])) return;
+			}
+		}
+		/// height of a way over the ground at s [m] along an edge; the ramps' slope
+		double Height (const Edge &e, double s) const;
+		double Slope (const Edge &e) const { return ways[e.way].cls <= W_TRUNK || ways[e.way].cls == W_RAMP ? 0.045 : 0.065; }
+
+		/// kind of ground at a point; sd: the signed distance to the water [m], > 0 on land, within +-LAND_FAR
+		uint8_t Land (double x, double y, float *sd = nullptr, float *river = nullptr) const; ///< river: to rivers and canals only
+		static constexpr float LAND_FAR = 31.0f;
+		/// The kind of ground and the distance to the water on n x n points step
+		/// [m] apart, (0, 0) at a place given by (lng, lat) -> (column, row) at;
+		/// reach: how far the distance is known [m]
+		void LandMap (int n, double step, const std::function<void(double, double, double&, double&)> &at, double reach, uint8_t *kind, float *sd) const;
+		/// pieces of the banks of rivers within a box: fn (a, b) with the land on the left
+		void Banks (double x0, double x1, double y0, double y1, const std::function<void(PF, PF, uint32_t area)> &fn) const;
+
+		size_t Bytes () const;
+		void ToLatLng (double x, double y, double &lat, double &lng) const { lat = lat0 + y / R, lng = lng0 + x / kx; }
+		void ToPlane (double lat, double lng, double &x, double &y) const { x = (lng - lng0) * kx, y = (lat - lat0) * R; }
+
+	private:
+		void Graph (const WayRules &rules);
+		void Lift (const WayRules &rules);
+		void Junctions (const WayRules &rules);
+		void Walks ();
+		void Index ();
+		int CellX (double x) const { int i = (int)((x - gx0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= nx ? nx - 1 : i; }
+		int CellY (double y) const { int i = (int)((y - gy0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= ny ? ny - 1 : i; }
+		static constexpr double GCELL = 64.0, LTILE = 256.0;
+		static constexpr int LN = 64; // (a tile's points: 4 m apart)
+		std::vector<std::vector<uint32_t>> faceCell; int fx = 0, fy = 0; // (FCELL)
+		static constexpr double FCELL = 512.0;
+		double gx0, gy0; int nx, ny;
+		std::vector<uint32_t> cellStart, cellSeg;
+		// areas by the tiles they touch
+		int lx, ly; std::vector<uint32_t> tileStart, tileArea;
+		std::vector<uint32_t> rowStart; std::vector<std::pair<uint32_t, uint32_t>> rowEdge; // (points of apts)
+		struct LandTile { std::vector<uint8_t> kind; std::vector<int8_t> sd, rd; }; // (kind: 1 or LN^2; sd, rd (rivers): none or (LN+1)^2, 1/4 m)
+		std::shared_ptr<const LandTile> Tile (int i, int j) const;
+		mutable std::mutex tileMtx;
+		mutable std::unordered_map<int, std::shared_ptr<const LandTile>> tiles;
+		uint64_t serial = 0;
+	};
+
+} // namespace cities
+
+#endif // !__CITYOSM_H

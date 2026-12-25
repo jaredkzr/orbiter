@@ -1,0 +1,614 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+#include "CityOsm.h"
+#include "zlib.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <queue>
+
+namespace cities {
+
+namespace {
+	constexpr double PI_ = 3.14159265358979323846, DEG_ = PI_ / 180.0, UNIT = 2e-6 * DEG_, EARTH = 6.37101e6;
+	const double RAISE = 5.6; // [m] a bridge over another way
+	std::atomic<uint64_t> osmSerial{ 1 };
+
+	struct Reader {
+		const uint8_t *p, *e;
+		uint8_t U8 () { return p < e ? *p++ : 0; }
+		int64_t V ()
+		{
+			uint64_t v = 0;
+			for (int s = 0; s < 64 && p < e; s += 7) { uint8_t c = *p++; v |= (uint64_t)(c & 127) << s; if (!(c & 128)) break; }
+			return (int64_t)(v >> 1) ^ -(int64_t)(v & 1);
+		}
+	};
+	inline double Dist (PF a, PF b) { return std::hypot (a.x - b.x, a.y - b.y); }
+
+	bool Raw (std::ifstream &f, std::vector<uint8_t> &out)
+	{
+		int32_t n[2];
+		if (!f.read ((char*)n, 8) || n[0] < 0 || n[1] < 0 || n[0] > 200000000 || n[1] > 200000000) return false;
+		std::vector<uint8_t> z (n[1]);
+		out.assign (n[0], 0);
+		if (n[1] && !f.read ((char*)z.data (), n[1])) return false;
+		if (!n[0]) return true;
+		uLongf nz = n[0];
+		return uncompress (out.data (), &nz, z.data (), n[1]) == Z_OK && nz == (uLongf)n[0];
+	}
+}
+
+bool OsmCity::Header (const std::string &path, double &lat, double &lng, double &hla, double &hln, std::string &date)
+{
+	std::ifstream f (path, std::ios::binary);
+	char m[4], d[13] = {};
+	double v[4];
+	if (!f.read (m, 4) || memcmp (m, "OCM1", 4) || !f.read ((char*)v, 32) || !f.read (d, 12)) return false;
+	lat = v[0], lng = v[1], hla = v[2], hln = v[3], date = d;
+	return fabs (lat) < 85.0 && fabs (lng) <= 180.0 && hla > 0.0 && hla < 1.0 && hln > 0.0 && hln < 5.0;
+}
+
+std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const WayRules &rules, std::string &err)
+{
+	auto C = std::make_shared<OsmCity> ();
+	std::string date;
+	err = "cannot read it";
+	if (!Header (path, C->lat0, C->lng0, C->hlat, C->hlng, date)) return nullptr;
+	std::ifstream f (path, std::ios::binary);
+	f.seekg (48);
+	int32_t cnt[2];
+	std::vector<uint8_t> s[4];
+	if (!f.read ((char*)cnt, 8) || cnt[0] < 0 || cnt[1] < 0) return nullptr;
+	for (auto &x : s) if (!Raw (f, x)) return nullptr;
+	C->lat0 *= DEG_, C->lng0 *= DEG_, C->hlat *= DEG_, C->hlng *= DEG_;
+	C->R = EARTH, C->kx = EARTH * cos (C->lat0), C->serial = osmSerial++;
+	const double ux = UNIT * C->kx, uy = UNIT * EARTH;
+	Reader h{ s[0].data (), s[0].data () + s[0].size () }, p{ s[1].data (), s[1].data () + s[1].size () };
+	int64_t la = 0, ln = 0;
+	for (int i = 0; i < cnt[0]; i++) {
+		Way w;
+		w.cls = h.U8 (), w.flags = h.U8 (), w.layer = (int8_t)h.U8 (), w.lanes = h.U8 (), w.w = 0.1f * h.U8 (), w.walk = 0.0f;
+		int64_t n = h.V ();
+		if (n < 2 || n > p.e - p.p) return nullptr;
+		w.p0 = (uint32_t)C->pts.size (), w.n = (uint32_t)n;
+		for (int64_t k = 0; k < n; k++) { la += p.V (), ln += p.V (); C->pts.push_back ({ (float)(ln * ux), (float)(la * uy) }); }
+		C->ways.push_back (w);
+	}
+	Reader ah{ s[2].data (), s[2].data () + s[2].size () }, ap{ s[3].data (), s[3].data () + s[3].size () };
+	la = ln = 0;
+	for (int i = 0; i < cnt[1]; i++) {
+		Area a;
+		a.kind = ah.U8 (), a.r0 = (uint32_t)C->rings.size ();
+		int64_t nr = ah.V ();
+		if (nr < 1 || nr > 1000000) return nullptr;
+		a.nr = (uint32_t)nr, a.x0 = a.y0 = 1e9f, a.x1 = a.y1 = -1e9f;
+		for (int64_t r = 0; r < nr; r++) {
+			int64_t n = ah.V ();
+			if (n < 3 || n > ap.e - ap.p) return nullptr;
+			C->rings.push_back ({ (uint32_t)C->apts.size (), (uint32_t)n });
+			for (int64_t k = 0; k < n; k++) {
+				la += ap.V (), ln += ap.V ();
+				PF q{ (float)(ln * ux), (float)(la * uy) };
+				a.x0 = std::min (a.x0, q.x), a.x1 = std::max (a.x1, q.x), a.y0 = std::min (a.y0, q.y), a.y1 = std::max (a.y1, q.y);
+				C->apts.push_back (q);
+			}
+		}
+		C->areas.push_back (a);
+	}
+	C->Graph (rules);
+	C->Index ();
+	C->Lift (rules);
+	C->Junctions (rules);
+	C->Walks ();
+	err.clear ();
+	return C;
+}
+
+// widths; the ways cut where they meet
+void OsmCity::Graph (const WayRules &rules)
+{
+	for (Way &w : ways) {
+		int l = w.lanes;
+		const bool one = w.flags & WF_ONEWAY, us = rules.us;
+		double x = 6.0, walk = us ? 1.8 : 2.4;
+		switch (w.cls) {
+		case W_MOTORWAY: x = us ? (l ? l : 4) * 3.7 + 5.0 : (l ? l : 3) * 3.5 + 4.0, walk = 0.6; break;
+		case W_TRUNK: x = (l ? l : 2) * 3.5 + 2.0, walk = 1.0; break;
+		case W_RAMP: x = (l ? l : 1) * 3.7 + 2.2, walk = 0.6; break;
+		case W_PRIMARY: x = us ? (l ? l : one ? 3 : 5) * 3.5 + 1.0 : (l ? l : one ? 2 : 3) * 3.3 + 2.5, walk = us ? 2.6 : 4.5; break;
+		case W_SECONDARY: x = us ? (l ? l : one ? 2 : 4) * 3.4 + 1.0 : (l ? l : one ? 2 : 2) * 3.2 + 2.8, walk = us ? 2.4 : 4.0; break;
+		case W_TERTIARY: x = us ? std::max ((l ? l : one ? 2 : 3) * 3.4, 8.5) : (l ? l : one ? 1 : 2) * 3.1 + 3.0, walk = us ? 2.2 : 3.2; break;
+		case W_LINK: x = (l ? l : 1) * 3.5 + 1.5, walk = 1.5; break;
+		case W_STREET: x = us ? (w.flags & WF_RESIDENTIAL ? 8.4 : 8.0) : (one ? 6.0 : l >= 2 ? 7.6 : 6.6); break;
+		case W_LIVING: x = 5.0, walk = 1.4; break;
+		case W_PEDESTRIAN: x = 6.0, walk = 0.8; break;
+		case W_SERVICE: x = us ? 5.4 : 3.8, walk = 0.5; break;
+		case W_RAIL: x = 4.4, walk = 1.2; break;
+		case W_LIGHTRAIL: case W_TRAM: x = 3.4, walk = 0.4; break;
+		}
+		if (w.w > 0.0f && w.cls < W_RAIL) x = w.w;
+		w.w = (float)std::clamp (x, 2.5, 31.0), w.walk = (float)walk;
+	}
+	// the points where ways of a kind meet (they share the point exactly)
+	auto key = [&](uint32_t p, bool rail) { uint32_t a, b; memcpy (&a, &pts[p].x, 4), memcpy (&b, &pts[p].y, 4); uint64_t k = ((uint64_t)a << 32 | b) * 0x9e3779b97f4a7c15ull; return (k ^ (k >> 29)) * 2 + rail; };
+	std::unordered_map<uint64_t, int> use;
+	use.reserve (pts.size () * 2);
+	for (const Way &w : ways)
+		for (uint32_t k = 0; k < w.n; k++) use[key (w.p0 + k, w.cls >= W_RAIL)] += k == 0 || k == w.n - 1 ? 2 : 1; // (a way's ends always)
+	std::unordered_map<uint64_t, int> id;
+	auto at = [&](uint32_t p, bool rail) { auto r = id.emplace (key (p, rail), (int)node.size ()); if (r.second) node.emplace_back (); return r.first->second; };
+	for (uint32_t i = 0; i < ways.size (); i++) {
+		const Way &w = ways[i];
+		const bool rail = w.cls >= W_RAIL;
+		uint32_t from = 0;
+		double len = 0.0, s0 = 0.0;
+		for (uint32_t k = 1; k < w.n; k++) {
+			len += Dist (pts[w.p0 + k - 1], pts[w.p0 + k]);
+			if (k < w.n - 1 && use[key (w.p0 + k, rail)] < 2) continue;
+			if (len > 0.05) {
+				Edge e{ i, w.p0 + from, k - from + 1, at (w.p0 + from, rail), at (w.p0 + k, rail), (float)len, (float)s0, -1.0f, -1.0f, 0.0f, 0.0f, 0 };
+				node[e.a].push_back ((uint32_t)edges.size () * 2), node[e.b].push_back ((uint32_t)edges.size () * 2 + 1);
+				edges.push_back (e);
+			}
+			s0 += len, len = 0.0, from = k;
+		}
+	}
+	for (uint32_t i = 0; i < edges.size (); i++) {
+		const Edge &e = edges[i];
+		double s = 0.0;
+		for (uint32_t k = 0; k + 1 < e.n; k++) {
+			PF a = pts[e.p0 + k], b = pts[e.p0 + k + 1];
+			segs.push_back ({ a, b, 0.5f * ways[e.way].w, ways[e.way].walk, i, (float)s });
+			s += Dist (a, b);
+		}
+	}
+}
+
+void OsmCity::Index ()
+{
+	const double X = hlng * kx + 40.0, Y = hlat * R + 40.0;
+	gx0 = -X, gy0 = -Y, nx = (int)(2.0 * X / GCELL) + 1, ny = (int)(2.0 * Y / GCELL) + 1;
+	auto each = [&](auto fn) {
+		for (uint32_t i = 0; i < segs.size (); i++) {
+			const Seg &s = segs[i];
+			const double m = s.half + s.walk;
+			int i0 = CellX (std::min (s.a.x, s.b.x) - m), i1 = CellX (std::max (s.a.x, s.b.x) + m), j0 = CellY (std::min (s.a.y, s.b.y) - m), j1 = CellY (std::max (s.a.y, s.b.y) + m);
+			const double dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, l = std::max (1e-6, std::hypot (dx, dy)), reach = m + 0.7072 * GCELL;
+			for (int j = j0; j <= j1; j++) for (int k = i0; k <= i1; k++) {
+				double cx = gx0 + (k + 0.5) * GCELL - s.a.x, cy = gy0 + (j + 0.5) * GCELL - s.a.y;
+				if (fabs (cx * dy - cy * dx) / l <= reach) fn ((size_t)j * nx + k, i);
+			}
+		}
+	};
+	cellStart.assign ((size_t)nx * ny + 1, 0);
+	each ([&](size_t c, uint32_t) { cellStart[c + 1]++; });
+	for (size_t c = 0; c < (size_t)nx * ny; c++) cellStart[c + 1] += cellStart[c];
+	cellSeg.resize (cellStart.back ());
+	std::vector<uint32_t> at (cellStart.begin (), cellStart.end () - 1);
+	each ([&](size_t c, uint32_t i) { cellSeg[at[c]++] = i; });
+
+	// the areas' edges by rows of tiles
+	std::vector<std::vector<std::pair<uint32_t, uint32_t>>> rows;
+	for (Area &a : areas) {
+		a.j0 = (int)floor ((a.y0 - gy0) / LTILE), a.nj = (int)floor ((a.y1 - gy0) / LTILE) - a.j0 + 1, a.row0 = (uint32_t)rowStart.size ();
+		if ((int)rows.size () < a.nj) rows.resize (a.nj);
+		for (int j = 0; j < a.nj; j++) rows[j].clear ();
+		for (uint32_t r = a.r0; r < a.r0 + a.nr; r++) {
+			uint32_t p = rings[r].p0 + rings[r].n - 1;
+			for (uint32_t i = rings[r].p0; i < rings[r].p0 + rings[r].n; p = i++) {
+				auto [lo, hi] = std::minmax (apts[p].y, apts[i].y);
+				for (int j = (int)floor ((lo - gy0) / LTILE) - a.j0; j <= (int)floor ((hi - gy0) / LTILE) - a.j0; j++) rows[j].push_back ({ p, i });
+			}
+		}
+		for (int j = 0; j < a.nj; j++) rowStart.push_back ((uint32_t)rowEdge.size ()), rowEdge.insert (rowEdge.end (), rows[j].begin (), rows[j].end ());
+		rowStart.push_back ((uint32_t)rowEdge.size ());
+	}
+
+	lx = (int)(2.0 * X / LTILE) + 1, ly = (int)(2.0 * Y / LTILE) + 1;
+	auto tl = [&](double v, double o, int n) { return std::clamp ((int)floor ((v - o) / LTILE), 0, n - 1); };
+	auto each2 = [&](auto fn) {
+		for (uint32_t i = 0; i < areas.size (); i++) {
+			const Area &a = areas[i];
+			double m = LandWet (a.kind) ? LAND_FAR : 0.0;
+			for (int j = tl (a.y0 - m, gy0, ly); j <= tl (a.y1 + m, gy0, ly); j++) for (int k = tl (a.x0 - m, gx0, lx); k <= tl (a.x1 + m, gx0, lx); k++) fn ((size_t)j * lx + k, i);
+		}
+	};
+	tileStart.assign ((size_t)lx * ly + 1, 0);
+	each2 ([&](size_t c, uint32_t) { tileStart[c + 1]++; });
+	for (size_t c = 0; c < (size_t)lx * ly; c++) tileStart[c + 1] += tileStart[c];
+	tileArea.resize (tileStart.back ());
+	std::vector<uint32_t> at2 (tileStart.begin (), tileStart.end () - 1);
+	each2 ([&](size_t c, uint32_t i) { tileArea[at2[c]++] = i; });
+}
+
+double OsmCity::Height (const Edge &e, double s) const
+{
+	if (e.ha <= 0.0f && e.hb <= 0.0f) return 0.0;
+	const double k = Slope (e), L = std::max (0.1f, e.len);
+	double h = std::max ({ e.ha - k * s, e.hb - k * (L - s), 0.0 });
+	if (ways[e.way].flags & WF_BRIDGE) h = std::max (h, e.ha + (e.hb - e.ha) * s / L);
+	return h;
+}
+
+// Which bridges are raised, and the ramps to them. A bridge over water lies
+// level with its banks (the water lies lower). Over another way: a motorway, a
+// railway or, by the rules, any street rises over it; else the lower one is
+// taken to run in a cutting, and the street stays on the ground.
+void OsmCity::Lift (const WayRules &rules)
+{
+	std::vector<float> H (node.size (), 0.0f);
+	std::vector<uint8_t> up (edges.size (), 0);
+	for (uint32_t i = 0; i < edges.size (); i++) {
+		const Edge &e = edges[i];
+		Way &w = ways[e.way];
+		if (!(w.flags & WF_BRIDGE)) continue;
+		const bool high = w.cls == W_MOTORWAY || w.cls == W_RAMP || w.cls == W_RAIL || (w.cls == W_TRUNK && rules.us) || (rules.us && w.cls != W_SERVICE && w.cls != W_PEDESTRIAN);
+		const double lift = RAISE * std::max (1, (int)w.layer);
+		double s = 0.0;
+		for (uint32_t k = 0; k + 1 < e.n; k++) {
+			PF a = pts[e.p0 + k], b = pts[e.p0 + k + 1];
+			double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot (dx, dy);
+			for (double t = 0.0; t < l && !(w.flags & WF_WATER); t += 5.0) {
+				float sd;
+				Land (a.x + dx * t / l, a.y + dy * t / l, &sd);
+				if (sd < -1.0f) w.flags |= WF_WATER;
+			}
+			if (high) SegsNear (0.5 * (a.x + b.x), 0.5 * (a.y + b.y), 0.5 * l, [&](const Seg &o, uint32_t) {
+				const Edge &f = edges[o.edge];
+				const Way &v = ways[f.way];
+				if (f.way == e.way || v.layer >= w.layer + (w.layer ? 0 : 1) || v.cls == W_PEDESTRIAN || f.a == e.a || f.b == e.a || f.a == e.b || f.b == e.b) return true;
+				double ox = o.b.x - o.a.x, oy = o.b.y - o.a.y, det = dx * oy - dy * ox;
+				if (fabs (det) < 1e-6) return true;
+				double rx = o.a.x - a.x, ry = o.a.y - a.y, u = (rx * oy - ry * ox) / det, q = (rx * dy - ry * dx) / det;
+				if (u < 0.0 || u > 1.0 || q < 0.0 || q > 1.0) return true;
+				double at = s + u * l;
+				up[i] = 1;
+				H[e.a] = std::max (H[e.a], (float)(lift - 0.03 * at)), H[e.b] = std::max (H[e.b], (float)(lift - 0.03 * (e.len - at)));
+				return true;
+			});
+			s += l;
+		}
+	}
+	// (a viaduct between its raised pieces stays up)
+	for (int pass = 0; pass < 6; pass++)
+		for (uint32_t i = 0; i < edges.size (); i++) {
+			const Edge &e = edges[i];
+			const Way &w = ways[e.way];
+			if (!(w.flags & WF_BRIDGE) || (!up[i] && H[e.a] <= 0.0f && H[e.b] <= 0.0f) || (w.flags & WF_WATER && !up[i])) continue;
+			for (int n : { e.a, e.b }) {
+				bool all = node[n].size () > 1;
+				for (uint32_t h : node[n]) all &= (ways[edges[h >> 1].way].flags & WF_BRIDGE) != 0;
+				if (all) H[n] = std::max (H[n], (float)(RAISE * std::max (1, (int)w.layer)));
+			}
+		}
+	// the ramps
+	typedef std::pair<float, int> Q;
+	std::priority_queue<Q> q;
+	for (int n = 0; n < (int)H.size (); n++) if (H[n] > 0.0f) q.push ({ H[n], n });
+	while (!q.empty ()) {
+		auto [h, n] = q.top (); q.pop ();
+		if (h < H[n]) continue;
+		for (uint32_t k : node[n]) {
+			const Edge &e = edges[k >> 1];
+			int m = k & 1 ? e.a : e.b;
+			float v = (float)(h - Slope (e) * e.len);
+			if (v > 0.3f && v > H[m]) H[m] = v, q.push ({ v, m });
+		}
+	}
+	for (Edge &e : edges) e.ha = H[e.a] > 0.3f ? H[e.a] : 0.0f, e.hb = H[e.b] > 0.3f ? H[e.b] : 0.0f, e.raised = e.ha > 0.0f || e.hb > 0.0f;
+}
+
+// Where a street's markings end at a crossing: a street that runs on across a
+// lesser one keeps its own (a T, a side street); the others stop at the edge
+// of the asphalt they meet.
+void OsmCity::Junctions (const WayRules &rules)
+{
+	auto dir = [&](uint32_t h) { // (out of the node)
+		const Edge &e = edges[h >> 1];
+		PF a = h & 1 ? pts[e.p0 + e.n - 1] : pts[e.p0], b = h & 1 ? pts[e.p0 + e.n - 2] : pts[e.p0 + 1];
+		return atan2 (b.y - a.y, b.x - a.x);
+	};
+	auto rank = [&](uint32_t h) { uint8_t c = ways[edges[h >> 1].way].cls; return c == W_LINK ? 4 : c == W_RAMP ? 1 : c == W_LIVING || c == W_PEDESTRIAN ? 6 : (int)c; };
+	for (auto &N : node) {
+		if (N.size () < 3) continue;
+		std::vector<double> a;
+		for (uint32_t h : N) a.push_back (dir (h));
+		std::vector<int> mate (N.size (), -1);
+		auto turn = [&](size_t i, size_t j) { return PI_ - fabs (std::remainder (a[i] - a[j], 2.0 * PI_)); }; // (0: straight on)
+		for (size_t i = 0; i < N.size (); i++) {
+			double best = 0.62;
+			for (size_t j = 0; j < N.size (); j++) if (j != i && turn (i, j) + 0.1 * abs (rank (N[i]) - rank (N[j])) < best) best = turn (i, j) + 0.1 * abs (rank (N[i]) - rank (N[j])), mate[i] = (int)j;
+		}
+		for (size_t i = 0; i < N.size (); i++) {
+			const bool pair = mate[i] >= 0 && mate[mate[i]] == (int)i;
+			double back = -1.0;
+			bool stop = false;
+			for (size_t j = 0; j < N.size (); j++) {
+				if (j == i || (pair && (int)j == mate[i])) continue;
+				bool minor = rank (N[j]) == W_SERVICE ? rank (N[i]) != W_SERVICE : pair && (N.size () == 3 || rank (N[j]) > rank (N[i]) || rank (N[i]) <= W_TRUNK);
+				if (minor) continue;
+				stop = true;
+				double sn = fabs (sin (a[i] - a[j]));
+				back = std::max (back, 0.5 * ways[edges[N[j] >> 1].way].w / std::max (sn, 0.45));
+			}
+			if (stop) { Edge &e = edges[N[i] >> 1]; (N[i] & 1 ? e.jb : e.ja) = (float)std::min (back, 18.0); }
+		}
+	}
+	(void)rules;
+}
+
+// the walks: at each node on into the next street on the left (block on the left)
+void OsmCity::Walks ()
+{
+	auto in = [&](const Edge &e) { const Way &w = ways[e.way]; return w.cls <= W_PEDESTRIAN || w.cls == W_LINK || w.cls == W_RAMP; };
+	std::vector<uint32_t> next (edges.size () * 2, ~0u);
+	for (auto &N : node) {
+		std::vector<std::pair<double, uint32_t>> o; // (angle, half edge out of the node)
+		for (uint32_t h : N) {
+			const Edge &e = edges[h >> 1];
+			if (!in (e)) continue;
+			PF a = h & 1 ? pts[e.p0 + e.n - 1] : pts[e.p0], b = h & 1 ? pts[e.p0 + e.n - 2] : pts[e.p0 + 1];
+			o.push_back ({ atan2 (b.y - a.y, b.x - a.x), h });
+		}
+		std::sort (o.begin (), o.end ());
+		// (arriving by the twin of o[i], the next is the one clockwise of o[i])
+		for (size_t i = 0; i < o.size (); i++) next[o[i].second ^ 1] = o[(i + o.size () - 1) % o.size ()].second;
+	}
+	std::vector<uint8_t> done (next.size (), 0);
+	for (uint32_t h = 0; h < next.size (); h++) {
+		if (done[h] || next[h] == ~0u) continue;
+		Face F{ (uint32_t)walk.size (), 0, 1e9f, -1e9f, 1e9f, -1e9f, 0.0 };
+		for (uint32_t k = h; k != ~0u && !done[k]; k = next[k]) {
+			done[k] = 1, walk.push_back (k), F.n++;
+			const Edge &e = edges[k >> 1];
+			double sg = k & 1 ? -1.0 : 1.0;
+			for (uint32_t i = 0; i < e.n; i++) {
+				PF p = pts[e.p0 + i];
+				F.x0 = std::min (F.x0, p.x), F.x1 = std::max (F.x1, p.x), F.y0 = std::min (F.y0, p.y), F.y1 = std::max (F.y1, p.y);
+				if (i) { PF q = pts[e.p0 + i - 1]; F.area += 0.5 * sg * ((double)q.x * p.y - (double)q.y * p.x); }
+			}
+		}
+		faces.push_back (F);
+	}
+	// where they are: small ones all over their box, the others along their streets
+	fx = (int)(-2.0 * gx0 / FCELL) + 1, fy = (int)(-2.0 * gy0 / FCELL) + 1;
+	faceCell.resize ((size_t)fx * fy);
+	auto add = [&](uint32_t f, double x0, double x1, double y0, double y1) {
+		for (int j = std::max (0, (int)((y0 - gy0) / FCELL)); j <= std::min (fy - 1, (int)((y1 - gy0) / FCELL)); j++)
+			for (int i = std::max (0, (int)((x0 - gx0) / FCELL)); i <= std::min (fx - 1, (int)((x1 - gx0) / FCELL)); i++) {
+				auto &c = faceCell[(size_t)j * fx + i];
+				if (c.empty () || c.back () != f) c.push_back (f);
+			}
+	};
+	for (uint32_t f = 0; f < faces.size (); f++) {
+		const Face &F = faces[f];
+		if ((double)(F.x1 - F.x0) * (F.y1 - F.y0) < 4e6) { add (f, F.x0, F.x1, F.y0, F.y1); continue; }
+		for (uint32_t k = F.h0; k < F.h0 + F.n; k++) {
+			const Edge &e = edges[walk[k] >> 1];
+			for (uint32_t i = 0; i + 1 < e.n; i++) { PF a = pts[e.p0 + i], b = pts[e.p0 + i + 1]; add (f, std::min (a.x, b.x) - 60, std::max (a.x, b.x) + 60, std::min (a.y, b.y) - 60, std::max (a.y, b.y) + 60); }
+		}
+	}
+	for (uint32_t i = 0; i < edges.size (); i++) if (edges[i].raised || (ways[edges[i].way].flags & WF_WATER)) decks.push_back (i);
+}
+
+void OsmCity::FacesNear (double x0, double x1, double y0, double y1, std::vector<uint32_t> &out) const
+{
+	out.clear ();
+	for (int j = std::max (0, (int)((y0 - gy0) / FCELL)); j <= std::min (fy - 1, (int)((y1 - gy0) / FCELL)); j++)
+		for (int i = std::max (0, (int)((x0 - gx0) / FCELL)); i <= std::min (fx - 1, (int)((x1 - gx0) / FCELL)); i++) {
+			auto &c = faceCell[(size_t)j * fx + i];
+			out.insert (out.end (), c.begin (), c.end ());
+		}
+	std::sort (out.begin (), out.end ());
+	out.erase (std::unique (out.begin (), out.end ()), out.end ());
+}
+
+// ----------------------------------------------------------------------
+// the ground
+
+std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
+{
+	const int key = tj * lx + ti;
+	{
+		std::lock_guard<std::mutex> lk (tileMtx);
+		auto it = tiles.find (key);
+		if (it != tiles.end ()) return it->second;
+	}
+	auto T = std::make_shared<LandTile> ();
+	const double ox = gx0 + ti * LTILE, oy = gy0 + tj * LTILE, st = LTILE / LN;
+	const uint32_t c0 = tileStart[key], c1 = tileStart[key + 1];
+	std::vector<uint8_t> k (LN * LN, 0);
+	bool wet = false, river = false;
+	std::vector<float> xs;
+	auto paint = [&](const Area &a, double off, int n, double step, auto put) { // (the points of an n x n grid from (ox, oy) + off inside)
+		int j0 = std::max (0, (int)ceil ((a.y0 - oy - off) / step)), j1 = std::min (n - 1, (int)floor ((a.y1 - oy - off) / step));
+		for (int j = j0; j <= j1; j++) {
+			const float y = (float)(oy + off + j * step);
+			xs.clear ();
+			const int row = (int)floor ((y - gy0) / LTILE) - a.j0;
+			if (row < 0 || row >= a.nj) continue;
+			for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
+				PF p = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
+				if ((p.y > y) != (q.y > y)) xs.push_back (p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y));
+			}
+			std::sort (xs.begin (), xs.end ());
+			for (size_t i = 0; i + 1 < xs.size (); i += 2)
+				for (int x = std::max (0, (int)ceil ((xs[i] - ox - off) / step)); x < n && ox + off + x * step < xs[i + 1]; x++) put (j * n + x);
+		}
+	};
+	for (int pass = 0; pass < 2; pass++) // (the water over all)
+		for (uint32_t c = c0; c < c1; c++) {
+			const Area &a = areas[tileArea[c]];
+			const bool w = LandWet (a.kind);
+			if (w != (pass == 1)) continue;
+			wet |= w, river |= a.kind == L_RIVER;
+			paint (a, 0.5 * st, LN, st, [&](int i) { k[i] = a.kind; });
+		}
+	if (std::all_of (k.begin (), k.end (), [&](uint8_t v) { return v == k[0]; })) k.resize (1);
+	T->kind = std::move (k);
+	for (int rv = 0; rv < 2; rv++) {
+		if (rv ? !river : !wet) continue;
+		const int M = LN + 1;
+		std::vector<float> d (M * M, LAND_FAR);
+		std::vector<uint8_t> in (M * M, 0);
+		for (uint32_t c = c0; c < c1; c++) {
+			const Area &a = areas[tileArea[c]];
+			if (!LandWet (a.kind) || (rv && a.kind != L_RIVER)) continue;
+			paint (a, 0.0, M, st, [&](int i) { in[i] = 1; });
+			for (int row = std::max (0, tj - 1 - a.j0); row <= std::min (a.nj - 1, tj + 1 - a.j0); row++) {
+				for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
+					PF s = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
+					double rx0 = std::min (s.x, q.x) - LAND_FAR - ox, rx1 = std::max (s.x, q.x) + LAND_FAR - ox, ry0 = std::min (s.y, q.y) - LAND_FAR - oy, ry1 = std::max (s.y, q.y) + LAND_FAR - oy;
+					if (rx1 < 0.0 || ry1 < 0.0 || rx0 > LTILE || ry0 > LTILE) continue;
+					double dx = q.x - s.x, dy = q.y - s.y, l2 = std::max (1e-9, dx * dx + dy * dy);
+					for (int y = std::max (0, (int)ceil (ry0 / st)); y <= std::min (LN, (int)floor (ry1 / st)); y++)
+						for (int x = std::max (0, (int)ceil (rx0 / st)); x <= std::min (LN, (int)floor (rx1 / st)); x++) {
+							double ex = ox + x * st - s.x, ey = oy + y * st - s.y, t = std::clamp ((ex * dx + ey * dy) / l2, 0.0, 1.0);
+							float v = (float)std::hypot (ex - t * dx, ey - t * dy);
+							float &o = d[y * M + x];
+							if (v < o) o = v;
+						}
+				}
+			}
+		}
+		std::vector<int8_t> &o = rv ? T->rd : T->sd;
+		o.resize (M * M);
+		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
+	}
+	std::lock_guard<std::mutex> lk (tileMtx);
+	if (tiles.size () > 12000) tiles.clear ();
+	return tiles.emplace (key, T).first->second;
+}
+
+uint8_t OsmCity::Land (double x, double y, float *sd, float *river) const
+{
+	double u = (x - gx0) / LTILE, v = (y - gy0) / LTILE;
+	int i = (int)floor (u), j = (int)floor (v);
+	if (sd) *sd = LAND_FAR;
+	if (river) *river = LAND_FAR;
+	if (i < 0 || j < 0 || i >= lx || j >= ly) return L_NONE;
+	// (the thread's last tiles: most calls find them)
+	struct Last { uint64_t owner = 0; int key = -1; std::shared_ptr<const LandTile> t; };
+	thread_local Last last[4];
+	thread_local unsigned nth = 0;
+	const int key = j * lx + i;
+	const LandTile *t = nullptr;
+	for (Last &l : last) if (l.owner == serial && l.key == key) t = l.t.get ();
+	if (!t) {
+		Last &l = last[nth++ & 3];
+		l.t = Tile (i, j), l.owner = serial, l.key = key;
+		t = l.t.get ();
+	}
+	u = (u - i) * LN, v = (v - j) * LN;
+	int a = std::min ((int)u, LN - 1), b = std::min ((int)v, LN - 1);
+	auto at = [&](const std::vector<int8_t> &d, float *o) {
+		if (!o || d.empty ()) return;
+		const int M = LN + 1;
+		double fu = u - a, fv = v - b;
+		const int8_t *p = &d[b * M + a];
+		*o = (float)(0.25 * ((p[0] * (1 - fu) + p[1] * fu) * (1 - fv) + (p[M] * (1 - fu) + p[M + 1] * fu) * fv));
+	};
+	at (t->sd, sd), at (t->rd, river);
+	return t->kind.size () == 1 ? t->kind[0] : t->kind[b * LN + a];
+}
+
+void OsmCity::LandMap (int n, double step, const std::function<void(double, double, double&, double&)> &at, double reach, uint8_t *kind, float *sd) const
+{
+	std::fill (kind, kind + (size_t)n * n, 0);
+	std::fill (sd, sd + (size_t)n * n, (float)reach);
+	std::vector<uint8_t> in ((size_t)n * n, 0);
+	std::vector<PF> q;
+	std::vector<uint32_t> start;
+	std::vector<float> xs;
+	// (which areas may touch it: by the map's corners and a margin)
+	double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+	double c0, r0, cx, rx, cy, ry; // (the map from the plane: nearly linear, inverted at the centre)
+	auto map = [&](double x, double y, double &c, double &r) { double la, ln; ToLatLng (x, y, la, ln); at (ln, la, c, r); };
+	map (0, 0, c0, r0), map (1000, 0, cx, rx), map (0, 1000, cy, ry);
+	double a = (cx - c0) / 1000, b = (cy - c0) / 1000, c = (rx - r0) / 1000, d = (ry - r0) / 1000, det = a * d - b * c;
+	for (int k = 0; k < 4; k++) { double u = (k & 1 ? n : 0) - c0, v = (k & 2 ? n : 0) - r0, x = (d * u - b * v) / det, y = (a * v - c * u) / det; x0 = std::min (x0, x), x1 = std::max (x1, x), y0 = std::min (y0, y), y1 = std::max (y1, y); }
+	const double m = reach + 0.01 * (x1 - x0) + 5.0, small = 6.0 * step;
+	x0 -= m, y0 -= m, x1 += m, y1 += m;
+	for (int pass = 0; pass < 2; pass++)
+		for (const Area &A : areas) {
+			const bool wet = LandWet (A.kind);
+			if (wet != (pass == 1) || A.x1 < x0 || A.x0 > x1 || A.y1 < y0 || A.y0 > y1) continue;
+			if (A.x1 - A.x0 < small * 0.25 && A.y1 - A.y0 < small * 0.25) continue;
+			q.clear (), start.clear ();
+			double lo = 1e30, hi = -1e30;
+			for (uint32_t r = A.r0; r < A.r0 + A.nr; r++) {
+				start.push_back ((uint32_t)q.size ());
+				for (uint32_t i = 0; i < rings[r].n; i++) {
+					PF p = apts[rings[r].p0 + i];
+					double u, v;
+					map (p.x, p.y, u, v);
+					q.push_back ({ (float)u, (float)v });
+					lo = std::min (lo, v), hi = std::max (hi, v);
+				}
+			}
+			start.push_back ((uint32_t)q.size ());
+			for (int y = std::max (0, (int)ceil (lo - 0.5)); y <= std::min (n - 1, (int)floor (hi - 0.5)); y++) {
+				const float Y = y + 0.5f;
+				xs.clear ();
+				for (size_t r = 0; r + 1 < start.size (); r++) {
+					PF p = q[start[r + 1] - 1];
+					for (uint32_t i = start[r]; i < start[r + 1]; i++) { PF s = q[i]; if ((p.y > Y) != (s.y > Y)) xs.push_back (p.x + (s.x - p.x) * (Y - p.y) / (s.y - p.y)); p = s; }
+				}
+				std::sort (xs.begin (), xs.end ());
+				for (size_t i = 0; i + 1 < xs.size (); i += 2)
+					for (int x = std::max (0, (int)ceil (xs[i] - 0.5f)); x < n && x + 0.5f < xs[i + 1]; x++) { kind[(size_t)y * n + x] = A.kind; if (wet) in[(size_t)y * n + x] = 1; }
+			}
+			if (!wet) continue;
+			const float rp = (float)(reach / step), fs = (float)step;
+			for (size_t r = 0; r + 1 < start.size (); r++) {
+				PF p = q[start[r + 1] - 1];
+				for (uint32_t i = start[r]; i < start[r + 1]; i++) {
+					PF s = p, e = q[i];
+					p = e;
+					float dx = e.x - s.x, dy = e.y - s.y, l2 = std::max (1e-9f, dx * dx + dy * dy);
+					int ya = std::max (0, (int)(std::min (s.y, e.y) - rp)), yb = std::min (n - 1, (int)(std::max (s.y, e.y) + rp)), xa = std::max (0, (int)(std::min (s.x, e.x) - rp)), xb = std::min (n - 1, (int)(std::max (s.x, e.x) + rp));
+					for (int y = ya; y <= yb; y++)
+						for (int x = xa; x <= xb; x++) {
+							float ex = x + 0.5f - s.x, ey = y + 0.5f - s.y, t = std::clamp ((ex * dx + ey * dy) / l2, 0.0f, 1.0f);
+							ex -= t * dx, ey -= t * dy;
+							float v = sqrtf (ex * ex + ey * ey) * fs, &o = sd[(size_t)y * n + x];
+							if (v < o) o = v;
+						}
+				}
+			}
+		}
+	for (size_t i = 0; i < in.size (); i++) if (in[i]) sd[i] = -sd[i];
+}
+
+void OsmCity::Banks (double x0, double x1, double y0, double y1, const std::function<void(PF, PF, uint32_t)> &fn) const
+{
+	for (uint32_t k = 0; k < areas.size (); k++) {
+		const Area &A = areas[k];
+		if (A.kind != L_RIVER || A.x1 < x0 || A.x0 > x1 || A.y1 < y0 || A.y0 > y1) continue;
+		for (uint32_t r = A.r0; r < A.r0 + A.nr; r++) {
+			const Ring &g = rings[r];
+			PF p = apts[g.p0 + g.n - 1];
+			for (uint32_t i = 0; i < g.n; i++) {
+				PF s = p, e = apts[g.p0 + i];
+				p = e;
+				double mx = 0.5 * (s.x + e.x), my = 0.5 * (s.y + e.y);
+				if (mx < x0 || mx >= x1 || my < y0 || my >= y1) continue;
+				fn (s, e, k);
+			}
+		}
+	}
+}
+
+size_t OsmCity::Bytes () const
+{
+	size_t n = pts.size () * 8 + ways.size () * sizeof (Way) + edges.size () * sizeof (Edge) + segs.size () * sizeof (Seg) + areas.size () * sizeof (Area) + rings.size () * 8 + apts.size () * 8
+		+ walk.size () * 4 + faces.size () * sizeof (Face) + (cellStart.size () + cellSeg.size () + tileStart.size () + tileArea.size () + rowStart.size () + 2 * rowEdge.size ()) * 4;
+	for (auto &v : node) n += sizeof (v) + v.capacity () * 4;
+	return n;
+}
+
+} // namespace cities

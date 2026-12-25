@@ -16,7 +16,10 @@
 #include "zlib.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <climits>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -98,7 +101,7 @@ namespace {
 	{
 		std::vector<Vector> pts;
 		for (int i = 0; i < 8; i++) {
-			Vector l ((i & 1 ? 0.5 : -0.5) * b.w, i & 2 ? (double)b.h : -1.0, (i & 4 ? 0.5 : -0.5) * b.d);
+			Vector l ((i & 1 ? 0.5 : -0.5) * b.w, i & 2 ? (double)b.h : b.kind >= BRIDGE ? 0.0 : -1.0, (i & 4 ? 0.5 : -0.5) * b.d);
 			pts.push_back (mul (b.rot, l) + b.pos);
 		}
 		convex::Polytope P;
@@ -348,7 +351,7 @@ void CityMap::Load ()
 	std::string cfgName = std::string ("Cities/") + planet->Name() + ".cfg";
 	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigPathNoext (cfgName.c_str()));
 	if (!ifs.good()) return; // (a planet without cities)
-	std::string line, centresFile, downtownsFile;
+	std::string line, centresFile, downtownsFile, mapsDir;
 	while (std::getline (ifs, line)) {
 		size_t c = line.find (';');
 		if (c != std::string::npos) line.erase (c);
@@ -357,6 +360,7 @@ void CityMap::Load ()
 		if (!(ss >> tok)) continue;
 		if (tok == "CENTRES") ss >> centresFile;
 		else if (tok == "DOWNTOWNS") ss >> downtownsFile;
+		else if (tok == "MAPS") ss >> mapsDir;
 		else if (tok == "GROUND") {
 			std::string f;
 			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + f).c_str()))) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
@@ -405,6 +409,7 @@ void CityMap::Load ()
 		}
 	}
 	if (styles.empty()) styles.push_back (Style ());
+	if (!mapsDir.empty ()) LoadReal (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + mapsDir).c_str()));
 	for (const Style &st : styles) if (st.net != Style::NONE) netReach = std::max (netReach, 1.6 * st.netSize);
 	if (centresFile.empty()) return;
 	std::ifstream cf (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + centresFile).c_str()));
@@ -649,6 +654,8 @@ void CityMap::Invalidate (const Vector &p, double radius)
 		makeWait--;
 		std::lock_guard<std::mutex> pk (prefMtx);
 		prefCells.clear (), prefStreets.clear ();
+		std::lock_guard<std::mutex> nk (netMtx);
+		realBlocks.clear (), realTrees.clear (), realCount = 0;
 	}
 	std::vector<std::pair<int,int>> rc;
 	CellsNear (p, radius, rc);
@@ -687,6 +694,12 @@ bool CityMap::Water (double lat, double lng)
 {
 	Vector rgb;
 	double water = 0.0, park, tone;
+	if (const OsmCity *C = Real (RealAt (lat, lng))) {
+		double x, y; float sd;
+		C->ToPlane (lat, lng, x, y);
+		C->Land (x, y, &sd);
+		return sd < 0.0f;
+	}
 	if (GroundAt (lat, lng, water, park, tone)) return water > 0.5;
 	water = 0.0;
 	if (!cover->Sample (lat, lng, rgb, water)) return false;
@@ -805,7 +818,7 @@ void CityMap::Blocks (int row, int col, const std::function<void(const Grid&, in
 		for (int64_t bj = j0; bj <= j1; bj++)
 			for (int64_t bi = i0; bi <= i1; bi++) {
 				Vector bdir (g.BlockCentre (bi, bj));
-				if (inCell (bdir) && OwnerId (bdir) == id) fn (g, bi, bj, bdir);
+				if (inCell (bdir) && OwnerId (bdir) == id && !Mapped (bdir)) fn (g, bi, bj, bdir);
 			}
 	}
 }
@@ -834,15 +847,9 @@ void CityMap::PrepareThreads () const
 	threadsReady = true;
 }
 
-void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
+// (the thread's elevation tiles, per planet's cities)
+std::vector<ElevationTile> *CityMap::ThreadTiles () const
 {
-	if (!active || !threadsReady) return;
-	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
-	{
-		std::lock_guard<std::mutex> pk (prefMtx);
-		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
-	}
-	// (the thread's elevation tiles, per planet's cities)
 	struct Tiles { uint64_t owner = 0; std::unique_ptr<std::vector<ElevationTile>> t; };
 	thread_local Tiles tiles[2];
 	thread_local unsigned next = 0;
@@ -853,17 +860,29 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 		tl->owner = serial;
 		tl->t = std::make_unique<std::vector<ElevationTile>> (16);
 	}
+	return tl->t.get ();
+}
+
+void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
+{
+	if (!active || !threadsReady) return;
+	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
+	}
+	std::vector<ElevationTile> *tl = ThreadTiles ();
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	if (doStreets) {
 		std::vector<Street> s;
-		MakeStreets (row, col, s, tl->t.get());
+		MakeStreets (row, col, s, tl);
 		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefStreets.size() >= PREFETCH_MAX) prefStreets.clear();
 		prefStreets[key] = std::move (s);
 	} else {
 		std::vector<Building> b;
-		Make (row, col, minHeight, b, tl->t.get());
+		Make (row, col, minHeight, b, tl);
 		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefCells.size() >= PREFETCH_MAX) prefCells.clear();
 		prefCells[key] = std::move (b);
@@ -873,6 +892,7 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	if (!real.empty ()) MakeReal (row, col, minHeight, out, etile);
 	MakeNet (row, col, minHeight, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
@@ -1099,6 +1119,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	if (!real.empty ()) MakeRealStreets (row, col, out, etile);
 	MakeNetStreets (row, col, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	// each block's streets on its lower sides (s0, t0), if it or its
@@ -1126,7 +1147,7 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 				if (i) {
 					// (not over water)
 					LatLng ((prev + d).unit(), la, lo);
-					if (!Water (la, lo)) out.push_back ({ prev, d, (float)w, (uint8_t)(avenue ? 1 : 0) });
+					if (!Water (la, lo)) { Street q; q.a = prev, q.b = d, q.width = (float)w, q.kind = avenue ? 1 : 0; out.push_back (q); }
 				}
 				prev = d;
 			}
@@ -1174,6 +1195,7 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 }
 
 #include "CityNet.inl"
+#include "CityReal.inl"
 
 void CityMap::Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out)
 {

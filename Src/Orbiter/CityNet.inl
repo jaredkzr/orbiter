@@ -529,6 +529,9 @@ void CityMap::NetDistricts (int row, int col, double minHeight, std::vector<std:
 	if (netReach <= 0.0) return;
 	int nr = Rows (), nc = Cols (row);
 	Vector c (Dir (-Pi05 + (row + 0.5) * Pi / nr, -Pi + (col + 0.5) * Pi2 / nc));
+	int in = 0; // (a cell within a city's map: none of it is drawn)
+	for (int k = 0; k < 4; k++) in += Mapped (Dir (-Pi05 + (row + (k & 1)) * Pi / nr, -Pi + (col + (k >> 1)) * Pi2 / nc));
+	if (in == 4) return;
 	std::vector<NetSite> s;
 	SitesNear (c, 1.1 * netReach, s);
 	double near = 1e30;
@@ -646,7 +649,7 @@ void CityMap::MakeNet (int row, int col, double minHeight, std::vector<Building>
 		};
 
 		for (const NetBlock &B : D.blocks) {
-			if (!B.seed || !CellHas (row, col, B.dir)) continue;
+			if (!B.seed || !CellHas (row, col, B.dir) || Mapped (B.dir)) continue;
 			// (a district reaches into ground of a style without a network: its own blocks)
 			if (styles[GridOf (OwnerId (B.dir)).style].net == Style::NONE) continue;
 			Zone z;
@@ -823,7 +826,7 @@ void CityMap::MakeNet (int row, int col, double minHeight, std::vector<Building>
 		// the bridges
 		for (size_t i = 0; i < D.streets.size(); i++) {
 			const NetStreet &x = D.streets[i];
-			if (x.kind != 2 || !CellHas (row, col, x.mid)) continue;
+			if (x.kind != 2 || !CellHas (row, col, x.mid) || Mapped (x.mid)) continue;
 			bseed = Hash (site.seed, 0xb71d6e + i), nth = 0;
 			double h = 8.0;
 			if (minHeight < 12.0) { double m = minHeight; minHeight = 0.0; emit ((x.a + x.b) * 0.5, Unit (x.b - x.a), Len (x.b - x.a), x.w, h, BRIDGE, 1, 3.0); minHeight = m; }
@@ -838,8 +841,10 @@ void CityMap::MakeNetStreets (int row, int col, std::vector<Street> &out, std::v
 	ElevationManager *emgr = planet->ElevMgr ();
 	for (auto &sd : ds)
 		for (const NetStreet &x : sd.second->streets) {
-			if (x.kind == 2 || !CellHas (row, col, x.mid)) continue;
+			if (x.kind == 2 || !CellHas (row, col, x.mid) || Mapped (x.mid)) continue;
 			auto on = [&](P2 p) { Vector d (sd.second->g.ToDir (p.x, p.y)); double la, lo; LatLng (d, la, lo); return d * (R + (emgr ? emgr->Elevation (la, lo, 0, etile) : 0.0)); };
-			out.push_back ({ on (x.a), on (x.b), x.w, x.kind });
+			Street q;
+			q.a = on (x.a), q.b = on (x.b), q.width = x.w, q.kind = x.kind;
+			out.push_back (q);
 		}
 }

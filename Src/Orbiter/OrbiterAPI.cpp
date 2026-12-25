@@ -2320,8 +2320,30 @@ DLLEXPORT int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *
 			s[i].b = MakeVECTOR3 (c[i].b);
 			s[i].width = c[i].width;
 			s[i].kind = c[i].kind;
+			s[i].cls = c[i].cls == 0xff ? -1 : c[i].cls, s[i].flags = c[i].flags, s[i].lanes = c[i].lanes;
+			s[i].walk = c[i].walk, s[i].ja = c[i].ja, s[i].jb = c[i].jb, s[i].s = c[i].s;
 		}
 	return (int)c.size();
+}
+
+DLLEXPORT int oapiCityProps (OBJHANDLE hPlanet, int row, int col, CITYPROP *p, int maxP)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm) return 0;
+	std::vector<cities::Prop> c;
+	cm->Dressing (row, col, c);
+	for (int i = 0; i < (int)c.size() && i < maxP; i++) {
+		p[i].pos = MakeVECTOR3 (c[i].pos), p[i].fwd = MakeVECTOR3 (c[i].fwd);
+		p[i].length = c[i].l, p[i].width = c[i].w, p[i].height = c[i].h;
+		p[i].kind = c[i].kind, p[i].seed = c[i].seed;
+	}
+	return (int)c.size();
+}
+
+DLLEXPORT bool oapiCityLandMap (OBJHANDLE hPlanet, const VECTOR3 &c, const VECTOR3 &X, const VECTOR3 &Y, int n, double step, double reach, unsigned char *kind, float *sd)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm && cm->LandMap (MakeVector (c), MakeVector (X), MakeVector (Y), n, step, reach, kind, sd);
 }
 
 DLLEXPORT void oapiCityPrefetchCell (OBJHANDLE hPlanet, int row, int col, double minHeight, bool streets)

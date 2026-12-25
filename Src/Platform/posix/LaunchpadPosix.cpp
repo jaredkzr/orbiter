@@ -1152,6 +1152,14 @@ void PosixLaunchpad::DrawAbout (float x, float y, float w, float h)
 			}
 			ImGui::EndTable ();
 		}
+
+		ImGui::Dummy (ImVec2(0, ui::Px (14)));
+		ui::SectionHeader ("Map data"); // (Config/Cities/OpenStreetMap)
+		ImGui::PushTextWrapPos (0.0f);
+		ImGui::TextUnformatted ("Streets, waters and parks of Paris and Houston: \xC2\xA9 OpenStreetMap contributors, "
+			"Open Database License (ODbL) 1.0. The buildings are made up.");
+		ImGui::PopTextWrapPos ();
+		ImGui::TextLinkOpenURL ("openstreetmap.org/copyright", "https://www.openstreetmap.org/copyright");
 	}
 	ui::EndPanel ();
 }

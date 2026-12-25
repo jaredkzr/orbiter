@@ -130,6 +130,7 @@ set(common_src
 	ProcTerrain.cpp
 	GroundScatter.cpp
 	Cities.cpp
+	CityOsm.cpp
 	GroundFilter.cpp
 	Sea.cpp
 	SeaSwell.cpp
