@@ -1658,6 +1658,19 @@ namespace {
 	// its centre: braked gently (the fuel travels on with the wreck for the
 	// first second) [1/s]
 	constexpr double FIREBALL_BRAKE = 1.0;
+	// All the burning pieces together keep to a share of the particle pool: a
+	// midair break-up's two dozen, falling fast, reserved twice the pool, and
+	// the engines' and the ground's dust got none. want: the particles this
+	// piece would keep alive; back: the fraction of them it may (by the sum
+	// of the frame before)
+	struct PoolShare {
+		double simt = -1e30, sum = 0.0, last = 0.0;
+		double Get (double want, double most, double now) {
+			if (now != simt) last = now - simt < 0.5 && now > simt ? sum : 0.0, sum = 0.0, simt = now;
+			sum += want;
+			return std::min (1.0, most / std::max (std::max (last, sum), 1.0));
+		}
+	} flameShare, trailShare;
 	// a burning piece's flames trail this many times its size behind it
 	constexpr double FLAME_LENGTH = 4.0;
 }
@@ -2000,10 +2013,13 @@ void VDebris::Effects ()
 		// (a burning piece's flames at a density of 4 at most - beyond it,
 		// larger particles: a midair break-up's two dozen falling pieces
 		// at density 8 reserved more of the pool than it has)
-		double Ds = std::min (D, 4.0), szs = std::pow (Ds, -1.0 / 3.0);
+		double rate = std::min (3.0 * (45.0 + airSpd / (0.35 * s)), 600.0);
+		double Ds = std::min (D, 4.0);
+		Ds *= flameShare.Get (rate * Ds * 0.7, 20e3, simt);
+		double szs = std::pow (Ds, -1.0 / 3.0);
 		if (!fire.havePrev) fire.prev = gpos - vel * dt;
 		// (tongues streaming off it: three times the flames of a flicker)
-		fire.accum += std::min (3.0 * (45.0 + airSpd / (0.35 * s)), 600.0) * Ds * f * dt;
+		fire.accum += rate * Ds * f * dt;
 		uint32_t n = (uint32_t)fire.accum;
 		fire.accum -= n;
 		if (n) {
@@ -2073,8 +2089,10 @@ void VDebris::Effects ()
 		// not as a row of discs)
 		double s = std::max (0.6 * size, 0.5);
 		if (!smoke.havePrev) smoke.prev = gpos - vel * dt;
-		double puff = 2.5 * s * sz;
-		smoke.accum += (airSpd * dt / (0.4 * s) + 12.0 * dt) * D;
+		// (fewer, larger and thicker ones where many pieces burn at once)
+		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 8.0 : 4.0), 50e3, simt), 0.08);
+		double puff = 2.5 * s * sz * std::min (std::pow (q, -0.25), 1.7);
+		smoke.accum += rate * q * dt;
 		uint32_t m = (uint32_t)std::min (smoke.accum, 400.0);
 		smoke.accum -= m;
 		if (m) {
@@ -2086,6 +2104,7 @@ void VDebris::Effects ()
 			e.lifetime = burning ? 8.0 : 4.0, e.dt = dt;
 			e.size = burning ? puff : 0.6 * puff, e.growth = 1.5 * s * sz;
 			e.alpha = burning ? 0.35 * std::max (flameF, 0.3) : 0.12 * hot, e.slowdown = std::max (drag, 0.3);
+			e.alpha = 1.0 - std::pow (1.0 - e.alpha, std::min (std::pow (q, -0.5), 3.0));
 			e.tinted = true;
 			// (a burning piece's trail into the smoke volume (phase 5): as
 			// sprites it was a band of round discs, polka dots, however many
