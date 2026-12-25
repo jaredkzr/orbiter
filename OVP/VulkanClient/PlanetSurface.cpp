@@ -247,7 +247,17 @@ void TileLoader::Process (const Request &req, Result &res)
 	case ELEV: {
 		std::vector<uint8_t> d;
 		res.ok = pl.elev && pl.elev->Read (req.lvl, req.ilat, req.ilng, d) && DecodeElv (d, res.elev, false);
-		if (res.ok) oapi::PolarElevationRows (res.elev.h.data(), ElevGrid::N, req.lvl, req.ilat); // (as the core: towards the poles, rows resampled)
+		if (res.ok) { // (as the core, ElevationManager::LoadElevationTile: towards the poles, rows averaged or resampled)
+			float *h = res.elev.h.data();
+			if (pl.elev->Procedural ()) oapi::PolarElevationRows (h, ElevGrid::N, req.lvl, req.ilat);
+			else oapi::PolarElevationMean<float> (h, ElevGrid::N, req.lvl, req.ilat, [&](int k, float *t) {
+				const int nlng = 2 << (req.lvl - 4);
+				ElevGrid g;
+				if (!pl.elev->Read (req.lvl, req.ilat, ((req.ilng + k) % nlng + nlng) % nlng, d) || !DecodeElv (d, g, false)) return false;
+				std::copy (g.h.begin(), g.h.end(), t);
+				return true;
+			});
+		}
 		if (res.ok && pl.elevMod && pl.elevMod->HasTile (req.lvl, req.ilat, req.ilng) &&
 			pl.elevMod->Read (req.lvl, req.ilat, req.ilng, d))
 			DecodeElv (d, res.elev, true);
@@ -1087,11 +1097,11 @@ void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const Ele
 	for (int i = 0; i < V; i++)
 		for (int j = 0; j < V; j++) {
 			VECTOR3 dir = D[(i + 1) * W + (j + 1)];
-			// (across the columns drawn: one-sided at the edges of a tile taking
-			// every K-th; finer, their noise would differ from a neighbour's)
-			const int K = 1 << n->cols;
-			VECTOR3 nm = K > 1 ? crossp (at (i + 1, j) - at (i - 1, j), at (i, std::min (j + K, G)) - at (i, std::max (j - K, 0)))
-				: crossp (at (i + 1, j) - at (i - 1, j), at (i, j + 1) - at (i, j - 1));
+			// (across the columns drawn, every K-th, but no farther than to the
+			// tile's edge, on both sides alike; at an edge to the border's nodes:
+			// the neighbour takes the same slope there)
+			const int K = std::max (std::min (1 << n->cols, std::min (j, G - j)), 1);
+			VECTOR3 nm = crossp (at (i + 1, j) - at (i - 1, j), at (i, j + K) - at (i, j - K));
 			double len = length (nm);
 			nm = len > 1e-9 ? nm / len : dir;
 			if (dotp (nm, dir) < 0.0) nm = -nm;

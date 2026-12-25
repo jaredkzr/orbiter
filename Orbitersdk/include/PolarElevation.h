@@ -8,13 +8,22 @@
 // from node to node along a row by noise of their own, which became ridges
 // along the meridians (slopes of tens of degrees, at the Moon's south pole).
 //
-// Each row is resampled at every m-th node (m: powers of two about
-// 0.5/cos(lat), the two nearest blended), linearly in between: nodes about as far apart along the rows
-// as across them. The nodes kept are multiples of m in each tile, whose
-// edges (node 0 and 256) are too: no seams between tiles. The border nodes
-// beyond the edges continue the row's first and last segments (the next
-// nodes kept, the neighbours', are not in the tile): slopes at the edges
-// are the tile's own, not of a step to a raw node.
+// Each row is averaged along its length over about the rows' spacing (a hat
+// of half width 1/cos(lat) - 1 nodes: none at 60 degrees), so that the ground
+// is as fine along the rows as across them. The hat reaches into the tiles
+// east and west (Neighbours): the same heights and slopes on both sides of
+// an edge. (Taking single nodes instead, 1/cos(lat) apart, and straight lines
+// between them kept the noise: at the Moon's south pole, steps of some metres
+// from strip to strip, 25 to 50 m wide and as long as the relief, each with a
+// slope of its own, which a sun a degree high showed as light and dark
+// stripes, their shadows as stairs.)
+//
+// Without the neighbours (procedural worlds, whose heights have no such
+// noise): every m-th node (m: powers of two about 0.5/cos(lat), the two
+// nearest blended), linearly in between. The nodes kept are multiples of m in
+// each tile, whose edges (node 0 and 256) are too: no seams between tiles.
+// The border nodes beyond the edges continue the row's first and last
+// segments: slopes at the edges are the tile's own.
 //
 // For the core (ElevationManager) and the graphics clients alike: the same
 // ground for the vessels as on screen.
@@ -23,11 +32,86 @@
 #ifndef __POLARELEVATION_H
 #define __POLARELEVATION_H
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <type_traits>
 #include <vector>
 
 namespace oapi {
+
+	/// The raw tile k east (k < 0: west) of the one filtered, stride x stride
+	/// nodes in the same units; false: there is none
+	template<typename T> using PolarNeighbours = std::function<bool (int k, T *h)>;
+
+	/// How many tiles east and west the rows' average reaches into (0: no row
+	/// of the tile is averaged)
+	inline int PolarReach (int lvl, int ilat)
+	{
+		const double PI = 3.14159265358979323846;
+		const int nlat = 1 << (lvl - 4);
+		const double c = std::min (std::cos (PI * (0.5 - (double)ilat / nlat)), std::cos (PI * (0.5 - (double)(ilat + 1) / nlat)));
+		if (c >= 0.5) return 0;
+		// (three at most: the last kilometre or two about a pole are averaged over less)
+		return c > 1.0 / 256.0 ? 1 : 3;
+	}
+
+	/// Average the rows of an elevation tile near the poles (above).
+	/// h, stride, lvl, ilat: as PolarElevationRows below.
+	template<typename T>
+	void PolarElevationMean (T *h, int stride, int lvl, int ilat, const PolarNeighbours<T> &neighbour)
+	{
+		const double PI = 3.14159265358979323846;
+		const int G = stride - 3, n = PolarReach (lvl, ilat);
+		if (!n) return;
+		const int nlat = 1 << (lvl - 4);
+		const double dlat = PI / nlat / G, latmin = PI * (0.5 - (double)ilat / nlat) - dlat * G;
+		std::vector<std::vector<T>> nb (2 * n + 1);
+		for (int k = -n; k <= n; k++) {
+			if (!k) continue;
+			nb[k + n].resize ((size_t)stride * stride);
+			if (!neighbour (k, nb[k + n].data())) nb[k + n].clear ();
+		}
+		const int J0 = -n * G, NJ = (2 * n + 1) * G + 1; // (nodes J0 .. J0 + NJ - 1)
+		std::vector<double> x (NJ), sum (NJ + 1), sum2 (NJ + 2);
+		for (int r = 0; r < stride; r++) {
+			const double c = std::cos (latmin + (r - 1) * dlat);
+			if (c >= 0.5) continue;
+			T *p = h + (size_t)r * stride;
+			auto take = [&](int k, const std::vector<T> *t) {
+				const T *q = t ? t->data() + (size_t)r * stride : p;
+				for (int j = 0; j <= G; j++) x[(k + n) * G + j] = (double)q[j + 1];
+			};
+			for (int k = -n; k <= n; k++) if (k && !nb[k + n].empty ()) take (k, &nb[k + n]);
+			take (0, nullptr);
+			// (none there: the row turned over about its end, which keeps the slope)
+			for (int s = -1; s <= 1; s += 2)
+				for (int k = 1; k <= n; k++) {
+					if (!nb[n + s * k].empty ()) continue;
+					const int e = s < 0 ? -(k - 1) * G : k * G; // (the last node there is)
+					for (int j = 1; j <= G; j++) x[e + s * j - J0] = 2.0 * x[e - J0] - x[e - s * j - J0];
+				}
+			const double W = std::min (1.0 / (c > 1e-9 ? c : 1e-9) - 1.0, (double)(n * G - 2));
+			// the weights max (0, W - |i|) = (w - |i|) + f for |i| <= w: a box
+			// of a box and a box, by the row's sums and their sums
+			const int w = (int)W;
+			const double f = W - w;
+			const double base = x[n * G];
+			sum[0] = 0.0;
+			for (int i = 0; i < NJ; i++) sum[i + 1] = sum[i] + (x[i] - base);
+			sum2[0] = 0.0;
+			for (int i = 0; i <= NJ; i++) sum2[i + 1] = sum2[i] + sum[i];
+			const double norm = 1.0 / ((double)w * w + f * (2 * w + 1));
+			for (int k = 0; k < stride; k++) {
+				const int i = k - 1 - J0;
+				const double hat = (sum2[i + w + 1] - sum2[i + 1]) - (sum2[i + 1] - sum2[i - w + 1]);
+				const double box = sum[i + w + 1] - sum[i - w];
+				const double v = base + (hat + f * box) * norm;
+				if (std::is_integral<T>::value) p[k] = (T)std::lround (v);
+				else p[k] = (T)v;
+			}
+		}
+	}
 
 	/// Resample the rows of an elevation tile near the poles (above).
 	/// h: the tile's nodes, stride x stride (a border of one node before and
