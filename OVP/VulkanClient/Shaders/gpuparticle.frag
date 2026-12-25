@@ -94,11 +94,14 @@ void main ()
 		// for itself -, brighter against the sun
 		float n = textureLod (detailNoise, vec3 (lq * 1.7 + vMisc.z * 7.3, vMisc.w * 0.6 + vMisc.z), 0.0).r * 0.5
 			+ textureLod (detailNoise, vec3 (lq * 5.0 - vMisc.z * 3.1, vMisc.w * 0.9 + 0.37), 0.0).r * 0.5;
-		float clot = smoothstep (0.40, 0.68, n + 0.12 * t.a - 0.10 * vMisc.w);
+		// (small ones, a splash's: torn drops with gaps between them; thousands of
+		// them filled to their rims made a flat white slab)
+		float small = 1.0 - smoothstep (0.5, 2.5, vSize);
+		float clot = smoothstep (0.40 + 0.08 * small, 0.68 + 0.04 * small, n + 0.12 * t.a - (0.10 + 0.22 * small) * vMisc.w);
 		clot = mix (clot, smoothstep (0.25, 0.85, n), smoothstep (2.0, 7.0, vSize)); // (a wide veil: soft)
-		a = t.a * vColor.a * (0.12 + 0.88 * clot);
+		a = t.a * vColor.a * (0.12 * (1.0 - small) + (0.88 + 0.12 * small) * clot);
 		float fwd = max (dot (normalize (vPosView), frame.sunDir.xyz), 0.0);
-		c = vColor.rgb * (vAmb + vSun * (0.55 + 0.6 * fwd * fwd * fwd) + vLoc * 0.7);
+		c = vColor.rgb * (vAmb + vSun * (0.35 + 0.25 * clot + 0.6 * fwd * fwd * fwd) + vLoc * 0.7);
 	} else if ((vInfo & 0x200u) != 0u) {
 		// erosion: the thinner parts go first as the puff ages; a trail's
 		// smoke and a wreck's column keep their coverage late in life and
