@@ -107,7 +107,7 @@ void main ()
 		float thick = t.b;
 		uint cls = ParticleClass (vFlags);
 		bool band = cls == PC_TRAIL || cls == PC_WRECK_SMOKE || cls == PC_CONTRAIL;
-		bool dust = cls == PC_DUST; // (thinning into haze: eroded to its thickest middle it ended as small white balls)
+		bool dust = cls == PC_DUST || (cls == PC_ENGINE_SMOKE && (vFlags & PF_VOLUMETRIC) == 0u); // (thinning into haze: eroded to its thickest middle it ended as small white balls)
 		float e = 0.22 + 0.5 * (band ? min (vMisc.w, 0.2) : dust ? min (vMisc.w, 0.45) : vMisc.w);
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
 		a = t.a * cov * vColor.a;

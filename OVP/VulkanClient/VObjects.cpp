@@ -3317,6 +3317,11 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		// then nothing lingers in vacuum; cold gas: a faint frosty stream
 		rate = (rcs ? (r.onTime < 0.08 ? 250.0 : 0.0) : 40.0) * D * pd.level;
 	}
+	// (a small engine's thin steam over the ground - the Delta-glider V's
+	// hover -: as sprites, a quarter as many and each as dense as four. In
+	// the smoke volume, hardly seen, it took 1.3 ms a frame)
+	const bool thin = atSurface && !rcs && !cold && c.smokeOpacity <= 0.1f && c.trail <= 0.0f;
+	if (thin) rate *= 0.25;
 	// (the ring for this rate: without one, no smoke, but the trail below
 	// still)
 	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke);
@@ -3361,7 +3366,8 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 			e.alpha = (rcs ? 0.2 : 0.05) * pd.level;
 		}
 		e.tinted = true;
-		e.volumetric = !rcs && !cold;
+		e.volumetric = !rcs && !cold && !thin;
+		if (thin) e.alpha = 1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0);
 		e.cls = rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke;
 		for (int k = 0; k < 3; k++) e.albedo[k] = c.smokeAlbedo[k];
 		sys->Emit (r, e, n);

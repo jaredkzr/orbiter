@@ -118,7 +118,7 @@ void main ()
 	if ((info & 0x200u) != 0u && ParticleClass (flags) != PC_SPRAY) { // (spray: a shape of its own, gpuparticle.frag)
 		uint pc_ = ParticleClass (flags);
 		bool band = pc_ == PC_TRAIL || pc_ == PC_WRECK_SMOKE || pc_ == PC_CONTRAIL;
-		float thr = -0.06 + 0.5 * (band ? min (tl, 0.2) : pc_ == PC_DUST ? min (tl, 0.45) : tl);
+		float thr = -0.06 + 0.5 * (band ? min (tl, 0.2) : pc_ == PC_DUST || (pc_ == PC_ENGINE_SMOKE && !vol) ? min (tl, 0.45) : tl);
 		c *= pc.extent[flags & 3u][clamp (int (floor (thr / 0.12)), 0, 3)];
 	}
 	vec2 cs = vec2 (cos (ang), sin (ang));
