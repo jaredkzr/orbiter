@@ -61,13 +61,18 @@ void Survey (std::vector<Lamp> &lamps, const std::vector<Solid> &solids, const s
 	// one pass over the triangles, against the lamps by cells of the ground
 	// (no hierarchy of the base's meshes: only what stands about its lamps counts)
 	constexpr double CELL = 4.0;
-	auto cell = [](double v) { return (int)std::floor (v / CELL); };
+	auto cell = [](double v) { return (int)(v * (1.0 / CELL) + 1048576.0) - 1048576; }; // (floor)
 	auto key = [](int i, int j) { return ((int64_t)i << 32) ^ (uint32_t)j; };
 	std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+	// (bits of the cells with lamps, hashed: most triangles of a base have none
+	// near them, and a base is surveyed again at each edit)
+	std::vector<uint64_t> some (1024, 0);
+	auto bit = [](int i, int j) { return ((uint32_t)i * 73856093u ^ (uint32_t)j * 19349663u) >> 7 & 0xffff; };
 	for (uint32_t k = 0; k < lamps.size (); k++) {
 		const VECTOR3 &p = lamps[k].pos;
 		for (int i = cell (p.x - REACH); i <= cell (p.x + REACH); i++)
-			for (int j = cell (p.z - REACH); j <= cell (p.z + REACH); j++) grid[key (i, j)].push_back (k);
+			for (int j = cell (p.z - REACH); j <= cell (p.z + REACH); j++)
+				grid[key (i, j)].push_back (k), some[bit (i, j) >> 6] |= 1ull << (bit (i, j) & 63);
 	}
 	std::vector<uint32_t> stamp (lamps.size (), 0), over (lamps.size (), 0);
 	uint32_t tri = 0;
@@ -118,6 +123,7 @@ void Survey (std::vector<Lamp> &lamps, const std::vector<Solid> &solids, const s
 				}
 				for (int i = i0; i <= i1; i++)
 					for (int j = j0; j <= j1; j++) {
+						if (!(some[bit (i, j) >> 6] >> (bit (i, j) & 63) & 1)) continue;
 						auto it = grid.find (key (i, j));
 						if (it != grid.end ()) for (uint32_t k : it->second) test (k, p[0], p[1], p[2], glows);
 					}
@@ -142,6 +148,7 @@ void Survey (std::vector<Lamp> &lamps, const std::vector<Solid> &solids, const s
 				}
 				for (uint32_t k : odd) {
 					const VECTOR3 &o = lamps[k].pos;
+					if ((p[0].y > o.y && p[1].y > o.y && p[2].y > o.y) || (p[0].y < o.y && p[1].y < o.y && p[2].y < o.y)) continue;
 					// (a: the axis of the ray, b: the other horizontal)
 					for (int ax = 0; ax < 2; ax++) {
 						auto A = [&](const VECTOR3 &v) { return ax ? v.z - o.z : v.x - o.x; };
