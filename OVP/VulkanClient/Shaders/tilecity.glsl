@@ -96,7 +96,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	if (cityP <= 0.0) return vec3(0.0);
 	vec3 d = posView - frame.city[0].xyz;
 	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz));
-	bool dark = dot(cross(frame.city[1].xyz, frame.city[2].xyz), frame.sunDir.xyz) < 0.1; // (tile_main shows cityEmis below 0.05)
+	bool dark = dot(cross(frame.city[2].xyz, frame.city[1].xyz), frame.sunDir.xyz) < 0.1; // (north x east: up; tile_main shows cityEmis below 0.05)
 	float dist = length(posView), px = max(length(dFdx(p)), length(dFdy(p)));
 	vec2 ud = p * frame.city[3].z + 0.5;
 	float ed = max(abs(ud.x - 0.5), abs(ud.y - 0.5));
@@ -129,7 +129,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	float away = smoothstep(3500.0, 8000.0, dist);
 	vec3 yard = vec3(0.20, 0.19, 0.175);
 	if (dens > 0.0) yard *= 0.8 + 0.4 * CityNoise(p, 24.0, 4.0);
-	float town = smoothstep(0.6, 0.95, dens); // (not on a suburb's lawns)
+	float town = smoothstep(0.80, 0.88, dens); // (not on a suburb's lawns)
 	if (px < 0.4 && town > 0.0) {
 		float fine = 1.0 - smoothstep(0.03, 0.18, px), mid = 1.0 - smoothstep(0.1, 0.4, px);
 		vec2 bay = abs(fract(p / 6.0) - 0.5) * 6.0; // (3: a course's middle)
