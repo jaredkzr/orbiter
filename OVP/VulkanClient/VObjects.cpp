@@ -3370,7 +3370,7 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		e.cls = rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke;
 		if (thin) { // (veils without an outline, as the spray's mist)
 			e.cls = ParticleSystem::Class::Spray;
-			e.alpha = 0.65 * (1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0));
+			e.alpha = 0.45 * (1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0));
 			e.size *= 1.5, e.growth *= 1.5;
 		}
 		for (int k = 0; k < 3; k++) e.albedo[k] = c.smokeAlbedo[k];
