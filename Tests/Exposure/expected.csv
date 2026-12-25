@@ -5,7 +5,7 @@ scene,ev100,still
 04_galactic_centre,-8.00,1
 05_lunar_day,14.86,1
 06_lunar_night,1.09,1
-07_ksc_night,-3.25,1
+07_ksc_night,-4.35,1
 08_night_launch,14.39,0
 09_reentry,14.92,0
 10_saturn_shadow,7.14,1
@@ -18,5 +18,5 @@ scene,ev100,still
 15_night_launch_all@25,11.81,0
 15_night_launch_all@35,8.06,0
 15_night_launch_all@60,1.53,0
-16_night_takeoff@2,-6.46,0
+16_night_takeoff@2,-8.00,0
 16_night_takeoff@10,16.28,0
