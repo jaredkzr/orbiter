@@ -12,5 +12,5 @@ layout(set = 1, binding = 0) uniform sampler2D halfColor; // transmittance (a)
 
 void main ()
 {
-	if (texelFetch (halfColor, ivec2 (gl_FragCoord.xy), 0).a > 0.004) discard;
+	if (texelFetch (halfColor, ivec2 (gl_FragCoord.xy), 0).a > 0.01) discard;
 }

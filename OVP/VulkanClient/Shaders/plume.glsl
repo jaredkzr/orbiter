@@ -262,7 +262,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 		// Plumes.cpp; cut off there, a long jet's layer showed its edges)
 		float wall = exp (-max (h, 0.0) / delta) * smoothstep (-0.1 * Rh, 0.0, h) * exp (-PlumeSq (rw / reach))
 			* (1.0 - smoothstep (reach, 1.3 * reach + Rh, rw)) * Rh / (delta * (Rh + rw)) * blocked;
-		float cool = exp (-rw / reach);
+		float cool = exp (-rw / reach * (1.0 + 3.0 * P.hit2.z)); // (in vacuum it cools as it spreads, as the jet does)
 		float lamW = 0.25 + 1.5 * n1 * n2 * 2.0;
 		// the blast: the gas races out from where the jet meets the surface,
 		// in spokes (WALL_SPOKES around) broken into puffs - the eddies
@@ -435,11 +435,13 @@ PlumeLight MarchPlume (PlumeParams P, vec3 lo, vec3 ld, float t0, float t1, int 
 					// outside the jet, steps of half the finer of the layer's
 					// thickness and its puffs' length - not the jet's own, fine
 					// at its nozzle, or the box's most steps across 40 m)
-					if (att && freeJet > 0.0)
-						dt = max (dt, 0.5 * min (0.3 * P.hitN.w + 0.12 * rw, max (1.6 * P.hitN.w, 0.25 * P.hit2.x)));
+					// (a main jet's too, finer: three hover jets over the Moon's
+					// ground took 21 ms)
+					if (freeJet > 0.0)
+						dt = max (dt, (att ? 0.5 : 0.3) * min (0.3 * P.hitN.w + 0.12 * rw, max (1.6 * P.hitN.w, 0.25 * P.hit2.x)));
 				}
 				if (free > 0.0) dt = max (dt, 0.5 * free);
-				else if (tail && freeJet <= 0.0 && x < xCells) dt = dtFine;
+				else if (tail && P.shape2.y >= 0.01 && freeJet <= 0.0 && x < xCells) dt = dtFine; // (without cells: as a free jet)
 			}
 			dt = min (dt, t1 - tc);
 		}
