@@ -10,6 +10,7 @@ configure_file (BuiltIn.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/BuiltIn.cpp @ONLY)
 add_library (OrbiterControls STATIC
 	Keys.cpp
 	Table.cpp
+	Flight.cpp
 	${CMAKE_CURRENT_BINARY_DIR}/BuiltIn.cpp
 )
 target_include_directories (OrbiterControls PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
