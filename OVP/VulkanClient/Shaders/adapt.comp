@@ -14,12 +14,50 @@
 
 layout(local_size_x = 1) in;
 
+layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 1) buffer Histogram { uint bins[HIST_BINS]; } hist;
 layout(set = 0, binding = 2) buffer State { ExposureState s; } state;
 
+// The Sun where it stands on the screen: the brightest pixel about it (its
+// disc is only a few pixels across), and from that how much of it is seen:
+// a hill, a house or a ship in front leaves at most a sunlit surface's
+// light (about 1), its disc is thousands of times that. What the lens
+// makes of it - stray light, ghosts - goes with it
+void SunSeen ()
+{
+	float peak = 0.0, seen = 1.0;
+	vec2 uv = vec2 (pc.sunU, pc.sunV);
+	if (uv.x > -1.0) {
+		vec2 px = 1.0 / vec2 (textureSize (scene, 0));
+		for (int y = -4; y <= 4; y++)
+			for (int x = -4; x <= 4; x++) {
+				vec3 c = textureLod (scene, uv + vec2 (x, y) * px, 0.0).rgb;
+				peak = max (peak, max (c.r, max (c.g, c.b)));
+			}
+		peak *= pc.invPreExp;
+		vec2 e = min (uv, 1.0 - uv);
+		float on = smoothstep (0.0, 0.02, min (e.x, e.y)); // (off the screen: not known, the terrain alone hides it, Scene::SunAtLens)
+		seen = mix (1.0, clamp (log2 (max (peak, 1e-6) / 8.0) / 8.0, 0.0, 1.0), on);
+	}
+	float k = 1.0 - exp (-pc.dt * 15.0);
+	state.s.sunSeen += (seen - state.s.sunSeen) * k;
+	state.s.sunPeak = peak;
+}
+
+// the brightness (log2) with n samples brighter than it
+float Top (float n)
+{
+	float acc = 0.0;
+	for (int i = HIST_BINS - 1; i > 0; i--) {
+		acc += float (hist.bins[i]);
+		if (acc >= n) return pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
+	}
+	return pc.logLumMin;
+}
 
 void main ()
 {
+	SunSeen ();
 	float total = 0.0, dark = 0.0;
 	for (int i = 0; i < HIST_BINS; i++) total += float (hist.bins[i]);
 	if (total <= 0.0) return;
@@ -65,10 +103,19 @@ void main ()
 		acc += n;
 	}
 	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
+	// (a sunlit ground of little contrast under a black sky, the Moon's,
+	// takes more than the mean's exposure, as photographs from there show it:
+	// half of what its brightest part leaves up to 2.2 stops over the mean.
+	// Not by a ship's own flames: a night launch)
+	float even = 0.0;
+	if (first > 0 && pc.flameFrac <= 0.0)
+		even = 0.5 * max (2.2 - (Top (0.03 * total) - avg), 0.0) * smoothstep (0.1, 0.4, dark / all)
+		     * clamp ((avg + 8.0) / 3.0, 0.0, 1.0) * clamp ((3.0 - avg) / 2.0, 0.0, 1.0);
 	// (the camera: the subject metered by the light falling on it, as an
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
 	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
+	avg -= even * (1.0 - 0.5 * pc.subjectWeight); // (a ship there by its own light, half as much more)
 	// (in the dark the light falling on the subject from outside can be many
 	// stops below what its own lamps light: the brightest 2% of the picture,
 	// flames left out, stays within HILIGHT_STOPS of the metered light. Full

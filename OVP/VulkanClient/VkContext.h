@@ -224,7 +224,7 @@ namespace vkc {
 		/// one (-1) or an index. False without an allocator
 		bool HeapBudget (uint64_t &usage, uint64_t &budget, int heap = -1) const;
 		/// all heaps' live allocations and memory blocks, and the bytes in blocks
-		void HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes) const;
+		void HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes, uint64_t &liveBytes) const;
 		/// destroys waiting for the frames in flight
 		size_t DeferredPending () const { size_t n = 0; for (auto &f : frames) n += f.deferred.size (); return n; }
 		bool MemoryBudgetExt () const { return memoryBudget; }

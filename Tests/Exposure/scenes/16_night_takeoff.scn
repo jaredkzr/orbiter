@@ -1,0 +1,32 @@
+BEGIN_DESC
+Camera exposure reference scene 16_night_takeoff (Tests/Exposure/run.py; written by hand)
+END_DESC
+
+BEGIN_ENVIRONMENT
+  Script Tests/Exposure/takeoff
+  System Sol
+  Date MJD 51984.15
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship GL-01
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET GL-01
+  MODE Extern
+  POS 4.00 40.00 -10.00
+  TRACKMODE TargetRelative
+  FOV 45.00
+END_CAMERA
+
+BEGIN_SHIPS
+GL-01:DeltaGlider
+  STATUS Landed Earth
+  POS -80.6825940 28.5969240
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+  NOSECONE 0 0.0000
+  GEAR 1 1.0000
+END
+END_SHIPS

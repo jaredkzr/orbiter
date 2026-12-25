@@ -22,6 +22,7 @@
 #include "Plumes.h"
 #include "Fireball.h"
 #include "PerfLog.h"
+#include "PlanetSurface.h"
 #include "PerfSensors.h"
 #include <cmath>
 #include "imgui.h"
@@ -251,7 +252,19 @@ void VulkanClient::clbkPostCreation ()
 	VkExtent2D e = ctx.Extent ();
 	char size[64];
 	snprintf (size, sizeof (size), " size=%ux%u offscreen=%d", e.width, e.height, offscreen ? 1 : 0);
-	perfLog.reset (PerfLog::Open (offscreen, ctx.DeviceStamp () + size));
+	std::string display;
+	if (!offscreen) { // (where the frames are shown: its rate sets the steps vsync falls in)
+		const char *drv = SDL_GetCurrentVideoDriver (), *env = getenv ("DISPLAY");
+		SDL_DisplayID id = SDL_GetDisplayForWindow (window);
+		const char *dn = id ? SDL_GetDisplayName (id) : nullptr;
+		const SDL_DisplayMode *dm = id ? SDL_GetCurrentDisplayMode (id) : nullptr;
+		char cbuf[256];
+		snprintf (cbuf, sizeof (cbuf), " display=[%s %s %s %dx%d %.1f Hz%s]", drv ? drv : "?", env ? env : "-", dn ? dn : "?",
+			dm ? dm->w : 0, dm ? dm->h : 0, dm ? dm->refresh_rate : 0.0f, GetVideoData ()->fullscreen ? " fullscreen" : "");
+		display = cbuf;
+		oapiWriteLogV ("VulkanClient:%s", cbuf);
+	}
+	perfLog.reset (PerfLog::Open (offscreen, ctx.DeviceStamp () + size + display));
 	ctx.cpuTiming = Timing ();
 	lastFrameWall = displayEnd = updateEnd = -1.0;
 }
@@ -702,11 +715,13 @@ void VulkanClient::WritePerfLog ()
 	scene->Levels (l);
 	l.push_back ({ "textures", (double)texmgr.Live () });
 	uint32_t na, nb;
-	uint64_t bytes, use = 0, bud = 0;
-	ctx.HeapCounts (na, nb, bytes);
+	uint64_t bytes, live, use = 0, bud = 0;
+	ctx.HeapCounts (na, nb, bytes, live);
 	l.push_back ({ "gpuallocs", (double)na });
 	l.push_back ({ "gpublocks", (double)nb });
 	l.push_back ({ "gpublockmb", (double)(bytes >> 20) });
+	l.push_back ({ "gpulivemb", (double)(live >> 20) });          // (far below the blocks: fragmented)
+	l.push_back ({ "terrainmb", (double)(PlanetSurface::TileBytes () >> 20) });
 	l.push_back ({ "destroys", (double)ctx.DeferredPending () });
 	l.push_back ({ "swapchains", (double)ctx.SwapchainGeneration () });
 	l.push_back ({ "focused", !offscreen && window && (SDL_GetWindowFlags (window) & SDL_WINDOW_INPUT_FOCUS) ? 1.0 : 0.0 });
