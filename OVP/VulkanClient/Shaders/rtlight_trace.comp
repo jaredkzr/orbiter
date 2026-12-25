@@ -377,7 +377,7 @@ void main ()
 			// 3-4 ms slower over the sea in its range); the rest of it by one
 			// point of it per frame, the same for all pixels, the filter's
 			// history averaging the frames into its soft shadow)
-			float rp = min (rad, LIGHT_JITTER_PIXEL);
+			float rp = min (rad, l.spot.w < 0.5 ? 0.6 : LIGHT_JITTER_PIXEL); // (a crash's fire, no engine's flame: closer together still)
 			float ph = 2.0 * PI * r.y, cz = r.x * 2.0 - 1.0, sz = sqrt (max (1.0 - cz * cz, 0.0));
 			j = vec3 (sz * cos (ph), sz * sin (ph), cz) * (rp * pow (r.z, 1.0 / 3.0));
 			if (rad > rp) {

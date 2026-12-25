@@ -407,7 +407,7 @@ void CrashBlasts::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 		for (const Frag &f : b.frags) {
 			if (f.kind != BURNING || f.heat <= 0.05f || f.s < 0.45) continue;
 			double fl = 0.8 + 0.2 * std::sin (simt * 31.0 + f.k * 9e3);
-			add (b.At (f.p) + b.ez * 0.3, 1.6 * f.heat * fl, 0.5, 0.17, 16.0 * f.s + 4.0, 0.3);
+			add (b.At (f.p) + b.ez * 0.3, 1.6 * f.heat * fl, 0.5, 0.17, 16.0 * f.s + 4.0, 0.0);
 			if (!--left) break;
 		}
 	}

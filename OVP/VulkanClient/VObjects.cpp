@@ -2932,12 +2932,9 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		if (b > I) I = b, range = 8.0 * std::max (size, 1.0);
 	}
 	// (held down in the dark as the fire is: at a night's exposure it lit the
-	// smoke over it to a flat white. Not from within its own fireball: that
-	// outshines it. A source of about the piece's size: its shadows by the
-	// cheap ray, rtlight_trace.comp)
-	bool inBall = fbTf > 0.0 && simt >= fbT0 && simt - fbT0 < 0.8 * fbTf;
-	if (I > 0.01f && !inBall)
-		add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, range, std::clamp (0.4 * size, 0.3, 2.0), 0.0);
+	// smoke over it to a flat white. A point: with a size its rays, jittered
+	// over it, were incoherent, the trace 3-5 ms more in a DG-V's crash)
+	if (I > 0.01f) add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, range, 0.0, 0.0);
 }
 
 void VDebris::CollectFireballs (FireballRenderer &fr)
