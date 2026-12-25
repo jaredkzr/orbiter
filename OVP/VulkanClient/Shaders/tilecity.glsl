@@ -26,6 +26,11 @@ float CityHandOff()
 {
 	return smoothstep(3000.0, 6000.0, frame.city[3].w);
 }
+// Under a city's map its waters, and by day its streets and roofs, stay longer
+float CityMapStay()
+{
+	return 1.0 - smoothstep(5500.0, 8400.0, frame.city[3].w);
+}
 
 // The map's centre moves by steps of so many metres (CityField MAP_STEP):
 // patterns of this period stay where they are
@@ -44,7 +49,7 @@ float CityWater (vec3 posView, out float sd)
 {
 	sd = 128.0;
 	if (frame.city[0].w < 0.5) return 0.0;
-	float cityP = 1.0 - CityHandOff();
+	float cityP = CityMapStay();
 	if (cityP <= 0.0) return 0.0;
 	vec3 d = posView - frame.city[0].xyz;
 	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5;
@@ -160,15 +165,19 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 {
 	cover = 0.0;
 	if (frame.city[0].w < 0.5) return vec3(0.0);
-	float cityP = 1.0 - CityHandOff(); // (the procedural city's share)
-	if (cityP <= 0.0) return vec3(0.0);
+	float cityP = 1.0 - CityHandOff(), stay = CityMapStay(); // (the procedural city's share)
+	if (stay <= 0.0) return vec3(0.0);
 	vec3 d = posView - frame.city[0].xyz;
 	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz));
-	bool dark = dot(cross(frame.city[2].xyz, frame.city[1].xyz), frame.sunDir.xyz) < 0.1; // (north x east: up; tile_main shows cityEmis below 0.05)
+	float sunUp = dot(cross(frame.city[2].xyz, frame.city[1].xyz), frame.sunDir.xyz);
+	bool dark = sunUp < 0.1; // (north x east: up; tile_main shows cityEmis below 0.05)
 	float dist = length(posView), px = max(length(dFdx(p)), length(dFdy(p)));
 	vec2 ud = p * frame.city[3].z + 0.5;
 	float ed = max(abs(ud.x - 0.5), abs(ud.y - 0.5));
 	if (ed >= 0.5) return vec3(0.0);
+	vec4 gw = texture(cityMap[4], ud);
+	cityP = mix(cityP, max(cityP, stay), gw.a * smoothstep(0.1, 0.2, sunUp));
+	if (cityP <= 0.0) return vec3(0.0);
 	vec4 far = texture(cityMap[2], ud);
 	float built = smoothstep(0.10, 0.30, far.r) * smoothstep(0.5, 0.45, ed) * cityP;
 	vec2 uc = p * frame.city[3].y + 0.5;
@@ -192,12 +201,11 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	cityHere = smoothstep(0.5, 0.45, ed) * cityP;
 	cityCarpet = wc * built;
 	// the ground between the houses: yards and car parks in the dense parts
-	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP;
+	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP, lit0 = dens;
 	// (with a map of the ground: its lawns and paving; nothing on its water)
 	vec2 uf = p * frame.city[3].x + 0.5;
 	float ef = max(abs(uf.x - 0.5), abs(uf.y - 0.5));
 	float near = ef < 0.5 ? smoothstep(0.5, 0.42, ef) : 0.0;
-	vec4 gw = texture(cityMap[4], ud);
 	float mapped = gw.a * smoothstep(0.5, 0.47, ed) * cityP, green = 0.0, hard = 0.0, dry = 1.0;
 	if (mapped > 0.0) {
 		green = gw.g, hard = gw.b;
@@ -209,6 +217,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		CityWater(posView, sd);
 		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, sd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
+		lit0 *= dry * (1.0 - 0.7 * green * mapped); // (paved courts are lit as the yards)
 	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
@@ -273,7 +282,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 			}
 		}
 	}
-	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * dens); // (the town's glow, 2 lx: building.frag's)
+	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * lit0); // (the town's glow, 2 lx: building.frag's)
 	if (fade <= 0.0) return glow;
 	// (from afar the streets of the coarse road map, metres wider than they
 	// are, drew a black grid over the town: their contrast fades with

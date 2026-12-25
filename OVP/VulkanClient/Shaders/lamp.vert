@@ -43,7 +43,7 @@ void main()
 	float e = pc.range.z / h; // (spread over a larger glow: dimmer, not all of it)
 	vec2 c = C[gl_VertexIndex % 6];
 	vec3 col = red ? vec3(0.4, 0.024, 0.012) : mix(vec3(1.0, 0.58, 0.2), vec3(0.95, 0.95, 0.95), inLamp.w);
-	float lum = mix(mix(e, 1.0, 0.4), red ? 0.4 : 0.5 * e, smoothstep(1500.0, 7000.0, length(v.xyz))); // (thousands on one line of sight far off: a carpet, not a white band)
+	float lum = mix(mix(e, 1.0, 0.4), red ? 0.4 : 1.5 * e * e, smoothstep(700.0, 3500.0, length(v.xyz))); // (thousands on one line of sight far off: a carpet, not a white band)
 	vColor = vec4(PreExpCap(col * (pc.sun.w * fade * lum)), 1.0);
 	vUV = c * 0.5 + 0.5;
 	vec3 a = RelApparentPos (v.xyz, pc.relBeta.xyz); // (relativistic view: where the lamp is seen)

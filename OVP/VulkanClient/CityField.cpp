@@ -844,7 +844,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
 				double ax = dotp (da, rm.X) / px + 0.5 * ROAD_N, ay = dotp (da, rm.Y) / px + 0.5 * ROAD_N;
 				double bx = dotp (db, rm.X) / px + 0.5 * ROAD_N, by = dotp (db, rm.Y) / px + 0.5 * ROAD_N;
-				if (s.flags & 128) continue; // (a bridge: CITY_DECK)
+				// (bridges too: from high up their decks are gone)
 				const bool rail = s.cls >= 12;
 				if (s.cls == 14) continue;
 				double hw = 0.5 * s.width / px, walk = (s.cls >= 0 ? s.walk : s.kind ? WALK_AVENUE : WALK_STREET) / px;
