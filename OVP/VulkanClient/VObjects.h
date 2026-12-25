@@ -12,6 +12,11 @@
 #include "Scene.h"
 #include "Clouds.h"
 #include "Particles.h"
+#include "Fracture.h"
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <mutex>
 #include "WaterSpray.h"
 #include <memory>
 #include <vector>
@@ -19,6 +24,7 @@
 #include "VkMesh.h" // (VDebris::built: VkMesh::Part)
 #include "Contrail.h"
 namespace vkscatter { class Gallery; class Field; }
+class TornMap;
 namespace vkcity { class Field; }
 class VESSEL;
 class ShadowMap;
@@ -106,6 +112,12 @@ public:
 	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
 	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
+	/// what is known of its skin for a break-up (null: damage off)
+	std::shared_ptr<TornMap> Torn () const { return torn; }
+	/// While the pieces of its latest break are being made (on threads), it is
+	/// shown as before it; it and they change together
+	void Hold (bool on) { held = on, heldFrames = on ? heldFrames + 1 : 0; }
+	int HeldFrames () const { return heldFrames; }
 	int VisEvent (DWORD msg, DWORD_PTR context) override;
 	MESHHANDLE GetMesh (UINT idx) override;
 
@@ -122,8 +134,10 @@ private:
 		std::vector<Mat4> grpTransform; // animation transforms per group
 		std::vector<Mat4> prevGrpTransform; // ... in the last frame (motion vectors)
 		std::vector<uint8_t> grpVisible;
-		std::unique_ptr<VkMesh> walls;  // along the cuts where parts broke off (Fracture.h)
-		std::vector<uint32_t> wallGroup; // the group each of its parts is cut in
+		/// a mesh made at a break, each part moving with a group
+		struct Shell { std::unique_ptr<VkMesh> mesh; std::vector<uint32_t> group; };
+		Shell walls;                    // along the cuts where parts broke off (Fracture.h)
+		Shell torn;                     // the pieces of the triangles cut, the inside of the skin near the gaps
 		std::vector<Mat4> wallPose;      // (the group transforms they were made for)
 		std::vector<uint8_t> wallWatch;  // (groups at the gaps: made again when they move)
 		std::vector<std::vector<BYTE>> hidden; // per group: oapiGetVesselHiddenTriangles (empty: none)
@@ -135,12 +149,42 @@ private:
 	};
 	void ReadMeshTransform (UINT idx); // [parts]
 	void CutGroups ();
-	void BuildWalls ();
-	bool wallsDirty = false;
+	void BuildWalls (bool skin);
+	/// The walls, made from the triangles at the tear, on a thread: there a few
+	/// frames later (for a new pose the old ones stay until then)
+	struct WallJob {
+		struct Src {                      // a group of a mesh, as it was
+			size_t m; uint32_t g;
+			const MESHGROUP *mg;
+			Mat4 xf, pose, back;          // (its mesh in the vessel, its group's pose; the vessel's frame -> the group's, unposed)
+			size_t first;                 // (its triangles in near; SIZE_MAX: not known, all)
+			std::vector<BYTE> mask;       // (MeshRec: hidden, cutState, cutKeep, cutLose)
+			std::vector<uint8_t> state;
+			std::vector<NTVERTEX> keep, lose;
+		};
+		std::vector<Src> srcs;
+		std::vector<uint8_t> near;                       // the triangles at the tear (TornMap::NearCut; empty: all)
+		std::vector<std::vector<NTVERTEX>> walls;        // (by source)
+		std::shared_ptr<TornMap> torn;                   // (for the rays; null: among the triangles)
+		double size; uint32_t seed;
+		std::atomic<bool> done{ false }, drop{ false };
+		std::mutex running;
+		void Run ();
+	};
+	std::shared_ptr<WallJob> wallJob;
+	std::vector<std::shared_ptr<WallJob>> wallJobs;      // (it, and those dropped that may still run: they read the meshes)
+	void StopWalls ();
+	bool held = false;             // (Hold)
+	int heldFrames = 0;
+	void FinishWalls (WallJob &job);
+	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
+	std::vector<uint8_t> tornSeen; // (by mesh: whether torn has it)
+	void PrepareTorn ();
+	bool wallsDirty = false, skinDirty = false; // (to be made again: the walls, the torn skin)
 	double wallsBuilt = -1e30;
 	std::vector<Mat4> wallTf, wallPrevTf; // (the walls' group transforms, while drawing)
 	std::vector<uint8_t> wallVis;
-	void WallTransforms (const MeshRec &rec);
+	void WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group);
 	void LoadMeshes ();
 	void InsertMesh (UINT idx);
 	void UpdateAnimations ();
@@ -218,6 +262,14 @@ public:
 	~VDebris ();
 	void Build ();
 	void Finish ();
+	/// Build on a thread beside the frames: only if all it needs was found by
+	/// WarmSource (Free); Ready: done; Finish waits for it
+	bool Free () const { return warm && free; }
+	void Start ();
+	bool Started () const { return job.valid (); }
+	bool Ready () const { return job.valid () && job.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }
+	bool Pending () const { return !finished; }
+	OBJHANDLE Source () const { return source; } ///< the vessel it broke off as it was found then (null: none)
 	/// (before Builds in parallel, on the main thread: its vessel's structure
 	/// brought up to date, its meshes found - loaded if need be - here)
 	void WarmSource ();
@@ -236,9 +288,31 @@ private:
 	bool hidden = false;
 	std::unique_ptr<VkMesh> mesh;
 	std::vector<VkMesh::Part> built; // (Build's, for Finish)
+	/// the walls along its cut edges, made on a thread (a few frames later)
+	struct WallJob {
+		std::vector<fracture::Tri> tris;
+		std::shared_ptr<TornMap> torn; // (for the rays; null: among tris)
+		VECTOR3 ofs{};
+		std::vector<uint8_t> group;    // (torn's triangles for the rays: of the mesh groups it was cut from, also those not in it - inward may lead out at the tear)
+		double depth = 0.0; DWORD seed = 0;
+		std::vector<VkMesh::Part> made;
+		std::atomic<bool> done{ false };
+		void Run ();
+	};
+	std::shared_ptr<WallJob> wallJob;
+	std::unique_ptr<VkMesh> walls;
 	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; Mat4 xf; bool mirrored; };
 	std::vector<SrcMesh> srcMeshes;  // (WarmSource's: the source vessel's meshes, for CutPiece)
-	bool warm = false;
+	/// (WarmSource's: a group of it as the core has it, its texture and material)
+	struct PieceGroup { DEBRISGROUP dg; bool byTri, window; VkMesh::Part base; };
+	std::vector<PieceGroup> groups;
+	DEBRISINFO made{};               // (as it was when found)
+	DEBRISHOLDHANDLE hold = nullptr; // (what groups point to)
+	OBJHANDLE source = nullptr;
+	DWORD sourceParts = 0;
+	double sourceSize = 0.0;
+	std::future<void> job;
+	bool warm = false, free = false, finished = false;
 	DEBRISINFO info{};
 	/// effects: the fireball when it broke off (propellant burning), the
 	/// fire and smoke while it burns, sparks where it slides on the ground,
@@ -350,8 +424,12 @@ private:
 	/// its groups cut along the torn surface between the vessel's parts
 	/// (Fracture.h), where they are only partly in it: its pieces of their
 	/// triangles, and the others' (its frame)
-	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; };
+	/// (whole, gone: the triangles all in it, all out of it, by their numbers in the group)
+	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; std::vector<DWORD> whole, gone; };
 	void CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<PieceCut> &cuts);
+	std::shared_ptr<TornMap> torn;   // (WarmSource's: the source vessel's, null if it has none)
+	VECTOR3 tornOfs{};               // (its frame -> the vessel's, for torn: CutPiece)
+	uint64_t mine = 0;               // (its parts: CutPiece)
 	void SourceMeshes (const VESSEL *src);
 	double FireballRadius () const;
 };

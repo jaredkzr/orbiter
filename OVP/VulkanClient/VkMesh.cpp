@@ -91,6 +91,9 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &pa
 	def.ambient = { 1, 1, 1, 1 };
 	materials.push_back (def);
 	pbr.push_back (PBRParams::FromMaterial (def));
+	size_t nv = 0, ni = 0;
+	for (const Part &p : parts) nv += p.vtx.size(), ni += p.idx.size();
+	vtx.reserve (nv), idx.reserve (ni);
 	for (const Part &p : parts) {
 		Group g;
 		g.firstIndex = (uint32_t)idx.size();
@@ -115,12 +118,13 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &pa
 	nTemplateMtrl = materials.size();
 	VkBufferUsageFlags rt = ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
 		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0;
+	// (made in the midst of a flight - a crash's pieces -: no wait for the queue)
 	if (!vtx.empty())
-		vbuf = ctx->CreateDeviceBuffer (vtx.data(), vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rt);
+		vbuf = ctx->CreateFrameBuffer (vtx.data(), vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rt);
 	if (!idx.empty()) {
 		std::vector<uint16_t> pad (idx.begin(), idx.end());
 		if (pad.size() & 1) pad.push_back (0);
-		ibuf = ctx->CreateDeviceBuffer (pad.data(), pad.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rt);
+		ibuf = ctx->CreateFrameBuffer (pad.data(), pad.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rt);
 	}
 }
 

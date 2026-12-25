@@ -239,6 +239,7 @@ set_tests_properties(Water.Swell PROPERTIES TIMEOUT 60)
 # What a body shows the water: the union of its hulls, its panels
 add_executable(Water.Volume Water.Volume.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/HullWater.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Parallel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Volume PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -251,6 +252,7 @@ set_tests_properties(Water.Volume PROPERTIES TIMEOUT 60)
 add_executable(Water.Hydro Water.Hydro.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Hydro.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/HullWater.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Parallel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Hydro PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)

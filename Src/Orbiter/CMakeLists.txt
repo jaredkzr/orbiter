@@ -105,6 +105,9 @@ set(common_src
 	VesselCollision.cpp
 	Structure.cpp
 	Debris.cpp
+	PiecePrep.cpp
+	GroundCull.cpp
+	Parallel.cpp
 	Maneuver.cpp
 	Trajectory.cpp
 	Transfer.cpp

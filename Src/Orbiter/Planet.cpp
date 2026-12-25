@@ -28,6 +28,7 @@
 #include "BaseText.h"
 #include "GroundScatter.h"
 #include "Cities.h"
+#include "GroundCull.h"
 #include "Sea.h"
 
 #define UPDMODE_ANALYTIC 0
@@ -1493,6 +1494,12 @@ sea::Sea *Planet::GetSea () const
 		if (s->Active ()) sea_ = std::move (s);
 	});
 	return sea_.get();
+}
+
+GroundCeiling *Planet::Ceiling() const
+{
+	if (!ceiling) ceiling = std::make_unique<GroundCeiling> (this);
+	return ceiling.get();
 }
 
 double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, double under) const

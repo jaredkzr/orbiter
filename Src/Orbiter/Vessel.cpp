@@ -47,6 +47,8 @@
 #include "ProcTerrain.h"
 #include "Cities.h"
 #include "Debris.h"
+#include "PiecePrep.h"
+#include "GroundCull.h"
 #include "Replay.h"
 #include "GenericVessel.h"
 #include "VesselFx.h" // (fx lane)
@@ -4916,33 +4918,24 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	if (!part_lost.empty()) {
 		const std::vector<collision::Hull> &hulls = Hulls();
 		double rmax = proxybody->Size() + sp.elev + margin + 200.0; // (no terrain lookups for points well above the ground)
-		for (size_t i = 0; i < hulls.size(); i++) {
-			if (PartLost (structure_.PartOfHull ((int)i))) continue;
-			for (const Vector &v : hulls[i].v) {
-				Vector pg (s.pos + mul (s.R, v));
-				Vector pl (tmul (P0.R, pg - P0.pos));
-				if (pl.length() > rmax) continue;
-				double lng, lat, rad, elev = 0.0;
-				proxybody->LocalToEquatorial (pl, lng, lat, rad);
-				Vector nh (0,1,0);
-				if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, std::max (rad - proxybody->Size(), sp.alt0)); // (under water: the seabed; not a deck over the point, nor over where the step began)
-				double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
-				Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
-				Vector nl (tmul (L2H, nh));
-				double C = (rad - proxybody->Size() - elev) * dotp (nl, pl/rad) - collision::SKIN;
-				if (C > margin) continue;
-				contact::Point p;
-				p.a = body, p.b = -1;
-				p.ra = pg - sb.pos;
-				p.n = mul (P0.R, nl);
-				contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
-				p.vs = P1.vel + mul (P1.R, Vector (-pl.z*wrot, 0, pl.x*wrot));
-				p.C = C;
-				p.k = p.c = 0.0;
-				p.mu1 = p.mu2 = 0.6;
-				p.warm = nullptr;
-				pts.push_back (p);
-			}
+		const GroundCull cull (emgr ? (const Planet*)proxybody : nullptr, P0, s, reslvl, margin);
+		static std::vector<GroundCull::Point> near;
+		near.clear ();
+		for (size_t i = 0; i < hulls.size(); i++)
+			if (!PartLost (structure_.PartOfHull ((int)i))) cull.Add (hulls[i], near);
+		cull.Look (proxybody, rmax, sp.alt0, Name (), near);
+		for (const GroundCull::Point &q : near) {
+			contact::Point p;
+			p.a = body, p.b = -1;
+			p.ra = q.pg - sb.pos;
+			p.n = mul (P0.R, q.n);
+			contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
+			p.vs = P1.vel + mul (P1.R, Vector (-q.pl.z*wrot, 0, q.pl.x*wrot));
+			p.C = q.C;
+			p.k = p.c = 0.0;
+			p.mu1 = p.mu2 = 0.6;
+			p.warm = nullptr;
+			pts.push_back (p);
 		}
 	}
 
@@ -5148,6 +5141,7 @@ const structure::Model &Vessel::Structure () const
 	// whose stores are used up changes its empty mass a little every step)
 	if (!part_lost.empty() || (structure_gen == hull_gen && fabs (structure_emass - emass) <= 0.01 * structure_emass)) return structure_;
 	structure_gen = hull_gen;
+	structure_serial++;
 	structure_emass = emass;
 
 	// the triangles of the external meshes (vessel frame)
@@ -5224,7 +5218,53 @@ const structure::Model &Vessel::Structure () const
 		}
 	}
 	LOGOUT ("Structure of %s: %d parts from %d hulls", name.c_str(), (int)structure_.Parts().size(), (int)h.size());
+
+	// the pieces it can break into
+	if (piece_prep) piece_prep->Stop (), piece_prep_old.push_back (std::move (piece_prep));
+	piece_prep_old.erase (std::remove_if (piece_prep_old.begin(), piece_prep_old.end(),
+		[] (const std::unique_ptr<PiecePrep> &p) { return p->Stopped (); }), piece_prep_old.end());
+	std::vector<PiecePrep::Source> src;
+	for (const ExtGroup &e : eg) src.push_back ({ e.mesh, e.meshp, e.group, e.ofs, e.lin, e.xf });
+	piece_prep = std::make_unique<PiecePrep> (std::move (src), structure_);
+	if (np > 1 && structure::DamageEnabled ()) PreparePieces ();
 	return structure_;
+}
+
+std::vector<std::vector<int>> Vessel::WreckPieces () const
+{
+	std::vector<std::vector<int>> ps;
+	std::vector<char> lost (part_lost);
+	lost.resize (structure_.Parts().size(), 0);
+	for (size_t j = lost.size(); j-- > 0; ) {
+		if (lost[j]) continue;
+		ps.push_back (PiecePrep::Beyond (structure_, (int)j, lost));
+		for (int p : ps.back()) lost[p] = 1;
+	}
+	return ps;
+}
+
+void Vessel::PreparePieces () const
+{
+	std::vector<std::vector<int>> ps, w (WreckPieces ());
+	for (size_t j = 1; j < structure_.Parts().size(); j++)
+		if (!PartLost ((int)j)) ps.push_back (PiecePrep::Beyond (structure_, (int)j, part_lost));
+	ps.insert (ps.end(), w.begin(), w.end());
+	// (and those with one of their parts broken off before them, as in the
+	// steps of a crash)
+	for (size_t j = 1; j < structure_.Parts().size(); j++) {
+		if (PartLost ((int)j)) continue;
+		std::vector<char> lost (part_lost);
+		lost.resize (structure_.Parts().size(), 0);
+		const std::vector<int> all (PiecePrep::Beyond (structure_, (int)j, lost));
+		for (size_t i = 1; i < all.size(); i++) {
+			lost[all[i]] = 1;
+			ps.push_back (PiecePrep::Beyond (structure_, (int)j, lost));
+			lost[all[i]] = 0;
+		}
+	}
+	// (low over a sea: what they show the water too)
+	const bool sea = proxyplanet && proxyplanet->GetSea () && sp.alt < 2e4;
+	piece_prep->Want (std::move (ps), sea);
 }
 
 int Vessel::BreakPart (int part, double vsep)
@@ -5236,21 +5276,13 @@ int Vessel::BreakPart (int part, double vsep)
 	if (part_lost[part]) return 0;
 
 	// the piece: the part and the parts beyond it still attached
-	std::vector<int> piece (1, part);
-	for (size_t i = 0; i < piece.size(); i++)
-		for (int c : parts[piece[i]].children)
-			if (!part_lost[c]) piece.push_back (c);
-	std::vector<int> slot (parts.size(), -1);
+	const std::vector<int> piece (PiecePrep::Beyond (sm, part, part_lost));
 	uint64_t pieceMask = 0;
-	for (size_t i = 0; i < piece.size(); i++) {
-		slot[piece[i]] = (int)i;
-		if (piece[i] < 64) pieceMask |= 1ull << piece[i];
-	}
-	double m = 0.0;
+	for (int p : piece) if (p < 64) pieceMask |= 1ull << p;
+	double m;
 	Vector cg;
-	for (int p : piece) m += parts[p].mass, cg += parts[p].cg * parts[p].mass;
+	PiecePrep::MassOf (sm, piece, m, cg);
 	if (m <= 0.0) return 0;
-	cg /= m;
 	if (!silent_break && !breaking_up) // (the sound of it tearing off: a crash is its own)
 		if (audio::System *as = g_pOrbiter->Audio ()) {
 			double hit = 0.0;
@@ -5259,66 +5291,28 @@ int Vessel::BreakPart (int part, double vsep)
 			as->PartBroke (this, audio::V3 (cg.x, cg.y, cg.z), m, hit);
 		}
 
-	// its triangles (in the order the structure was made from them)
-	std::vector<Debris::Group> groups;
-	std::vector<std::vector<Vector>> pts (piece.size());
-	const std::vector<int> &tp = sm.TrianglePart();
-	std::vector<ExtGroup> eg;
-	ExternalGroups (eg);
-	size_t t = 0;
+	// its triangles and what follows from them (made ahead, or now)
+	std::shared_ptr<const Debris::Geometry> geom = piece_prep->Get (piece);
 	// (and the skin left: its area, first and second moments about the
 	// origin, for a floor under the moments of inertia of what is left)
 	double keepA = 0.0, keepS[3] = {0,0,0};
 	Vector keepM;
-	for (const ExtGroup &e : eg) {
-		const GroupSpec *grp = (const GroupSpec*)e.grp;
-		int gi = -1;
-		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3, t++) {
-			if (t >= tp.size()) break;
-			int sl = slot[tp[t]];
-			if (sl < 0) {
-				if (tp[t] >= 0 && tp[t] < (int)part_lost.size() && !part_lost[tp[t]]) {
-					Vector p[3];
-					for (int j = 0; j < 3; j++) {
-						const NTVERTEX &v = grp->Vtx[grp->Idx[k+j]];
-						p[j] = e.P (Vector (v.x, v.y, v.z));
-					}
-					double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
-					Vector sum (p[0] + p[1] + p[2]);
-					keepA += a, keepM += sum * (a / 3.0);
-					for (int j = 0; j < 3; j++)
-						keepS[j] += a / 12.0 * (p[0].data[j]*p[0].data[j] + p[1].data[j]*p[1].data[j] + p[2].data[j]*p[2].data[j] + sum.data[j]*sum.data[j]);
-				}
-				continue;
-			}
-			if (gi < 0) {
-				gi = (int)groups.size(), groups.push_back ({ e.meshp, e.group, {}, {}, e.ofs, {} });
-				groups[gi].lin = e.lin, groups[gi].xf = e.xf, groups[gi].meshIdx = (int)e.mesh; // [parts]
-			}
-			groups[gi].tris.push_back (k / 3);
-			groups[gi].edge.push_back ((sm.TriangleNeighbours (t) & ~pieceMask) ? 1.0f : 0.0f);
-			for (int j = 0; j < 3; j++) {
-				// ([parts] placed as the mesh is: a mirrored one's triangles turned over)
-				NTVERTEX v = Debris::Place (grp->Vtx[grp->Idx[k + Debris::Corner (groups[gi], j)]], groups[gi]);
-				groups[gi].vtx.push_back (v);
-				pts[sl].push_back (Vector (v.x, v.y, v.z));
-			}
+	{
+		std::vector<char> gone (part_lost);
+		for (int p : piece) gone[p] = 1;
+		const std::vector<int> &tp = sm.TrianglePart();
+		const std::vector<PiecePrep::Skin> &skins = piece_prep->Skins ();
+		for (size_t t = 0; t < tp.size() && t < skins.size(); t++) {
+			if (tp[t] < 0 || tp[t] >= (int)gone.size() || gone[tp[t]]) continue;
+			const PiecePrep::Skin &k = skins[t];
+			keepA += k[0], keepM += Vector (k[1], k[2], k[3]);
+			for (int j = 0; j < 3; j++) keepS[j] += k[4+j];
 		}
 	}
 
 	// its moments of inertia about the vessel's origin (a thin shell, as
 	// the structure's mass is shared out by area)
-	double S[3] = {0,0,0}, area = 0.0;
-	for (const Debris::Group &g : groups)
-		for (size_t k = 0; k + 2 < g.vtx.size(); k += 3) {
-			Vector p[3];
-			for (int i = 0; i < 3; i++) p[i] = Vector (g.vtx[k+i].x, g.vtx[k+i].y, g.vtx[k+i].z);
-			double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
-			Vector sum (p[0] + p[1] + p[2]);
-			area += a;
-			for (int j = 0; j < 3; j++)
-				S[j] += a / 12.0 * (p[0].data[j]*p[0].data[j] + p[1].data[j]*p[1].data[j] + p[2].data[j]*p[2].data[j] + sum.data[j]*sum.data[j]);
-		}
+	const double *S = geom->S0, area = geom->area0;
 	Vector Ip;
 	if (area > 0.0) Ip.Set (m*(S[1]+S[2])/area, m*(S[0]+S[2])/area, m*(S[0]+S[1])/area);
 
@@ -5330,7 +5324,7 @@ int Vessel::BreakPart (int part, double vsep)
 	std::string dname = name + " " + parts[part].name;
 	Debris *d = nullptr;
 	if (!silent_break) {
-		d = new Debris (dname, name, m, cg, sc, std::move (groups), pts);
+		d = new Debris (dname, name, m, cg, sc, geom);
 		d->SetParts (pieceMask);
 		// (struck: where, how hard)
 		int hp = -1;
@@ -5403,6 +5397,7 @@ int Vessel::BreakPart (int part, double vsep)
 	UpdateMass ();
 	SetOwnPMI (pmi1);
 	UpdateDamageEffects ();
+	if (!breaking_up && !silent_break) PreparePieces ();
 
 	if (silent_break) return (int)piece.size();
 
@@ -6223,6 +6218,7 @@ void Vessel::Destroy (const char *reason)
 		as->Explosion (this, std::max (fuel, 0.0)); // (the blast)
 	}
 	const double mass0 = mass;   // (its mass whole: the pieces take it)
+	piece_prep->Need (WreckPieces ());
 	breaking_up = true;
 	double mmax = 0.0;
 	const Vector vstart (((g_bStateUpdate && s1 && s1 != s0) ? s1 : s0)->vel);

@@ -189,7 +189,7 @@ DLLEXPORT bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info)
 	info->size = d->Size();
 	info->flags = (d->AtRest() ? DEBRIS_ATREST : 0) | (d->Hidden() ? DEBRIS_HIDDEN : 0);
 	info->serial = d->Serial();
-	info->ngroup = (DWORD)d->Groups().size();
+	info->ngroup = (DWORD)d->nGroup();
 	info->created = d->CreatedT();
 	info->fuel = d->Fuel();
 	info->burn = d->BurnLeft();
@@ -210,23 +210,46 @@ DLLEXPORT bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_
 	return true;
 }
 
-DLLEXPORT bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp)
+static bool DebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp, bool vtx)
 {
 	if (!grp || !g_psys->isDebris ((Body*)hDebris)) return false;
 	const Debris *d = (const Debris*)hDebris;
-	if (i >= d->Groups().size()) return false;
-	const Debris::Group &g = d->Groups()[i];
+	if (i >= d->nGroup()) return false;
+	const Debris::Group &g = vtx ? d->Groups()[i] : d->Geom()->Bare()[i];
 	// (the mesh only if it is a global one: its textures stay)
 	grp->hMesh = (g.mesh && g.mesh->GetName() && g.mesh->GetName()[0]) ? (MESHHANDLE)g.mesh : NULL;
 	grp->group = g.group;
-	grp->vtx = g.vtx.data();
-	grp->nvtx = (DWORD)g.vtx.size();
-	grp->edge = g.edge.size() * 3 == g.vtx.size() ? g.edge.data() : nullptr;
+	grp->vtx = vtx ? g.vtx.data() : nullptr;
+	grp->nvtx = (DWORD)g.tris.size() * 3;
+	grp->tri = g.tris.data();
+	grp->edge = g.edge.size() == g.tris.size() ? g.edge.data() : nullptr;
 	grp->ofs = _V(g.ofs.x, g.ofs.y, g.ofs.z);
 	const double *L = g.lin.data; // [parts]
 	grp->lin = _M(L[0], L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8]);
 	grp->mesh = g.meshIdx;
 	return true;
+}
+
+DLLEXPORT bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp)
+{
+	return DebrisGroup (hDebris, i, grp, true);
+}
+
+DLLEXPORT bool oapiGetDebrisTriangles (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp)
+{
+	return DebrisGroup (hDebris, i, grp, false) && grp->hMesh;
+}
+
+struct DebrisHoldRef { std::shared_ptr<const Debris::Geometry> geom; };
+
+DLLEXPORT DEBRISHOLDHANDLE oapiHoldDebris (OBJHANDLE hDebris)
+{
+	return g_psys->isDebris ((Body*)hDebris) ? new DebrisHoldRef { ((const Debris*)hDebris)->Geom () } : nullptr;
+}
+
+DLLEXPORT void oapiReleaseDebris (DEBRISHOLDHANDLE hHold)
+{
+	delete hHold;
 }
 
 DLLEXPORT DWORD oapiGetVesselDamageVersion (OBJHANDLE hVessel)
@@ -245,6 +268,28 @@ DLLEXPORT bool oapiSystemsFailures ()
 DLLEXPORT DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri)
 {
 	return ((Vessel*)hVessel)->HiddenTriangles (mesh, grp, mask, ntri);
+}
+
+struct PartMapRef { std::shared_ptr<const structure::PartMap> map; };
+
+DLLEXPORT DWORD oapiGetVesselStructureVersion (OBJHANDLE hVessel)
+{
+	return structure::DamageEnabled () ? ((Vessel*)hVessel)->StructureVersion () : 0;
+}
+
+DLLEXPORT PARTMAPHANDLE oapiGetVesselPartMap (OBJHANDLE hVessel)
+{
+	return new PartMapRef { ((Vessel*)hVessel)->PartMap () };
+}
+
+DLLEXPORT void oapiReleasePartMap (PARTMAPHANDLE hMap)
+{
+	delete hMap;
+}
+
+DLLEXPORT int oapiPartMapAt (PARTMAPHANDLE hMap, const VECTOR3 *pos)
+{
+	return hMap->map->PartAt (Vector (pos->x, pos->y, pos->z));
 }
 
 DLLEXPORT const void *oapiGetObjectParam (OBJHANDLE hObj, DWORD paramtype)

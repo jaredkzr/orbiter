@@ -21,9 +21,8 @@
 #include "VkMesh.h"
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
-
-class VESSEL;
 
 namespace fracture {
 
@@ -32,16 +31,34 @@ namespace fracture {
 	/// of the mesh's triangles only)
 	bool CutTriangles ();
 
+	/// The time taken by the steps of a job, to the log (ORBITER_VK_FRACTURE_LOG=1)
+	class Timing {
+	public:
+		explicit Timing (const char *what);
+		~Timing ();
+		void Mark (const char *step);
+	private:
+		std::string line;
+		double t0 = 0.0, last = 0.0;
+		long faults = 0;
+		double sys = 0.0;
+	};
+
 	/// The torn surface between the parts of a vessel: the part at a point
 	/// (VESSEL::GetPartAt) is that at the point displaced by noise. The same
 	/// for the vessel and the pieces broken off it (seed: from its name).
+	/// Made on the main thread, from the vessel's structure as it is then;
+	/// read on any.
 	class Field {
 	public:
-		Field (const VESSEL *v, double size, uint32_t seed);
+		Field (OBJHANDLE hVessel, double size, uint32_t seed);
+		~Field ();
+		Field (const Field &) = delete;
+		Field &operator= (const Field &) = delete;
 		int PartAt (const VECTOR3 &p) const;      ///< (vessel frame)
 		double Resolution () const { return h; }  ///< [m] the cuts follow the surface to about this
 	private:
-		const VESSEL *v;
+		PARTMAPHANDLE map;
 		uint32_t seed;
 		double cell, h;
 	};
@@ -53,6 +70,38 @@ namespace fracture {
 	/// added), 1 if none of it (none added), 2 if it was cut.
 	int Cut (const NTVERTEX *v, const VECTOR3 &ofs, const std::function<bool (const VECTOR3 &)> &side, double h,
 		std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose);
+
+	/// What Cut asks about a triangle, looked up once for every cut of it:
+	/// the part at each corner of its grid, and where along each edge of the
+	/// grid between two parts it changes (< 0: a third lies between them)
+	struct Memo {
+		std::vector<int16_t> part;
+		std::vector<std::pair<uint32_t, float>> cross; ///< (by the corners' numbers, ascending)
+	};
+	void Remember (const NTVERTEX *v, const std::function<int (const VECTOR3 &)> &partAt, double h, Memo &memo);
+	/// Cut with what was looked up (its side: sideOf the part there); the
+	/// same pieces to the bit
+	int Cut (const NTVERTEX *v, const Memo &memo, const std::function<bool (int)> &sideOf, const std::function<int (const VECTOR3 &)> &partAt, double h,
+		std::vector<NTVERTEX> &keep, std::vector<NTVERTEX> &lose);
+
+	/// Work for later (walls, a piece's skin), on a few threads kept for it,
+	/// beside the frames: in order of asking, those first before all others
+	void Later (std::function<void ()> job, bool first = false);
+
+	/// fn (i) for all of 0..n-1 on a few threads, done on return
+	void Share (size_t n, const std::function<void (size_t)> &fn, unsigned threads = 4);
+
+	/// The points at which Cut asks for the side of a triangle: where one
+	/// side has them all, it is not cut
+	void Samples (const NTVERTEX *v, double h, const std::function<void (const VECTOR3 &)> &at);
+
+	/// Groups whose triangles are cut along the torn surface: drawn, opaque
+	/// (the same on the vessel and on the pieces: from the mesh template)
+	bool Cuttable (MESHHANDLE hm, DWORD g);
+
+	/// The distance t along a ray (o, d) to a triangle, into best if it is
+	/// nearer than that and beyond eps
+	void RayTriangle (const VECTOR3 *p, const VECTOR3 &o, const VECTOR3 &d, double eps, double &best);
 
 	/// A triangle of the skin
 	struct Tri {
@@ -68,12 +117,17 @@ namespace fracture {
 	/// open. Corners shared within weld [m] are one; an edge with corners of
 	/// other triangles on it (cut finer there) is in pieces between them. depth [m]: the walls'
 	/// mean depth (varied along the cut, seeded by seed). out[src]: three
-	/// vertices per triangle (both sides), in the triangles' frame.
+	/// vertices per triangle (both sides), in the triangles' frame. ray: the
+	/// distance along a ray (origin, direction, at most) to the skin, if tris
+	/// are not all of it (else it is found among them).
+	typedef std::function<double (const VECTOR3 &, const VECTOR3 &, double)> RayFn;
 	void Walls (const std::vector<Tri> &tris, double depth, double weld, uint32_t seed,
-		std::vector<std::vector<NTVERTEX>> &out);
+		std::vector<std::vector<NTVERTEX>> &out, const RayFn &ray = nullptr);
 
 	/// The walls' depth [m] for a vessel of size (radius) [m]
 	double WallDepth (double vesselSize);
+	/// ... and how far [m] from the cut the skin facing it is looked for
+	double WallReach (double vesselSize);
 
 	/// A material for the walls (charred, dark and rough), or for the inside
 	/// of the skin
@@ -82,6 +136,8 @@ namespace fracture {
 	/// The inside of a triangle of the skin (seen through the gap where a
 	/// part broke off): its back, facing inward, ofs [m] inside it
 	void AddInside (const NTVERTEX &a, const NTVERTEX &b, const NTVERTEX &c, double ofs, std::vector<NTVERTEX> &out);
+	/// ... one of its vertices, for triangles that share them (in the order a, c, b)
+	NTVERTEX InsideVertex (const NTVERTEX &v, double ofs);
 
 	/// Triangles as mesh parts (16-bit indices: split as needed): walls,
 	/// the inside of the skin, or with the texture and material of proto

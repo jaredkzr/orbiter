@@ -1250,12 +1250,37 @@ void Scene::Update ()
 	// another took a second of a frame) on threads of their own while the
 	// other visuals update (the vessel they broke off cuts its own triangles
 	// meanwhile), their meshes made before the first of them updates
+	//
+	// Where the vessel's skin is known (TornMap) nothing of the core is
+	// needed for it: they are made beside the frames, and until they are (a
+	// frame or two) the vessel is shown as before its break
 	std::vector<std::future<void>> jobs;
-	if (!made.empty ()) {
-		fracture::CutTriangles (); // (its setting read once, here)
-		for (VDebris *d : made) d->WarmSource ();
-		for (VDebris *d : made) jobs.push_back (std::async (std::launch::async, [d] { d->Build (); }));
+	if (!made.empty ()) fracture::CutTriangles (); // (its setting read once, here)
+	for (VDebris *d : made) d->WarmSource ();
+	std::map<OBJHANDLE, std::vector<VDebris*>> broken; // (by vessel: its pieces not shown yet)
+	for (auto &it : visuals)
+		if (VDebris *d = dynamic_cast<VDebris*>(it.second.get ()))
+			if (d->Pending () && debris.count (it.first)) broken[d->Source ()].push_back (d);
+	for (auto &it : visuals)
+		if (VVessel *vv = dynamic_cast<VVessel*>(it.second.get ()))
+			if (vv->HeldFrames () && !broken.count (it.first)) vv->Hold (false);
+	made.clear (); // (from here: those to be shown now)
+	for (auto &b : broken) {
+		VVessel *vv = b.first ? dynamic_cast<VVessel*>(GetVisual (b.first)) : nullptr;
+		bool wait = vv && vv->HeldFrames () < 6;
+		for (VDebris *d : b.second) wait &= d->Free ();
+		if (wait) {
+			bool ready = true;
+			for (VDebris *d : b.second) {
+				if (!d->Started ()) d->Start ();
+				ready &= d->Ready ();
+			}
+			wait = !ready;
+		}
+		if (vv) vv->Hold (wait);
+		if (!wait) made.insert (made.end (), b.second.begin (), b.second.end ());
 	}
+	for (VDebris *d : made) if (!d->Started ()) jobs.push_back (std::async (std::launch::async, [d] { d->Build (); }));
 	bool joined = made.empty ();
 	auto join = [&] () {
 		if (joined) return;
