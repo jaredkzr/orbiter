@@ -395,8 +395,9 @@ void main()
 	// (the picture style's fill light, on the day side's shadows: the light
 	// that the sunlit ground about them throws back, so with the sun's height
 	// over the horizon. By the slope alone, shaded hillsides that face a sun a
-	// degree high were lighter than the sunlit flats)
-	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, min(dot(Ng, L), dot(upV, L))));
+	// degree high were lighter than the sunlit flats. Both, multiplied: by the
+	// lesser of the two the shade had hard edges where a slope turned)
+	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, dot(Ng, L)) * smoothstep(0.0, 0.15, dot(upV, L)));
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
 	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));
