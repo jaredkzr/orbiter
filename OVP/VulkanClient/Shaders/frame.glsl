@@ -136,6 +136,8 @@ vec3 RelTrueDir (vec3 d)
 }
 
 // ambient occlusion of opaque geometry (1: unoccluded); fragment shaders only
+// the cities' road map: fine and coarse level (r: asphalt, g: pavement)
+layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[5]; // fine, coarse road map; far built-up map; the ground of a city's map near and wide (CityField)
 #ifdef FRAME_AO
 layout(set = FRAME_SET, binding = 3) uniform sampler2D aoMap;
 // ray traced lighting visibility of prepass geometry (same size): sun,
@@ -151,8 +153,6 @@ float AmbientOcclusion ()
 // screen-space reflections (same size as the occlusion image): reflected
 // radiance (rgb, premultiplied with a) and its confidence (a); ofs: offset [uv]
 layout(set = FRAME_SET, binding = 5) uniform sampler2D ssrMap;
-// the cities' road map: fine and coarse level (r: asphalt, g: pavement)
-layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[3]; // fine, coarse road map; far built-up map
 // (in scene units: the reflections are kept pre-exposed with this frame's P, SSR.cpp)
 vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) * vec4 (vec3 (frame.camera.z), 1.0) : vec4(0.0); }
 bool RTLighting () { return frame.rt.x > 0.5; }

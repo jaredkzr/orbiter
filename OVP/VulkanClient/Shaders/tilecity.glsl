@@ -15,6 +15,7 @@ const float CITY_LAMP_IRR = 0.3;
 // replace the night light texture
 vec3 cityEmis = vec3(0.0); // (CityGround: the roof carpet's lit windows)
 float cityCarpet = 0.0;     // (CityGround: the roof carpet's share)
+float cityFlat = 0.0;       // (CityGround: paved: without the terrain detail's ripples)
 float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond its maps)
 // The hand-off to the night light texture by the camera's altitude above
 // the ground (frame.city[3].w, CityField): the procedural city (roof carpet,
@@ -36,55 +37,119 @@ float CityHash (vec2 q, float cell, int z) // (q: p / cell)
 	return Hash(ivec3(ivec2(mod(floor(q) + 0.5, n)), z));
 }
 
+// The water of a city's map (OpenStreetMap; CityField GroundMaps): sd the
+// distance from it [m] (> 0: land); returns the map's share at this point
+// (0: none, or the camera so high that the masks take over)
+float CityWater (vec3 posView, out float sd)
+{
+	sd = 128.0;
+	if (frame.city[0].w < 0.5) return 0.0;
+	float cityP = 1.0 - CityHandOff();
+	if (cityP <= 0.0) return 0.0;
+	vec3 d = posView - frame.city[0].xyz;
+	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5;
+	float ed = max(abs(ud.x - 0.5), abs(ud.y - 0.5));
+	if (ed >= 0.5) return 0.0;
+	vec4 w = textureLod(cityMap[4], ud, 0.0);
+	if (w.a <= 0.0) return 0.0;
+	sd = (w.r - 0.5) * 256.0;
+	vec2 uf = p * frame.city[3].x + 0.5;
+	float ef = max(abs(uf.x - 0.5), abs(uf.y - 0.5));
+	if (ef < 0.5) {
+		float n = (textureLod(cityMap[3], uf, 0.0).g - 0.5) * 32.0;
+		if (abs(n) > 15.0) n = sign(n) * max(abs(sd), 15.0);
+		sd = mix(sd, n, smoothstep(0.5, 0.47, ef));
+	}
+	return w.a * smoothstep(0.5, 0.47, ed) * cityP;
+}
+
 // The streets near the camera (CityField's fine map: r the distance into the
 // asphalt from its edge, g along the street from the nearest junction's edge,
 // b half the width and whether an avenue, a along the street up and down
-// with a period of 12 m), drawn over base: asphalt with its wear and
-// markings, the kerb and gutter, a paved walk; px: a pixel on the ground [m]
+// with a period of 12 m; the ground map's r: how it is marked, its
+// pavement's width, CityField FineMap), drawn over base: asphalt with its
+// wear and markings, the kerb and gutter, a paved walk; px: a pixel on the
+// ground [m]
 void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 {
 	vec4 f = texture(cityMap[0], uf);
 	if (f.r <= 0.0) return;
-	float b = texelFetch(cityMap[0], ivec2(uf * vec2(textureSize(cityMap[0], 0))), 0).b;
-	bool avenue = b >= 0.5;
-	float hw = fract(b * 2.0) * 16.0, walk = avenue ? 4.0 : 2.5;
+	cityFlat = max(cityFlat, share * smoothstep(0.0, 0.15, f.r));
+	ivec2 it = ivec2(uf * vec2(textureSize(cityMap[0], 0)));
+	float b = texelFetch(cityMap[0], it, 0).b;
+	int code = int(texelFetch(cityMap[3], it, 0).r * 255.0 + 0.5), kind = code & 15;
+	bool avenue = b >= 0.5, us = code >= 128;
+	float hw = fract(b * 2.0) * 16.0, walk = kind == 0 ? (avenue ? 4.0 : 2.5) : float((code >> 4) & 7) * 0.6;
 	float d = f.r * 16.0 - 4.0, along = f.g * 32.0, tri = f.a * 6.0, e = 0.5 * px + 0.01;
-	float road = smoothstep(-e, e, d), pave = smoothstep(-e, e, d + walk) * (1.0 - road);
-	float n1 = CityNoise(p, 3.2, 1.0), n2 = CityNoise(p, 16.0, 2.0), n3 = CityNoise(p, 0.375, 3.0);
 	float fine = 1.0 - smoothstep(0.02, 0.12, px), mid = 1.0 - smoothstep(0.15, 0.8, px);
+	float n1 = CityNoise(p, 3.2, 1.0), n2 = CityNoise(p, 16.0, 2.0), n3 = CityNoise(p, 0.375, 3.0);
+	float road = smoothstep(-e, e, d);
+	if (kind == 6) { // rails: ballast, sleepers
+		float c = max(hw - d, 0.0), slp = abs(fract(tri / 0.6) - 0.5) * 0.6;
+		vec3 bal = vec3(0.150, 0.135, 0.120) * (0.7 + 0.35 * n1 + 0.25 * n3);
+		bal = mix(bal, vec3(0.20, 0.19, 0.175), 0.8 * mid * smoothstep(1.30 + e, 1.30 - e, c) * smoothstep(0.13 + e, 0.13 - e, slp));
+		float w = 0.035, r = smoothstep(w + e, w - e, abs(c - 0.75)) * min(1.0, 2.0 * w / px);
+		base = mix(base, mix(bal, vec3(0.34, 0.33, 0.32), r), road * share);
+		return;
+	}
+	float tram = 0.0;
+	if (kind == 7) { // (a tram's rails in the street: r counted from their middle)
+		float c = 12.0 - d, w = 0.03;
+		tram = (smoothstep(w + e, w - e, abs(c - 0.72)) + 0.6 * smoothstep(w + e, w - e, abs(c - 0.66))) * min(1.0, 2.0 * w / px);
+		d = 4.0, road = 1.0;
+	}
+	float pave = smoothstep(-e, e, d + walk) * (1.0 - road) * (walk > 0.0 ? 1.0 : 0.0);
 	// the walk: slabs with joints, a granite kerb
 	vec3 slab = vec3(0.29, 0.28, 0.265) * (0.86 + 0.2 * n1 + 0.12 * n2);
-	vec2 q = vec2(tri, -d) / vec2(0.6, 0.5);
+	vec2 q = vec2(tri, -d) / vec2(us ? 1.5 : 0.6, us ? 1.6 : 0.5);
 	vec2 jt = abs(fract(q) - 0.5);
 	slab *= 1.0 + (0.18 * Hash(ivec3(floor(q), int(mod(floor(p.x / 12.0), 40.0)))) - 0.09) * fine;
 	slab *= 1.0 - 0.45 * fine * smoothstep(0.5 - 0.02 - px, 0.5 - 0.01, max(jt.x, jt.y));
+	if (kind == 8) { // (paved from side to side)
+		base = mix(base, slab, max(road, pave) * share);
+		return;
+	}
 	float kerb = smoothstep(-0.30 - e, -0.30 + e, d) * mid;
 	slab = mix(slab, vec3(0.38, 0.37, 0.355) * (0.9 + 0.2 * n3), kerb);
 	// asphalt: coarse grain, patches, the wheels' tracks polished lighter, oil
 	// between them, a dark gutter by the kerb
 	float c = hw - d; // (from the middle)
-	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.75 + 0.35 * n2 + 0.3 * n1) * mix(1.0, 0.7 + 0.6 * n3, fine);
-	float lane = avenue ? 3.3 : max(hw - 2.2, 2.6); // (parked cars' strip beside a street's lanes)
-	float lc = abs(fract(c / lane) - 0.5) * lane; // (0: the middle of a lane)
+	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.86 + 0.16 * n2 + 0.16 * n1) * mix(1.0, 0.7 + 0.6 * n3, fine);
+	if (us) asph *= mix(vec3(1.0), vec3(2.0, 1.95, 1.85), kind == 5 || kind == 1 ? 0.8 : 0.35); // (concrete: motorways, suburbs)
+	// the lanes: their number, the lines between them (from the middle [m])
+	float m = kind == 3 || kind == 5 ? max(floor(2.0 * hw / 3.4), 1.0) : max(floor(hw / 3.2), 1.0);
+	float lane = kind == 0 ? (avenue ? 3.3 : max(hw - 2.2, 2.6)) : kind == 3 || kind == 5 ? 2.0 * hw / m : kind == 4 ? hw / m : max(hw - 2.0, 2.6); // (parked cars' strip beside a street's lanes)
+	float ph = c / lane + ((kind == 3 || kind == 5) && mod(m, 2.0) > 0.5 ? 0.5 : 0.0);
+	float lc = abs(fract(ph) - 0.5) * lane; // (0: the middle of a lane)
 	asph *= 1.0 + mid * (0.22 * exp(-(lc - 0.8) * (lc - 0.8) * 9.0) - 0.15 * exp(-lc * lc * 7.0));
 	vec2 pl = abs(fract(p / 4.8) - 0.5) * 4.8 - vec2(0.5, 0.4) - 1.2 * vec2(CityHash(p / 4.8, 4.8, 21), CityHash(p / 4.8, 4.8, 22));
 	if (CityHash(p / 4.8, 4.8, 23) < 0.18) asph *= 1.0 - 0.3 * mid * (1.0 - smoothstep(-e, e, max(pl.x, pl.y))); // (repairs)
 	asph *= 1.0 - 0.45 * mid * exp(-max(d, 0.0) * 5.0);
 	// markings (worn): crossings and stop lines at the junctions, lanes between
-	float mark = 0.0;
-	if (d > 0.0 && px < 0.6) {
-		float zebra = smoothstep(1.0 - e, 1.0 + e, along) * smoothstep(4.0 + e, 4.0 - e, along);
-		float bar = smoothstep(0.25 + e, 0.25 - e, abs(fract(c) - 0.5)) * smoothstep(0.3, 0.5, d);
-		mark = zebra * mix(bar, 0.5, smoothstep(0.25, 0.6, px));
-		mark = max(mark, smoothstep(0.2 + e, 0.2 - e, abs(along - 5.4)) * smoothstep(0.2, 0.3, d));
-		float open = smoothstep(6.5, 7.0, along), w = 0.07;
-		float dash = smoothstep(3.0 - e, 3.0 + e, tri);
-		float line = avenue ? max(smoothstep(w + e, w - e, abs(c - 0.15)), smoothstep(w + e, w - e, abs(c - 3.3)) * dash)
-			: smoothstep(w + e, w - e, c) * dash;
-		mark = max(mark, line * open * min(1.0, w * 2.0 / px));
+	float mark = 0.0, yellow = 0.0;
+	bool lines = kind != 9 && kind != 7 && !(kind == 1 && us);
+	if (lines && d > 0.0 && px < 0.6) {
+		if (kind != 5) {
+			float zebra = smoothstep(1.0 - e, 1.0 + e, along) * smoothstep(4.0 + e, 4.0 - e, along);
+			float bar = smoothstep(0.25 + e, 0.25 - e, abs(fract(c) - 0.5)) * smoothstep(0.3, 0.5, d);
+			mark = zebra * mix(bar, 0.5, smoothstep(0.25, 0.6, px));
+			mark = max(mark, smoothstep(0.2 + e, 0.2 - e, abs(along - 5.4)) * smoothstep(0.2, 0.3, d));
+		}
+		float open = kind == 5 ? 1.0 : smoothstep(6.5, 7.0, along), w = 0.07;
+		float dash = smoothstep(3.0 - e, 3.0 + e, tri), line = 0.0;
+		float lb = (0.5 - abs(fract(ph) - 0.5)) * lane; // (from the nearest line between lanes)
+		if (kind == 0) line = avenue ? max(smoothstep(w + e, w - e, abs(c - 0.15)), smoothstep(w + e, w - e, abs(c - 3.3)) * dash) : smoothstep(w + e, w - e, c) * dash;
+		else if (kind == 2) line = us ? smoothstep(w + e, w - e, abs(c - 0.13)) : smoothstep(w + e, w - e, c) * dash;
+		else if (kind == 3 || kind == 5) line = c < (0.5 * m - 0.5) * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
+		else if (kind == 4) line = c < 0.5 * lane ? smoothstep(w + e, w - e, abs(c - 0.15)) : d > 0.5 * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
+		if (kind == 5) line = max(line, smoothstep(w + e, w - e, abs(d - 0.45)));
+		line *= open * min(1.0, w * 2.0 / px);
+		if (us && (kind == 2 || kind == 4) && c < 0.5) yellow = step(mark, line);
+		mark = max(mark, line);
 		mark *= (0.45 + 0.5 * n1) * mix(1.0, 0.55 + 0.6 * n3, fine);
 	}
-	asph = mix(asph, vec3(0.62, 0.61, 0.58), clamp(mark, 0.0, 1.0));
+	asph = mix(asph, mix(vec3(0.62, 0.61, 0.58), vec3(0.58, 0.40, 0.07), yellow), clamp(mark, 0.0, 1.0));
+	asph = mix(asph, vec3(0.36, 0.35, 0.34), clamp(tram, 0.0, 1.0));
 	base = mix(base, slab, pave * share);
 	base = mix(base, asph, road * share);
 }
@@ -113,12 +178,12 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		fade = smoothstep(0.5, 0.4, ec) * cityP;
 		cover = fade;
 	}
-	// Beyond the small buildings (building.vert's fade, 3.8 to 4.8 km, or as
+	// Beyond the small buildings (building.glsl BuildingReach, 2.9 to 4.8 km, or as
 	// they go with the camera's altitude): their roofs flat on the ground
 	// (the coarse map's second half), beyond that map as many of the mean
 	// colour, so that the city drawn in three dimensions continues; lit
 	// windows at night (cityEmis)
-	float wc = max(smoothstep(3600.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
+	float wc = max(smoothstep(2900.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
 	// (the lamps drawn, CityField LAMP_FADE to LAMP_RANGE; beyond them the
 	// carpet's own points: the night light texture is all but dark this near)
 	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);
@@ -126,6 +191,23 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	cityCarpet = wc * built;
 	// the ground between the houses: yards and car parks in the dense parts
 	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP;
+	// (with a map of the ground: its lawns and paving; nothing on its water)
+	vec2 uf = p * frame.city[3].x + 0.5;
+	float ef = max(abs(uf.x - 0.5), abs(uf.y - 0.5));
+	float near = ef < 0.5 ? smoothstep(0.5, 0.42, ef) : 0.0;
+	vec4 gw = texture(cityMap[4], ud);
+	float mapped = gw.a * smoothstep(0.5, 0.47, ed) * cityP, green = 0.0, hard = 0.0, dry = 1.0;
+	if (mapped > 0.0) {
+		green = gw.g, hard = gw.b;
+		if (near > 0.0) {
+			vec4 g1 = texture(cityMap[3], uf);
+			green = mix(green, g1.b, near), hard = mix(hard, g1.a, near);
+		}
+		float sd;
+		CityWater(posView, sd);
+		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, sd), mapped);
+		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
+	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
 	float away = smoothstep(3500.0, 8000.0, dist);
@@ -146,6 +228,17 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		yard = mix(yard, pv, mid * town);
 	}
 	base = mix(base, yard, mix(0.7, 0.92, town * (1.0 - smoothstep(0.1, 0.5, px))) * dens * (1.0 - 0.85 * away));
+	if (mapped > 0.0) {
+		float close = 1.0 - smoothstep(1800.0, 5000.0, dist), k = mapped * dry * close;
+		// lawns, a mown tint over the photograph, near with blades and clover
+		float g1 = CityNoise(p, 8.0, 51.0), g2 = CityNoise(p, 0.6, 52.0), fn = 1.0 - smoothstep(0.05, 0.4, px);
+		vec3 lawn = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), g1) * mix(1.0, 0.65 + 0.7 * g2, fn);
+		base = mix(base, lawn, 0.72 * green * k);
+		// paving: worn asphalt and concrete, stains
+		vec3 pv = mix(vec3(0.115, 0.113, 0.110), vec3(0.22, 0.215, 0.205), CityNoise(p, 48.0, 53.0)) * (0.8 + 0.25 * CityNoise(p, 6.0, 54.0) + 0.15 * g2 * fn);
+		base = mix(base, pv, 0.9 * hard * k);
+		cityFlat = max(cityFlat, hard * k);
+	}
 	if (wc > 0.0) {
 		float block = 0.75 + 0.5 * CityNoise(p, 96.0, 5.0); // (block by block)
 		vec4 r = vec4(far.gba * block, 1.0) * (0.42 * built);
@@ -153,7 +246,13 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		// (roofs and the walls among them: less colour than the roofs alone;
 		// farther out more and more of the photograph)
 		r.rgb = mix(r.rgb, dot(r.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.10, 1.0, 0.88), 0.55);
-		float far_ = wc * mix(1.0, 0.25, smoothstep(5000.0, 11000.0, dist));
+		if (mapped > 0.0) { // (roof by roof, street by street, where a pixel still shows them)
+			float sp = mapped * (1.0 - smoothstep(9.0, 26.0, px)) * (1.0 - fade * m.g);
+			float t1 = CityHash(p / 16.0, 16.0, 61), t2 = CityHash(p / 24.0 + 0.4, 24.0, 62);
+			r.rgb *= 1.0 + sp * (1.1 * (t1 * t2 * 2.0) - 0.5);
+			r.a = mix(r.a, 1.0, 0.25 * sp);
+		}
+		float far_ = wc * mix(1.0, mix(0.25, 0.6, mapped), smoothstep(mix(5000.0, 9000.0, mapped), mix(11000.0, 18000.0, mapped), dist));
 		base = base * (1.0 - r.a * far_) * (1.0 - 0.15 * far_ * built) + r.rgb * far_;
 		// (the mean of a town's walls with some of their windows lit and of its
 		// lamps, seen from the side: some 1 cd/m^2; near, as single lights)
@@ -177,9 +276,6 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// (from afar the streets of the coarse road map, metres wider than they
 	// are, drew a black grid over the town: their contrast fades with
 	// distance, as the narrow streets and their trees average out)
-	vec2 uf = p * frame.city[3].x + 0.5;
-	float ef = max(abs(uf.x - 0.5), abs(uf.y - 0.5));
-	float near = ef < 0.5 ? smoothstep(0.5, 0.42, ef) : 0.0;
 	float farS = smoothstep(600.0, 3000.0, dist), wide = fade * (1.0 - near);
 	base = mix(base, vec3(0.20, 0.19, 0.18), m.g * wide * (1.0 - 0.5 * farS)); // pavement
 	base = mix(base, mix(vec3(0.075, 0.075, 0.08), vec3(0.17, 0.165, 0.16), farS), m.r * wide * (1.0 - 0.7 * farS)); // asphalt

@@ -585,8 +585,12 @@ namespace {
 			if (L.shape == S_PYRAMID) L.roof = M_ROOF_METAL, L.roofCol = r () < 0.5f ? RC_PATINA : RC_MIDGREY;
 			L.shop = r () < 0.5f;
 			break; }
+		case CITY_DECK:
+			L.wall = region == R_NAMERICA ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_DECK, L.deco = 5;
+			break;
 		case CITY_BRIDGE:
-			L.wall = M_STONE, L.win = W_NONE, L.shape = S_BOX;
+			L.wall = region == R_NAMERICA ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_BOX, L.deco = 5;
+			L.tint = { 0.86f, 0.82f, 0.74f };
 			break;
 		case CITY_INDUSTRIAL:
 		default:
@@ -639,6 +643,10 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 		{ 0.90f, 0.82f, 0.66f }, { 0.55f, 0.25f, 0.22f }, { 0.35f, 0.55f, 0.60f }, { 0.55f, 0.45f, 0.35f },
 		{ 0.65f, 0.65f, 0.62f }, { 0.30f, 0.38f, 0.30f }, { 0.95f, 0.95f, 0.92f }, { 0.62f, 0.52f, 0.48f } };
 	bool pitched = shape == S_GABLE || shape == S_HIP || shape == S_MANSARD || shape == S_SHED || shape == S_PYRAMID;
+	if (shape == S_DECK || shape == S_RAMP) { // (its asphalt)
+		rgb[0] = rgb[1] = rgb[2] = 0.075f;
+		return;
+	}
 	const float *t = TINT[(bi.bits[0] >> 20) & 15u];
 	int m = (bi.bits[0] >> 12) & 15u;
 	float flat[3];
@@ -798,6 +806,55 @@ void Kit::MakeShapes ()
 					Pt (0.5f * std::cos (a1), 1, 0.5f * std::sin (a1), -0.3f * std::cos (a1), 0.1f, -0.3f * std::sin (a1)) }, P_ROOF_FLAT, 1, 0, 1, 0);
 			}
 			break; }
+		case S_DECK: { // a slab along x, a road on it; parapets 0.95 m high, 0.3 m thick
+			const float t = 0.3f, h = 0.95f;
+			auto c = [&](float sx, float y, float sz, float my, float in) { return Pt (0.5f * sx, y, 0.5f * sz, 0, my, -sz * in); };
+			B.Poly ({ c (-1, 1, -1, 0, t), c (1, 1, -1, 0, t), c (1, 1, 1, 0, t), c (-1, 1, 1, 0, t) }, P_ROAD, 1, 0, 1, 0);
+			B.Poly ({ c (-1, 0, -1, 0, 0), c (1, 0, -1, 0, 0), c (1, 0, 1, 0, 0), c (-1, 0, 1, 0, 0) }, P_WALL, 1, 0, -1, 0);
+			for (int s = -1; s <= 1; s += 2) {
+				float z = (float)s;
+				B.Poly ({ c (-1, 0, z, 0, 0), c (1, 0, z, 0, 0), c (1, 1, z, h, 0), c (-1, 1, z, h, 0) }, P_WALL, 1, 0, 0, z);
+				B.Poly ({ c (-1, 1, z, 0, t), c (1, 1, z, 0, t), c (1, 1, z, h, t), c (-1, 1, z, h, t) }, P_WALL, 1, 0, 0, -z);
+				B.Poly ({ c (-1, 1, z, h, 0), c (1, 1, z, h, 0), c (1, 1, z, h, t), c (-1, 1, z, h, t) }, P_TRIM, 1, 0, 1, 0);
+				B.Poly ({ c (z, 0, -1, 0, 0), c (z, 0, 1, 0, 0), c (z, 1, 1, 0, 0), c (z, 1, -1, 0, 0) }, P_WALL, 1, z, 0, 0);
+			}
+			break; }
+		case S_RAMP: {
+			auto c = [&](float sx, float y, float sz) { return Pt (0.5f * sx, y, 0.5f * sz); };
+			B.Poly ({ c (-1, 1, -1), c (1, 1, -1), c (1, 1, 1), c (-1, 1, 1) }, P_ROAD, 1, 0, 1, 0);
+			for (int s = -1; s <= 1; s += 2) {
+				float z = (float)s;
+				B.Poly ({ c (-1, 0, z), c (1, 0, z), c (1, 1, z), c (-1, 1, z) }, P_WALL, 1, 0, 0, z);
+				B.Poly ({ c (z, 0, -1), c (z, 0, 1), c (z, 1, 1), c (z, 1, -1) }, P_WALL, 1, z, 0, 0);
+			}
+			break; }
+		case S_CAR: { // shares of its length, height, width: the body, bonnet and boot, the cabin
+			auto prism = [&](const float (*q)[2], int n, float z0, float z1, float my, int side, int top) { // (an outline in x, y; z0 at the foot, z1 at the top)
+				float lo = 1.0f, hi = 0.0f;
+				for (int i = 0; i < n; i++) lo = std::min (lo, q[i][1]), hi = std::max (hi, q[i][1]);
+				auto at = [&](int i, float s) { i %= n; float f = (q[i][1] - lo) / (hi - lo); return Pt (q[i][0], q[i][1], s * (z0 + (z1 - z0) * f), 0, my, 0); };
+				for (int s = -1; s <= 1; s += 2)
+					for (int i = 1; i + 1 < n; i++) B.Poly ({ at (0, (float)s), at (i, (float)s), at (i + 1, (float)s) }, side, 1, 0, 0.25f, (float)s);
+				for (int i = 0; i < n; i++) {
+					float dx = q[(i + 1) % n][0] - q[i][0], dy = q[(i + 1) % n][1] - q[i][1];
+					B.Poly ({ at (i, -1), at (i, 1), at (i + 1, 1), at (i + 1, -1) }, fabs (dy) < 0.02f && dy * dy < 0.02f * fabs (dx) ? P_PAINT : top, 1, dy, -dx, 0); // (counterclockwise: out is to the right)
+				}
+			};
+			const float body[8][2] = { { -0.47f, 0.17f }, { 0.47f, 0.17f }, { 0.50f, 0.30f }, { 0.49f, 0.47f }, { 0.27f, 0.60f }, { -0.36f, 0.62f }, { -0.48f, 0.58f }, { -0.50f, 0.32f } };
+			const float cabin[4][2] = { { -0.42f, 0.61f }, { 0.26f, 0.59f }, { 0.07f, 0.99f }, { -0.27f, 1.0f } };
+			prism (body, 8, 0.49f, 0.46f, 0, P_PAINT, P_PAINT);
+			prism (cabin, 4, 0.45f, 0.36f, 0, P_GLASS, P_GLASS);
+			for (int w = 0; w < 4; w++) { // the wheels: discs just out of the body
+				const float x = w & 1 ? 0.31f : -0.31f, s = w & 2 ? 1.0f : -1.0f;
+				P e[8]; // (in the arches)
+				for (int k = 0; k < 8; k++) { float a = 6.2831853f * (k + 0.5f) / 8; e[k] = Pt (x, 0, 0.492f * s, 0.32f * std::cos (a), 0.32f + 0.32f * std::sin (a), 0.0f); }
+				B.Poly ({ e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7] }, P_POST, 1, 0, 0, s);
+			}
+			break; }
+		case S_PLAIN:
+			B.Walls (0, 1, 0.5f, P_PAINT);
+			B.Poly ({ Pt (-0.5f, 1, -0.5f), Pt (0.5f, 1, -0.5f), Pt (0.5f, 1, 0.5f), Pt (-0.5f, 1, 0.5f) }, P_PAINT, 1, 0, 1, 0);
+			break;
 		case S_LAMP: { // a tapered post of six sides, an arm, the lamp's head
 			auto ring = [&](float y, float my, float r, int k) { float a = 6.2831853f * k / 6; return Pt (0, y, 0, r * std::cos (a), my, r * std::sin (a)); };
 			const float Y[3] = { 0, 0, 1 }, M[3] = { 0, 1.1f, -0.15f }, R0[3] = { 0.13f, 0.12f, 0.045f }; // (a wider foot)
@@ -918,18 +975,49 @@ int Kit::Make (const CITYBUILDING &b, BInst &inst, bool far) const
 		roofH = std::min (0.12 * (b.height - b.sunk), 0.6 * std::min (w, d));
 		break;
 	}
+	if (b.kind == CITY_DECK) { // (its class, one-way, lanes; the asphalt within the pavements)
+		const int cls = b.storeys & 15;
+		if (b.storeys & 512) L.shape = S_RAMP;
+		storeys = b.storeys & 255;
+		sh = std::max (1.2, 0.5 * d - (cls <= 1 || cls == 9 ? 1.0 : cls >= 12 ? 0.6 : std::clamp (0.17 * d, 0.8, 4.0)));
+	}
 	int shape = far ? Far (L.shape) : L.shape;
 	for (int i = 0; i < 3; i++) {
 		for (int j = 0; j < 3; j++) inst.row[i*4+j] = (float)R[i*3+j];
 		inst.row[i*4+3] = 0.0f;
 	}
 	inst.dim[0] = (float)w, inst.dim[1] = (float)d, inst.dim[2] = (float)wallH, inst.dim[3] = (float)roofH;
+	if (L.deco == 5) inst.dim[3] = -8200.0f; // (building.glsl BuildingReach)
 	inst.prm[0] = (float)sh, inst.prm[1] = (float)b.sunk;
 	inst.bits[0] = (uint32_t)std::min (storeys, 255) | ((uint32_t)L.wall << 8) | ((uint32_t)L.roof << 12) | ((uint32_t)L.win << 16)
 		| ((uint32_t)L.roofCol << 20) | (L.shop ? 1u << 24 : 0u) | (L.door ? 1u << 25 : 0u) | (L.coated ? 1u << 26 : 0u)
 		| (frontX ? 1u << 27 : 0u) | ((uint32_t)L.deco << 28);
 	inst.bits[1] = Pack565 (L.tint, r (0.9f, 1.05f)) | ((b.seed & 0xffffu) << 16);
 	return shape;
+}
+
+int Kit::MakeProp (const CITYPROP &p, BInst &inst, float &reach) const
+{
+	static const Col PAINT[] = { { 0.58f, 0.58f, 0.57f }, { 0.36f, 0.37f, 0.375f }, { 0.055f, 0.057f, 0.06f }, { 0.25f, 0.26f, 0.27f }, { 0.55f, 0.555f, 0.55f }, { 0.10f, 0.105f, 0.11f },
+		{ 0.05f, 0.10f, 0.24f }, { 0.35f, 0.03f, 0.03f }, { 0.13f, 0.20f, 0.32f }, { 0.30f, 0.26f, 0.20f }, { 0.04f, 0.11f, 0.07f }, { 0.44f, 0.42f, 0.38f } };
+	Rnd r (p.seed);
+	VECTOR3 up = unit (p.pos), x = unit (p.fwd - up * dotp (p.fwd, up)), z = crossp (x, up);
+	const VECTOR3 *ax[3] = { &x, &up, &z };
+	const double sink = p.kind == CITYPROP_CAR ? 0.0 : 0.5;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++) inst.row[i*4+j] = (float)ax[j]->data[i];
+		inst.row[i*4+3] = 0.0f;
+	}
+	inst.dim[0] = (float)p.length, inst.dim[1] = (float)(p.kind == CITYPROP_HEDGE ? 0.7 : p.width), inst.dim[2] = (float)(p.height + sink);
+	// how far it is drawn (building.glsl BuildingReach): few of them far
+	float a = r ();
+	reach = p.kind == CITYPROP_CAR ? 320.0f + 1050.0f * a * a : p.kind == CITYPROP_FENCE ? 250.0f + 300.0f * a : 350.0f + 350.0f * a;
+	inst.dim[3] = -reach;
+	inst.prm[0] = 3.0f, inst.prm[1] = (float)sink;
+	Col c = p.kind == CITYPROP_CAR ? PAINT[std::min (11, (int)(std::pow (r (), 1.3f) * 12.0f))] : p.kind == CITYPROP_HEDGE ? Col{ 0.045f, 0.075f, 0.022f } : r () < 0.75f ? Col{ 0.27f, 0.20f, 0.14f } : Col{ 0.55f, 0.55f, 0.52f };
+	inst.bits[0] = 1u | ((uint32_t)p.kind << 16) | (6u << 28);
+	inst.bits[1] = Pack565 (c, 1.0f) | ((p.seed & 0xffffu) << 16);
+	return p.kind == CITYPROP_CAR ? S_CAR : S_PLAIN;
 }
 
 // =======================================================================

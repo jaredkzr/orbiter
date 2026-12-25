@@ -53,7 +53,7 @@ layout(location = 0) out vec4 outColor;
 #include "meshshade.glsl"
 
 // parts (CityKit.h)
-const int P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7;
+const int P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7, P_ROAD = 8, P_PAINT = 9, P_GLASS = 10;
 // materials (CityKit.cpp): the size of their tiles [m]
 const int M_ROOF_FLAT = 10, M_PANEL = 12, M_REGOLITH = 13;
 const float TILE[14] = float[](4.0, 3.6, 3.6, 4.0, 4.0, 4.0, 4.0, 3.0, 3.0, 3.0, 4.0, 4.0, 4.0, 4.0);
@@ -422,6 +422,59 @@ vec3 StreetLight (vec3 N, float y)
 	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
 }
 
+// A bridge's road (CITY_DECK: along x): asphalt between pavements, the lines
+// of its lanes (the street's as in tilecity.glsl CityStreets)
+void Deck (inout Surf sf, vec3 Ng, uint bits, uint seed)
+{
+	float px = max(length(fwidth(vObj.xz)), 1e-3), e = 0.5 * px + 0.01, w = 0.07;
+	float hw = vPrm.x, c = abs(vObj.z), d = hw - c;
+	int cls = int(bits & 15u);
+	bool oneway = (bits & 16u) != 0u, us = int((bits >> 8) & 15u) == 3; // (a concrete deck: CityKit)
+	vec3 slab = sf.base * 1.1;
+	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.8 + 0.6 * dot(sf.base, vec3(0.7)));
+	sf.N = Ng, sf.rough = 0.85;
+	if (cls >= 12) { // (rails on ballast)
+		asph = vec3(0.14, 0.13, 0.115) * (0.7 + dot(sf.base, vec3(0.8)));
+		asph = mix(asph, vec3(0.34, 0.33, 0.32), smoothstep(0.035 + e, 0.035 - e, abs(c - 0.75)) * min(1.0, 0.07 / px));
+	} else if (cls == 7) asph = slab;
+	else {
+		if (us) asph *= cls == 0 || cls == 9 ? 1.8 : 1.3;
+		float len = vDim.x, dash = step(0.5, fract(vObj.x / len * max(round(len / 12.0), 1.0)));
+		bool lanes = oneway || cls == 0 || cls == 9;
+		float m = max(lanes ? floor(2.0 * hw / 3.4) : floor(hw / 3.2), 1.0), lane = lanes ? 2.0 * hw / m : hw / m;
+		float ph = c / lane + (lanes && mod(m, 2.0) > 0.5 ? 0.5 : 0.0), lb = (0.5 - abs(fract(ph) - 0.5)) * lane, line = 0.0;
+		if (lanes) line = c < (0.5 * m - 0.5) * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
+		else if (cls <= 5) line = c < 0.5 * lane ? (m > 1.5 || us ? smoothstep(w + e, w - e, abs(c - 0.15)) : smoothstep(w + e, w - e, c) * dash) : d > 0.5 * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
+		if (cls == 0 || cls == 9) line = max(line, smoothstep(w + e, w - e, abs(d - 0.45)));
+		asph = mix(asph, us && !lanes && c < 0.5 ? vec3(0.58, 0.40, 0.07) : vec3(0.62, 0.61, 0.58), 0.75 * line * min(1.0, 2.0 * w / px));
+	}
+	slab = mix(slab, vec3(0.38, 0.37, 0.355), smoothstep(-0.30 - e, -0.30 + e, d));
+	sf.base = mix(slab, asph, smoothstep(-e, e, d));
+}
+
+// The dressing in plain colours (CityKit MakeProp): kind 0 a car's paint,
+// 1 a fence of boards, 2 a hedge
+void Paint (inout Surf sf, vec3 Ng, vec3 col, int kind, float s, float y, uint seed)
+{
+	float px = max(length(fwidth(vObj)), 1e-3);
+	sf.base = col, sf.N = Ng;
+	if (kind == 0) {
+		sf.rough = 0.25, sf.refl = 0.25;
+		sf.base *= mix(0.25, 1.0, smoothstep(0.24, 0.30, y / max(vDim.z, 0.1))); // (sills)
+		float end = 0.5 * vDim.x - abs(vObj.x);
+		if (end < 0.12 && abs(abs(vObj.z) - 0.62) < 0.2 && abs(y - 0.68) < 0.09) sf.base = vObj.x > 0.0 ? vec3(0.65) : vec3(0.25, 0.01, 0.01); // (lamps)
+	} else if (kind == 1) {
+		sf.rough = 0.9;
+		float b = floor(s / 0.14), fine = 1.0 - smoothstep(0.03, 0.12, px);
+		sf.base *= 1.0 + fine * (0.35 * Rnd(ivec2(int(b), 0), seed, 91u) - 0.17 - 0.6 * smoothstep(0.42, 0.48, abs(fract(s / 0.14) - 0.5)));
+	} else {
+		sf.rough = 0.95;
+		vec3 q = floor(vObj / 0.11);
+		float fine = 1.0 - smoothstep(0.04, 0.2, px);
+		sf.base *= 1.0 + fine * (1.1 * Rnd(ivec2(int(q.x) * 31 + int(q.z), int(q.y)), seed, 92u) - 0.55);
+	}
+}
+
 void main()
 {
 	// fading out at the end of its range: dithered (interleaved gradient noise)
@@ -457,6 +510,8 @@ void main()
 			float rt = Rnd(ivec2(0), seed, 71u);
 			tint = rt < 0.35 ? vec3(0.42, 0.42, 0.43) : rt < 0.75 ? vec3(0.72, 0.70, 0.66) : vec3(1.05);
 		}
+	} else if (part == P_ROAD) {
+		uv = vObj.xz, m = 3, tint = vec3(1.0); // (concrete)
 	} else if (part == P_ROOF) { // along the eaves and down the slope
 		vec2 dn = nO.xz;
 		float l = length(dn);
@@ -516,7 +571,10 @@ void main()
 	}
 
 	if (part == P_TRIM) sf.base = mix(sf.base, vec3(0.55, 0.54, 0.52), 0.7);
-	else if (part == P_POST) sf.base = vec3(0.12, 0.125, 0.125), sf.rough = 0.5; // (a street lamp's post)
+	else if (part == P_POST) sf.base = (bits >> 28) == 6u ? vec3(0.025) : vec3(0.12, 0.125, 0.125), sf.rough = (bits >> 28) == 6u ? 0.95 : 0.5; // (a car's wheel, a street lamp's post)
+	else if (part == P_ROAD) Deck(sf, Ng, bits, seed);
+	else if (part == P_PAINT) Paint(sf, Ng, wallTint, int((bits >> 16) & 15u), s, vObj.y - sunk, seed);
+	else if (part == P_GLASS) sf.base = vec3(0.02, 0.022, 0.024), sf.N = Ng, sf.rough = 0.08, sf.refl = 0.6;
 	else if (part == P_SOFFIT) sf.base *= 0.45;
 	else if (part == P_FACADE) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, false);
 	else if (part == P_CURVED) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, true);
@@ -539,7 +597,7 @@ void main()
 		return;
 	}
 	if (!own) {
-		float y = vObj.y - sunk;
+		float y = part == P_ROAD ? 0.0 : vObj.y - sunk;
 		if (sf.refl > 0.0 && dot(vUpView, frame.sunDir.xyz) > -0.2) { // (later at night nothing to mirror)
 			vec3 V = normalize(-vPosView);
 			vec3 F0 = mix(vec3(0.04), sf.base, sf.metal);
