@@ -131,6 +131,14 @@ set_target_properties(Bases.Text PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Bases.Text COMMAND $<TARGET_FILE:Bases.Text>)
 set_tests_properties(Bases.Text PROPERTIES TIMEOUT 30)
 
+# the terrain and its texture about a pole (PolarElevation.h, PolarAlbedo.h)
+add_executable(Terrain.Poles Terrain.Poles.cpp)
+target_include_directories(Terrain.Poles PRIVATE ${CMAKE_SOURCE_DIR}/Orbitersdk/include ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+target_link_libraries(Terrain.Poles Catch2::Catch2WithMain)
+set_target_properties(Terrain.Poles PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Terrain.Poles COMMAND $<TARGET_FILE:Terrain.Poles>)
+set_tests_properties(Terrain.Poles PROPERTIES TIMEOUT 30)
+
 # [basebuilder] the base-kit piece catalogue (Src/Orbiter/BaseKit.h)
 add_executable(Bases.Kit Bases.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp)
 target_include_directories(Bases.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
