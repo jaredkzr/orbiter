@@ -251,7 +251,7 @@ void main()
 	vec3 base = bt.rgb;
 	// procedural worlds: the surface tile's alpha is the ground share of the site materials (ProcSurface.cpp)
 	float siteG = (SITE_MATERIALS && atm.sitePrm.x > 0.5 && tile.params.z < 0.5) ? bt.a : 0.0;
-	float cloudA = 0.0, cloudA0 = 0.0; // (a cloud layer: its opacity, with detail where magnified; without)
+	float cloudA = 0.0, cloudA0 = 0.0, cloudH = 0.0; // (a cloud layer: its opacity, with detail where magnified; without)
 	if (tile.params.z > 0.5) {
 		float w = CloudLayerMagnification(uvT);
 		vec4 c = texture(surfTex, uvT);
@@ -263,7 +263,7 @@ void main()
 		vec3 pc = mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz;
 		cloudA0 = c.a;
 		float pxC = max(length(dFdx(pc)), length(dFdy(pc)));
-		cloudA = atm.misc.x > 0.5 ? CloudLayerDetail(c.a, pc, pxC) : c.a;
+		cloudA = atm.misc.x > 0.5 ? CloudLayerDetail(c.a, pc, pxC, cloudH) : c.a;
 	}
 	if (tile.params.z < 0.5 && atm.surfPrm.x != 1.0) // (the textures' colour tints, per planet)
 		base = max(mix(vec3(dot(base, vec3(0.2126, 0.7152, 0.0722))), base, atm.surfPrm.x), 0.0);
@@ -335,7 +335,7 @@ void main()
 		// bump mapping from the screen-space derivatives); the detail's
 		// relief less, and no slope steeper than 45 degrees: at full
 		// strength the puffs read as cobblestones
-		float h = 4000.0 * mix(cloudA0, cloudA, 0.25);
+		float h = 4000.0 * mix(cloudA0, cloudA, 0.25) + 2500.0 * cloudH;
 		vec3 sx = dFdx(vPosView), sy = dFdy(vPosView);
 		vec3 r1 = cross(sy, N), r2 = cross(N, sx);
 		float det = dot(sx, r1);

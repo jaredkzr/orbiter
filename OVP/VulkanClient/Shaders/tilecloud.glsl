@@ -22,15 +22,18 @@ float CloudLayerMagnification(vec2 uvT)
 // the camera (cloudshape.glsl), so that the one goes over into the other;
 // weighted by the pixel's size on the layer, not by the tile's level (that
 // jumped at the tiles' edges: straight seams), each octave gone before its
-// cells are as small as a few pixels
-float CloudLayerDetail(float a, vec3 p, float pxSize)
+// cells are as small as a few pixels. relief: the tops' height (about 0,
+// -0.5..0.5)
+float CloudLayerDetail(float a, vec3 p, float pxSize, out float relief)
 {
+	relief = 0.0;
 	float w = smoothstep(1600.0, 500.0, pxSize);
 	if (w <= 0.0 || a <= 0.0) return a;
 	float n1 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, CLOUD_TURN * p / 31000.0, 0.0).r) - 0.5;
 	float n2 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, p / 11300.0, 0.0).r) - 0.5;
 	float n3 = smoothstep(0.30, 0.72, textureLod(atmCloudShape, CLOUD_TURN * p / 4100.0, 0.0).r) - 0.5;
 	float n = 0.5 + 0.4 * n1 + 0.4 * n2 * smoothstep(900.0, 350.0, pxSize) + 0.2 * n3 * smoothstep(300.0, 100.0, pxSize);
+	relief = (n - 0.5) * w * smoothstep(0.2, 0.8, a);
 	float c = smoothstep(-0.1, 0.5, n - (1.0 - a) * (1.0 - a)) * smoothstep(0.0, 0.3, a);
 	// (thin cloud keeps a veil of the layer's own)
 	return mix(a, mix(0.45 * a, max(a, 0.85), c), 0.75 * w);

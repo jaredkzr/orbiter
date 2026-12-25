@@ -148,10 +148,12 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 				od += DensityLow (p + sun * (s - 0.5 * ds), lod + 0.5 * float (k)) * ds;
 				ds *= 2.3;
 			}
-			// (beyond: the column's cloud above)
+			// (beyond: the column's cloud above, whose top is ragged; a low
+			// sun's light comes in between the tops)
 			vec3 q = p + sun * s;
 			vec4 wq = textureLod (weatherMap, MapPos (q), 0.0);
-			od += 0.5 * wq.r * max (wq.g * H - (length (q) - pc.shell.x), 0.0) / max (dot (p, sun) / r, 0.2);
+			float mus = dot (p, sun) / r;
+			od += 0.7 * wq.r * max (0.75 * wq.g * H - (length (q) - pc.shell.x), 0.0) * smoothstep (0.1, 0.4, mus) / max (mus, 0.2);
 			od *= sigma;
 			vec3 sunAtm = AtmSunTransmittance (p, r, dot (p, sun) / r) * pc.shell.w * atm.sunTint.rgb;
 			// single scattering, and octaves of weaker extinction and flatter
@@ -161,7 +163,7 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 			float S = dot (ph, exp (-od * vec3 (1.0, 0.45, 0.2))) + 0.24 / (1.0 + 0.15 * od);
 			float hc = clamp ((h - w.b) / max (w.g - w.b, 0.02), 0.0, 1.0);
 			float sunUp = max (dot (p, sun) / r, 0.0);
-			vec3 src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * mix (0.3, 1.0, hc);
+			vec3 src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
 			L += we * src;
 			tWeighted += we * t;
 			wSum += we;

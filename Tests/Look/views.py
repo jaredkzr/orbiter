@@ -217,6 +217,8 @@ GROUPS = {
 		('clouds_100km', ground ('Earth', 28.0, -2.0, 100000, 90, -35, sun=35), 'the clouds from 100 km'),
 		('clouds_lowsun', ground ('Earth', 28.0, -2.0, 6000, 270, -4, sun=4), 'clouds at sunset'),
 		('clouds_aurora', ground ('Earth', -100.0, 62.0, 2, 0, 25, 75, sun=-35), 'aurora from the ground'),
+		('clouds_aurora_s', ground ('Earth', -100.0, 62.0, 2, 200, 25, 75, sun=-35), 'the same to the south'),
+		('clouds_aurora_w', ground ('Earth', -100.0, 62.0, 2, 290, 25, 75, sun=-35), 'the same to the west'),
 		('clouds_nightsky', ground ('Earth', -115.0, 37.5, 2, 180, 30, 75, sun=-40), 'the night sky from Nevada'),
 	]},
 	'sky': {'about': 'the clouds on the way up, sheltered water', 'scn': BASE, 'views': [
