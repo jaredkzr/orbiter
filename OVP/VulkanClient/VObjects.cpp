@@ -13,6 +13,7 @@
 #include "ScatterField.h"
 #include "CityField.h"
 #include "CityKit.h"
+#include "BaseLamps.h"
 #include "VkMesh.h"
 #include "VulkanClient.h"
 #include "Particles.h"
@@ -4424,6 +4425,7 @@ namespace {
 	// inverse square beyond: 6 lights the pad 100 m away with ~2 % of
 	// sunlight (~2000 lux, a floodlit stadium), not twice the sun
 	constexpr double FLOOD_IRRADIANCE = 0.01;
+	constexpr double LAMP_MESH_RANGE = 25e3; // the lamps' models drawn to this distance from the base [m]
 }
 
 VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (h)), scene(s)
@@ -4444,6 +4446,7 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 	ReadMarks ();
 	ReadBuildings ();
 	ReadTrains ();
+	MakeLamps ();
 	// runways with markings
 	DWORD n = oapiGetBaseRunways (hBase, nullptr, 0);
 	std::vector<RUNWAYSPEC> rs (n);
@@ -4500,7 +4503,7 @@ void VBase::ReadPads ()
 		// its lights: about the perimeter (the octagon's or the square's edges, inset), about the touchdown circle
 		double sc = fabs (ps.scale), h = 40.0 * sc - PAD_PERIM_INSET * sc;
 		auto put = [&](double x, double z, const float *col, float size) {
-			lights.push_back ({ ps.pos + _V(c * x - s * z, 0.4, s * x + c * z), { col[0], col[1], col[2] }, size });
+			lights.push_back ({ ps.pos + _V(c * x - s * z, 0.4, s * x + c * z), { col[0], col[1], col[2] }, size, vklamps::PAD });
 		};
 		const float green[3] = { 0.25f, 1.0f, 0.35f }, yellow[3] = { 1.0f, 0.78f, 0.2f };
 		std::vector<std::pair<double, double>> corner;
@@ -4616,11 +4619,11 @@ void VBase::ReadBuildings ()
 		size_t nf = 0;
 		for (const vkcity::BaseLamp &l : lamps) {
 			VECTOR3 p = _V(l.pos[0], l.pos[1], l.pos[2]);
-			if (!l.flood) { lights.push_back ({ p, { l.col[0], l.col[1], l.col[2] }, l.size }); continue; }
+			if (!l.flood) { lights.push_back ({ p, { l.col[0], l.col[1], l.col[2] }, l.size, vklamps::BUILDING }); continue; }
 			Flood fl{};
 			fl.pos = p, fl.dir = _V(l.dir[0], l.dir[1], l.dir[2]);
 			for (int k = 0; k < 3; k++) fl.col[k] = l.col[k];
-			fl.range = l.range, fl.umbra = l.umbra * RAD, fl.penumbra = l.penumbra * RAD;
+			fl.range = l.range, fl.umbra = l.umbra * RAD, fl.penumbra = l.penumbra * RAD, fl.kind = vklamps::BLDFLOOD;
 			floods.push_back (fl), nf++;
 		}
 		if (!lamps.empty ()) {
@@ -4740,7 +4743,7 @@ void VBase::ReadTrains ()
 				p.y = GroundY (p.x, p.z);
 				double f = std::max (rail - p.y + 1.2, 6.0) / (TRAIN_KIT_H + 1.2);
 				trStatic.push_back ({ TR_GIRDER, Mat4::FromRotTrans (yaw, p) * Mat4::Scale (1.0, f, 1.0) });
-				lights.push_back ({ p + _V(0, (TRAIN_KIT_H + 4.3) * f, 0), { red[0], red[1], red[2] }, 0.8f });
+				lights.push_back ({ p + _V(0, (TRAIN_KIT_H + 4.3) * f, 0), { red[0], red[1], red[2] }, 0.8f, vklamps::TRAIN });
 				if (i < ng) trStatic.push_back ({ TR_BEAM, Mat4::FromRotTrans (along, s.end1 + d * ((double)i / ng) + _V(0, s.height, 0)) * Mat4::Scale (1.0, 1.0, span / BEAM_LEN) });
 			}
 		} else {
@@ -4867,15 +4870,15 @@ void VBase::ReadLights ()
 					VECTOR3 u = d / len, side = unit (crossp (u, _V(0, 1, 0))) * (0.5 * width + 2.0);
 					for (double t = 0.0; t <= len; t += 60.0)
 						for (int k = -1; k <= 1; k += 2)
-							lights.push_back ({ e1 + u * t + side * k + _V(0, 6, 0), { 1.0f, 0.95f, 0.8f }, 1.2f });
+							lights.push_back ({ e1 + u * t + side * k + _V(0, 6, 0), { 1.0f, 0.95f, 0.8f }, 1.2f, vklamps::RUNWAY });
 					for (int k = -8; k <= 8; k++) {
 						VECTOR3 a = side * (k / 8.0);
-						lights.push_back ({ e1 + a + _V(0, 6, 0), { 0.2f, 1.0f, 0.3f }, 1.2f });
-						lights.push_back ({ e2 + a + _V(0, 6, 0), { 1.0f, 0.15f, 0.1f }, 1.2f });
+						lights.push_back ({ e1 + a + _V(0, 6, 0), { 0.2f, 1.0f, 0.3f }, 1.2f, vklamps::RUNWAY });
+						lights.push_back ({ e2 + a + _V(0, 6, 0), { 1.0f, 0.15f, 0.1f }, 1.2f, vklamps::RUNWAY });
 					}
 				} else if (block == "beaconarray" && count > 0) {
 					for (int i = 0; i < count; i++)
-						lights.push_back ({ e1 + d * (count > 1 ? (double)i / (count - 1) : 0.0) + _V(0, 6, 0), { col[0], col[1], col[2] }, (float)size });
+						lights.push_back ({ e1 + d * (count > 1 ? (double)i / (count - 1) : 0.0) + _V(0, 6, 0), { col[0], col[1], col[2] }, (float)size, vklamps::BEACON });
 				}
 				block.clear ();
 			}
@@ -4903,6 +4906,7 @@ void VBase::ReadLights ()
 		tag = BaseLower (tag);
 		if (tag == "light" || tag == "lightabs") {
 			Light l{};
+			l.kind = vklamps::LIGHT;
 			l.pos = vec (ss);
 			ss >> l.col[0] >> l.col[1] >> l.col[2] >> l.size;
 			if (!ss) continue;
@@ -4912,6 +4916,7 @@ void VBase::ReadLights ()
 		}
 		if (tag != "floodlight" && tag != "floodlighth") continue;
 		Flood fl{};
+		fl.kind = vklamps::FLOOD;
 		fl.pos = vec (ss), fl.dir = vec (ss);
 		ss >> fl.range >> fl.col[0] >> fl.col[1] >> fl.col[2] >> fl.umbra >> fl.penumbra;
 		if (!ss) continue;
@@ -4921,6 +4926,39 @@ void VBase::ReadLights ()
 	}
 	if (!lights.empty () || !floods.empty ())
 		oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name, lights.size (), floods.size ());
+}
+
+void VBase::MakeLamps ()
+{
+	std::vector<vklamps::Lamp> l;
+	for (const Light &x : lights) {
+		vklamps::Lamp a;
+		a.pos = x.pos, a.kind = (vklamps::Kind)x.kind;
+		memcpy (a.col, x.col, sizeof(a.col));
+		l.push_back (a);
+	}
+	for (const Flood &x : floods) {
+		vklamps::Lamp a;
+		a.pos = x.pos, a.dir = x.dir, a.flood = true, a.kind = (vklamps::Kind)x.kind;
+		memcpy (a.col, x.col, sizeof(a.col));
+		l.push_back (a);
+	}
+	if (l.empty ()) return;
+	std::vector<vklamps::Solid> s;
+	for (auto &m : ground) s.push_back ({ m.get (), nullptr });
+	for (auto &m : structures) s.push_back ({ m.get (), nullptr });
+	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
+	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
+	vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
+	std::vector<VkMesh::Part> parts = vklamps::Build (l);
+	const size_t nl = lights.size (), nf = floods.size ();
+	std::vector<Light> li;
+	std::vector<Flood> fl;
+	for (size_t i = 0; i < nl; i++) if (!l[i].drop) li.push_back (lights[i]), li.back ().pos = l[i].pos, li.back ().pull = (float)l[i].pull;
+	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
+	lights.swap (li), floods.swap (fl);
+	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
+	vklamps::Log (name, l);
 }
 
 bool VBase::Night () const
@@ -4986,6 +5024,8 @@ void VBase::Render (RenderPass pass)
 		for (auto &c : cars) if (trMesh[c.mesh]) scene->DrawMesh (trMesh[c.mesh].get(), mv * c.model, pass);
 	}
 	scene->SetObjectNight (1.0f);
+	// (its lamps' posts and masts: thinner than a pixel far off)
+	if (lampMesh && length (gpos - scene->CameraPos ()) < LAMP_MESH_RANGE) scene->DrawMesh (lampMesh.get(), mv, pass);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
 		vkcity::Kit *kit = scene->BaseKit ();
@@ -5000,8 +5040,9 @@ void VBase::Render (RenderPass pass)
 	// lights at night: glows (floodlights larger, and brighter towards their beam)
 	if (pass == RenderPass::Transparent && (!lights.empty () || !floods.empty ()) && Night ()) {
 		std::vector<PVtx> v;
-		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright) {
+		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0) {
 			VECTOR3 vp = scene->ViewPos (gpos + mul (grot, bp));
+			if (pull > 0.0) vp = vp * (1.0 - std::min (pull / std::max (length (vp), 1e-3), 0.5));
 			if (vp.z <= 0.0) return;
 			// (a few pixels at least; near, at most a few more: a glare, not a
 			// ball of fog metres across in front of the lamp; the same on the
@@ -5020,7 +5061,15 @@ void VBase::Render (RenderPass pass)
 		// (runway and approach lights about 2000 cd; headlamps
 		// towards the viewer about 1000 cd, tail lamps 10; floods 2000 cd
 		// side on, 2e5 cd in the beam)
-		for (const Light &l : lights) glow (l.pos, l.col, l.size, 2000.0f);
+		// (the lamps low over the ground raised a little with the distance, a
+		// thousandth of it: under the far terrain's coarser tiles they were lost)
+		const VECTOR3 camB = tmul (grot, scene->CameraPos () - gpos);
+		for (const Light &l : lights) {
+			VECTOR3 p = l.pos;
+			if ((l.kind == vklamps::RUNWAY || l.kind == vklamps::BEACON) && vklamps::Enabled ())
+				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
+			glow (p, l.col, l.size, 2000.0f, l.pull);
+		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
 			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 1000.0f);
@@ -5029,8 +5078,10 @@ void VBase::Render (RenderPass pass)
 		VECTOR3 cam = scene->CameraPos ();
 		for (const Flood &fl : floods) {
 			VECTOR3 toCam = unit (cam - (gpos + mul (grot, fl.pos)));
-			double facing = std::max (0.0, dotp (toCam, mul (grot, fl.dir)));
-			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 + 2e5 * facing * facing));
+			double f = dotp (toCam, mul (grot, fl.dir)), facing = std::max (0.0, f);
+			// (nothing through its housing, from behind)
+			double side = vklamps::Enabled () ? std::clamp ((f + 0.15) / 0.3, 0.0, 1.0) : 1.0;
+			if (side > 0.0) glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 * side + 2e5 * facing * facing), vklamps::Enabled () ? 0.1 : 0.0);
 		}
 		scene->DrawBillboards (scene->GlowTex (), true, v.data (), v.size ());
 	}
@@ -5065,6 +5116,7 @@ void VBase::RenderShadow (ShadowMap &sm)
 	Mat4 model = Mat4::FromRotTrans (grot, gpos - sm.Centre());
 	for (auto &m : structures) sm.DrawMesh (m.get(), model);
 	for (auto &m : bldMesh) sm.DrawMesh (m.get(), model);
+	if (lampMesh && length (gpos - scene->CameraPos ()) < LAMP_MESH_RANGE) sm.DrawMesh (lampMesh.get(), model);
 	if (!trains.empty ()) {
 		for (auto &st : trStatic) if (trMesh[st.first]) sm.DrawMesh (trMesh[st.first].get(), model * st.second);
 		std::vector<TrainCar> cars;
