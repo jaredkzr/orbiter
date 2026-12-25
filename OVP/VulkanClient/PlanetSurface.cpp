@@ -1016,26 +1016,38 @@ template <class S> double PlanetSurface::SampleElevT (const S *src, double lat, 
 	fy = std::clamp (fy, 0.0, N - 1.000001);
 	int x0 = (int)fx, y0 = (int)fy;
 	double wx = fx - x0, wy = fy - y0;
+	const float *h = src->elev->h.data();
 	// (beyond the tile's edge nodes, e.g. the border of a mesh at the edge
 	// of its source tile, from which its normals are taken: linear, from the
 	// border nodes, which the spline lacks the neighbours for. Clamped to the
-	// edge, the slope there was halved: a line of shading along every edge.)
-	if (elevMode == 2 && fx >= 1.0 && fx <= N - 2.0 && fy >= 1.0 && fy <= N - 2.0) {
+	// edge, the slope there was halved: a line of shading along every edge.
+	// Each axis by itself: linear along both, the heights beyond an edge had
+	// a step to the spline's between the rows - towards the poles, where the
+	// columns are close, a wall in the normals along the edge)
+	if (elevMode == 2) {
 		// cubic spline (Catmull-Rom), as the core interpolates (ElevationManager)
-		x0 = std::clamp (x0, 1, N - 3), y0 = std::clamp (y0, 1, N - 3);
-		wx = std::clamp (fx - x0, 0.0, 1.0), wy = std::clamp (fy - y0, 0.0, 1.0);
-		auto cr = [](double t, double am1, double a0, double ap1, double ap2) {
-			return 0.5 * (2.0*a0 + t*(-am1+ap1) + t*t*(2.0*am1-5.0*a0+4.0*ap1-ap2) + t*t*t*(-am1+3.0*a0-3.0*ap1+ap2));
+		auto weights = [N] (double f, int &i, double w[4]) {
+			if (f >= 1.0 && f <= N - 2.0) {
+				i = std::clamp ((int)f, 1, N - 3);
+				const double t = std::clamp (f - i, 0.0, 1.0);
+				w[0] = 0.5 * t * (-1.0 + t * (2.0 - t));
+				w[1] = 0.5 * (2.0 + t * t * (3.0 * t - 5.0));
+				w[2] = 0.5 * t * (1.0 + t * (4.0 - 3.0 * t));
+				w[3] = 0.5 * t * t * (t - 1.0);
+			} else i = (int)f, w[0] = w[3] = 0.0, w[1] = 1.0 - (f - i), w[2] = f - i;
 		};
-		const float *h = src->elev->h.data() + (size_t)y0 * N + x0;
-		double b[4];
-		for (int r = -1; r <= 2; r++) {
-			const float *row = h + r * N;
-			b[r + 1] = cr (wx, row[-1], row[0], row[1], row[2]);
+		double u[4], v[4], e = 0.0;
+		weights (fx, x0, u), weights (fy, y0, v);
+		for (int r = 0; r < 4; r++) {
+			if (v[r] == 0.0) continue; // (also: no such row)
+			const float *row = h + (ptrdiff_t)(y0 + r - 1) * N + x0 - 1;
+			double q = 0.0;
+			for (int k = 0; k < 4; k++) if (u[k] != 0.0) q += u[k] * row[k];
+			e += v[r] * q;
 		}
-		return cr (wy, b[0], b[1], b[2], b[3]);
+		return e;
 	}
-	const float *h = src->elev->h.data() + (size_t)y0 * N + x0;
+	h += (size_t)y0 * N + x0;
 	double e0 = h[0] * (1.0 - wx) + h[1] * wx;
 	double e1 = h[N] * (1.0 - wx) + h[N + 1] * wx;
 	return e0 * (1.0 - wy) + e1 * wy;
