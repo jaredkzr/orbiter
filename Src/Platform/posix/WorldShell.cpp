@@ -1254,7 +1254,7 @@ void WorldShell::DrawPut ()
 		uianchor::SetItem (playerui::Anchor ("shell.put." + s.cls).c_str ());
 		const bool sel = i == shipSel, hov = ImGui::IsItemHovered ();
 		ImDrawList *dl = ImGui::GetWindowDrawList ();
-		if (sel || hov) dl->AddRectFilled (p, ImVec2 (p.x + rw, p.y + rh), ui::Col32 (ui::ACCENT, sel ? 0.28f : 0.10f), ui::Px (6));
+		if (sel || hov) dl->AddRectFilled (p, ImVec2 (p.x + rw, p.y + rh), sel ? ui::Col32 (ui::ACCENT, 0.28f) : ui::Col32 (ui::TEXT, 0.05f), ui::Px (6));
 		if (sel) dl->AddRectFilled (p, ImVec2 (p.x + ui::Px (3), p.y + rh), ui::Col32 (ui::ACCENT), ui::Px (2));
 		const ImVec2 next = ImGui::GetCursorScreenPos ();
 		ImGui::SetCursorScreenPos (ImVec2 (p.x + ui::Px (9), p.y + ui::Px (7)));

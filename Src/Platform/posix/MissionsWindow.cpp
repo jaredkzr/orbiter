@@ -134,7 +134,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 	const ui::Fonts &f = ui::GetFonts ();
 	ImDrawList *dl = ImGui::GetWindowDrawList ();
 	const bool on = m.rel == sel;
-	if (on || hov) dl->AddRectFilled (p, ImVec2 (p.x + rw, p.y + rh), ui::Col32 (ui::ACCENT, on ? 0.28f : 0.10f), ui::Px (6));
+	if (on || hov) dl->AddRectFilled (p, ImVec2 (p.x + rw, p.y + rh), on ? ui::Col32 (ui::ACCENT, 0.28f) : ui::Col32 (ui::TEXT, 0.05f), ui::Px (6));
 	if (on) dl->AddRectFilled (p, ImVec2 (p.x + ui::Px (3), p.y + rh), ui::Col32 (ui::ACCENT), ui::Px (2));
 	const ImVec2 next = ImGui::GetCursorScreenPos ();
 	ImGui::SetCursorScreenPos (ImVec2 (p.x + ui::Px (9), p.y + ui::Px (7)));
@@ -180,7 +180,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::BeginChild ("##mlist", ImVec2 (ui::Px (640), ch));
 	std::vector<const char*> labels;
 	for (const std::string &t : tabs) labels.push_back (t.c_str ());
-	if (!labels.empty () && ui::Segmented ("##mtabs", labels.data (), (int)labels.size (), &tab)) filter[0] = 0;
+	if (!labels.empty () && ui::Segmented ("##mtabs", labels.data (), (int)labels.size (), &tab)) filter[0] = 0, sel.clear ();
 	uianchor::SetItem ("missions.tabs");
 	ui::SearchField ("##mfilter", "Search all missions", filter, sizeof (filter));
 	uianchor::SetItem ("missions.search");
@@ -189,6 +189,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	int coll = -1;
 	for (const Mission &m : list) {
 		if (flt.empty () ? tabs[tab] != colls[m.coll].tab : Lower (m.rel).find (flt) == std::string::npos) continue;
+		if (sel.empty ()) sel = m.rel; // (one is always chosen: the list's first)
 		if (m.coll != coll) ui::SectionHeader (colls[coll = m.coll].title.c_str ());
 		bool open = false;
 		if (Row (m, open)) sel = m.rel;

@@ -98,6 +98,31 @@ waitfor @shell.stepin
 lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
 lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
 lua check ("first again", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and base ("Test Base") and vessel.get_count () == 2, oapi.world_dir ())
+
+# a second base, not saved by hand, then a mission: it has neither base; back
+# in the world both are there (saved before the mission opened)
+lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base B", math.rad (-80.85), math.rad (28.8))
+wait 5
+click @shell.dock.missions
+waitfor @missions.search
+wait 5
+click @missions.search
+text DG-S ready
+wait 5
+click @ui:DG-S ready for takeoff
+wait 3
+click @missions.fly
+wait 90
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("mission", vessel.get_interface ("GL-01S") ~= nil, "not in the mission")
+lua check ("mission's bases", not base ("Test Base") and not base ("Test Base B") and base ("Cape Canaveral"), "a player's base in a mission")
+keydown Left Ctrl
+key Q
+keyup Left Ctrl
+wait 90
+waitfor @shell.stepin
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("back", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and base ("Test Base") and base ("Test Base B") and vessel.get_count () == 2, oapi.world_dir ())
 lua oapi.write_log ("Player.input: at its end")
 click @shell.quit
 wait 60
