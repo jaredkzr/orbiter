@@ -271,10 +271,11 @@ void main ()
 			float peak = 1.9 * log2 (1.0 + 2.0 * v) / 7.0; // (0.4 at a sunlit white, 1.9 at 64)
 			float pale = smoothstep (2.0, 7.0, log2 (1.0 + v));
 			vec3 hue = pow (c / m, mix (vec3 (1.0), vec3 (1.0, 0.45, 0.6), pale)); // (green ahead of blue: towards gold, not towards pink)
-			// (far over the display's white, at night: a yellow-white as on
-			// overexposed film; the tone curve took a clipped red-orange to pink)
-			float over = smoothstep (1.5, 6.0, log2 (max (peak * knee * frame.camera.y, 1.0)));
-			hue = pow (hue, vec3 (1.0, mix (1.0, 0.3, over), mix (1.0, 0.75, over)));
+			// (far over the display's white, at night: a warm yellow-white as on
+			// overexposed film - the tone curve took a clipped red-orange to
+			// pink; the pre-exposure is a quarter of the display's, Scene.h)
+			float over = smoothstep (1.2, 3.0, log2 (max (peak * knee * frame.camera.y * 4.0, 1.0)));
+			hue = mix (hue, vec3 (1.0, 0.5, 0.15) + vec3 (0.0, 0.2, 0.2) * hue, over);
 			float dim = smoothstep (0.0, 0.6, v); // (its sunlit soot, below the fire's light: as it is)
 			c = mix (c, hue * peak * knee, dim);
 		} else if (vac) {
