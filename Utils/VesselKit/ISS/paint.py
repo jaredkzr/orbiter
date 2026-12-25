@@ -113,6 +113,7 @@ def write (name, s, a, nrm=None, small=True, metal=False, extra=None):
 		Image.fromarray (np.clip (arr * 255 + 0.5, 0, 255).astype (np.uint8), mode).save (p)
 		if not a.no_dds: os.system ('"%s" "%s" "%s" "%s" %s > /dev/null' % (sys.executable, j (os.path.join (ROOT, 'Utils', 'BlenderMsh'), 'ddsenc.py'), p, j (a.out, name + tag + '.dds'), kind))
 	half = lambda x: (x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2]) / 4
+	s.sm = np.where (s.sm < 0.44, np.minimum (s.sm, 0.28), s.sm)   # (matt paint and cloth: below the smoothness at which the client traces reflections)
 	enc ('', mx.lin_to_srgb (np.clip (s.rgb, 0, 1)), 'color'); n = s.normal () if nrm is None else nrm
 	enc ('_norm', n * 0.5 + 0.5, 'normal'); enc ('_rghn', half (s.sm) if small else s.sm, 'gray')
 	if metal: enc ('_metal', half (s.me), 'gray')
@@ -153,7 +154,7 @@ def dirt (s, seed, k=1.0):
 	for _ in range (int (140 * k)): s.dot (g.random () * LAB, g.random () * LAB, g.uniform (0.004, 0.012), mul=0.45)
 
 def st_lab (a):
-	s = metal_base (10, (0.52, 0.53, 0.54), 0.52); g = R (11); p = LAB / 6
+	s = metal_base (10, (0.60, 0.605, 0.61), 0.52); g = R (11); p = LAB / 6
 	for r in range (6):
 		for c in range (6):
 			x, y = c * p, r * p; s.rect (x, y, x + p, y + p, mul=1 + g.uniform (-0.07, 0.05)); s.sm[s.ix (x, y, x + p, y + p)] += g.uniform (-0.05, 0.05)
@@ -173,7 +174,7 @@ def st_lab (a):
 	dirt (s, 13, 0.6); write ('st_lab', s, a)
 
 def st_node (a):
-	s = metal_base (20, (0.56, 0.565, 0.565), 0.45, 0.02); g = R (21); cols, rows = 8, 5; pw, ph = LAB / cols, LAB / rows
+	s = metal_base (20, (0.63, 0.63, 0.625), 0.45, 0.02); g = R (21); cols, rows = 8, 5; pw, ph = LAB / cols, LAB / rows
 	for r in range (rows):
 		for c in range (cols):
 			x, y = c * pw, r * ph; s.rect (x, y, x + pw, y + ph, mul=1 + g.uniform (-0.09, 0.06)); s.sm[s.ix (x, y, x + pw, y + ph)] += g.uniform (-0.08, 0.05)
@@ -190,7 +191,7 @@ def st_node (a):
 	dirt (s, 23, 1.0); write ('st_node', s, a)
 
 def st_kibo (a):
-	s = metal_base (30, (0.62, 0.625, 0.63), 0.60, 0.02); g = R (31); cols, rows = 8, 6; pw, ph = LAB / cols, LAB / rows
+	s = metal_base (30, (0.67, 0.67, 0.67), 0.60, 0.02); g = R (31); cols, rows = 8, 6; pw, ph = LAB / cols, LAB / rows
 	for r in range (rows):
 		for c in range (cols):
 			x, y = c * pw, r * ph; s.rect (x, y, x + pw, y + ph, mul=1 + g.uniform (-0.06, 0.05)); s.sm[s.ix (x, y, x + pw, y + ph)] += g.uniform (-0.06, 0.06)
@@ -204,7 +205,7 @@ def st_kibo (a):
 	dirt (s, 33, 0.35); write ('st_kibo', s, a)
 
 def st_smooth (a):
-	s = metal_base (40, (0.60, 0.61, 0.63), 0.72, 0.045, 0.03); g = R (41); cols, rows = 6, 4; pw, ph = LAB / cols, LAB / rows
+	s = metal_base (40, (0.66, 0.665, 0.68), 0.72, 0.045, 0.03); g = R (41); cols, rows = 6, 4; pw, ph = LAB / cols, LAB / rows
 	for r in range (rows):
 		for c in range (cols):
 			x, y = c * pw, r * ph; s.rect (x, y, x + pw, y + ph, mul=1 + g.uniform (-0.04, 0.04)); s.sm[s.ix (x, y, x + pw, y + ph)] += g.uniform (-0.05, 0.04)
@@ -256,14 +257,14 @@ def st_rus (a):
 
 def st_saw (a):
 	"""one tile: a blanket's width (4.6 m) by four panels (1.58 m)"""
-	W, H = 2048, 1024; f = Sheet (W, 4.6, (0.012, 0.014, 0.034), 0.80, m=H); b = Sheet (W, 4.6, (0.40, 0.155, 0.035), 0.55, m=H)
+	W, H = 2048, 1024; f = Sheet (W, 4.6, (0.016, 0.021, 0.055), 0.80, m=H); b = Sheet (W, 4.6, (0.40, 0.155, 0.035), 0.28, m=H)
 	f.pxv = b.pxv = 1.58 / H; g = R (70); cw, ch = W / 50, H / 16
 	yy, xx = np.mgrid[0:H, 0:W]; cu, cv = xx % cw, yy % ch; ci, cj = (xx // cw).astype (int), (yy // ch).astype (int)
 	t = g.random ((16, 50)).astype (np.float32)[cj, ci]
 	gap = (np.minimum (cu, cw - cu) < 1.3) | (np.minimum (cv, ch - cv) < 1.6); bus = np.abs ((cu / cw * 2) % 1 - 0.5) < 0.03
 	corner = (np.minimum (cu, cw - cu) + np.minimum (cv, ch - cv)) < 9
-	f.rgb *= (0.75 + 0.5 * t)[..., None]; f.rgb += (t[..., None] > 0.8) * np.array ([0.004, 0.0, 0.006], np.float32); f.rgb[bus] += 0.012; f.rgb[corner] = (0.10, 0.05, 0.02); f.rgb[gap] = (0.17, 0.10, 0.045)
-	pan = np.minimum (yy % (H // 4), H // 4 - yy % (H // 4)) < 5; f.rgb[pan] = (0.33, 0.21, 0.09); f.sm[gap | pan] = 0.5
+	f.rgb *= (0.75 + 0.5 * t)[..., None]; f.rgb += (t[..., None] > 0.8) * np.array ([0.004, 0.0, 0.006], np.float32); f.rgb[bus] += 0.012; f.rgb[corner] = (0.06, 0.04, 0.03); f.rgb[gap] = (0.075, 0.055, 0.045)
+	pan = np.minimum (yy % (H // 4), H // 4 - yy % (H // 4)) < 5; f.rgb[pan] = (0.24, 0.16, 0.08); f.sm[gap | pan] = 0.5
 	b.rgb *= (0.86 + 0.22 * t)[..., None]; b.rgb[gap] *= 1.35; b.rgb[corner] *= 1.25; b.rgb *= (1 + 0.10 * noise (W, 40, 71, H) + 0.05 * noise (W, 5, 72, H))[..., None]
 	row = g.uniform (0.8, 1.12, 4)[(yy // (H // 4)).astype (int)]; b.rgb *= row[..., None]; f.rgb *= (0.5 + 0.5 * row)[..., None]
 	b.rgb[(np.abs (yy % ch - ch / 2) < 2)] *= 0.72; b.rgb[pan] = (0.50, 0.30, 0.12)
@@ -286,7 +287,7 @@ def st_rsol (a):
 
 def st_rad (a):
 	"""a radiator panel, about 3.2 x 2.9 m: white coating, the tubes' faint lines, hinges at the ends"""
-	n = 1024; s = Sheet (n, 3.2, (0.80, 0.80, 0.79), 0.42); yy, xx = np.mgrid[0:n, 0:n]; g = R (90)
+	n = 1024; s = Sheet (n, 3.2, (0.80, 0.80, 0.79), 0.27); yy, xx = np.mgrid[0:n, 0:n]; g = R (90)
 	tubes = np.abs ((xx / n * 22) % 1 - 0.5) < 0.05; s.rgb[tubes] *= 0.93; s.h += 0.0006 * tubes; s.rgb *= (1 + 0.025 * noise (n, 170, 91) + 0.012 * noise (n, 20, 92))[..., None]; s.sm += 0.04 * noise (n, 90, 93)
 	e = np.minimum (np.minimum (xx, n - 1 - xx), np.minimum (yy, n - 1 - yy)); s.rgb[e < 14] = (0.60, 0.60, 0.58); s.rgb[(e >= 14) & (e < 17)] *= 0.55; s.h[e < 14] += 0.006
 	for x in (0.12, 0.5, 0.88):

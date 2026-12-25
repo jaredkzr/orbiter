@@ -29,9 +29,9 @@ pick = lambda a: a[rng.integers (len (a))]
 
 # material: texture, colour factor, smoothness, metalness (Config/GC; the maps win where a texture has them)
 MATS = {
-	'lab': ('st_lab', 1.0, 0.52, 0.45), 'node': ('st_node', 1.0, 0.45, 0.35), 'kibo': ('st_kibo', 1.0, 0.6, 0.55), 'smooth': ('st_smooth', 1.0, 0.72, 0.8),
+	'lab': ('st_lab', 1.0, 0.52, 0.2), 'node': ('st_node', 1.0, 0.45, 0.1), 'kibo': ('st_kibo', 1.0, 0.6, 0.3), 'smooth': ('st_smooth', 1.0, 0.72, 0.5),
 	'rus': ('st_rus', 1.0, 0.18, 0.0), 'cloth': ('st_cloth', 1.0, 0.2, 0.0), 'trim': ('st_trim', 1.0, 0.3, 0.0),
-	'sawf': ('st_saw_f', 1.0, 0.8, 0.0), 'sawb': ('st_saw_b', 1.0, 0.55, 0.0), 'rsol': ('st_rsol', 1.0, 0.7, 0.0), 'rad': ('st_rad', 1.0, 0.42, 0.0),
+	'sawf': ('st_saw_f', 1.0, 0.8, 0.0), 'sawb': ('st_saw_b', 1.0, 0.28, 0.0), 'rsol': ('st_rsol', 1.0, 0.7, 0.0), 'rad': ('st_rad', 1.0, 0.27, 0.0),
 }
 ORU = ['oru%d' % i for i in range (8)]
 WHITE_ORU = ['oru0', 'oru1', 'oru4', 'oru7']
@@ -117,6 +117,7 @@ def us_module (f, z0, z1, mat='node', R=RU, cone=0.62, r0=1.25, r1=1.25, free=()
 	free: (angle, z, radius) of places kept clear"""
 	g = np.random.default_rng (seed); a0, a1 = z0 + (cone if r0 < R else 0), z1 - (cone if r1 < R else 0); sc = 6.944 * (2 * PI * R / reps) / 6.944
 	st.lathe (mat, f, [(z0, r0), (a0, R), (a1, R), (z1, r1)], n, reps, sc, v0=v0)
+	st.lathe ('trim', f, [(z0, max (0.3, r0 - 0.35)), (z0, r0 + 0.01)], n, tex='dark', reps=8); st.lathe ('trim', f, [(z1, r1 + 0.01), (z1, max (0.3, r1 - 0.35))], n, tex='dark', reps=8)   # (no gap to look through beside an adapter)
 	for z in (a0, a1): st.lathe ('trim', f, [(z - 0.05, R - 0.01), (z - 0.05, R + 0.035), (z + 0.05, R + 0.035), (z + 0.05, R - 0.01)], n, tex='lgrey', reps=8)
 	ok = lambda a, z, m: all (math.hypot ((((a - b) + PI) % (2 * PI) - PI) * R, z - c) > r + m for b, c, r in free)
 	for k in range (12):   # handrails: rows along, some across
