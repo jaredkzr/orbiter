@@ -380,7 +380,10 @@ TerrainDetail::Params TerrainDetail::Defaults (const Planet *planet)
 	const char *name = planet->Name();
 	if (!strcmp (name, "Earth")) {
 		// eroded relief; plains gently rolling, the sea flat
-		p.gain = 0.5, p.ridge = 1.0, p.floor = 0.03, p.sea = true;
+		// (no ridged part: its crests lay on hillsides as regular ripples and
+		// in low sun as bright worms; finer octaves fall off fast, soil rounds
+		// what is under some 50 m)
+		p.gain = 0.3, p.ridge = 0.0, p.floor = 0.03, p.sea = true, p.hurst = 1.4;
 		// gravel and grit in arid ground (shading mostly; not on vegetation, snow, bright flats)
 		p.pebbles = 0.6, p.shape = PebblePreset (PEBBLE_ANGULAR), p.pebbleAlbedo = 0.85, p.grit = 0.6, p.micro = 0.02, p.pebbleGate = true;
 		// dry lakes and salt flats: flat (and cracked by the client)
@@ -434,7 +437,7 @@ TerrainDetail::Params TerrainDetail::Defaults (const Planet *planet)
 		// Rosenburg 2011, met with the craters)
 		p.gain = 0.3, p.ridge = 0.3, p.floor = 0.05, p.hurst = 1.2;
 		p.craters = 4.0, p.craterDepth = 1.0, p.craterFresh = 0.25;
-		p.pebbles = 1.2; // (clods and fragments in the regolith)
+		p.pebbles = 1.2, p.pebbleAlbedo = 1.3; // (clods and fragments in the regolith, brighter than it)
 	} else if (const ProcTerrain *pt = planet->ProcSurface ()) {
 		// atmosphere with a procedural surface (exoplanets): by surface class
 		p.gain = 0.35, p.ridge = 1.0, p.floor = 0.02;
