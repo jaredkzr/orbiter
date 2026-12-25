@@ -24,6 +24,7 @@ namespace launch {
 namespace {
 
 std::map<std::string, double> sizes;
+const double RUNWAY_HALF = 40.0;  ///< [start] a ship this near its middle line stands on it [m]
 const double RUNWAY_CLEAR = 60.0; ///< a runway start: this far from its end, and this clear of other ships [m]
 
 std::string Fmt (const char *f, ...)
@@ -168,6 +169,19 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR)) return std::string ("the runway end is taken by ") + on->Name ();
+	// [start] (or a ship farther along it: in the way of a takeoff, up to the middle; from there it is the other end's)
+	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), 0.0, lng, lat, hdg);
+	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), 0.0, lng, lat, hdg);
+	const double ground = pl->GroundElevation (lng, lat);
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		const SurfParam *sp = v->GetSurfParam ();
+		if (!sp || sp->ref != pl || v->GetStatus () != FLIGHTSTATUS_LANDED || v->KillPending () || v->Destroyed ()) continue;
+		const double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
+		const double along = dn * cos (hdg) + de * sin (hdg), across = de * cos (hdg) - dn * sin (hdg);
+		if (along > 0.0 && along < 0.5 * r->length && std::fabs (across) < RUNWAY_HALF && std::fabs (sp->alt0 - ground) < v->Size () + 50.0)
+			return std::string ("the runway end is taken by ") + v->Name ();
+	}
 	return "";
 }
 
