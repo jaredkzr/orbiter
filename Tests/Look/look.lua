@@ -208,12 +208,20 @@ function L.touch (name, body, lng, lat, hdg, h, sink, speed, pitch, bank)
 	L.fly (name, "", body, math.deg (lo), math.deg (la), ground + h, hdg, gam, pitch - gam, bank, math.sqrt (sink * sink + speed * speed))
 	L.fuel (name, 0.3)
 	touched = false
-	-- (a light touch is over within a step: seen by the jump of its vertical speed)
+	-- (in air the wings' lift would change its sink rate: held until it touches.
+	-- A light touch is over within a step: seen by the jump of its vertical speed)
 	local vs0
 	each = function ()
 		local vs = v:get_horizonairspeedvector ().y
-		if v:get_groundcontact () or (vs0 and vs - vs0 > 0.25 * sink) then touched = true; each = nil else L.setatt () end
+		if v:get_groundcontact () or (vs0 and vs - vs0 > 0.3 * sink + 0.1) then touched = true; each = nil return end
 		vs0 = vs
+		if g == 0 then
+			local st = v:get_status (2)
+			st.rvel = vec.add (st.rvel, vec.mul (vec.unit (st.rpos), -sink - vs))
+			v:defset_status (st)
+			vs0 = -sink
+		end
+		L.setatt ()
 	end
 end
 function L.touched () return touched end

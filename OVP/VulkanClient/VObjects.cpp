@@ -2968,6 +2968,11 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 	b.lean = scene->ViewDir (fbLean); // (phase 4b meant to pass it and did not: no lean was drawn - phase 4c)
 	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9;
 	b.seed = serial * 2654435761u;
+	if (scene->Fires ()) {
+		VECTOR3 at;
+		b.below = scene->Fires ()->Below (fbPos, 6.0 * fbR, at, b.belowR);
+		if (b.below > 0.0) b.belowPos = scene->ViewPos (at);
+	}
 	fr.Add (b);
 }
 

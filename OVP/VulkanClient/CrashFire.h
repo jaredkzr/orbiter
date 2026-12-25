@@ -43,6 +43,9 @@ public:
 	void CollectLights (Scene *scene, std::vector<LightSource> &lights);
 	/// the hot air over them (the heat shimmer: PlumeRenderer::AddHeat)
 	void CollectHeat (Scene *scene, class PlumeRenderer &pr);
+	/// the fire burning under a point (global, within reach [m]): where (its
+	/// flames' middle), its light on what is close to it and its size [m]; 0: none
+	double Below (const VECTOR3 &gpos, double reach, VECTOR3 &at, double &size) const;
 	void DrawParticles (Scene *scene);
 	/// the rings retired (their particles live on)
 	void Release (ParticleSystem *sys);

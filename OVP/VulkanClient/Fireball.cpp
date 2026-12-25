@@ -30,6 +30,8 @@ struct FireballRenderer::Params { // fireball.glsl
 	float asym[4];    // its lean (ball space xy, per unit height), the finest octave's weight, its blend weight (thin air: its share)
 	float adv[4];     // the noise carried outward, two phases cross-faded (phase 4c): A's scale and weight, B's scale and weight
 	float adv2[4];    // the ring's turn since each phase began [rad] (A, B); each phase's number (its seed) (A, B)
+	float below[4];   // the fire burning on the ground under it: where (ball space) [m], its light on what is close (0: none)
+	float below2[4];  // its size [m]
 };
 
 namespace {
@@ -669,6 +671,11 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		}
 		p.flow[3] = (float)(tuneSigma * b.ext);
 		for (int k = 0; k < 4; k++) p.tune[k] = tune[k];
+		if (b.below > 0.0) {
+			VECTOR3 q = b.belowPos - b.centre;
+			p.below[0] = (float)dotp (q, ex), p.below[1] = (float)dotp (q, ey), p.below[2] = (float)dotp (q, ez), p.below[3] = (float)b.below;
+			p.below2[0] = (float)std::max (b.belowR, 1.0);
+		}
 		if (b.vacuum) {
 			// the free cloud (VACUUM_PLAN.md 3.3): white-hot as it flashes
 			// (its first two frames), its core cooling as it expands

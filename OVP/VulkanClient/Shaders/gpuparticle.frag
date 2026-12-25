@@ -117,7 +117,9 @@ void main ()
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
 		if ((vFlags & PF_SOFT) != 0u) {
 			float rr = length (lq * 2.0 - 1.0);
-			cov = smoothstep (e - 0.12, e + 0.6, thick + 0.9 * (n - 0.5)) * (1.0 - smoothstep (0.25, 0.95, rr)) * 1.3;
+			// (with no air to roll it: a thin sheet of grains, no billows)
+			cov = (vFlags & PF_BALLISTIC) != 0u ? exp (-4.0 * rr * rr) * (1.0 - smoothstep (0.7, 1.0, rr)) * (0.6 + 0.8 * n)
+				: smoothstep (e - 0.12, e + 0.6, thick + 0.9 * (n - 0.5)) * (1.0 - smoothstep (0.25, 0.95, rr)) * 1.3;
 		}
 		a = t.a * min (cov, 1.0) * vColor.a;
 		if (band) a *= mix (1.0, 0.5, smoothstep (0.3, 1.0, vMisc.w));
