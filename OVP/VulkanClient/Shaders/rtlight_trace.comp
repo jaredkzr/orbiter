@@ -404,6 +404,12 @@ void main ()
 			lv[i] = far > LAMP_HOUSING && Occluded (o, to / far, far - LAMP_HOUSING, MASK_OBJECTS) ? 0.0 : 1.0;
 			continue;
 		}
+		if (rad > 0.0 && l.spot.w < 0.5) { // (a crash's fire: large, in the open, what lies in it hides none of it: the first thing in the way short of it will do. From inside it out, each surface met asked for its side, its light on all the ground in view took 5-10 ms at 1440p)
+			vec3 to = lp + j - o;
+			float far = length (to);
+			lv[i] = far > 1.5 * rad && Occluded (o, to / far, far - 1.5 * rad, MASK_ALL) ? 0.0 : 1.0;
+			continue;
+		}
 		lv[i] = LightOccluded (lp + j, o, uint (l.spot.y + 0.5), 1.5 * rad) ? 0.0 : 1.0;
 	}
 	for (int i = 1; i < nl; i++) // (the shared rays' visibility)

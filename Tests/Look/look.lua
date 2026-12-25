@@ -185,18 +185,18 @@ function L.hover (name, body, lng, lat, h)
 end
 
 -- a ship into the ground (or the sea) at a place: from alt up, dive degrees down, heading north
-function L.crash (name, class, body, lng, lat, alt, dive, speed, hold)
+function L.crash (name, class, body, lng, lat, alt, dive, speed, hold, aoa)
 	local R = oapi.get_size (H (body))
 	local back = alt / math.tan (math.rad (dive))
 	local ground = oapi.surface_elevation (H (body), math.rad (lng), math.rad (lat))
 	if body == "Earth" then ground = math.max (0, ground) end -- (the sea, not its bed)
-	L.fly (name, class, body, lng, lat - math.deg (back / R), ground + alt, 0, -dive, 4, 0, speed)
+	L.fly (name, class, body, lng, lat - math.deg (back / R), ground + alt, 0, -dive, aoa or 4, 0, speed)
 	L.fuel (name, 0.6)
 	-- (hold: kept on its path till it touches, where its lift would carry it over the place)
 	local v, vz = vessel.get_interface (name), -speed * math.sin (math.rad (dive))
 	each = function ()
 		if L.broken () then return end
-		if v:get_groundcontact () then hold = false end
+		if hold and v:get_groundcontact () then each = nil return end
 		if hold then
 			local st = v:get_status (2)
 			local up = vec.unit (st.rpos)

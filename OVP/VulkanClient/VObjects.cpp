@@ -3067,6 +3067,12 @@ void VDebris::Render (RenderPass pass)
 			d = length (v) > 1.0 ? unit (v) : _V(0, 1, 0);
 		}
 		if (sheathed && length (sheathDir) > 0.5) d = sheathDir;
+		else if (!sheathed) {
+			// (at night's exposure held down as the fire is, and to a dull red:
+			// its plates were flat white boxes)
+			double D = scene->displayExposure, dark = std::clamp (std::log2 (std::max (D, 1.0)) / 14.0, 0.0, 1.0);
+			glow *= (float)std::sqrt (FireballRenderer::NightGain (D) * (1.0 - 0.85 * dark));
+		}
 		scene->SetObjectHeat (scene->ViewDir (d), glow);
 	}
 	scene->DrawMesh (mesh.get(), mv, pass);
