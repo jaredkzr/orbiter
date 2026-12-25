@@ -1,9 +1,9 @@
 BEGIN_HYPERDESC
 <h1>DeltaGlider V: Earth playtest</h1>
-<p>Late morning at Cape Canaveral: the DeltaGlider V stands on the Shuttle Landing Facility, every system running, tanks full, bay empty. F8 goes from the panel's pages to the pilot's seat in the 3D cockpit, and on to the glass cockpit.</p>
-<p><b>Take-off:</b> full main thrust (Ctrl and keypad +), hold the stick back; the nose comes up from about 93 m/s; let go once it climbs, then G for the gear. The elevons and rudders fly it, not the RCS. With full tanks it is too heavy to hover on Earth.</p>
-<p><b>In the cabin:</b> Alt+W leaves the seat (W A S D and Q E to move, drag with the right mouse button to look; click things to use them): the torch, the lockers, the loose things and the capybara on its cord. From the seat: window shades and visors (click, or hold and drag), the seat's rockers to the right of the panel, the CHECKLIST key.</p>
-<p><b>Keys:</b> F1 looks from outside. G gear, K nose cone, U top hatch, D radiator, Ctrl+B airbrake, Alt+B bay doors, Alt+P payload, Alt+R retro covers, Alt+G engine gimbals.</p>
+<p>Late morning at Cape Canaveral: the DeltaGlider V stands on the Shuttle Landing Facility, every system running, tanks full, bay empty. {cockpit_mode} goes from the panel's pages to the pilot's seat in the 3D cockpit, and on to the glass cockpit.</p>
+<p><b>Take-off:</b> full main thrust ({throttle_up}, or {throttle_full} at once), pull the nose up ({pitch_up}); the nose comes up from about 93 m/s; let go once it climbs, then {gear} for the gear. The elevons and rudders fly it, not the RCS. With full tanks it is too heavy to hover on Earth.</p>
+<p><b>In the cabin:</b> {leave_seat} leaves the seat ({walk_ahead} {walk_left} {walk_back} {walk_right} to move, {walk_up} up, {walk_down} down, drag with the right mouse button to look; {use} or a click uses things): the torch, the lockers, the loose things and the capybara on its cord. From the seat: window shades and visors (click, or hold and drag), the seat's rockers to the right of the panel, the CHECKLIST key.</p>
+<p><b>Keys:</b> hold {overlay} to see them. {view} looks from outside.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

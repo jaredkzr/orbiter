@@ -402,6 +402,7 @@ cpack_add_component(RuntimeLibraries
 if (ORBITER_MAKE_TESTS)
       enable_testing()
       add_subdirectory(Tests)
+      add_subdirectory(Tests/Controls)
 endif()
 
 if(ORBITER_HEADLESS)

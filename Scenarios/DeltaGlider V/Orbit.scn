@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>DeltaGlider V: Orbit</h1>
-<p>The DeltaGlider V in a 400 km orbit, every system running and the radiator deployed (D stows it: the reactors then run hot after a day or so, with the bay's power on within hours). Half its hydrogen is left.</p>
+<p>The DeltaGlider V in a 400 km orbit, every system running and the radiator deployed ({radiator} stows it: the reactors then run hot after a day or so, with the bay's power on within hours). Half its hydrogen is left.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

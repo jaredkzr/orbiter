@@ -4,6 +4,7 @@
 #include "LaunchpadPosix.h"
 #include "SettingsUI.h"
 #include "Orbiter.h"
+#include "ControlsHost.h"
 #include "Config.h"
 #include "Input.h"
 #include "imgui.h"
@@ -20,6 +21,8 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+extern Orbiter *g_pOrbiter;
 
 namespace fs = std::filesystem;
 
@@ -428,7 +431,7 @@ std::vector<PosixLaunchpad::TextBlock> PosixLaunchpad::ReadDescription (const st
 		if (!ifs) return {};
 		std::stringstream ss;
 		ss << ifs.rdbuf();
-		std::string txt = ss.str();
+		std::string txt = g_pOrbiter->Controls ().KeysInText (ss.str());
 		// (some descriptions are HTML)
 		return txt.find ('<') != std::string::npos ? ParseHtml (txt) : ParseText (txt);
 	}
@@ -436,12 +439,12 @@ std::vector<PosixLaunchpad::TextBlock> PosixLaunchpad::ReadDescription (const st
 	std::string txt;
 	{
 		std::ifstream ifs (path);
-		if (ifs && ReadSection (ifs, "HYPERDESC", txt)) return ParseHtml (txt);
+		if (ifs && ReadSection (ifs, "HYPERDESC", txt)) return ParseHtml (g_pOrbiter->Controls ().KeysInText (txt));
 	}
 	{
 		std::ifstream ifs (path);
 		txt.clear();
-		if (ifs && ReadSection (ifs, "DESC", txt)) return ParseText (txt);
+		if (ifs && ReadSection (ifs, "DESC", txt)) return ParseText (g_pOrbiter->Controls ().KeysInText (txt));
 	}
 	{
 		std::ifstream ifs (path);
@@ -719,7 +722,7 @@ void PosixLaunchpad::DrawHeader (float x, float y, float w)
 		tx = ImGui::GetItemRectMax().x + gap;
 	}
 	ImGui::SetCursorScreenPos (ImVec2(bx, y));
-	if (ui::IconButton (ICON_LC_POWER, "Quit Orbiter (Ctrl+Q)")) exitRequest = true;
+	if (ui::IconButton (ICON_LC_POWER, "Quit Orbiter")) exitRequest = true;
 }
 
 // ---- scenarios ------------------------------------------------------------

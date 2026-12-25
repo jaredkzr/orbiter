@@ -51,6 +51,9 @@ public:
 
 	/// It has the view (also while a base is built from it)
 	bool IsOn () const { return on; }
+	/// A key's function while the map is on (Controls/Functions.cfg): save, settings, map
+	void Do (const std::string &function);
+	void Load (const std::string &save);          ///< open a save of a world
 	/// It takes the keys and the mouse
 	bool TakesInput () const { return on && !building; }
 	/// The camera to save: the player's, not the map's

@@ -10,6 +10,7 @@ file(COPY "${FIXTURE}/" DESTINATION "${dir}")
 set(failed "")
 function(run_part n expect_killed)
 	set(ENV{ORBITER_LOG} "${ROOT}/Testing/logs/Creator.Autosave.${n}.log")
+	set(ENV{ORBITER_KEYS} Orbiter)
 	set(ENV{ORBITER_VK_TEST_INPUT} "${SRC}/Autosave${n}.input")
 	execute_process(
 		COMMAND "${EXE}" -p VulkanClient "--fixedstep=0.02"

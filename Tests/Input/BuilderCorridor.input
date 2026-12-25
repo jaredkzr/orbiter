@@ -10,9 +10,7 @@ lua function st () return oapi.builder_state () end
 lua function objs () return oapi.base_objects (M, "Base 1") or {} end
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.site.new
 click @builder.site.new
 waitfor @builder.origin

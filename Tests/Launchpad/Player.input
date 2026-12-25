@@ -18,9 +18,9 @@ lua local v = vessel.get_focusinterface (); check ("a ship", v ~= nil and v:get_
 click @shell.stepin
 wait 30
 lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "camera outside")
-keydown Left Ctrl
-key Q
-keyup Left Ctrl
+key Escape
+waitfor "@ui:World map"
+click "@ui:World map"
 waitfor @shell.dock.put
 wait 20
 lua check ("saved on leaving", there ("My world/Saves/autosave-0001.scn"), "no autosave")
@@ -43,9 +43,7 @@ lua check ("put", vessel.get_count () == 2 and vessel.get_interface ("GS-01") ~=
 lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base", math.rad (-80.75), math.rad (28.7))
 wait 5
 lua check ("base made", base ("Test Base"), "no base")
-keydown Left Ctrl
-key S
-keyup Left Ctrl
+key F5
 wait 10
 lua check ("saved", there ("My world/Saves/quick-0001.scn"), "no quick-0001")
 
@@ -116,9 +114,9 @@ wait 90
 lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
 lua check ("mission", vessel.get_interface ("GL-01S") ~= nil, "not in the mission")
 lua check ("mission's bases", not base ("Test Base") and not base ("Test Base B") and base ("Cape Canaveral"), "a player's base in a mission")
-keydown Left Ctrl
-key Q
-keyup Left Ctrl
+key Escape
+waitfor "@ui:Back to your world"
+click "@ui:Back to your world"
 wait 90
 waitfor @shell.stepin
 lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end

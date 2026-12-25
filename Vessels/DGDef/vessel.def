@@ -1556,7 +1556,7 @@
       "do": {
         "toggle": "gear"
       },
-      "enabledWhen": "!contact || anim:gear >= 1",
+      "enabledWhen": "!contact || anim:gear < 1",
       "event": "GEAR"
     },
     {

@@ -11,9 +11,7 @@ lua function objs () return oapi.base_objects (E, "Base 1") or {} end
 lua function text () return oapi.base_objects_text (E, "Base 1") or "" end
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.site.new
 click @builder.site.new
 waitfor @builder.origin

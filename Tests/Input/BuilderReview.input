@@ -15,9 +15,7 @@ wait 10
 key F1
 wait 5
 lua check ("cockpit0", mode () == "cockpit", mode ())
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.window
 key Escape
 wait 5
@@ -31,9 +29,7 @@ lua st0 = v:get_status (2); st0.surf_lat = st0.surf_lat + 200 / R; h2 = oapi.cre
 wait 10
 lua oapi.set_cameratarget (h2, 1)
 wait 5
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.window
 lua oapi.del_vessel (h2)
 wait 10
@@ -42,17 +38,13 @@ wait 5
 lua check ("target_gone", not st ().on and oapi.get_cameratarget () == v:get_handle () and mode () ~= "ground", mode ())
 
 # M4: a save while building leaves the builder: the camera saved is the player's
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.window
 lua saved = oapi.save_scenario ("Tests/BuilderReviewSave")
 lua check ("save_leaves", saved and not st ().on and mode () ~= "ground", tostring (st ().on) .. " " .. mode ())
 
 # C1: Brighton Beach's old objects stack on each other; one is still turned
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor "@ui:Brighton Beach"
 click "@ui:Brighton Beach"
 wait 30

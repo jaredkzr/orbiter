@@ -23,6 +23,8 @@ set(headless_src
 	elevmgr.cpp
 	Help.cpp
 	Keymap.cpp
+	ControlsHost.cpp
+	ControlsUI.cpp
 	LightEmitter.cpp
 	Mesh.cpp
 	Nav.cpp
@@ -332,6 +334,7 @@ target_compile_definitions(OrbiterCore PRIVATE NOGRAPHICS)
 
 target_link_libraries(OrbiterCore
 	PRIVATE
+	OrbiterControls
 	Orbitersdk
 	lua::lib
 	zlib
@@ -368,7 +371,7 @@ string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they, and the scenario builder that reads them) include the vendored JSON parser
-set_source_files_properties(VesselDef.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
+set_source_files_properties(VesselDef.cpp ControlsHost.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp VesselDefStack.cpp VesselStack.cpp
 	VesselDefCockpit.cpp GenericPanel.cpp # [panels]

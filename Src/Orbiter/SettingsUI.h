@@ -14,6 +14,7 @@
 #define __SETTINGSUI_H
 
 #include "UiTheme.h"
+#include "ControlsUI.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +50,7 @@ private:
 	void PageSimulation ();
 	void PageInstruments ();
 	void PageControls ();
+	void PageGamepad ();
 	void PageAudio ();
 	void PageOverlays ();
 
@@ -86,6 +88,8 @@ private:
 	Page page = DISPLAY;
 	bool scrollTop = false;
 	int overlayTab = 0;
+	int controlsTab = 0;
+	controlsui::KeysPage keys;
 	std::string featureBody = "Earth"; // labels: the body whose surface features are listed
 
 	struct Row { float x0, y0, w, labelW, ctrlW, h; } row{};

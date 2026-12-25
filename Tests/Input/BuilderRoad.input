@@ -12,9 +12,7 @@ lua function marks () return oapi.base_groundmarks (oapi.get_basebyname (M, "Bas
 lua function kinds () local s = ""; for _, o in ipairs (objs ()) do s = s .. o.kind .. " " end; return s end
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.site.new
 click @builder.site.new
 waitfor @builder.origin

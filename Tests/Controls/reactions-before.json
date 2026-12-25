@@ -1,0 +1,2728 @@
+{
+ "Atlantis": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "Ctrl+NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "Ctrl+NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav antinormal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Alt+G": [
+    [
+     "anim 2",
+     "file GEAR"
+    ],
+    [
+     "anim 2",
+     "file GEAR"
+    ]
+   ],
+   "Alt+K": [
+    [
+     "anim 0",
+     "file CARGODOOR"
+    ],
+    [
+     "anim 0",
+     "file CARGODOOR"
+    ]
+   ],
+   "Ctrl+Alt+B": [
+    [
+     "anim 8",
+     "file SPEEDBRAKE"
+    ],
+    [
+     "anim 8",
+     "file SPEEDBRAKE"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "anim 8",
+     "builder",
+     "file SPEEDBRAKE"
+    ],
+    [
+     "anim 8",
+     "builder",
+     "file SPEEDBRAKE"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "E": [
+    [
+     "anim 0",
+     "anim 1",
+     "anim 10",
+     "anim 11",
+     "anim 12",
+     "anim 13",
+     "anim 14",
+     "anim 15",
+     "anim 16",
+     "anim 17",
+     "anim 18",
+     "anim 19",
+     "anim 2",
+     "anim 20",
+     "anim 21",
+     "anim 22",
+     "anim 23",
+     "anim 24",
+     "anim 25",
+     "anim 26",
+     "anim 27",
+     "anim 28",
+     "anim 29",
+     "anim 3",
+     "anim 4",
+     "anim 5",
+     "anim 6",
+     "anim 7",
+     "anim 8",
+     "anim 9",
+     "file DOCKINFO",
+     "focus",
+     "ships"
+    ]
+   ],
+   "G": [
+    [
+     "anim 2",
+     "file GEAR"
+    ],
+    [
+     "anim 2",
+     "file GEAR"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 0",
+     "anim 19",
+     "anim 20",
+     "anim 21",
+     "anim 22",
+     "anim 28",
+     "file CARGODOOR"
+    ],
+    [
+     "anim 0",
+     "file CARGODOOR"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs LEFT",
+     "rcs RIGHT",
+     "rcs YAWRIGHT"
+    ],
+    []
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav normal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ]
+  }
+ },
+ "DG-S": {
+  "by itself": [
+   "file COMPARTMENT_TEMP"
+  ],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "anim 25",
+    "trim"
+   ],
+   "INSERT": [
+    "anim 25",
+    "trim"
+   ],
+   "NUMPAD0": [
+    "hover"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "file HOVERHOLD",
+     "nav holdalt"
+    ],
+    [
+     "file HOVERHOLD",
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal"
+    ],
+    [
+     "nav antinormal"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Alt+R": [
+    [
+     "anim 2",
+     "file RCOVER"
+    ],
+    [
+     "anim 2",
+     "file RCOVER"
+    ]
+   ],
+   "B": [
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ],
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ]
+   ],
+   "Ctrl+2": [
+    [
+     "anim 13",
+     "file HATCH"
+    ],
+    [
+     "anim 13",
+     "file HATCH"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ],
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "anim 10",
+     "hud"
+    ],
+    [
+     "anim 10",
+     "hud"
+    ]
+   ],
+   "Ctrl+O": [
+    [
+     "anim 12",
+     "file IAIRLOCK"
+    ],
+    [
+     "anim 12",
+     "file IAIRLOCK"
+    ]
+   ],
+   "D": [
+    [
+     "anim 16",
+     "file RADIATOR"
+    ],
+    [
+     "anim 16",
+     "file RADIATOR"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "G": [
+    [
+     "anim 7",
+     "anim 8",
+     "file GEAR"
+    ],
+    [
+     "anim 7",
+     "anim 8",
+     "file GEAR"
+    ]
+   ],
+   "H": [
+    [
+     "file HUDMode",
+     "hud"
+    ],
+    [
+     "file HUDMode",
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 17",
+     "anim 18",
+     "file NOSECONE"
+    ],
+    [
+     "anim 17",
+     "anim 18",
+     "file NOSECONE"
+    ]
+   ],
+   "L": [
+    [
+     "nav level"
+    ],
+    [
+     "nav level"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "O": [
+    [
+     "anim 11",
+     "file AIRLOCK"
+    ],
+    [
+     "anim 11",
+     "file AIRLOCK"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal"
+    ],
+    [
+     "nav normal"
+    ]
+   ],
+   "U": [
+    [
+     "anim 13",
+     "file HATCH"
+    ],
+    [
+     "anim 13",
+     "file HATCH"
+    ]
+   ]
+  }
+ },
+ "DGDef": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "Ctrl+NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "Ctrl+NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "anim 7",
+    "trim"
+   ],
+   "INSERT": [
+    "anim 7",
+    "trim"
+   ],
+   "NUMPAD0": [
+    "hover"
+   ],
+   "NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main",
+    "retro"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "file THRUST",
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav antinormal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "B": [
+    [
+     "anim 2",
+     "file ANIM"
+    ],
+    []
+   ],
+   "Ctrl+B": [
+    [
+     "anim 2",
+     "file ANIM"
+    ],
+    []
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "Ctrl+L": [
+    [
+     "file SWITCH"
+    ],
+    [
+     "file SWITCH"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "G": [
+    [
+     "anim 0"
+    ],
+    [
+     "anim 0"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 1"
+    ],
+    [
+     "anim 1"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKRIGHT"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKLEFT",
+     "rcs LEFT",
+     "rcs RIGHT",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs LEFT",
+     "rcs RIGHT",
+     "rcs YAWLEFT"
+    ],
+    []
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs LEFT",
+     "rcs RIGHT",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav retrograde",
+     "rcs LEFT",
+     "rcs RIGHT",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav normal",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ]
+  }
+ },
+ "DeltaGlider": {
+  "by itself": [
+   "file COMPARTMENT_TEMP"
+  ],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "Ctrl+NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "Ctrl+NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "anim 25",
+    "trim"
+   ],
+   "INSERT": [
+    "anim 25",
+    "trim"
+   ],
+   "NUMPAD0": [
+    "hover"
+   ],
+   "NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "file HOVERHOLD",
+     "nav holdalt"
+    ],
+    [
+     "file HOVERHOLD",
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav antinormal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "B": [
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ],
+    [
+     "anim 4",
+     "anim 5",
+     "file AIRBRAKE"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "anim 4",
+     "anim 5",
+     "builder",
+     "file AIRBRAKE"
+    ],
+    [
+     "anim 4",
+     "anim 5",
+     "builder",
+     "file AIRBRAKE"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "anim 10",
+     "hud"
+    ],
+    [
+     "anim 10",
+     "hud"
+    ]
+   ],
+   "Ctrl+O": [
+    [
+     "anim 12",
+     "file IAIRLOCK"
+    ],
+    [
+     "anim 12",
+     "file IAIRLOCK"
+    ]
+   ],
+   "Ctrl+U": [
+    [
+     "anim 13",
+     "file HATCH"
+    ],
+    [
+     "anim 13",
+     "file HATCH"
+    ]
+   ],
+   "D": [
+    [
+     "anim 16",
+     "file RADIATOR"
+    ],
+    [
+     "anim 16",
+     "file RADIATOR"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "G": [
+    [
+     "anim 7",
+     "anim 8",
+     "file GEAR"
+    ],
+    [
+     "anim 7",
+     "anim 8",
+     "file GEAR"
+    ]
+   ],
+   "H": [
+    [
+     "file HUDMode",
+     "hud"
+    ],
+    [
+     "file HUDMode",
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 17",
+     "anim 18",
+     "file NOSECONE"
+    ],
+    [
+     "anim 17",
+     "anim 18",
+     "file NOSECONE"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs UP"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav prograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav killrot"
+    ]
+   ],
+   "O": [
+    [
+     "anim 11",
+     "file AIRLOCK"
+    ],
+    [
+     "anim 11",
+     "file AIRLOCK"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav retrograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav normal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "U": [
+    [
+     "anim 13",
+     "file HATCH"
+    ],
+    [
+     "anim 13",
+     "file HATCH"
+    ]
+   ]
+  }
+ },
+ "DeltaGliderV": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "anim 12",
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "anim 9",
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "anim 12",
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "anim 10",
+    "anim 11",
+    "rcs BANKLEFT"
+   ],
+   "Ctrl+NUMPAD6": [
+    "anim 10",
+    "anim 11",
+    "rcs BANKRIGHT"
+   ],
+   "Ctrl+NUMPAD8": [
+    "anim 9",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "anim 9",
+    "trim"
+   ],
+   "INSERT": [
+    "anim 9",
+    "trim"
+   ],
+   "NUMPAD0": [
+    "anim 8",
+    "hover"
+   ],
+   "NUMPAD1": [
+    "anim 12",
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "anim 9",
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "anim 12",
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "anim 10",
+    "anim 11",
+    "rcs BANKLEFT"
+   ],
+   "NUMPAD6": [
+    "anim 10",
+    "anim 11",
+    "rcs BANKRIGHT"
+   ],
+   "NUMPAD8": [
+    "anim 9",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main",
+    "retro"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "Alt+B": [
+    [
+     "anim 7",
+     "file BAY"
+    ],
+    [
+     "anim 7",
+     "file BAY"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Alt+K": [
+    [
+     "file SYS CTRL lt_cabin"
+    ],
+    [
+     "file SYS CTRL lt_cabin"
+    ]
+   ],
+   "Alt+L": [
+    [
+     "file SYS CTRL lt_dock"
+    ],
+    [
+     "file SYS CTRL lt_dock"
+    ]
+   ],
+   "Alt+R": [
+    [
+     "anim 4",
+     "file RCOVER"
+    ],
+    [
+     "anim 4",
+     "file RCOVER"
+    ]
+   ],
+   "B": [
+    [
+     "anim 6",
+     "file AIRBRAKE"
+    ],
+    [
+     "anim 6",
+     "file AIRBRAKE"
+    ]
+   ],
+   "Ctrl+2": [
+    [
+     "anim 3",
+     "file HATCH"
+    ],
+    [
+     "anim 3",
+     "file HATCH"
+    ]
+   ],
+   "Ctrl+Alt+L": [
+    [
+     "file SYS CTRL lt_flood"
+    ],
+    [
+     "file SYS CTRL lt_flood"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "Ctrl+L": [
+    [
+     "file SYS CTRL lt_land"
+    ],
+    [
+     "file SYS CTRL lt_land"
+    ]
+   ],
+   "Ctrl+N": [
+    [
+     "file SYS CTRL lights"
+    ],
+    [
+     "file SYS CTRL lights"
+    ]
+   ],
+   "Ctrl+O": [
+    [
+     "file SYS CTRL inner_valve"
+    ],
+    [
+     "file SYS CTRL inner_valve"
+    ]
+   ],
+   "Ctrl+Y": [
+    [
+     "file SYS CTRL lt_strobe"
+    ],
+    [
+     "file SYS CTRL lt_strobe"
+    ]
+   ],
+   "D": [
+    [
+     "anim 5",
+     "file RADIATOR",
+     "file SYS CTRL rad_deployed",
+     "file SYS CTRL rad_switch"
+    ],
+    [
+     "anim 5",
+     "file RADIATOR",
+     "file SYS CTRL rad_deployed",
+     "file SYS CTRL rad_switch"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "G": [
+    [
+     "anim 0",
+     "file GEAR"
+    ],
+    [
+     "anim 0",
+     "file GEAR"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 1",
+     "file NOSECONE"
+    ],
+    [
+     "anim 1",
+     "file NOSECONE"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs UP"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav killrot"
+    ]
+   ],
+   "O": [
+    [
+     "file SYS CTRL lock_vent",
+     "file SYS CTRL outer_valve"
+    ],
+    [
+     "file SYS CTRL lock_vent",
+     "file SYS CTRL outer_valve"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav normal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "U": [
+    [
+     "anim 3",
+     "file HATCH"
+    ],
+    [
+     "anim 3",
+     "file HATCH"
+    ]
+   ]
+  }
+ },
+ "HST": {
+  "by itself": [],
+  "held": {
+   "COMMA": [
+    "brake left"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "PERIOD": [
+    "brake right"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal"
+    ],
+    [
+     "nav antinormal"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Ctrl+1": [
+    [
+     "anim 0",
+     "file ANT"
+    ],
+    [
+     "anim 0",
+     "file ANT"
+    ]
+   ],
+   "Ctrl+2": [
+    [
+     "anim 1",
+     "file HATCH"
+    ],
+    [
+     "anim 1",
+     "file HATCH"
+    ]
+   ],
+   "Ctrl+3": [
+    [
+     "anim 2",
+     "file FOLD"
+    ],
+    [
+     "anim 2",
+     "file FOLD"
+    ]
+   ],
+   "Ctrl+Alt+1": [
+    [
+     "anim 0",
+     "file ANT"
+    ],
+    [
+     "anim 0",
+     "file ANT"
+    ]
+   ],
+   "Ctrl+Alt+2": [
+    [
+     "anim 1",
+     "file HATCH"
+    ],
+    [
+     "anim 1",
+     "file HATCH"
+    ]
+   ],
+   "Ctrl+Alt+3": [
+    [
+     "anim 2",
+     "file FOLD"
+    ],
+    [
+     "anim 2",
+     "file FOLD"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "builder"
+    ],
+    [
+     "builder"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "L": [
+    [
+     "nav level"
+    ],
+    [
+     "nav level"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot"
+    ],
+    [
+     "nav killrot"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal"
+    ],
+    [
+     "nav normal"
+    ]
+   ]
+  }
+ },
+ "Quadcopter": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal"
+    ],
+    [
+     "nav antinormal"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "L": [
+    [
+     "nav level"
+    ],
+    [
+     "nav level"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal"
+    ],
+    [
+     "nav normal"
+    ]
+   ]
+  }
+ },
+ "ShuttleA": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "Ctrl+NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "Ctrl+NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "NUMPAD0": [
+    "hover"
+   ],
+   "NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "rcs BANKLEFT"
+   ],
+   "NUMPAD6": [
+    "rcs BANKRIGHT"
+   ],
+   "NUMPAD8": [
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "file THLEVEL",
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Alt+G": [
+    [
+     "anim 5",
+     "file GEAR"
+    ],
+    [
+     "anim 5",
+     "file GEAR"
+    ]
+   ],
+   "Alt+K": [
+    [
+     "anim 2",
+     "file DOCKSTATE"
+    ],
+    [
+     "anim 2",
+     "file DOCKSTATE"
+    ]
+   ],
+   "Alt+O": [
+    [
+     "anim 3",
+     "file AIRLOCK"
+    ],
+    [
+     "anim 3",
+     "file AIRLOCK"
+    ]
+   ],
+   "Ctrl+Alt+O": [
+    [
+     "anim 4",
+     "file IAIRLOCK"
+    ],
+    [
+     "anim 4",
+     "file IAIRLOCK"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "builder"
+    ],
+    [
+     "builder"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "Ctrl+O": [
+    [
+     "anim 4",
+     "file IAIRLOCK"
+    ],
+    [
+     "anim 4",
+     "file IAIRLOCK"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "G": [
+    [
+     "anim 5",
+     "file GEAR"
+    ],
+    [
+     "anim 5",
+     "file GEAR"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "K": [
+    [
+     "anim 2",
+     "file DOCKSTATE"
+    ],
+    [
+     "anim 2",
+     "file DOCKSTATE"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav prograde",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav killrot"
+    ]
+   ],
+   "O": [
+    [
+     "anim 3",
+     "file AIRLOCK"
+    ],
+    [
+     "anim 3",
+     "file AIRLOCK"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav normal",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ]
+   ]
+  }
+ },
+ "ShuttlePB": {
+  "by itself": [],
+  "held": {
+   "ADD": [
+    "main"
+   ],
+   "COMMA": [
+    "brake left"
+   ],
+   "Ctrl+ADD": [
+    "main"
+   ],
+   "Ctrl+NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "Ctrl+NUMPAD2": [
+    "rcs BANKLEFT",
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "Ctrl+NUMPAD4": [
+    "rcs BANKLEFT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD6": [
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "Ctrl+NUMPAD8": [
+    "rcs BANKLEFT",
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "Ctrl+SUBTRACT": [
+    "main"
+   ],
+   "DECIMAL": [
+    "hover"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "NUMPAD0": [
+    "hover"
+   ],
+   "NUMPAD1": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWLEFT"
+   ],
+   "NUMPAD2": [
+    "rcs BANKLEFT",
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD3": [
+    "rcs LEFT",
+    "rcs RIGHT",
+    "rcs YAWRIGHT"
+   ],
+   "NUMPAD4": [
+    "rcs BANKLEFT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD6": [
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs PITCHUP",
+    "rcs UP"
+   ],
+   "NUMPAD8": [
+    "rcs BANKLEFT",
+    "rcs BANKRIGHT",
+    "rcs DOWN",
+    "rcs PITCHDOWN",
+    "rcs UP"
+   ],
+   "PERIOD": [
+    "brake right"
+   ],
+   "SUBTRACT": [
+    "main"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "file THLEVEL",
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav antinormal",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "L": [
+    [
+     "nav level",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ],
+    [
+     "nav level",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs UP"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "NUMPAD5": [
+    [
+     "nav killrot",
+     "rcs BANKLEFT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWLEFT"
+    ],
+    [
+     "nav killrot"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ],
+    [
+     "nav normal",
+     "rcs BANKLEFT",
+     "rcs BANKRIGHT",
+     "rcs DOWN",
+     "rcs LEFT",
+     "rcs PITCHDOWN",
+     "rcs PITCHUP",
+     "rcs RIGHT",
+     "rcs UP",
+     "rcs YAWRIGHT"
+    ]
+   ]
+  }
+ },
+ "nasa_mmu": {
+  "by itself": [],
+  "held": {
+   "COMMA": [
+    "brake left"
+   ],
+   "DELETE": [
+    "trim"
+   ],
+   "INSERT": [
+    "trim"
+   ],
+   "PERIOD": [
+    "brake right"
+   ]
+  },
+  "pressed": {
+   "A": [
+    [
+     "nav holdalt"
+    ],
+    [
+     "nav holdalt"
+    ]
+   ],
+   "APOSTROPHE": [
+    [
+     "nav antinormal"
+    ],
+    [
+     "nav antinormal"
+    ]
+   ],
+   "Alt+DIVIDE": [
+    [
+     "surfaces"
+    ],
+    [
+     "surfaces"
+    ]
+   ],
+   "Ctrl+B": [
+    [
+     "builder"
+    ],
+    [
+     "builder"
+    ]
+   ],
+   "Ctrl+DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "Ctrl+H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "DIVIDE": [
+    [
+     "file RCSMODE",
+     "rcs"
+    ],
+    [
+     "file RCSMODE",
+     "rcs"
+    ]
+   ],
+   "H": [
+    [
+     "hud"
+    ],
+    [
+     "hud"
+    ]
+   ],
+   "L": [
+    [
+     "nav level"
+    ],
+    [
+     "nav level"
+    ]
+   ],
+   "LBRACKET": [
+    [
+     "nav prograde"
+    ],
+    [
+     "nav prograde"
+    ]
+   ],
+   "RBRACKET": [
+    [
+     "nav retrograde"
+    ],
+    [
+     "nav retrograde"
+    ]
+   ],
+   "SEMICOLON": [
+    [
+     "nav normal"
+    ],
+    [
+     "nav normal"
+    ]
+   ]
+  }
+ }
+}

@@ -2047,6 +2047,7 @@ typedef enum {
 #define NAVMODE_NORMAL           5 ///< "Normal to orbital plane" mode
 #define NAVMODE_ANTINORMAL       6 ///< "Anti-normal to orbital plane" mode
 #define NAVMODE_HOLDALT          7 ///< "Hold altitude" mode
+#define NAVMODE_HOLDATT          8 ///< "Hold attitude" mode: goes back to the attitude whenever something turns the vessel
 //@}
 
 /**
@@ -2061,6 +2062,7 @@ typedef enum {
 #define NAVBIT_NORMAL     0x10
 #define NAVBIT_ANTINORMAL 0x20
 #define NAVBIT_HOLDALT    0x40
+#define NAVBIT_HOLDATT    0x80
 //@}
 
 /**
@@ -4140,6 +4142,13 @@ OAPIFUNC bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double 
  * \return false if there is no such action, or it is not enabled now.
  */
 OAPIFUNC bool oapiVesselAction (OBJHANDLE hVessel, const char *action);
+
+/**
+ * \brief The key of a function, as text for a hint ("G", "Alt+1").
+ * \param function the function's name in Config/Controls/Functions.cfg ("gear", "nav_lights")
+ * \return its key in the player's settings, "" if it has none. Valid until the next call.
+ */
+OAPIFUNC const char *oapiFunctionKey (const char *function);
 
 /**
  * \brief Returns the position of the current focus object in the global reference frame.

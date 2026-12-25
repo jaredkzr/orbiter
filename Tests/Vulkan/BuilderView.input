@@ -8,9 +8,7 @@ lua M = oapi.get_objhandle ("Moon"); v = vessel.get_focusinterface ()
 lua st0 = v:get_status (2); R = oapi.get_size (M)
 lua oapi.base_create (M, "View Base", st0.surf_lng, st0.surf_lat + 300 / R)
 wait 60
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor "@ui:View Base"
 click "@ui:View Base"
 waitfor @builder.ship0

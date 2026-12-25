@@ -797,7 +797,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		}
 		uianchor::SetItem ("map.panel.centre");
 		if (!pred) ImGui::TextDisabled ("Predicting...");
-		ImGui::TextDisabled ("Click the trajectory to add a node. M: close the map");
+		ImGui::TextDisabled ("Click the trajectory to add a node");
 	}
 	ImGui::End ();
 
@@ -877,10 +877,13 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		const auto &nn = g_focusobj->ManeuverNodes();
 		for (size_t i = 0; i < nn.size(); i++) if (nn[i].mjd == n.mjd) selNode = (int)i;
 	}
-	if (selNode >= 0 && ImGui::IsKeyPressed (ImGuiKey_Delete) && !io.WantTextInput) {
-		g_focusobj->DelManeuverNode ((DWORD)selNode);
-		selNode = -1;
-	}
+}
+
+void MapView::DeleteNode ()
+{
+	if (!on || selNode < 0) return;
+	g_focusobj->DelManeuverNode ((DWORD)selNode);
+	selNode = -1;
 }
 
 // =======================================================================

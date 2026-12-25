@@ -7,7 +7,7 @@
 #include "Config.h"
 #include "Input.h"
 #include "Select.h"
-#include "Keymap.h"
+#include "ControlsHost.h"
 #include <functional>
 #include <stdio.h>
 #ifdef _WIN32
@@ -291,8 +291,18 @@ public:
 
 	SURFHANDLE RegisterExhaustTexture (char *name);
 
-	Keymap keymap;
-	// keyboard mapper
+	// Controls (ControlsHost.cpp)
+	ControlsHost &Controls () { return *m_controls; }
+	/// Do a function (Config/Controls/Functions.cfg) as if its key were pressed: the
+	/// focus ship's if it has one, else the game's. always: also while paused
+	bool DoFunction (const std::string &id, bool always = false);
+	/// Turning and moving by keys at the same time (a layout without an RCS mode)
+	bool TurnAndMove () const;
+	/// Esc: close what is open, else the flight menu
+	void FlightMenu ();
+	/// The save quick load opens (the world's newest good quicksave, else its newest good save; "": none)
+	std::string SaveToLoad () const;
+	double QuickLoadHeld () const;              // how far its key has been held, 0..1
 
 	bool ActivateRoughType();   // suppress font smoothing
 	bool DeactivateRoughType(); // re-enable font smoothing
@@ -446,7 +456,6 @@ public:
 
 private:
 	void GamepadInput ();
-	void SendLogicalKey (int lfunc);            // as if the key mapped to lfunc was pressed
 	bool RunLaunchpad (std::string &scenario);  // false: exit the application
 	bool RunBackdrop (std::string &scenario);   // the launchpad over a live scene; false: exit
 	void RunSession (const std::string &scenario);
@@ -468,10 +477,14 @@ private:
 
 protected:
 	HRESULT UserInput ();
-	void KbdInputImmediate_System    (char *kstate);
-	void KbdInputImmediate_OnRunning (char *buffer);
-	void KbdInputBuffered_System     (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n);
-	void KbdInputBuffered_OnRunning  (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n);
+	// Keys (ControlsHost.cpp)
+	void KeysHeld    (char *real, char *simulated, bool running);
+	void KeysPressed (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n, bool simulated);
+	void ControlsToShip ();                     // ctrlTotal to the focus vessel
+	void CameraKeys (const std::function<bool (const char*)> &held);
+	void QuickLoad (bool held);
+	std::unique_ptr<ControlsHost> m_controls;
+	class ImGuiDialog *keysOverlay = nullptr;   // this ship's keys (ControlsUI.h; with a graphics client)
 	void UserJoyInput_System (DIJOYSTATE2 *js);
 	void UserJoyInput_OnRunning (DIJOYSTATE2 *js);
 	bool MouseEvent (UINT event, DWORD state, DWORD x, DWORD y);

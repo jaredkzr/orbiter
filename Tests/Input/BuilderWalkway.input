@@ -10,9 +10,7 @@ lua function objs () return oapi.base_objects (V, "Base 1") or {} end
 lua function walks () local n = 0; for _ in (oapi.base_objects_text (V, "Base 1") or ""):gmatch ("WALKWAY") do n = n + 1 end; return n end
 wait 10
 
-keydown Left Ctrl
-key B
-keyup Left Ctrl
+key F7
 waitfor @builder.site.float
 click @builder.site.float
 waitfor @builder.origin

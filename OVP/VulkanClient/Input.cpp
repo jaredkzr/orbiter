@@ -195,13 +195,15 @@ namespace {
 		}
 	}
 
-	// Gamepad cursor: the right stick's button switches it on and off; while
-	// on, the right stick moves the mouse pointer, A and B are the left and
+	// Gamepad cursor: a short press of the right stick's button switches it on
+	// and off (held for half a second, the button is Orbiter's: it resets the
+	// view); while on, the right stick moves the mouse pointer, A and B are the left and
 	// right mouse buttons and the d-pad's up and down turn the wheel. These
 	// don't reach Orbiter's gamepad functions meanwhile (camera, A/B, d-pad).
 	struct PadCursor {
 		bool on = false;
-		bool prevToggle = false, prevA = false, prevB = false, prevUp = false, prevDown = false;
+		Uint64 pressed = 0; // when the right stick's button went down (0: it is up)
+		bool prevA = false, prevB = false, prevUp = false, prevDown = false;
 		float x = -1.0f, y = -1.0f;
 		Uint64 lastTicks = 0;
 	} padCursor;
@@ -249,22 +251,27 @@ namespace {
 		PadCursor &c = padCursor;
 		auto Btn = [&](int b) { return (s.buttons[b >> 5] >> (b & 31)) & 1u; };
 		auto Clear = [&](int b) { s.buttons[b >> 5] &= ~(1u << (b & 31)); };
-		bool toggle = Btn (OAPI_PAD_RSTICK);
-		if (toggle && !c.prevToggle) {
-			c.on = !c.on;
-			if (c.on) {
-				int w, h;
-				SDL_GetWindowSize (window, &w, &h);
-				float mx, my;
-				SDL_GetMouseState (&mx, &my);
-				c.x = (mx > 0.0f || my > 0.0f) ? mx : 0.5f * w;
-				c.y = (mx > 0.0f || my > 0.0f) ? my : 0.5f * h;
-				c.lastTicks = SDL_GetTicks ();
+		const Uint64 ticks = SDL_GetTicks ();
+		const bool held = c.pressed && ticks - c.pressed >= 500;
+		if (Btn (OAPI_PAD_RSTICK)) {
+			if (!c.pressed) c.pressed = std::max<Uint64> (1, ticks);
+			if (!held) Clear (OAPI_PAD_RSTICK);
+		} else {
+			if (c.pressed && !held) {
+				c.on = !c.on;
+				if (c.on) {
+					int w, h;
+					SDL_GetWindowSize (window, &w, &h);
+					float mx, my;
+					SDL_GetMouseState (&mx, &my);
+					c.x = (mx > 0.0f || my > 0.0f) ? mx : 0.5f * w;
+					c.y = (mx > 0.0f || my > 0.0f) ? my : 0.5f * h;
+					c.lastTicks = ticks;
+				}
+				oapiWriteLogV ("VulkanClient: gamepad cursor %s", c.on ? "on" : "off");
 			}
-			oapiWriteLogV ("VulkanClient: gamepad cursor %s", c.on ? "on" : "off");
+			c.pressed = 0;
 		}
-		c.prevToggle = toggle;
-		Clear (OAPI_PAD_RSTICK);
 		if (!c.on) return;
 
 		Uint64 now = SDL_GetTicks ();
@@ -303,6 +310,7 @@ namespace {
 			oapiInputControllers ((int)names.size(), names.data());
 			controllersChanged = false;
 		}
+		bool first = true; // (the first gamepad has the cursor)
 		for (size_t i = 0; i < controllers.size(); i++) {
 			const Controller &c = controllers[i];
 			OAPI_CONTROLLERSTATE s{};
@@ -327,7 +335,7 @@ namespace {
 					s.axis[a] = std::max (-1.0f, SDL_GetGamepadAxis (c.pad, axes[a]) / 32767.0f);
 				for (int b = 0; b < OAPI_PAD_NBUTTON; b++)
 					SetButton (b, SDL_GetGamepadButton (c.pad, buttons[b]));
-				if (i == 0) UpdatePadCursor (window, s);
+				if (first) UpdatePadCursor (window, s), first = false;
 			} else {
 				s.naxis = std::min (8, SDL_GetNumJoystickAxes (c.joy));
 				for (int a = 0; a < s.naxis; a++)

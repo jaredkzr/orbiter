@@ -1811,21 +1811,19 @@ int ShuttleA::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 int ShuttleA::clbkConsumeDirectKey(char *kstate)
 {
 	if (KEYMOD_CONTROL (kstate)) {
-		if (KEYDOWN (kstate, OAPI_KEY_DECIMAL))
-				{
-				 IncThrusterGroupLevel(thg_pod,-0.01);
-				 oapiTriggerPanelRedrawArea (0, AID_ENGINEPODLEVEL);
-				 return 1;
-				}
-		
-		if (KEYDOWN (kstate, OAPI_KEY_NUMPAD0))
-				{
-				 IncThrusterGroupLevel(thg_pod,0.01);
-				 oapiTriggerPanelRedrawArea (0, AID_ENGINEPODLEVEL);
-				 return 1;
-				}
-			
+		// full travel in 1.7 s, whatever the frame rate (as 0.01 a frame was at 60 frames a second)
+		const double step = 0.6 * oapiGetSimStep ();
+		if (KEYDOWN (kstate, OAPI_KEY_DECIMAL)) {
+			IncThrusterGroupLevel (thg_pod, -step);
+			oapiTriggerPanelRedrawArea (0, AID_ENGINEPODLEVEL);
+			return 1;
 		}
+		if (KEYDOWN (kstate, OAPI_KEY_NUMPAD0)) {
+			IncThrusterGroupLevel (thg_pod, step);
+			oapiTriggerPanelRedrawArea (0, AID_ENGINEPODLEVEL);
+			return 1;
+		}
+	}
 
 	return 0;
 }

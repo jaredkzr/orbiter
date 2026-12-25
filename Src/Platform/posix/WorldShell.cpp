@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "WorldShell.h"
+#include "ControlsUI.h"
 #include "MissionsWindow.h"
 #include "WorldStart.h"
 #include "Orbiter.h"
@@ -278,6 +279,21 @@ void WorldShell::Leave (const std::string &save)
 	worlds::WorldInfo wi;
 	coverTitle = !wd.empty () && worlds::Read (wd, wi) ? wi.name : save.substr (save.find_last_of ('/') == std::string::npos ? 0 : save.find_last_of ('/') + 1);
 	coverKicker = "OPENING";
+}
+
+void WorldShell::Do (const std::string &f)
+{
+	if (cover > 0) return;
+	if (f == "save") {
+		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Not saved: " + orbiter->World ().SaveError (), true);
+		else Tell ("Saved.");
+	} else if (f == "settings") page = page == SETTINGS ? MAP : SETTINGS;
+	else if ((f == "map" || f == "quit") && page == MAP && !atStart && g_focusobj) StepIn (g_focusobj, true); // (back into the flight it was opened from)
+}
+
+void WorldShell::Load (const std::string &save)
+{
+	if (!cover) page = MAP, Leave (save);
 }
 
 std::string WorldShell::PlayerCamera () const
@@ -652,10 +668,6 @@ void WorldShell::Display ()
 	primary |= page == MAP && padPrimary;
 	const bool back = padBack || ImGui::IsKeyPressed (ImGuiKey_Escape, false);
 	padPrimary = padBack = false;
-	if (io.KeyCtrl && !io.WantTextInput && ImGui::IsKeyPressed (ImGuiKey_S, false)) {
-		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Not saved: " + orbiter->World ().SaveError (), true);
-		else Tell ("Saved.");
-	}
 
 	// (dark towards the edges, so that the bars read over a bright globe)
 	ImDrawList *bg = ImGui::GetBackgroundDrawList ();
@@ -675,6 +687,7 @@ void WorldShell::Display ()
 	if (!on) return; // (stepped in)
 	DrawDock ();
 	DrawToast ();
+	controlsui::LoadBar (orbiter);
 
 	const float m = ui::Px (42);
 	if (page == WORLDS) {

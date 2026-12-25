@@ -455,6 +455,7 @@ protected:
 	static int oapi_set_trajectorytarget (lua_State *L);
 	static int oapi_set_mapview (lua_State *L);
 	static int oapi_get_mapview (lua_State *L);
+	static int oapi_function_key (lua_State *L);
 	static int oapi_open_mfdwindow (lua_State *L);
 	static int oapi_close_mfdwindow (lua_State *L);
 	static int oapi_get_mfdwindowmode (lua_State *L);

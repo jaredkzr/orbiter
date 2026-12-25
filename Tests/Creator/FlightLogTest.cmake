@@ -34,7 +34,7 @@ endif()
 set(failed "")
 function(run name input)
 	execute_process(
-		COMMAND ${CMAKE_COMMAND} -E env "ORBITER_VK_TEST_INPUT=${input}" ${ARGN} "${EXE}" -p VulkanClient "--fixedstep=0.02"
+		COMMAND ${CMAKE_COMMAND} -E env ORBITER_KEYS=Orbiter "ORBITER_VK_TEST_INPUT=${input}" ${ARGN} "${EXE}" -p VulkanClient "--fixedstep=0.02"
 		WORKING_DIRECTORY "${ROOT}"
 		RESULT_VARIABLE res
 		OUTPUT_VARIABLE out

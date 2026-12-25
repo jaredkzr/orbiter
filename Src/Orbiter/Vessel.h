@@ -21,6 +21,7 @@
 #ifndef __VESSEL_H
 #define __VESSEL_H
 
+#include "../Controls/Flight.h"
 #include <array>
 #include <vector>
 #include <map>
@@ -888,7 +889,7 @@ public:
 	void ClearVariableDragElements ();
 	// Remove all drag element definitions
 
-	void ApplyUserAttitudeControls (DWORD *ctrl);
+	void ApplyUserAttitudeControls (DWORD *ctrl, bool both = false); // both: turn and move at once, whatever the RCS mode
 	// translate user keyboard/joystick input into RCS or airfoil response (single frame)
 
 	void IncTrim (AIRCTRL_TYPE ctrl);
@@ -1162,6 +1163,8 @@ public:
 	// Keyboard handler for immediate keys
 
 	int ConsumeBufferedKey (DWORD key, bool down, char *kstate);
+	/// a recorder event played to the module (how some ships are told a function: ControlsHost)
+	bool ModuleEvent (const char *type, const char *event);
 	// Keyboard handler for buffered keys
 
 	void Update (bool force = false);
@@ -2083,6 +2086,8 @@ private:
 	mutable bool weight_valid; // flag for 'Weight' up to date
 	double Lift, Drag, SideForce;         // current lift and drag magnitudes
 
+	controls::AttitudeHold attHold; // NAVMODE_HOLDATT
+	void HoldAttitude (const Vector &fullpmi);
 	DWORD navmode;             // bitflags for currently active navmodes
 	struct HoverHoldAlt {      // Hover hold altitude data
 		double alt;            //   hover hold target altitude

@@ -1,0 +1,2 @@
+; Quadcopter: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
+; nothing of its own: it flies with the attitude and throttle functions

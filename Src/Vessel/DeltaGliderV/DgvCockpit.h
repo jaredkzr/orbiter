@@ -48,6 +48,12 @@ public:
 	void GetUp ();                                      // out of the seat, or back into it
 	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
 	std::string Under (double x, double y);
+	// the panel's control under the pointer that has a key too: its name and its functions (Config/Controls/Functions.cfg)
+	struct Keyed { const char *name = nullptr, *function[2] = {}; };
+	Keyed ControlUnder (double x, double y) const;
+	// out of the seat: work what the pointer is on, or what is straight ahead (x, y: where that is); false: nothing there
+	bool InFront (double &x, double &y);
+	bool UseInFront ();
 	void PointerAt (double x, double y) { pointX = x, pointY = y; }   // where it is [as above], each frame
 	DgvLoose &Loose () { return loose; }
 	DgvFit &Fit () { return fit; }
