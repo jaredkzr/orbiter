@@ -530,6 +530,14 @@ void Orbiter::KeysPressed (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n, bool 
 				DoFunction (std::string (f->id), simulated);
 				continue;
 			}
+		if (down && running && at.ship && t.Current () == controls::ORBITER) {
+			// the old layout, and a key it has no use for in this ship: the one the ship itself always had for a function
+			const controls::Combo k {(uint8_t)key, controls::ModsDown (kstate)};
+			const controls::Function *f = nullptr;
+			for (const auto &x : at.ship->has)
+				if (x.second.how == controls::Drive::Key && x.second.key == k) if (const controls::Function *g = t.Find (x.first); g && t.KeysOf (g->id) == g->keys[controls::ORBITER]) f = g;
+			if (f) { DoFunction (std::string (f->id), simulated); continue; }
+		}
 		if (!first && !ship.own && running && !t.Uses ((uint8_t)key, kstate, at)) {
 			char ks[256];
 			memcpy (ks, kstate, 256);

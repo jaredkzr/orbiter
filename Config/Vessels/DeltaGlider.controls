@@ -8,5 +8,7 @@ retro_doors | event RCOVER CLOSE OPEN | state anim 2
 airlock_outer | key O | state anim 11
 airlock_inner | key Ctrl+O | state anim 12
 hatch | key U | state anim 13 | label Top hatch
+hud | key Ctrl+H
+hud_mode | key H
 ship_window | key Ctrl+Space | label Control dialog
 + ladder | Ladder | none | none | event LADDER CLOSE OPEN | state anim 20
