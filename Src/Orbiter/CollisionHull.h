@@ -73,7 +73,7 @@ namespace collision {
 	/// on disk by their contents); label: for the log. Thread-safe without
 	/// the log (cached: set if they came from the cache).
 	std::vector<Hull> TriangleHulls (const std::string &label, const std::vector<std::vector<convex::Triangle>> &groups,
-		bool log = true, bool *cached = nullptr);
+		bool log = true, bool *cached = nullptr, std::string *cachePath = nullptr);
 
 	/// Hulls of a vessel class from Config/Collision/<classname>.cfg, if it
 	/// exists: false if there is none. A file with NONE gives no hulls (the

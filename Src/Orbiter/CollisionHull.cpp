@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <thread>
 
@@ -23,6 +24,10 @@ namespace collision {
 
 	namespace {
 		const double MIN_EXTENT = 0.1; // [m] groups smaller than this are left out
+
+		// hulls made ahead (PrepareHulls), by their cache's path, until used
+		std::mutex readyLock;
+		std::map<std::string, std::vector<Hull>> ready;
 	}
 
 	Hull MakeHull (const std::vector<Vector> &pts)
@@ -135,7 +140,10 @@ namespace collision {
 
 	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups)
 	{
-		TriangleHulls ("", groups, false);
+		std::string path;
+		std::vector<Hull> hulls (TriangleHulls ("", groups, false, nullptr, &path));
+		std::lock_guard<std::mutex> lk (readyLock);
+		ready[path] = std::move (hulls);
 	}
 
 	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh)
@@ -164,7 +172,7 @@ namespace collision {
 	}
 
 	std::vector<Hull> TriangleHulls (const std::string &label, const std::vector<std::vector<convex::Triangle>> &groups,
-		bool log, bool *cached)
+		bool log, bool *cached, std::string *cachePath)
 	{
 		std::vector<Hull> hulls;
 		uint64_t h = Hash (1469598103934665603ull, &CACHE_VERSION, sizeof(CACHE_VERSION));
@@ -174,6 +182,18 @@ namespace collision {
 		// decomposed into convex parts (cached on disk)
 		std::string path (CachePath (h));
 		if (cached) *cached = false;
+		if (cachePath) *cachePath = path;
+		{
+			std::lock_guard<std::mutex> lk (readyLock);
+			auto it = ready.find (path);
+			if (it != ready.end()) {
+				hulls = std::move (it->second);
+				ready.erase (it);
+				if (log) LOGOUT ("Collision hulls of %s: %d (made ahead)", label.c_str(), (int)hulls.size());
+				if (cached) *cached = true;
+				return hulls;
+			}
+		}
 		if (LoadParts (path, hulls)) {
 			if (log) LOGOUT ("Collision hulls of %s: %d (cached)", label.c_str(), (int)hulls.size());
 			if (cached) *cached = true;
