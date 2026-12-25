@@ -161,6 +161,7 @@ private:
 	/// the camera exposure's limits and metering for the frame (camera exposure plan)
 	void CameraExposure ();
 	void DrawHoldOverlay ();
+	void UploadGlyphs ();
 	bool warmedUp = false;
 	void ApplyVideoMode ();
 	void CaptureBackbuffer (const std::string &path, bool async = false);

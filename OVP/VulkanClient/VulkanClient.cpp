@@ -679,12 +679,48 @@ void VulkanClient::DrawHoldOverlay ()
 	ImGui_ImplVulkan_RenderDrawData (&dd, ctx.Cmd ());
 }
 
+void VulkanClient::UploadGlyphs ()
+{
+	// Letters drawn for the first time (at a size) are added to the fonts'
+	// textures as they are needed. The ImGui backend uploads them with a wait
+	// for all of the GPU's work (10-16 ms of a frame: a crash's banners); here
+	// they are copied in the frame's own commands
+#if IMGUI_VERSION_NUM == 19250 // (the start of its ImGui_ImplVulkan_Texture; another version: its own way)
+	struct BackendTexture { VkDeviceMemory memory; VkImage image; };
+	const ImDrawData *dd = ImGui::GetDrawData ();
+	if (!dd || !dd->Textures) return;
+	for (ImTextureData *tex : *dd->Textures) {
+		if (tex->Status != ImTextureStatus_WantUpdates || !tex->BackendUserData) continue;
+		const ImTextureRect r = tex->UpdateRect;
+		const size_t pitch = (size_t)r.w * tex->BytesPerPixel;
+		if (!pitch || !r.h || tex->BytesPerPixel != 4) continue;
+		vkc::Buffer staging = ctx.CreateBuffer (pitch * r.h, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+		for (int y = 0; y < r.h; y++) memcpy ((char*)staging.mapped + pitch * y, tex->GetPixelsAt (r.x, r.y + y), pitch);
+		VkCommandBuffer cmd = ctx.Cmd ();
+		ctx.EndTarget ();
+		const VkImage image = ((const BackendTexture*)tex->BackendUserData)->image;
+		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		VkBufferImageCopy region{};
+		region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.imageOffset = { r.x, r.y, 0 };
+		region.imageExtent = { r.w, r.h, 1 };
+		vkCmdCopyBufferToImage (cmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+		ctx.DeferDestroy ([this, staging] () mutable { ctx.DestroyBuffer (staging); });
+		tex->SetStatus (ImTextureStatus_OK);
+	}
+#endif
+}
+
 void VulkanClient::clbkImGuiRenderDrawData ()
 {
 	if (!imguiReady) return;
 	ImGui::Render ();
 	if (frameActive && !CleanShotFrame ()) {
 		r2d->Flush ();
+		UploadGlyphs ();
 		ctx.BindBackbuffer (false);
 		ImGui_ImplVulkan_RenderDrawData (ImGui::GetDrawData(), ctx.Cmd());
 	}
