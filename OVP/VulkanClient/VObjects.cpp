@@ -301,8 +301,13 @@ namespace {
 void VVessel::PrepareTorn ()
 {
 	DWORD sv = oapiGetVesselStructureVersion (hObj);
-	if (torn ? torn->Version () == sv : !sv) return;
+	// (the meshes seen from outside may change: the DG-V's airlock with its
+	// bay open)
+	std::vector<uint8_t> seen (meshes.size());
+	for (size_t m = 0; m < meshes.size(); m++) seen[m] = meshes[m].mesh && (meshes[m].visMode & MESHVIS_EXTERNAL);
+	if (torn ? torn->Version () == sv && seen == tornSeen : !sv) return;
 	torn.reset ();
+	tornSeen = std::move (seen);
 	if (!sv || vessel->GetPartCount () < 2 || !fracture::CutTriangles ()) return;
 	std::vector<TornMap::Mesh> ms (meshes.size());
 	for (size_t m = 0; m < meshes.size(); m++) {
@@ -483,7 +488,7 @@ void VVessel::BuildWalls (bool skin)
 			solids.push_back (solid);
 			const Mat4 &M = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
 			const std::vector<uint8_t> *state = g < rec.cutState.size() && !rec.cutState[g].empty() ? &rec.cutState[g] : nullptr;
-			job->srcs.push_back ({ m, g, mg, rec.xf, M, M.AffineInverse () * rec.xfInv, tm ? tm->First (m, g) : 0, mask });
+			job->srcs.push_back ({ m, g, mg, rec.xf, M, M.AffineInverse () * rec.xfInv, tm && g < tm->GroupCount (m) ? tm->First (m, g) : SIZE_MAX, mask });
 			if (state) job->srcs.back ().state = *state, job->srcs.back ().keep = rec.cutKeep[g], job->srcs.back ().lose = rec.cutLose[g];
 			if (!skin) continue;
 			const Mat4 V = rec.xf * M; // (its place: the group's frame -> the vessel's)
@@ -584,7 +589,7 @@ void VVessel::WallJob::Run ()
 	tris.reserve (n);
 	for (size_t i = 0; i < srcs.size (); i++) {
 		const Src &s = srcs[i];
-		const uint8_t *edge = near.empty () ? nullptr : near.data () + s.first;
+		const uint8_t *edge = near.empty () || s.first == SIZE_MAX ? nullptr : near.data () + s.first;
 		for (DWORD k = 0; k < s.mg->nIdx / 3; k++) {
 			if (!s.state.empty () && s.state[k]) continue; // (drawn by its pieces)
 			if (edge && !edge[k]) continue;
@@ -1311,7 +1316,7 @@ void VDebris::Finish ()
 void VDebris::WallJob::Run ()
 {
 	fracture::RayFn ray;
-	if (torn) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o + ofs, d, reach, 1e-3, parts); };
+	if (torn) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o + ofs, d, reach, 1e-3, &group); };
 	std::vector<std::vector<NTVERTEX>> walls;
 	fracture::Walls (tris, depth, 1e-3, seed, walls, ray);
 	for (auto &w : walls) fracture::AddParts (w, made);
@@ -1337,9 +1342,9 @@ void VDebris::Build ()
 	const double depth = fracture::WallDepth (hSrc ? sourceSize : info.size);
 	const double inset = 0.15 * depth;
 	// the triangles that may share an edge with one at the tear
-	std::vector<uint8_t> atCut;
+	std::vector<uint8_t> atCut, kind;
 	if (torn && mine) {
-		std::vector<uint8_t> kind (torn->TriangleCount (), 0);
+		kind.assign (torn->TriangleCount (), 0);
 		for (DWORD i = 0; i < info.ngroup; i++) {
 			const DEBRISGROUP &dg = groups[i].dg;
 			if (!groups[i].byTri || dg.mesh < 0 || (uint32_t)dg.group >= torn->GroupCount (dg.mesh)) continue;
@@ -1465,7 +1470,7 @@ void VDebris::Build ()
 	job->tris = std::move (tris);
 	if (mine) job->torn = std::move (torn);
 	torn.reset (); // (done with)
-	job->ofs = tornOfs, job->parts = mine, job->depth = depth, job->seed = serial;
+	job->ofs = tornOfs, job->group = std::move (kind), job->depth = depth, job->seed = serial;
 	wallJob = std::move (job);
 }
 

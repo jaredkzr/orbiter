@@ -59,7 +59,6 @@ void TornMap::Run ()
 {
 	fracture::Timing tim ("map of the skin");
 	pos.assign (ntri * 9, 0.0f);
-	triParts.assign (ntri, 0);
 	struct Job { size_t m; uint32_t g; };
 	std::vector<Job> jobs;
 	for (size_t m = 0; m < recs.size (); m++)
@@ -80,11 +79,9 @@ void TornMap::Run ()
 			}
 			if (!ok) continue;
 			float *q = &pos[(gr.first + k) * 9];
-			VECTOR3 c{};
 			for (int j = 0; j < 3; j++) {
 				VECTOR3 p = r.m.xf.TransformPoint (_V(v[j].x, v[j].y, v[j].z));
 				q[j * 3] = (float)p.x, q[j * 3 + 1] = (float)p.y, q[j * 3 + 2] = (float)p.z;
-				c += p / 3.0;
 			}
 			uint64_t set = 0;
 			auto add = [&] (int part) { set |= part < 0 || part > 62 ? ACROSS : 1ull << part; };
@@ -95,8 +92,7 @@ void TornMap::Run ()
 				gr.parts[k] = set;
 				if (set & (set - 1)) // (more than one part)
 					fracture::Remember (v, [&] (const VECTOR3 &p) { return field.PartAt (r.m.xf.TransformPoint (p)); }, field.Resolution (), gr.memo[k]);
-			} else add (field.PartAt (c));
-			triParts[gr.first + k] = set;
+			}
 		}
 	};
 	// (a few threads: the game goes on meanwhile)
@@ -147,7 +143,7 @@ void TornMap::MakeGrid ()
 	each ([&] (size_t t, size_t c) { items[at[c]++] = (uint32_t)t; });
 }
 
-double TornMap::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double eps, uint64_t parts) const
+double TornMap::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double eps, const std::vector<uint8_t> *only) const
 {
 	Wait ();
 	double best = maxDist;
@@ -175,7 +171,7 @@ double TornMap::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, doub
 		const size_t i = ((size_t)c[0] * n[1] + c[1]) * n[2] + c[2];
 		for (uint32_t j = start[i]; j < start[i + 1]; j++) {
 			const uint32_t tri = items[j];
-			if (!(triParts[tri] & parts)) continue;
+			if (only && !(*only)[tri]) continue;
 			const float *q = &pos[tri * 9];
 			const VECTOR3 p[3] = { _V(q[0], q[1], q[2]), _V(q[3], q[4], q[5]), _V(q[6], q[7], q[8]) };
 			fracture::RayTriangle (p, o, d, eps, best);

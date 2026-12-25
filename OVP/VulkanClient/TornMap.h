@@ -49,8 +49,9 @@ public:
 	const fracture::Field &Field () const { return field; }
 
 	/// Distance along a ray (|d| = 1, vessel frame, the meshes unposed) to
-	/// the nearest triangle beyond eps with any of parts, maxDist if none
-	double RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double eps, uint64_t parts = ~0ull) const;
+	/// the nearest triangle beyond eps, maxDist if none. only: by the
+	/// triangle's number, 0 for those not looked at (null: all are)
+	double RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double eps, const std::vector<uint8_t> *only = nullptr) const;
 
 	/// The triangles that may share an edge with one of another kind: kind
 	/// (by the triangle's number: First + its index) has bit 0 for those
@@ -72,7 +73,6 @@ private:
 	std::vector<Rec> recs;
 	size_t ntri = 0;
 	std::vector<float> pos;        // nine for each triangle
-	std::vector<uint64_t> triParts;
 	float lo[3] = { 0, 0, 0 };
 	int n[3] = { 0, 0, 0 };
 	std::vector<uint32_t> start, items; // the triangles in each cell

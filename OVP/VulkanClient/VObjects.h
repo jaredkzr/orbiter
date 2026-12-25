@@ -157,7 +157,7 @@ private:
 			size_t m; uint32_t g;
 			const MESHGROUP *mg;
 			Mat4 xf, pose, back;          // (its mesh in the vessel, its group's pose; the vessel's frame -> the group's, unposed)
-			size_t first;                 // (its triangles in near)
+			size_t first;                 // (its triangles in near; SIZE_MAX: not known, all)
 			std::vector<BYTE> mask;       // (MeshRec: hidden, cutState, cutKeep, cutLose)
 			std::vector<uint8_t> state;
 			std::vector<NTVERTEX> keep, lose;
@@ -178,6 +178,7 @@ private:
 	int heldFrames = 0;
 	void FinishWalls (WallJob &job);
 	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
+	std::vector<uint8_t> tornSeen; // (by mesh: whether torn has it)
 	void PrepareTorn ();
 	bool wallsDirty = false, skinDirty = false; // (to be made again: the walls, the torn skin)
 	double wallsBuilt = -1e30;
@@ -292,7 +293,7 @@ private:
 		std::vector<fracture::Tri> tris;
 		std::shared_ptr<TornMap> torn; // (for the rays; null: among tris)
 		VECTOR3 ofs{};
-		uint64_t parts = 0;
+		std::vector<uint8_t> group;    // (torn's triangles for the rays: of the mesh groups it was cut from, also those not in it - inward may lead out at the tear)
 		double depth = 0.0; DWORD seed = 0;
 		std::vector<VkMesh::Part> made;
 		std::atomic<bool> done{ false };
