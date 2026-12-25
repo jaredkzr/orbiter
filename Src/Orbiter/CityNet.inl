@@ -91,7 +91,7 @@ struct NetPoly {
 };
 
 /// A district's site
-struct NetSite { uint64_t id; int64_t owner; Vector dir; double S; uint64_t seed; };
+struct NetSite { uint64_t id; int64_t owner; Vector dir; double S; uint64_t seed; double maxH; }; // (maxH: no building of it is higher)
 struct NetBlock { NetPoly p; P2 c; Vector dir; uint64_t seed; bool avenue; };
 struct NetStreet { P2 a, b; float w; uint8_t kind; Vector mid; }; // (kind 2: a bridge)
 
@@ -188,7 +188,8 @@ std::shared_ptr<const std::vector<NetSite>> CityMap::Sites (int row, int col)
 			double q = lo - lng0;
 			if (q < 0.0) q += Pi2; else if (q >= Pi2) q -= Pi2;
 			if (q >= dph || OwnerId (d) != id) return;
-			out->push_back ({ h, id, d, st.netSize, h });
+			out->push_back ({ h, id, d, st.netSize, h, 0.0 });
+			out->back().maxH = NetMaxHeight (out->back());
 		};
 		if (st.net == Style::RADIAL && id >= 0) {
 			double S = st.netSize, cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1), h = 0.5 * std::hypot (x1 - x0, y1 - y0) + 0.3 * S, rc = std::hypot (cx, cy);
@@ -260,9 +261,14 @@ bool CityMap::NetEstate (const NetSite &s, const Style &st) const { return Rnd (
 std::shared_ptr<const District> CityMap::NetDistrict (const NetSite &s)
 {
 	{
-		std::lock_guard<std::mutex> lk (netMtx);
-		auto it = netDistricts.find (s.id);
-		if (it != netDistricts.end()) { it->second.second = ++netClock; return it->second.first; }
+		// (one thread makes a district, the others that want it wait for it)
+		std::unique_lock<std::mutex> lk (netMtx);
+		for (;;) {
+			auto it = netDistricts.find (s.id);
+			if (it != netDistricts.end()) { it->second.second = ++netClock; return it->second.first; }
+			if (netMaking.insert (s.id).second) break;
+			netDone.wait (lk);
+		}
 	}
 	auto D = std::make_shared<District> ();
 	D->g = GridOf (s.owner), D->seed = s.seed;
@@ -509,6 +515,8 @@ std::shared_ptr<const District> CityMap::NetDistrict (const NetSite &s)
 		uint64_t lim = u[u.size() / 2];
 		for (auto i = netDistricts.begin(); i != netDistricts.end(); ) if (i->second.second <= lim) i = netDistricts.erase (i); else ++i;
 	}
+	netMaking.erase (s.id);
+	netDone.notify_all ();
 	auto &slot = netDistricts[s.id];
 	if (!slot.first) slot.first = D;
 	slot.second = ++netClock;
@@ -527,7 +535,7 @@ void CityMap::NetDistricts (int row, int col, double minHeight, std::vector<std:
 	for (const NetSite &x : s) near = std::min (near, (x.dir - c).length() * R);
 	// (a point p of the cell is in the district of its nearest site: no farther from the cell's centre than the centre's nearest by 2 |p - c|; bends: 30 m)
 	for (const NetSite &x : s)
-		if ((x.dir - c).length() * R <= near + 2.0 * (0.71 * CELL + 30.0) && (minHeight <= 0.0 || NetMaxHeight (x) >= minHeight)) out.push_back ({ x, NetDistrict (x) });
+		if ((x.dir - c).length() * R <= near + 2.0 * (0.71 * CELL + 30.0) && (minHeight <= 0.0 || x.maxH >= minHeight)) out.push_back ({ x, NetDistrict (x) });
 }
 
 bool CityMap::CellHas (int row, int col, const Vector &d) const
@@ -667,6 +675,8 @@ void CityMap::MakeNet (int row, int col, double minHeight, std::vector<Building>
 			bool towers = edge > 0.32 && hMax > 60.0, mids = core > 0.12 || z.dtBuilt > 0.4;
 			double dc = site.owner >= 0 ? (centres[site.owner].dir - B.dir).length() * R : 1e30;
 			bool old = !grid && st.oldTown > 0.0 && site.owner >= 0 && dc < (centres[site.owner].downtown ? st.oldTown : std::min (st.oldTown, 0.7 * centres[site.owner].rCore));
+
+			if (minHeight > 30.0 && !towers && !estate) continue; // (nothing so high here)
 
 			if (towers) {
 				// parcels: towers among older blocks that fill theirs

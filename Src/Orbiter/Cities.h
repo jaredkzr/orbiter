@@ -59,6 +59,8 @@
 #include <future>
 #include <array>
 #include <map>
+#include <set>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -285,6 +287,8 @@ namespace cities {
 		std::mutex netMtx;
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<NetSite>>> netSites; // by cell
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const District>, uint64_t>> netDistricts; // by site; last use
+		std::set<uint64_t> netMaking;         // (districts being made)
+		std::condition_variable netDone;
 		uint64_t netClock = 0;
 		std::map<int, std::vector<int>> bins; // centres by 1 deg bins (key: lat bin * 1000 + lng bin)
 		std::unique_ptr<Lights> lights;
