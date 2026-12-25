@@ -540,7 +540,7 @@ void main()
 	}
 	if (!own) {
 		float y = vObj.y - sunk;
-		if (sf.refl > 0.0) {
+		if (sf.refl > 0.0 && dot(vUpView, frame.sunDir.xyz) > -0.2) { // (later at night nothing to mirror)
 			vec3 V = normalize(-vPosView);
 			vec3 F0 = mix(vec3(0.04), sf.base, sf.metal);
 			col += CityMirror(reflect(-V, sf.N), y, seed) * EnvBRDF(F0, mat.rough, max(dot(sf.N, V), 1e-4)) * (sf.refl * AmbientOcclusion());

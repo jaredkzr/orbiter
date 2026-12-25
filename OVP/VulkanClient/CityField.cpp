@@ -70,7 +70,7 @@ namespace {
 	const double LAMP_AVENUE = 30.0, LAMP_STREET = 36.0, LAMP_POOL = 32.0;
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double WALK_AVENUE = 4.0, WALK_STREET = 2.5; // [m] the pavements (tilecity.glsl too)
-	const float LAMP_FADE = 5000.0f, LAMP_RANGE = 8000.0f, LAMP_SIZE = 0.45f, LAMP_GLOW = 12.0f;
+	const float LAMP_FADE = 5000.0f, LAMP_RANGE = 8000.0f, LAMP_SIZE = 0.45f, LAMP_GLOW = 8.0f;
 
 	inline double Smooth (double a, double b, double x)
 	{

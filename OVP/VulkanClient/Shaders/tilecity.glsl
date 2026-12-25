@@ -96,6 +96,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	if (cityP <= 0.0) return vec3(0.0);
 	vec3 d = posView - frame.city[0].xyz;
 	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz));
+	bool dark = dot(cross(frame.city[1].xyz, frame.city[2].xyz), frame.sunDir.xyz) < 0.1; // (tile_main shows cityEmis below 0.05)
 	float dist = length(posView), px = max(length(dFdx(p)), length(dFdy(p)));
 	vec2 ud = p * frame.city[3].z + 0.5;
 	float ed = max(abs(ud.x - 0.5), abs(ud.y - 0.5));
@@ -117,17 +118,19 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// colour, so that the city drawn in three dimensions continues; lit
 	// windows at night (cityEmis)
 	float wc = max(smoothstep(3600.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
-	// (its lights as far as the lamps drawn, CityField LAMP_FADE to LAMP_RANGE,
-	// the night light texture's beyond)
+	// (the lamps drawn, CityField LAMP_FADE to LAMP_RANGE; beyond them the
+	// carpet's own points: the night light texture is all but dark this near)
 	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);
-	cityCarpet = wc * built * lamps;
+	cityCarpet = wc * built;
 	// the ground between the houses: yards and car parks in the dense parts
 	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP;
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
 	float away = smoothstep(3500.0, 8000.0, dist);
-	vec3 yard = vec3(0.20, 0.19, 0.175) * (0.8 + 0.4 * CityNoise(p, 24.0, 4.0));
-	if (px < 0.4 && dens > 0.0) {
+	vec3 yard = vec3(0.20, 0.19, 0.175);
+	if (dens > 0.0) yard *= 0.8 + 0.4 * CityNoise(p, 24.0, 4.0);
+	float town = smoothstep(0.6, 0.95, dens); // (not on a suburb's lawns)
+	if (px < 0.4 && town > 0.0) {
 		float fine = 1.0 - smoothstep(0.03, 0.18, px), mid = 1.0 - smoothstep(0.1, 0.4, px);
 		vec2 bay = abs(fract(p / 6.0) - 0.5) * 6.0; // (3: a course's middle)
 		float course = smoothstep(2.8 - px, 2.8 + px, max(bay.x, bay.y));
@@ -138,9 +141,9 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		vec3 pv = yard * mix(1.15, 0.72, course) * (1.0 + 0.22 * (tone - 0.5) * fine);
 		pv *= 0.80 + 0.25 * CityNoise(p, 1.6, 32.0) + 0.15 * CityNoise(p, 0.3, 33.0) * fine; // (stains, grit)
 		pv *= 1.0 - 0.45 * joint * fine * min(1.0, 2.0 * jw / max(px, 1e-4));
-		yard = mix(yard, pv, mid);
+		yard = mix(yard, pv, mid * town);
 	}
-	base = mix(base, yard, mix(0.7, 0.92, 1.0 - smoothstep(0.1, 0.5, px)) * dens * (1.0 - 0.85 * away));
+	base = mix(base, yard, mix(0.7, 0.92, town * (1.0 - smoothstep(0.1, 0.5, px))) * dens * (1.0 - 0.85 * away));
 	if (wc > 0.0) {
 		float block = 0.75 + 0.5 * CityNoise(p, 96.0, 5.0); // (block by block)
 		vec4 r = vec4(far.gba * block, 1.0) * (0.42 * built);
@@ -152,8 +155,20 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		base = base * (1.0 - r.a * far_) * (1.0 - 0.15 * far_ * built) + r.rgb * far_;
 		// (the mean of a town's walls with some of their windows lit and of its
 		// lamps, seen from the side: some 1 cd/m^2; near, as single lights)
-		float lit = CityHash(p / 15.0, 15.0, 9) < 0.10 ? 10.0 : 0.0;
-		cityEmis = vec3(1.0, 0.74, 0.44) * (3.0e-5 * mix(lit, 1.0, smoothstep(6.0, 18.0, px)) * (0.4 + 1.2 * CityNoise(p, 160.0, 8.0)) * wc * r.a * mix(0.3, 1.0, lamps));
+		if (dark) {
+			float lit = CityHash(p / 15.0, 15.0, 9) < 0.10 ? 10.0 : 0.0;
+			cityEmis = vec3(1.0, 0.74, 0.44) * (3.0e-5 * mix(lit, 1.0, smoothstep(6.0, 18.0, px)) * (0.4 + 1.2 * CityNoise(p, 160.0, 8.0)) * wc * r.a * mix(0.3, 1.0, lamps));
+			// (beyond the lamps drawn: lights as points 60 m apart, gone where a
+			// pixel holds several)
+			float pts = (1.0 - lamps) * (1.0 - smoothstep(25.0, 80.0, px));
+			if (pts > 0.0) {
+				vec2 g = p / 60.0, o = vec2(0.3) + 0.4 * vec2(CityHash(g, 60.0, 41), CityHash(g, 60.0, 42));
+				float rad = max(7.0, 0.6 * px), dl = length(fract(g) - o) * 60.0;
+				float pt = exp(-dl * dl / (rad * rad)) * 49.0 / (rad * rad) * (0.4 + 1.2 * CityHash(g, 60.0, 43));
+				vec3 tint = CityNoise(p, 240.0, 44.0) < 0.5 ? vec3(1.0, 0.62, 0.28) : vec3(1.0, 0.93, 0.82);
+				cityEmis += tint * (2.0e-3 * pt * pts * wc * built);
+			}
+		}
 	}
 	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * dens); // (the town's glow, 2 lx: building.frag's)
 	if (fade <= 0.0) return glow;
