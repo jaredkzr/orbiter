@@ -228,6 +228,7 @@ set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 # The sea's swell (shared by the physics and the client)
 add_executable(Water.Swell Water.Swell.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/SeaSwell.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/SeaShelter.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Swell PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Water.Swell Catch2::Catch2WithMain)

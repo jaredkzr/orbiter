@@ -150,7 +150,7 @@ const Swell::Cell &Swell::GetCell (int row, int col) const
 }
 
 template<bool FULL>
-void Swell::Accumulate (const Cell &c, double w, const Vector &u, double t, double z, SwellSample &s) const
+void Swell::Accumulate (const Cell &c, double w, const Vector &u, double t, double z, double Q, SwellSample &s) const
 {
 	const double R = prm.radius;
 	double x = R * dotp (u, c.e), y = R * dotp (u, c.n);
@@ -158,13 +158,14 @@ void Swell::Accumulate (const Cell &c, double w, const Vector &u, double t, doub
 	for (const Comp &k : c.comp) {
 		double ph = k.k * (k.dx * x + k.dz * y) - fmod (k.w * t, 2.0 * PI_) + k.phase;
 		double cp = cos (ph);
-		s.h += w * k.a * cp;
+		const double a = Q > 0.0 ? k.a * exp (-Q / (k.k * k.k)) : k.a; // (sheltered water)
+		s.h += w * a * cp;
 		if (FULL) {
 			double sp = sin (ph);
-			double ak = w * k.a * k.k;
+			double ak = w * a * k.k;
 			s.sx -= ak * k.dx * sp;
 			s.sz -= ak * k.dz * sp;
-			double v = w * k.a * k.w * (zc < 0.0 ? exp (k.k * zc) : 1.0);
+			double v = w * a * k.w * (zc < 0.0 ? exp (k.k * zc) : 1.0);
 			s.vel.x += v * cp * k.dx;
 			s.vel.z += v * cp * k.dz;
 			s.vel.y += v * sp;
@@ -194,7 +195,7 @@ int Swell::Blend (double lat, double lng, CellW cells[4], double &norm) const
 }
 
 template<bool FULL>
-void Swell::Eval (const Vector &u, double t, double z, SwellSample &s) const
+void Swell::Eval (const Vector &u, double t, double z, double Q, SwellSample &s) const
 {
 	s = SwellSample();
 	if (calm) return;
@@ -208,9 +209,9 @@ void Swell::Eval (const Vector &u, double t, double z, SwellSample &s) const
 	std::lock_guard<std::mutex> lk (cacheLock);
 	for (int i = 0; i < n; i++) {
 		const Cell &c = GetCell (cells[i].row, cells[i].col);
-		if (!FULL) { Accumulate<false> (c, cells[i].w * norm, u, t, z, s); continue; }
+		if (!FULL) { Accumulate<false> (c, cells[i].w * norm, u, t, z, Q, s); continue; }
 		SwellSample cs;
-		Accumulate<true> (c, cells[i].w * norm, u, t, z, cs);
+		Accumulate<true> (c, cells[i].w * norm, u, t, z, Q, cs);
 		double ee = dotp (ep, c.e), en = dotp (ep, c.n), ne = dotp (np, c.e), nn = dotp (np, c.n);
 		s.h += cs.h;
 		s.sx += cs.sx * ee + cs.sz * en;
@@ -221,9 +222,9 @@ void Swell::Eval (const Vector &u, double t, double z, SwellSample &s) const
 	}
 }
 
-void Swell::Sample (const Vector &u, double t, double z, SwellSample &s) const
+void Swell::Sample (const Vector &u, double t, double z, SwellSample &s, double Q) const
 {
-	Eval<true> (u, t, z, s);
+	Eval<true> (u, t, z, Q, s);
 }
 
 void Swell::Components (const Vector &u, double t, std::vector<Comp2> &out) const
@@ -256,15 +257,15 @@ void Swell::Components (const Vector &u, double t, std::vector<Comp2> &out) cons
 	}
 }
 
-double Swell::Height (const Vector &u, double t) const
+double Swell::Height (const Vector &u, double t, double Q) const
 {
 	SwellSample s;
-	Eval<false> (u, t, 0.0, s);
+	Eval<false> (u, t, 0.0, Q, s);
 	return s.h;
 }
 
 void Swell::SampleGrid (const Vector &O, const Vector &e, const Vector &nn, double x0, double z0, double ds, int n,
-	double t, double *h, Vector *vel) const
+	double t, double *h, Vector *vel, double Q) const
 {
 	if (n <= 0) return;
 	const size_t N = (size_t)n * n;
@@ -276,7 +277,7 @@ void Swell::SampleGrid (const Vector &O, const Vector &e, const Vector &nn, doub
 		for (int j = 0; j < n; j++)
 			for (int i = 0; i < n; i++) {
 				SwellSample s;
-				Eval<true> ((O + e * (x0 + i * ds) + nn * (z0 + j * ds)).unit(), t, 0.0, s);
+				Eval<true> ((O + e * (x0 + i * ds) + nn * (z0 + j * ds)).unit(), t, 0.0, Q, s);
 				h[(size_t)j * n + i] = s.h, vel[(size_t)j * n + i] = s.vel;
 			}
 		return;
@@ -328,7 +329,8 @@ void Swell::SampleGrid (const Vector &O, const Vector &e, const Vector &nn, doub
 			double bi = k.k * (k.dx * Xi + k.dz * Yi), bj = k.k * (k.dx * Xj + k.dz * Yj);
 			double Fc = k.k * (k.dx * Xc + k.dz * Yc);
 			for (int i = 0; i < n; i++) ci[i] = cos (i * bi + Fc * qx[i]), si[i] = sin (i * bi + Fc * qx[i]);
-			const double a = k.a, avx = k.a * k.w * k.dx, avz = k.a * k.w * k.dz, avy = k.a * k.w;
+			const double a = Q > 0.0 ? k.a * exp (-Q / (k.k * k.k)) : k.a; // (sheltered water)
+			const double avx = a * k.w * k.dx, avz = a * k.w * k.dz, avy = a * k.w;
 			for (int j = 0; j < n; j++) {
 				double cj = cos (A + j * bj + Fc * qz[j]), sj = sin (A + j * bj + Fc * qz[j]);
 				double *__restrict rh = &sh[(size_t)j * n], *__restrict rx = &svx[(size_t)j * n];

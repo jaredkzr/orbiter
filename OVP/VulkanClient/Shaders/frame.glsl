@@ -53,6 +53,8 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	vec4 swellNorth;   // its north (view space)
 	vec4 swellComp[SWELL_MAX];          // a [m], k [1/m], direction of travel east, north
 	vec4 swellPhase[SWELL_MAX / 4];     // phases at the reference [rad]
+	vec4 shelterPrm;   // sheltered water (shelter.glsl): sin, cos of the reference's latitude; 0.625 (wp^2 / g)^2 [1/m^2]; w: 1 on
+	vec4 shelterUV[2]; // the fine and the coarse grid: the reference's texture coordinates, their change per radian of longitude, latitude (southwards)
 	// the dust and smoke between a flaming vessel's flames and what they
 	// light (ParticleSystem: flame_trans.comp; lights.glsl FlameOcc): the
 	// box of its transmittance grid - centre (view space), w: the vessel's

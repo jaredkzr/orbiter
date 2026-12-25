@@ -3,6 +3,8 @@
 
 // The terrain tiles' water: disturbances, waves, whitecaps, surf (a part of tile_main.glsl)
 
+#include "shelter.glsl"
+
 // Disturbances of the water (WaterFx.h; atm.waterFx, atm.waterFxSrc): where
 // jets blow on it, gear stands in it, something splashed. Each source:
 //  - its footprint (R0): the wind's waves pressed flat, a shallow cavity
@@ -141,6 +143,15 @@ vec2 WaveEnvelope (int i, float u)
 	return vec2 ((1.0 + WAVE_ENV_D * n) * norm, WAVE_ENV_D * (v1 - v0) * 6.0 * f * (1.0 - f) * (float (WAVE_ENV_CELLS) / (2.0 * PI)) * norm);
 }
 
+// Sheltered water (shelter.glsl): the share of the open sea's waves here,
+// set for the pixel before its water is shaded. The wind's longer waves go
+// as the swell does (the long layer: taken at 12 m), its ripples stay but
+// on the smallest ponds, behind their trees
+float waterShare = 1.0;
+float ShelterLong () { return waterShare >= 1.0 ? 1.0 : exp (-ShelterQ (waterShare) / (0.5236 * 0.5236)); }
+float ShelterSurf () { return smoothstep (0.2, 0.55, waterShare); } // (no breakers from waves of a hand's height)
+float ShelterRipple () { return mix (0.3, 1.0, smoothstep (0.0, 0.25, waterShare)); }
+
 // Wave normal of water surfaces (view space): a sum of WAVE_COUNT waves
 // whose wave vectors and phases the CPU sets (Atmosphere.cpp: anchored to
 // the planet, the body's own gravity in their dispersion), longest first.
@@ -151,7 +162,8 @@ vec2 WaveEnvelope (int i, float u)
 // glitter's roughness takes it
 vec3 WaterNormalWaves (vec3 Nv, vec3 posView, float dist, out float waveVar)
 {
-	waveVar = atm.seaPrm.y;
+	float rip = ShelterRipple (), var0 = atm.seaPrm.y * rip * rip;
+	waveVar = var0;
 	float slope = atm.wavePrm.x;
 	if (slope <= 0.0) return Nv;
 	float fade = 1.0 - smoothstep (300.0, 3000.0, dist);
@@ -165,8 +177,8 @@ vec3 WaterNormalWaves (vec3 Nv, vec3 posView, float dist, out float waveVar)
 	// the sea field (W3; without it, calm water: flat, the sea state's slopes all in the roughness)
 	vec3 g = vec3 (0.0);
 	float dv = 0.0;
-	if (atm.oceanD.w > 0.5) g = OceanSlope (p, footprint, dv);
-	waveVar = max (atm.seaPrm.y - dv * fade * fade, 0.0);
+	if (atm.oceanD.w > 0.5) g = OceanSlope (p, footprint, ShelterLong (), rip, dv);
+	waveVar = max (var0 - dv * fade * fade, 0.0);
 	g -= Np * dot (g, Np); // slope in the tangent plane
 	return transpose (v2p) * normalize (Np - g * fade);
 }
@@ -191,10 +203,10 @@ vec3 WaterNormal (vec3 Nv, vec3 posView, float dist, out float fxVar, out float 
 	fl = (1.0 - 0.85 * fx.flatw) * (1.0 - 0.5 * fx.chop); // the jet presses the wind's sea flat
 	float drawn = 0.0; // (the drawn waves' mean-square slope)
 	if (slope > 0.0 && fade > 0.0) {
-		if (atm.oceanD.w > 0.5) g = OceanSlope (p, footprint, drawn); // (the sea field, W3)
+		if (atm.oceanD.w > 0.5) g = OceanSlope (p, footprint, ShelterLong (), ShelterRipple (), drawn); // (the sea field, W3)
 		g *= fade * fl;
 	}
-	waveVar = max (fl * fl * (atm.seaPrm.y - drawn * fade * fade), 0.0);
+	waveVar = max (fl * fl * (atm.seaPrm.y * ShelterRipple () * ShelterRipple () - drawn * fade * fade), 0.0);
 	g += fx.g;
 	g -= Np * dot (g, Np);
 	fxVar = fx.var; fxFoam = fx.foam;
@@ -353,10 +365,11 @@ float ShoreDistance (vec2 muv, float texM)
 	return max (0.5 - a, 0.0) / max (length (gr), 0.3) * texM;
 }
 
-// the surf band's width [m]: the developed sea's (shorePrm.x), within the mask field's reach
+// the surf band's width [m]: the developed sea's (shorePrm.x; in sheltered water by its lower waves,
+// Atmosphere::FoamState), within the mask field's reach
 float ShoreBandWidth (float texM)
 {
-	return min (atm.shorePrm.x, (atm.coastPrm.z > 0.0 ? 0.9 * atm.coastPrm.z : 1.5) * texM); // (the field reaches coastPrm.z texels)
+	return min (min (atm.shorePrm.x, 6.0) + max (atm.shorePrm.x - 6.0, 0.0) * waterShare, (atm.coastPrm.z > 0.0 ? 0.9 * atm.coastPrm.z : 1.5) * texM); // (the field reaches coastPrm.z texels)
 }
 
 // open water off a shore (0-1): the water still deepening a surf band's width
@@ -405,7 +418,7 @@ float ShoreFoam (vec3 pw, float d, float texM, float footprint)
 	float vis = 1.0 - smoothstep (1.0, 2.5, footprint / W);
 	if (vis <= 0.0) return 0.0;
 	float x = d / W;
-	float ph = atm.shorePrm.z, ls = atm.shorePrm.y;
+	float ph = atm.shorePrm.z, ls = max (atm.shorePrm.y * waterShare, 3.0);
 	float n1 = ValueNoise (pw, 20.0, 50), n2 = ValueNoise (pw + vec3 (7.1, 2.3, 4.9), 4.0, 250);
 	float env = 1.0 - smoothstep (0.55, 1.0, x + 0.25 * (n2 - 0.5));
 	float u = fract (d / ls + ph + 0.35 * (n1 - 0.5));
@@ -414,5 +427,5 @@ float ShoreFoam (vec3 pw, float d, float texM, float footprint)
 	float reach = 0.18 * W * (0.6 + 0.4 * sin (2.0 * PI * (ph + n1)));
 	float swash = 1.0 - smoothstep (0.5 * reach, reach, d);
 	float f = max (0.9 * swash, 1.0 * bore * env) * mix (FoamLace (pw, footprint, atm.foamPrm.w), 1.0, 0.5);
-	return clamp (f * atm.shorePrm.w * vis, 0.0, 1.0);
+	return clamp (f * atm.shorePrm.w * vis * ShelterSurf (), 0.0, 1.0);
 }

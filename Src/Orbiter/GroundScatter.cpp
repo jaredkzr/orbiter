@@ -249,6 +249,37 @@ bool Cover::Sample (double lat, double lng, Vector &rgb, double &water)
 	return true;
 }
 
+bool Cover::Land (int lvl, int ilat, int ilng, int n, uint8_t *land)
+{
+	for (int layer = 1; layer >= 0; layer--) {
+		if (!tree[layer] && dir[layer].empty()) continue;
+		for (int l = lvl, d = 0; l >= 4; l--, d++) {
+			Tile t;
+			{
+				std::lock_guard<std::mutex> lk (mtx);
+				if (tree[layer] && tree[layer]->Idx (l, ilat >> d, ilng >> d) == (DWORD)-1 && dir[layer].empty()) continue;
+				if (!Load (layer, l, ilat >> d, ilng >> d, t)) continue;
+			}
+			// (the part of the tile that is asked for)
+			const double sc = 1.0 / (1 << d), u0 = (ilng & ((1 << d) - 1)) * sc, v0 = (ilat & ((1 << d) - 1)) * sc;
+			for (int y = 0; y < n; y++)
+				for (int x = 0; x < n; x++) {
+					int px = std::min ((int)((u0 + (x + 0.5) / n * sc) * t.w), t.w - 1), py = std::min ((int)((v0 + (y + 0.5) / n * sc) * t.h), t.h - 1);
+					uint32_t c = t.px[(size_t)py * t.w + px];
+					bool water;
+					if (layer == 1) water = (c >> 24) < 128;
+					else {
+						double r = (c & 255) / 255.0, g = ((c >> 8) & 255) / 255.0, b = ((c >> 16) & 255) / 255.0;
+						water = b > r * 1.15 && b >= g * 0.95 && (r + g + b) / 3.0 < 0.3;
+					}
+					land[(size_t)y * n + x] = water ? 0 : 1;
+				}
+			return true;
+		}
+	}
+	return false;
+}
+
 // =======================================================================
 // GroundScatter
 

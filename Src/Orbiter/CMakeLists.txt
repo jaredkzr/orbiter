@@ -125,6 +125,7 @@ set(common_src
 	GroundFilter.cpp
 	Sea.cpp
 	SeaSwell.cpp
+	SeaShelter.cpp
 	HullWater.cpp
 	Hydro.cpp
 	Replay.cpp

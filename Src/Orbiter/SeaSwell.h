@@ -73,9 +73,11 @@ namespace sea {
 		/// The surface over the point at unit vector u (planet frame) at time t [s];
 		/// the orbital velocity at depth z [m] below the mean level (z <= 0;
 		/// above it: as at the mean level). Thread-safe.
-		void Sample (const Vector &u, double t, double z, SwellSample &s) const;
+		/// Q: sheltered water (SeaShelter.h ShelterQ [1/m^2]; 0: the open sea): each
+		/// wave's amplitude is times exp (-Q / k^2)
+		void Sample (const Vector &u, double t, double z, SwellSample &s, double Q = 0.0) const;
 		/// height only (cheaper)
-		double Height (const Vector &u, double t) const;
+		double Height (const Vector &u, double t, double Q = 0.0) const;
 
 		/// Sample's heights and velocities (at the mean level, z = 0) on an
 		/// n x n grid in a tangent plane: node (i, j) over the point
@@ -86,13 +88,14 @@ namespace sea {
 		/// Samples), at a small part of the cost: each cell's waves are plane
 		/// waves over the grid, their phases separable in i and j. Thread-safe.
 		void SampleGrid (const Vector &O, const Vector &e, const Vector &nn, double x0, double z0, double ds, int n,
-			double t, double *h, Vector *vel) const;
+			double t, double *h, Vector *vel, double Q = 0.0) const;
 
 		/// The components about a reference point (unit vector u, planet frame)
 		/// at time t, for evaluating the surface near it (a few km: the graphics
 		/// client): the height at a point x east, z north [m] of it (its tangent
 		/// plane) is sum a cos (k (dx x + dz z) + phase). The cells' weights at
-		/// the reference are in the amplitudes; the phases include the time.
+		/// the reference are in the amplitudes; the phases include the time. The
+		/// open sea's: in sheltered water times exp (-Q / k^2).
 		struct Comp2 { double a, k, dx, dz, phase; };
 		void Components (const Vector &u, double t, std::vector<Comp2> &out) const;
 
@@ -107,8 +110,8 @@ namespace sea {
 			std::vector<Comp> comp;
 		};
 		const Cell &GetCell (int row, int col) const;
-		template<bool FULL> void Accumulate (const Cell &c, double w, const Vector &u, double t, double z, SwellSample &s) const;
-		template<bool FULL> void Eval (const Vector &u, double t, double z, SwellSample &s) const;
+		template<bool FULL> void Accumulate (const Cell &c, double w, const Vector &u, double t, double z, double Q, SwellSample &s) const;
+		template<bool FULL> void Eval (const Vector &u, double t, double z, double Q, SwellSample &s) const;
 		/// the cells blended at (lat, lng) and their weights (before normalising: norm)
 		struct CellW { int row, col; double w; };
 		int Blend (double lat, double lng, CellW cells[4], double &norm) const;

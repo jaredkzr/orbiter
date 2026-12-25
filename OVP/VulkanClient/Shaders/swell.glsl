@@ -10,6 +10,8 @@
 // spacing at the distance are left out (they would alias), as the same for
 // the prepass and the colour pass. Requires frame.glsl.
 
+#include "shelter.glsl"
+
 const float SWELL_TOL = 0.3;   // [m]
 const float SWELL_SKIRT = 50.0; // [m] (the skirts' depth: 2% of a tile)
 
@@ -36,6 +38,10 @@ vec3 SwellDisplace (vec3 p, inout vec3 n)
 	// (shortest wave drawn: about 4 mesh spacings at the distance)
 	float lcut = max (2.0, 0.08 * dist);
 	int nc = int (frame.swellEast.w);
+	// (sheltered water: the long waves go first, as in the physics)
+	float share = SeaShelter (p);
+	if (share < 0.02) return p;
+	float Q = ShelterQ (share);
 	float h = 0.0, sx = 0.0, sz = 0.0;
 	for (int i = 0; i < nc; i++) {
 		vec4 c = frame.swellComp[i];
@@ -43,7 +49,7 @@ vec3 SwellDisplace (vec3 p, inout vec3 n)
 		float w = smoothstep (lcut, 2.0 * lcut, lam);
 		if (w <= 0.0) continue;
 		float ph = c.y * (c.z * x + c.w * z) + frame.swellPhase[i / 4][i % 4];
-		float a = c.x * w;
+		float a = c.x * w * exp (-Q / (c.y * c.y));
 		h += a * cos (ph);
 		float s = a * c.y * sin (ph);
 		sx -= s * c.z, sz -= s * c.w;

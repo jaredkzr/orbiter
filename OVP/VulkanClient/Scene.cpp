@@ -100,6 +100,8 @@ namespace {
 		float swellNorth[4];   // its north (view)
 		float swellComp[SWELL_MAX][4];   // a [m], k [1/m], direction east, north
 		float swellPhase[SWELL_MAX / 4][4];
+		float shelterPrm[4];   // sheltered water (shelter.glsl)
+		float shelterUV[2][4];
 		float flameOcc[4][4];  // the dust's transmittance towards a vessel's flames: the grid's centre (view), w: the vessel (-1: none); its axes over its size (view)
 		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2); y: the pre-exposure P its light is written with, z: 1/P (M3)
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
@@ -181,7 +183,7 @@ bool Scene::Init ()
 	tracks->Init (ctx);
 	waterFx = std::make_unique<WaterFx>();
 	crashFires = std::make_unique<CrashFires>();
-	VkDescriptorSetLayoutBinding b[12]{};
+	VkDescriptorSetLayoutBinding b[13]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
@@ -218,14 +220,16 @@ bool Scene::Init ()
 	b[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	b[11].descriptorCount = 1;
 	b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+	b[12] = b[10];
+	b[12].binding = 13; // how sheltered the water is (shelter.glsl)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 12;
+	lci.bindingCount = 13;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &frameLayout));
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 9) * vkc::FRAMES_IN_FLIGHT }, // (+1: the cities' far map; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 10) * vkc::FRAMES_IN_FLIGHT }, // (+1: the cities' far map; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -620,6 +624,7 @@ void Scene::Shutdown ()
 	vkDestroyPipelineLayout (ctx->device, lampLayout, nullptr);
 	gc->TexMgr()->Release (exhaustTex);
 	gc->TexMgr()->Release (glowTex);
+	if (shelterTex) gc->TexMgr()->Release (shelterTex);
 	gc->TexMgr()->Release (cityNone);
 	if (citySampler) vkDestroySampler (ctx->device, citySampler, nullptr);
 	vkDestroyDescriptorPool (ctx->device, framePool, nullptr);
@@ -2446,6 +2451,21 @@ void Scene::WriteCityDescriptors ()
 	// (the sets of the current frame slot are not in use)
 	uint32_t fi = ctx->FrameIndex();
 	VkTexture *t[3];
+	// (the water's shelter: its texture as FillSwell last made it)
+	VkTexture *ts = shelterTex ? shelterTex : cityNone;
+	if (shelterBound[fi] != ts) {
+		shelterBound[fi] = ts;
+		VkDescriptorImageInfo si{ citySampler, ts->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+		for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
+			VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			wr.dstSet = set;
+			wr.dstBinding = 13;
+			wr.descriptorCount = 1;
+			wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			wr.pImageInfo = &si;
+			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+		}
+	}
 	for (int k = 0; k < 3; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
 	if (cityBound[fi][0] == t[0] && cityBound[fi][1] == t[1] && cityBound[fi][2] == t[2]) return;
 	for (int k = 0; k < 3; k++) cityBound[fi][k] = t[k];
@@ -2518,6 +2538,7 @@ void Scene::BeginFrame ()
 	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 	if (waterFx) waterFx->Update (); // (before the producers: EmitDust, UpdateTracks)
 	uint32_t fi = ctx->FrameIndex();
+	UpdateShelter ();
 	WriteCityDescriptors ();
 	if (ao->EnsureSize ()) WriteAODescriptors (), WriteRTLightDescriptors (); // the GPU is idle then
 	if (rtl->EnsureSize (ao->PrepassView (), ao->VelocityView (), ao->MaterialView ())) WriteRTLightDescriptors ();
@@ -4373,6 +4394,64 @@ void Scene::DrawGeometry (VkBuffer vb, VkBuffer ib, uint32_t nIdx, const Mat4 &m
 	vkCmdDrawIndexed (cmd, nIdx, 1, 0, 0, 0);
 }
 
+// How sheltered the water about the camera is, from the core (SeaShelter.h):
+// two grids of SHELTER_N cells a side, made again when the camera has gone an
+// eighth of one (in the background: until then the last map). Before the
+// frame's descriptors are written.
+void Scene::UpdateShelter ()
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || oapiGetObjectType (hp) != OBJTP_PLANET) return;
+	const int rows0 = oapiSeaShelterRows (hp, 0);
+	if (!rows0) return;
+	VECTOR3 cg;
+	oapiCameraGlobalPos (&cg);
+	double lng, lat, rad;
+	oapiGlobalToEqu (hp, cg, &lng, &lat, &rad);
+	const double alt = rad - oapiGetSize (hp);
+	if (alt > SHELTER_ALT) return;
+	if (hp != shelterPlanet) shelterPlanet = hp, shelterHave = false;
+	bool move = !shelterHave;
+	int org[2][2];
+	for (int g = 0; g < 2; g++) {
+		shelterRows[g] = g ? oapiSeaShelterRows (hp, 1) : rows0;
+		const int step = SHELTER_N / 8, half = SHELTER_N / 2;
+		org[g][0] = (int)floor (((PI05 - lat) / PI * shelterRows[g] - half) / step + 0.5) * step;
+		org[g][1] = (int)floor (((lng + PI) / PI * shelterRows[g] - half) / step + 0.5) * step;
+		int dc = abs (org[g][1] - shelterOrg[g][1]) % (2 * shelterRows[g]);
+		dc = std::min (dc, 2 * shelterRows[g] - dc);
+		if (abs (org[g][0] - shelterOrg[g][0]) > step || dc > step) move = true;
+	}
+	if (!move) return;
+	// (far from where the map is, a new scene: now; else when it is ready)
+	const bool jump = !shelterHave || abs (org[1][0] - shelterOrg[1][0]) > SHELTER_N / 3 || abs (org[0][0] - shelterOrg[0][0]) > SHELTER_N / 3
+		|| std::min (abs (org[0][1] - shelterOrg[0][1]), 2 * rows0 - abs (org[0][1] - shelterOrg[0][1])) > SHELTER_N / 3;
+	std::vector<uint16_t> m[2];
+	for (int g = 0; g < 2; g++) {
+		m[g].resize ((size_t)SHELTER_N * SHELTER_N);
+		if (!oapiSeaShelterMap (hp, g, org[g][0], org[g][1], SHELTER_N, m[g].data (), jump && alt < 50e3)) return;
+	}
+	auto half = [](uint16_t v) -> uint16_t { // (v / 65535 as a half float)
+		if (v < 4) return 0;
+		int e;
+		double m = frexp (v / 65535.0, &e); // (0.5..1)
+		int q = (int)lround ((m * 2.0 - 1.0) * 1024.0) + ((e + 14) << 10);
+		return (uint16_t)std::max (q, 0);
+	};
+	std::vector<uint16_t> px ((size_t)SHELTER_N * SHELTER_N * 4);
+	for (size_t i = 0; i < m[0].size (); i++) {
+		px[4 * i] = half (m[0][i]), px[4 * i + 1] = half (m[1][i]);
+		px[4 * i + 2] = 0, px[4 * i + 3] = 0x3c00;
+	}
+	VkTexture *t = gc->TexMgr()->CreateRGBAHalf (SHELTER_N, SHELTER_N, px.data ());
+	if (!t) return;
+	if (shelterTex) gc->TexMgr()->Release (shelterTex);
+	shelterTex = t;
+	memcpy (shelterOrg, org, sizeof (org));
+	shelterHave = true;
+	for (VkTexture *&o : shelterBound) o = nullptr; // (a new texture may have the old one's address)
+}
+
 // The sea's swell near the camera (Water W8): the core's components about
 // the point under the camera on the water's mean surface, their phases at
 // this frame's time; the tile shaders raise the sea's surface by it
@@ -4381,6 +4460,7 @@ void Scene::FillSwell (void *pfu)
 {
 	FrameUniforms &fu = *(FrameUniforms*)pfu;
 	fu.swellCentre[3] = 0.0f;
+	fu.shelterPrm[3] = 0.0f;
 	if (const char *e = getenv ("ORBITER_VK_SWELL")) if (*e && !atoi (e)) return;
 	OBJHANDLE hp = oapiCameraProxyGbody ();
 	if (!hp || oapiGetObjectType (hp) != OBJTP_PLANET) return;
@@ -4392,12 +4472,14 @@ void Scene::FillSwell (void *pfu)
 	oapiGlobalToEqu (hp, cg, &lng, &lat, &rad);
 	double R = oapiGetSize (hp);
 	const double RANGE = 2500.0; // [m] about the point under the camera
-	if (rad - R > 4.0 * RANGE) return;
+	const bool shel = shelterHave && hp == shelterPlanet && rad - R <= SHELTER_ALT; // (UpdateShelter)
+	const bool waves = rad - R <= 4.0 * RANGE;
+	if (!waves && !shel) return;
 	double datum = 0.0, seabed;
 	oapiIsWater (hp, lng, lat, &datum, &seabed);
 	static SEASWELLCOMP comp[SWELL_MAX];
-	int n = oapiSeaSwellComponents (hp, lng, lat, oapiGetSimMJD (), comp, SWELL_MAX);
-	if (n <= 0) return;
+	int n = waves ? oapiSeaSwellComponents (hp, lng, lat, oapiGetSimMJD (), comp, SWELL_MAX) : 0;
+	if (n <= 0 && !shel) return;
 	MATRIX3 Rp;
 	oapiGetRotationMatrix (hp, &Rp);
 	double slng = sin (lng), clng = cos (lng), slat = sin (lat), clat = cos (lat);
@@ -4414,7 +4496,20 @@ void Scene::FillSwell (void *pfu)
 		fu.swellNorth[k] = (float)nv.data[k];
 	}
 	fu.swellCentre[3] = (float)Rs;
-	fu.swellRef[3] = (float)RANGE;
+	fu.swellRef[3] = n > 0 ? (float)RANGE : 0.0f;
+	if (shel) {
+		const double k0 = pow (2.0 * PI / std::max (sp.tp, 0.1), 2.0) / (GGRAV * oapiGetMass (hp) / (R * R));
+		fu.shelterPrm[0] = (float)slat, fu.shelterPrm[1] = (float)clat;
+		fu.shelterPrm[2] = (float)(0.625 * k0 * k0), fu.shelterPrm[3] = 1.0f; // (sea::ShelterQ)
+		for (int g = 0; g < 2; g++) {
+			// (the cells' centres are the texels')
+			const double nr = shelterRows[g], u = (lng + PI) / PI * nr, v = (PI05 - lat) / PI * nr;
+			double du = u - shelterOrg[g][1];
+			du -= 2.0 * nr * floor (du / (2.0 * nr) + 0.25); // (across the date line)
+			fu.shelterUV[g][0] = (float)(du / SHELTER_N), fu.shelterUV[g][1] = (float)((v - shelterOrg[g][0]) / SHELTER_N);
+			fu.shelterUV[g][2] = fu.shelterUV[g][3] = (float)(nr / PI / SHELTER_N);
+		}
+	}
 	fu.swellEast[3] = (float)n;
 	for (int i = 0; i < n; i++) {
 		fu.swellComp[i][0] = (float)comp[i].a, fu.swellComp[i][1] = (float)comp[i].k;

@@ -2363,11 +2363,30 @@ DLLEXPORT bool oapiSeaSurface (OBJHANDLE hPlanet, double lng, double lat, double
 	if (!s) return false;
 	double clat = cos (lat);
 	sea::SwellSample ss;
-	s->GetSwell().Sample (Vector (clat * cos (lng), sin (lat), clat * sin (lng)), sea::Sea::SwellTime (mjd), -std::max (depth, 0.0), ss);
+	s->GetSwell().Sample (Vector (clat * cos (lng), sin (lat), clat * sin (lng)), sea::Sea::SwellTime (mjd), -std::max (depth, 0.0), ss, s->ShelterQAt (lat, lng));
 	if (h) *h = ss.h;
 	if (slope) *slope = _V(ss.sx, 1.0, ss.sz);
 	if (vel) *vel = MakeVECTOR3 (ss.vel);
 	return true;
+}
+
+DLLEXPORT double oapiSeaShelter (OBJHANDLE hPlanet, double lng, double lat)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	return s ? s->ShelterAt (lat, lng) : 1.0;
+}
+
+DLLEXPORT int oapiSeaShelterRows (OBJHANDLE hPlanet, int grid)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	return s && s->GetShelter() && (grid == 0 || grid == 1) ? sea::Shelter::Rows (grid) : 0;
+}
+
+DLLEXPORT bool oapiSeaShelterMap (OBJHANDLE hPlanet, int grid, int row, int col, int n, unsigned short *out, bool wait)
+{
+	sea::Sea *s = PlanetSea (hPlanet);
+	if (!s || !s->GetShelter() || grid < 0 || grid > 1 || n <= 0 || !out) return false;
+	return s->GetShelter()->Map (grid, row, col, n, out, wait);
 }
 
 DLLEXPORT int oapiSeaSwellComponents (OBJHANDLE hPlanet, double lng, double lat, double mjd, SEASWELLCOMP *comp, int maxComp)

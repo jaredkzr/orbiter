@@ -289,9 +289,10 @@ void main()
 			if (atm.coastPrm.x > 0.0 && atm.coastPrm.z > 0.0 && abs(sdL) < atm.coastPrm.z) {
 				float dM = sdL * texML; // [m], + land
 				float fpL = length(vPosView) * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0);
-				float Ww = atm.coastPrm.x;
+				waterShare = SeaShelter(vPosView); // (no swash in sheltered water)
+				float Ww = mix(2.0, atm.coastPrm.x, waterShare);
 				float icy = smoothstep(0.0, 0.06, (base.b - base.r) / max(max(base.r, max(base.g, base.b)), 1e-3)); // (snow, ice: not wetted)
-				float wet = smoothstep(-0.05 * Ww, 0.05 * Ww, dM) * (1.0 - smoothstep(0.55 * Ww, Ww, dM)) * (1.0 - smoothstep(1.0, 3.0, fpL / Ww)) * (1.0 - icy);
+				float wet = smoothstep(-0.05 * Ww, 0.05 * Ww, dM) * (1.0 - smoothstep(0.55 * Ww, Ww, dM)) * (1.0 - smoothstep(1.0, 3.0, fpL / Ww)) * (1.0 - icy) * ShelterSurf();
 				// (not along canals, ditches and ponds: no swash there, as no surf)
 				if (wet > 0.0) wet *= OpenWater(clamp(muvL, hmL, 1.0 - hmL), texML, hmL, max(ShoreBandWidth(texML), 2.0 * Ww));
 				base *= mix(vec3(1.0), vec3(0.6, 0.6, 0.64), wet);
@@ -479,6 +480,7 @@ void main()
 			vec3 V = normalize(-vPosView);
 			float fxVar, fxFoam, waveVar;
 			float fl;
+			waterShare = SeaShelter(vPosView);
 			vec3 Nw = WaterNormal(Ng, vPosView, dist, fxVar, fxFoam, waveVar, fl);
 			// whitecaps and shore foam join the jets' foam
 			float capVar = 0.0, g3 = 0.0, fxJet = fxFoam;
@@ -486,9 +488,14 @@ void main()
 				float fadeW = 1.0 - smoothstep(300.0, 3000.0, dist);
 				vec3 pP = mat3(atm.viewToPlanet) * vPosView, pw = pP + atm.water.xyz;
 				float footprint = dist * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0) / max(abs(dot(normalize(vPosView), Ng)), 0.05);
-				float cap = Whitecaps(pP, pw, footprint, fadeW, capVar) * fl;
-				capVar *= fl;
-				float shore = ShoreFoam(pw, ShoreDistance(clamp(muv, hm, 1.0 - hm), texM), texM, footprint);
+				float fl2 = fl * smoothstep(0.3, 0.8, waterShare); // (sheltered: waves too short to break)
+				float cap = fl2 > 0.0 ? Whitecaps(pP, pw, footprint, fadeW, capVar) * fl2 : 0.0;
+				capVar *= fl2;
+				// (no surf where the ground stands over the sea: the masks and the elevations
+				// disagree by up to a kilometre on some coasts, and it ran uphill)
+				float hSea = length(vPosView - frame.swellCentre.xyz) - frame.swellCentre.w;
+				float low = frame.swellCentre.w > 0.0 ? 1.0 - smoothstep(4.0, 8.0, abs(hSea)) : 1.0;
+				float shore = low > 0.0 && waterShare > 0.2 ? low * ShoreFoam(pw, ShoreDistance(clamp(muv, hm, 1.0 - hm), texM), texM, footprint) : 0.0;
 				if (shore > 0.0) shore *= OpenWater(clamp(muv, hm, 1.0 - hm), texM, hm, ShoreBandWidth(texM));
 				if (cap > 0.0 || shore > 0.0) {
 					g3 = 1.0 - (1.0 - cap) * (1.0 - shore);
