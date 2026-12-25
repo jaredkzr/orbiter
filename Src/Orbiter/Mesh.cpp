@@ -1,6 +1,7 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
+#include <charconv>
 #include "Mesh.h"
 #include <stdio.h>
 #include "D3dmath.h"
@@ -813,6 +814,22 @@ void Mesh::RenderGroup (LPDIRECT3DDEVICE7 dev, DWORD grp, bool setstate) const
 {
 }
 
+// A line of n numbers, as sscanf with n "%f" ("%hd") reads it (the count
+// read), some ten times faster: a ship's meshes are a million lines and
+// more. Anything but plain numbers with blanks between: false (sscanf then)
+template <class T> static bool Numbers (const char *s, T *v, int n, int &count)
+{
+	const char *end = s + strlen (s);
+	for (count = 0; count < n; count++) {
+		while (s < end && (*s == ' ' || *s == '\t' || *s == '\r')) s++;
+		if (s == end) return true;
+		auto r = std::from_chars (s, end, v[count]);
+		if (r.ec != std::errc () || (r.ptr < end && *r.ptr != ' ' && *r.ptr != '\t' && *r.ptr != '\r')) return false;
+		s = r.ptr;
+	}
+	return true;
+}
+
 istream &operator>> (istream &is, Mesh &mesh)
 {
 	char cbuf[256];
@@ -892,7 +909,12 @@ istream &operator>> (istream &is, Mesh &mesh)
 						break;
 					}
 					if (bnormal) {
-						j = sscanf (cbuf, "%f%f%f%f%f%f%f%f",
+						float f[8];
+						if (Numbers (cbuf, f, 8, j)) {
+							float *to[8] = { &v.x, &v.y, &v.z, &v.nx, &v.ny, &v.nz, &v.tu, &v.tv };
+							for (int k = 0; k < j; k++) *to[k] = f[k];
+							if (!j) j = -1; // (as sscanf: an empty line)
+						} else j = sscanf (cbuf, "%f%f%f%f%f%f%f%f",
 							&v.x, &v.y, &v.z, &v.nx, &v.ny, &v.nz, &v.tu, &v.tv);
 						if (j < 6) {
 							calcnml = true;
@@ -905,7 +927,11 @@ istream &operator>> (istream &is, Mesh &mesh)
 							v.nz = 0.0f;
 						}
 					} else {
-						j = sscanf (cbuf, "%f%f%f%f%f",
+						float f[5];
+						if (Numbers (cbuf, f, 5, j)) {
+							float *to[5] = { &v.x, &v.y, &v.z, &v.tu, &v.tv };
+							for (int k = 0; k < j; k++) *to[k] = f[k];
+						} else j = sscanf (cbuf, "%f%f%f%f%f",
 							&v.x, &v.y, &v.z, &v.tu, &v.tv);
 					}
 				}
@@ -920,7 +946,10 @@ istream &operator>> (istream &is, Mesh &mesh)
 						nvtx = nidx = 0;
 						break;
 					}
-					sscanf (cbuf, "%hd%hd%hd", idx+j, idx+j+1, idx+j+2);
+					int k[3], nk;
+					if (Numbers (cbuf, k, 3, nk))
+						for (int q = 0; q < nk; q++) idx[j+q] = (WORD)k[q];
+					else sscanf (cbuf, "%hd%hd%hd", idx+j, idx+j+1, idx+j+2);
 					j += 3;
 				}
 				if (flipidx)
