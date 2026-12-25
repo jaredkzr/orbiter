@@ -62,7 +62,7 @@ float ParticleStreak (uint flags)
 // (0.55, 0.28, 0.95), dimming as the ramp does
 // (FireballRenderer::NightGain, fireball.frag: a fire's light at a display
 // exposure far above the day's)
-float FireNightGain (float display) { return display > 1.0 ? (1.0 + 0.05 * log (display)) / display : 1.0; }
+float FireNightGain (float display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * log (display / 0.65)) / display : 1.0; } // (0.5-0.75: the day's exposure during a crash)
 
 vec3 ParticleRamp (float t, uint cls, vec3 tint)
 {

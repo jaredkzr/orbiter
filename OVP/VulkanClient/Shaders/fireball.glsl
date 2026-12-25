@@ -56,7 +56,7 @@ vec3 FbGridCoordB (vec3 uvw, float s)
 // colours are told apart (a camera set for the fire, not for the night; the
 // meter takes a second or two to follow, longer than the fire lasts).
 // Must match FireballRenderer::NightGain and particles.glsl FireNightGain
-float FbNightGain (float display) { return display > 1.0 ? (1.0 + 0.05 * log (display)) / display : 1.0; }
+float FbNightGain (float display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * log (display / 0.65)) / display : 1.0; } // (0.5-0.75: the day's exposure during a crash)
 
 // radiance of a blackbody at temperature T [K], scene-linear (1 ~ a sunlit
 // white surface), as a camera balanced for daylight sees it: its

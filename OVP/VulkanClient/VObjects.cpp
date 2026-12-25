@@ -2397,8 +2397,8 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			e.v0 = fbWater ? 24.0 : 26.0, e.spread = fbWater ? 7.0 : 10.0;
 			e.lifetime = fbWater ? 1.8 : 4.0;
 			e.size = (fbWater ? 0.08 : 0.24) * R * sz, e.growth = (fbWater ? 1.5 : 2.2) * e.size / e.lifetime;
-			e.alpha = fbWater ? 0.4 : 0.3, e.slowdown = fbWater ? 0.8 : 1.4;
-			e.tinted = true, e.cold = true, e.ballistic = fbWater, e.volumetric = !fbWater; // (dust: a low wall rolling out, in the smoke volume - as sprites a row of cotton balls)
+			e.alpha = fbWater ? 0.4 : 0.26, e.slowdown = fbWater ? 0.8 : 1.4;
+			e.tinted = true, e.cold = true, e.ballistic = fbWater, e.soft = !fbWater; // (dust: a low wall rolling out, no edges to its puffs - a row of cotton balls)
 			if (fbWater) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = ParticleSystem::Class::Spray;
 			else vksurf::DustColourGlobal (scene, fbPlanet, fbFoot, e.albedo), e.cls = ParticleSystem::Class::Dust;
 			VECTOR3 ex = length (fbDir) > 0.5 ? fbDir - up * dotp (fbDir, up) : crossp (up, _V(1, 0, 0));
@@ -2406,8 +2406,8 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			ex = unit (ex);
 			VECTOR3 ey = crossp (up, ex);
 			double rs = 1.25 * r + 15.0 * t; // (outside its foot: its billows reach 1.2 r, and it sits 0.7 r up)
-			const int K = 8;
-			double a0 = (fbSkirt.accum > 0.5 ? 0.5 : 0.0) * 2.0 * PI / K;
+			const int K = std::min ((int)n, fbWater ? 8 : 24);
+			double a0 = 2.0 * PI * std::fmod (t * 61.803399, 1.0), size0 = e.size; // (turned from step to step: from the same one the first arcs took all of it, a ring on one side)
 			for (int k = 0; k < K && n; k++) {
 				uint32_t nk = (n + (K - 1 - k)) / (K - k);
 				n -= nk;
@@ -2415,6 +2415,7 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 				VECTOR3 ra = ex * cos (a) + ey * sin (a), rb = ex * cos (b) + ey * sin (b), rm = unit (ra + rb);
 				e.Segment (fbFoot + ra * rs, fbFoot + rb * rs); // (an arc at one time, not a path)
 				e.dir = -unit (rm * 0.9 + up * 0.35);
+				e.size = size0 * (1.0 + 0.4 * std::sin (17.0 * (a0 + k)));
 				Emit (fbSkirt, e, nk, e.lifetime + 0.5);
 			}
 		}
