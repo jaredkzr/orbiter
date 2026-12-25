@@ -1,0 +1,73 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The volumetric clouds' maps around the camera, made anew when it has moved
+// (Clouds.cpp). Pass 0: the weather map and the skip map (cloudshape.glsl).
+// Pass 1: the clouds' shadows, towards the sun from each point of the
+// shell's base: the light passing (r) and the height in the shell of the
+// highest cloud on the way (g).
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D coverageMap;
+layout(set = 0, binding = 1) uniform sampler3D shapeNoise;
+layout(set = 0, binding = 2) uniform sampler3D detailNoise;
+layout(set = 0, binding = 3) uniform sampler2D weatherMap;
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D outWeather;
+layout(set = 0, binding = 5, r8) uniform writeonly image2D outSkip;
+layout(set = 0, binding = 6, rg8) uniform writeonly image2D outShadow;
+
+layout(push_constant) uniform Params {
+	vec4 shell;   // base radius, top radius [m], extinction [1/m], pass
+	vec4 centre;  // map centre (planet frame), w: half size [m]
+	vec4 east;    // map axes (planet frame); w: size of the map [texels]
+	vec4 north;
+	vec4 noise;   // the wind's drift
+	vec4 sun;     // direction (planet frame)
+} pc;
+
+#include "cloudshape.glsl"
+
+shared uint cover;
+
+vec2 MapPos (vec3 p)
+{
+	vec3 q = p - pc.centre.xyz;
+	return vec2 (dot (q, pc.east.xyz), dot (q, pc.north.xyz)) / (2.0 * pc.centre.w) + 0.5;
+}
+
+void main ()
+{
+	ivec2 px = ivec2 (gl_GlobalInvocationID.xy);
+	vec2 mc = (vec2 (px) + 0.5) / pc.east.w, q = (mc * 2.0 - 1.0) * pc.centre.w;
+	vec3 x = normalize (pc.centre.xyz + pc.east.xyz * q.x + pc.north.xyz * q.y) * pc.shell.x;
+	if (pc.shell.w < 0.5) {
+		if (gl_LocalInvocationIndex == 0u) cover = 0u;
+		barrier ();
+		vec3 w = CloudColumn (shapeNoise, textureLod (coverageMap, mc, 0.0).r, x + pc.noise.xyz);
+		imageStore (outWeather, px, vec4 (w, 1.0));
+		if (w.r > 0.001) atomicOr (cover, 1u);
+		barrier ();
+		if (gl_LocalInvocationIndex == 0u) imageStore (outSkip, px / 8, vec4 (cover != 0u ? 1.0 : 0.0));
+		return;
+	}
+	const int N = 14;
+	vec3 s = pc.sun.xyz;
+	float mu = max (dot (normalize (x), s), 0.0), H = pc.shell.y - pc.shell.x;
+	float len = min (H / max (mu, 0.05), 30e3), dt = len / float (N), od = 0.0, top = 0.0;
+	float jit = fract (52.9829189 * fract (dot (vec2 (px), vec2 (0.06711056, 0.00583715))));
+	float lod = max (log2 (dt / 47.0) - 1.5, 0.0);
+	for (int i = 0; i < N; i++) {
+		vec3 p = x + s * ((float (i) + 0.25 + 0.5 * jit) * dt);
+		float h = (length (p) - pc.shell.x) / H;
+		vec2 m = MapPos (p);
+		if (any (lessThan (m, vec2 (0.0))) || any (greaterThan (m, vec2 (1.0)))) break;
+		float d = CloudDensity (shapeNoise, detailNoise, p + pc.noise.xyz, h, textureLod (weatherMap, m, 0.0), lod, false);
+		if (d > 0.02) top = h;
+		od += d * dt;
+	}
+	imageStore (outShadow, px, vec4 (exp (-pc.shell.z * od), top, 0.0, 0.0));
+}

@@ -27,9 +27,9 @@ layout(set = ATM_SET, binding = 0) uniform Atmosphere {
 	vec4 detail;        // procedural surface detail: type (0 none, 1 airless, 2 Mars, 3 Earth), strength, range [m]
 	vec4 aurora;        // geomagnetic north pole (unit, planet frame), w: aurora strength (0: none)
 	vec4 mieLobe;       // aerosols' forward lobe: asymmetry g per colour (rgb), its share (w; 0: none)
-	vec4 cloudMap;      // volumetric clouds near the camera: coverage map centre (planet frame), half size (w; 0: none)
-	vec4 cloudNoise;    //   shape noise offset (xyz), scale (w)
-	vec4 cloudShell;    //   shell base and top radius, extinction [1/m], coverage scale
+	vec4 cloudMap;      // volumetric clouds near the camera: their maps' centre (planet frame), half size (w; 0: none)
+	vec4 cloudNoise;    //   shape noise offset (xyz)
+	vec4 cloudShell;    //   shell base and top radius, extinction [1/m], the 2D layer's radius as drawn
 	vec4 detailPrm;     // terrain detail: ridged share, crater cells, crater depth, fresh craters
 	vec4 surfPrm;       // x: colour saturation of the surface textures; yzw: diffuse radiance of overcast atmospheres (per unit sun intensity)
 	vec4 relBeta;       // relativistic view: the camera's velocity (view space, units of c; 0: at rest)
@@ -71,7 +71,7 @@ layout(set = ATM_SET, binding = 4) uniform sampler2D atmCloud1;
 // precomputed tables
 layout(set = ATM_SET, binding = 5) uniform sampler2D atmTransmittance;
 layout(set = ATM_SET, binding = 6) uniform sampler2D atmMultiscat;
-// the volumetric clouds' coverage map and shape noise (Clouds.cpp)
+// the volumetric clouds' shadow map and shape noise (Clouds.cpp)
 layout(set = ATM_SET, binding = 7) uniform sampler2D atmCloudMap;
 layout(set = ATM_SET, binding = 8) uniform sampler3D atmCloudShape;
 
@@ -387,9 +387,9 @@ float CloudShadow (vec3 p)
 {
 	if (atm.cloud.w < 0.5) return 1.0;
 	vec3 s = atm.sunDir.xyz;
-	vec2 tc = RaySphere (p, s, atm.cloud.x);
-	if (tc.y <= 0.0 || tc.x > tc.y) return 1.0; // above the clouds
-	vec3 q = normalize (p + s * tc.y);
+	vec2 tc = RaySphere (p, s, atm.cloudMap.w > 0.0 ? atm.cloudShell.w : atm.cloud.x);
+	if (atm.cloudMap.w <= 0.0 && (tc.y <= 0.0 || tc.x > tc.y)) return 1.0; // above the clouds
+	vec3 q = normalize (p + s * max (tc.y, 0.0));
 	const float PI_ = 3.14159265;
 	float lat = asin (clamp (q.y, -1.0, 1.0));
 	float lng = atan (q.z, q.x) - atm.cloud.y; // into the rotating cloud frame
@@ -399,31 +399,23 @@ float CloudShadow (vec3 p)
 	                    : texture (atmCloud1, vec2 (lng / PI_, v)).a;
 	if (atm.cloudMap.w <= 0.0) return 1.0 - atm.cloud.z * a;
 
-	// near the camera, the volumetric clouds: their density along the sun
-	// ray through the shell (as clouds.comp's, without the detail noise)
-	float base = atm.cloudShell.x, top = atm.cloudShell.y;
-	vec2 tt = RaySphere (p, s, top), tb = RaySphere (p, s, base);
-	float t0 = length (p) < base ? max (tb.y, 0.0) : 0.0, t1 = tt.y;
-	if (t1 <= t0) return 1.0;
+	// near the camera, the volumetric clouds' shadow map (cloudweather.comp):
+	// the light passing towards the sun from the shell's base, and the
+	// highest cloud on the way
+	float base = atm.cloudShell.x, top = atm.cloudShell.y, r = length (p);
+	if (r >= top) return 1.0;
+	vec2 tb = RaySphere (p, s, base);
+	float muP = max (dot (p, s) / r, 0.02);
+	vec3 x = p + s * (r < base ? max (tb.y, 0.0) : -(r - base) / muP);
 	vec3 C = atm.cloudMap.xyz, up = normalize (C);
 	vec3 east = normalize (cross (abs (up.y) < 0.999 ? vec3 (0.0, 1.0, 0.0) : vec3 (1.0, 0.0, 0.0), up));
 	vec3 north = cross (up, east);
-	const int N = 6;
-	float dt = (t1 - t0) / float (N), od = 0.0, edge = 0.0;
-	for (int i = 0; i < N; i++) {
-		vec3 x = p + s * (t0 + (float (i) + 0.5) * dt);
-		vec3 q = x - C;
-		vec2 mc = vec2 (dot (q, east), dot (q, north)) / atm.cloudMap.w;
-		edge = max (edge, max (abs (mc.x), abs (mc.y)));
-		if (edge >= 1.0) break;
-		float hf = (length (x) - base) / (top - base);
-		float profile = smoothstep (0.0, 0.07, hf) * smoothstep (1.0, 0.3, hf);
-		float cov = smoothstep (0.15, 0.85, textureLod (atmCloudMap, mc * 0.5 + 0.5, 0.0).r * atm.cloudShell.w);
-		if (cov <= 0.01) continue;
-		float shape = textureLod (atmCloudShape, (x + atm.cloudNoise.xyz) * atm.cloudNoise.w, 0.0).r;
-		od += clamp ((shape * profile - (1.0 - cov)) / cov, 0.0, 1.0) * dt;
-	}
-	float vol = 1.0 - exp (-atm.cloudShell.z * od);
+	vec2 mc = vec2 (dot (x - C, east), dot (x - C, north)) / atm.cloudMap.w;
+	float edge = max (abs (mc.x), abs (mc.y));
+	vec2 sh = textureLod (atmCloudMap, mc * 0.5 + 0.5, 0.0).rg;
+	float vol = 1.0 - sh.r;
+	// (within the shell: what is above p of it)
+	if (r > base) vol = 1.0 - pow (max (sh.r, 1e-3), clamp (1.0 - (r - base) / (top - base) / max (sh.g, 0.02), 0.0, 1.0));
 	// (the 2D layer towards the map's edge)
 	return 1.0 - atm.cloud.z * mix (vol, a, smoothstep (0.8, 1.0, edge));
 }

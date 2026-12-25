@@ -4957,7 +4957,8 @@ void VPlanet::Render (RenderPass pass)
 		// they fade in from afar, fading out over them (drawn after them: at
 		// full opacity it hid their fade, and vanished at once where it ended))
 		float deckOp = hasDecks && scene->CloudsActive () && oapiCameraProxyGbody () == hObj ? scene->VClouds ()->DeckOpacity () : 0.0f;
-		if (clouds && deckOp < 1.0f) {
+		if (layerDrawn) layerDrawn = false; // (behind the volumetric clouds)
+		else if (clouds && deckOp < 1.0f) {
 			clouds->layerAlpha = 1.0f - deckOp;
 			// (seen through another planet's sky: that air between the camera
 			// and the layer, in place of its own. Drawn before the sky's veil
@@ -5047,6 +5048,16 @@ void VPlanet::Render (RenderPass pass)
 bool VPlanet::RingsBehindDecks () const
 {
 	return hasDecks && ringNIdx && scene->CloudsActive () && oapiCameraProxyGbody () == hObj;
+}
+
+// The far cloud layer under the volumetric clouds near the camera, before
+// they are composited (drawn after them, it covered a near cloud's outline)
+void VPlanet::RenderLayerBehindClouds ()
+{
+	if (!clouds || hasDecks || oapiCameraProxyGbody () != hObj) return;
+	clouds->layerAlpha = 1.0f;
+	clouds->Render (atmosphere.get ());
+	layerDrawn = true;
 }
 
 void VPlanet::RenderRingBehindDecks ()

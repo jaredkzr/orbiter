@@ -3,10 +3,11 @@
 
 // =======================================================================
 // Volumetric clouds near the camera: the planet's cloud tiles around the
-// camera are rendered into a coverage map, through which a compute pass
-// ray-marches a cloud shell (shaped by 3D noise) at half resolution; the
-// result is composited over the opaque scene. Farther away, the 2D cloud
-// layer takes over.
+// camera are rendered into a coverage map, broken by noise into clouds with
+// their own bases and tops (the weather map, and the clouds' shadow map); a
+// compute pass ray-marches them at half resolution; the result is
+// composited over the opaque scene. Farther away, the 2D cloud layer takes
+// over.
 // =======================================================================
 
 #ifndef __CLOUDS_H
@@ -23,7 +24,7 @@ class TextureManager;
 
 class VolumetricClouds {
 public:
-	static constexpr double RANGE = 60e3;        ///< volumetric clouds up to this distance [m]
+	static constexpr double RANGE = 100e3;       ///< volumetric clouds up to this distance [m]
 	static constexpr double MAX_CAM_ALT = 40e3;  ///< ... when the camera is below this altitude [m]
 
 	bool Init (vkc::Context *ctx, TextureManager *texmgr, VkDescriptorSetLayout atmLayout);
@@ -33,14 +34,21 @@ public:
 		PlanetSurface *clouds;      // the planet's cloud layer
 		VkDescriptorSet atmSet;     // the planet's atmosphere
 		VECTOR3 camPlanet;          // camera position, planet frame
-		double planetRadius, cloudAlt;
+		double planetRadius;
+		double base, top, layerAlt; // the shell and the 2D layer, altitudes (Shell)
+		float range;                // the clouds' reach [m]
+		VECTOR3 sunDir;             // planet frame
 		VkImageView prepass;        // prepass image (view depth), render size
 		float fx, fy;               // projection factors
 		float ambient[3];
 		float windOffset[3];        // noise drift (planet frame) [m]
 		MATRIX3 viewToPlanet;       // camera frame -> planet frame (as the atmosphere's)
 	};
-	/// Coverage map and ray-march (outside rendering scopes, after the prepass)
+	/// The shell's altitudes on a planet with its cloud layer at cloudAlt, for
+	/// the ground's elevation about the camera and the camera's altitude; the
+	/// 2D layer's as drawn, and the clouds' reach [m]
+	static void Shell (double cloudAlt, double ground, double camAlt, double &base, double &top, double &layer, double &range);
+	/// Maps and ray-march (outside rendering scopes, after the prepass)
 	void Render (const Frame &f);
 	/// the next frame keeps no history (a time jump)
 	void InvalidateHistory () { ggHistValid = earthHistValid = false; }
@@ -113,11 +121,11 @@ public:
 	VkImageView ShapeNoiseView () const { return shapeNoise.view; }
 	VkImageView DetailNoiseView () const { return detailNoise.view; }
 
-	/// for the clouds' shadows (atmosphere.glsl's CloudShadow): coverage map
-	/// and shape noise, and this frame's parameters (map centre, half size;
-	/// noise offset, scale; shell base and top radius, extinction, coverage
-	/// scale), valid if rendered this frame
-	VkImageView CoverageView () const { return coverage.view; }
+	/// for the clouds' shadows (atmosphere.glsl's CloudShadow): shadow map and
+	/// shape noise, and this frame's parameters (map centre, half size; noise
+	/// offset; shell base and top radius, extinction, the 2D layer's radius),
+	/// valid if rendered this frame
+	VkImageView ShadowView () const { return shadow.view; }
 	VkSampler ClampSampler () const { return clampSampler; }
 	VkSampler RepeatSampler () const { return repeatSampler; }
 	bool Active () const { return active; }
@@ -128,11 +136,12 @@ public:
 
 private:
 	void CreateOutput (VkImageView prepass);
+	void UpdateMaps (const Frame &f, double base, double top);
 	vkc::Image CreateImage (VkImageType type, VkFormat fmt, VkExtent3D e, VkImageUsageFlags usage, uint32_t mips = 1);
 
 	vkc::Context *ctx = nullptr;
 	TextureManager *texmgr = nullptr;
-	vkc::Image shapeNoise, detailNoise, coverage, output;
+	vkc::Image shapeNoise, detailNoise, coverage, weather, skip, shadow, output;
 	VkImageView shapeMipView = VK_NULL_HANDLE, detailMipView = VK_NULL_HANDLE; // (the noise's mip chains)
 	VkExtent2D outExtent{};
 	uint32_t generation = ~0u;
@@ -155,6 +164,16 @@ private:
 	MATRIX3 ggPrevRot{};
 	// (the planet's clouds' history: the same images, camera and parity)
 	bool earthHistValid = false;
+	// (the maps as last made: centre and axes in the planet frame)
+	VECTOR3 mapC{}, mapE{}, mapN{}, mapSun{};
+	double mapBase = 0.0;
+	float mapWind[3] = {};
+	int mapAge = 0;
+	VkDescriptorSetLayout weatherSetLayout = VK_NULL_HANDLE;
+	VkDescriptorPool weatherPool = VK_NULL_HANDLE;
+	VkDescriptorSet weatherSet = VK_NULL_HANDLE;
+	VkPipelineLayout weatherLayout = VK_NULL_HANDLE;
+	VkPipeline weatherPipe = VK_NULL_HANDLE;
 	int earthStill = 0;
 	std::vector<Flash> flashes;
 	std::map<uint64_t, double> heardFlashes; // (flashes posted for their thunder: by tower and slot, when)

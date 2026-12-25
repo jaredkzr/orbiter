@@ -471,6 +471,7 @@ public:
 	/// its rings, when the camera is within its decks (drawn before their
 	/// composite: beyond them)
 	void RenderRingBehindDecks ();
+	void RenderLayerBehindClouds ();
 	double CloudAlt () const;
 	/// reader of the ground's water mask (made on first use), or null: the body has none
 	vksurf::TileProbe *MaskProbe ();
@@ -509,6 +510,7 @@ private:
 	class VkTexture *ringTex = nullptr;
 	class VkTexture *cloudTex = nullptr;    // legacy cloud layer
 	double cloudAlt = 0.0;
+	bool layerDrawn = false; // (the 2D cloud layer, this frame: RenderLayerBehindClouds)
 	vkc::Buffer ringVtx, ringIdx;
 	uint32_t ringNIdx = 0;
 	float ringPrm[4] = {}, ringLegacy[4] = {}; // (Scene::DrawRing)

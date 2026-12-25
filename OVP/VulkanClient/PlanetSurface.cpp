@@ -2450,7 +2450,8 @@ void PlanetSurface::DrawNode (Node *n, bool prepass)
 	// (compact vertices: relative to the centre moved by vorg)
 	const bool cmp = Compact ();
 	const VECTOR3 org = cmp ? n->centre + n->vorg : n->centre;
-	Mat4 mv = scene->ModelView (ppos + mul (prot, org), prot);
+	Mat4 mv = clouds && drawScale != 1.0 ? scene->ModelView (ppos + mul (prot, org * drawScale), prot) * Mat4::Scale (drawScale, drawScale, drawScale)
+		: scene->ModelView (ppos + mul (prot, org), prot);
 	if (cmp) pc.tracks[2] = n->vscale;
 	mv.ToFloat (pc.modelView);
 	if (prepass) pc.morph[2] = 1.0f;

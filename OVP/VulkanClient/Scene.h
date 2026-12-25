@@ -661,6 +661,11 @@ private:
 	uint32_t reactiveGen = ~0u;
 	void EnsureReactiveMask ();
 	bool cloudsActive = false;   // volumetric clouds this frame
+	float cloudRange = 0.0f;     // their reach [m]
+	double CloudGround (OBJHANDLE hp, const VECTOR3 &cam);
+	OBJHANDLE cloudGroundPlanet = NULL; // (its cell: CloudGround)
+	int cloudGroundCell[2] = {};
+	double cloudGround[4] = {};
 	float ambientRGB[3] = {};
 	void RenderVolumetricClouds ();
 	bool taaEnabled = true;  // temporal anti-aliasing (jitter, motion vectors)

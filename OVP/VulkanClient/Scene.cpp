@@ -374,7 +374,7 @@ bool Scene::Init ()
 	atm->Init (ctx, gc->TexMgr());
 	vclouds = std::make_unique<VolumetricClouds>();
 	vclouds->Init (ctx, gc->TexMgr(), atm->SetLayout());
-	atm->SetCloudVolume (vclouds->CoverageView (), vclouds->ClampSampler (), vclouds->ShapeNoiseView (), vclouds->RepeatSampler ());
+	atm->SetCloudVolume (vclouds->ShadowView (), vclouds->ClampSampler (), vclouds->ShapeNoiseView (), vclouds->RepeatSampler ());
 	// ray traced reflections (hardware ray queries)
 	rt = std::make_unique<RTScene>();
 	if (rt->Init (ctx, gc->TexMgr()) && ssr->enabled && vkc::Gfx ().rtReflections) {
@@ -3510,7 +3510,25 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 
 float Scene::CloudFadeRadius () const
 {
-	return cloudsActive ? (float)VolumetricClouds::RANGE : 0.0f;
+	return cloudsActive ? cloudRange : 0.0f;
+}
+
+double Scene::CloudGround (OBJHANDLE hp, const VECTOR3 &cam)
+{
+	// the ground's elevation about the camera, smooth over some 50 km: the
+	// clouds' bases follow it (from the coarse elevation tiles at the corners
+	// of a half-degree cell)
+	const double CELL = 0.5 * RAD;
+	VECTOR3 u = unit (cam);
+	double lat = asin (std::clamp (u.y, -1.0, 1.0)) / CELL, lng = atan2 (u.z, u.x) / CELL;
+	int i = (int)floor (lat), j = (int)floor (lng);
+	if (hp != cloudGroundPlanet || i != cloudGroundCell[0] || j != cloudGroundCell[1]) {
+		cloudGroundPlanet = hp, cloudGroundCell[0] = i, cloudGroundCell[1] = j;
+		for (int k = 0; k < 4; k++)
+			cloudGround[k] = std::max (0.0, oapiSurfaceElevationEx (hp, (j + (k & 1)) * CELL, std::clamp ((i + (k >> 1)) * CELL, -PI05, PI05), 8));
+	}
+	double fy = lat - i, fx = lng - j;
+	return (cloudGround[0] * (1.0 - fx) + cloudGround[1] * fx) * (1.0 - fy) + (cloudGround[2] * (1.0 - fx) + cloudGround[3] * fx) * fy;
 }
 
 void Scene::RenderVolumetricClouds ()
@@ -3552,19 +3570,28 @@ void Scene::RenderVolumetricClouds ()
 		return;
 	}
 	if (!vp || !vp->CloudLayer () || !a || !a->Present ()) return;
+	cloudRange = (float)VolumetricClouds::RANGE;
 	VECTOR3 pp;
 	MATRIX3 prot;
 	oapiGetGlobalPos (hp, &pp);
 	oapiGetRotationMatrix (hp, &prot);
 	double R = oapiGetSize (hp);
 	VECTOR3 cam = tmul (prot, camPos - pp);
-	if (length (cam) - R > VolumetricClouds::MAX_CAM_ALT) return;
+	double camAlt = length (cam) - R;
+	if (camAlt > 150e3) { vp->CloudLayer ()->drawScale = 1.0; return; }
 	VolumetricClouds::Frame f{};
+	double range;
+	VolumetricClouds::Shell (vp->CloudAlt (), CloudGround (hp, cam), camAlt, f.base, f.top, f.layerAlt, range);
+	f.range = cloudRange = (float)range;
+	vp->CloudLayer ()->drawScale = (R + f.layerAlt) / (R + vp->CloudAlt ());
+	if (camAlt > VolumetricClouds::MAX_CAM_ALT) return;
 	f.clouds = vp->CloudLayer ();
 	f.atmSet = a->Set ();
 	f.camPlanet = cam;
 	f.planetRadius = R;
-	f.cloudAlt = vp->CloudAlt ();
+	VECTOR3 sp;
+	oapiGetGlobalPos (hSun, &sp);
+	f.sunDir = unit (tmul (prot, sp - pp));
 	f.prepass = ao->PrepassView ();
 	f.fx = proj[0], f.fy = -proj[5];
 	for (int k = 0; k < 3; k++) f.ambient[k] = ambientRGB[k];
@@ -3719,7 +3746,7 @@ void Scene::Render ()
 	// from within its decks, beyond them)
 	if (cloudsActive) {
 		for (auto *vo : list)
-			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks ();
+			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks (), vp->RenderLayerBehindClouds ();
 		ctx->BindScene (true);
 		vclouds->Composite (OutP ());
 	}

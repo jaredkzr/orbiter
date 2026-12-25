@@ -262,7 +262,8 @@ void main()
 		}
 		vec3 pc = mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz;
 		cloudA0 = c.a;
-		cloudA = CloudLayerDetail(c.a, pc, atm.misc.x > 0.5 ? w : 0.0);
+		float pxC = max(length(dFdx(pc)), length(dFdy(pc)));
+		cloudA = atm.misc.x > 0.5 ? CloudLayerDetail(c.a, pc, pxC) : c.a;
 	}
 	if (tile.params.z < 0.5 && atm.surfPrm.x != 1.0) // (the textures' colour tints, per planet)
 		base = max(mix(vec3(dot(base, vec3(0.2126, 0.7152, 0.0722))), base, atm.surfPrm.x), 0.0);
@@ -329,17 +330,19 @@ void main()
 		}
 #endif
 	} else if (dot(vPosView, N) < 0.0) {
-		// cloud tops seen from above: relief from the cloud density (thicker
-		// clouds are taller; exaggerated for the texture's smoothness), shading their sides (surface
-		// gradient bump mapping from the screen-space derivatives)
-		// (the detail's relief less: at full strength its puffs' crevices
-		// read as cracks)
-		float h = 5000.0 * mix(cloudA0, cloudA, 0.2);
+		// cloud tops seen from above: relief from the cloud's density
+		// (thicker clouds are taller), shading their sides (surface gradient
+		// bump mapping from the screen-space derivatives); the detail's
+		// relief less, and no slope steeper than 45 degrees: at full
+		// strength the puffs read as cobblestones
+		float h = 4000.0 * mix(cloudA0, cloudA, 0.25);
 		vec3 sx = dFdx(vPosView), sy = dFdy(vPosView);
 		vec3 r1 = cross(sy, N), r2 = cross(N, sx);
 		float det = dot(sx, r1);
-		vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-		if (abs(det) > 1e-9) N = normalize(abs(det) * N - grad);
+		if (abs(det) > 1e-9) {
+			vec3 grad = (dFdx(h) * r1 + dFdy(h) * r2) / det;
+			N = normalize(N - grad / (1.0 + length(grad)));
+		}
 	}
 	float ndl = dot(N, L);
 	bool hasAtm = atm.misc.x > 0.5;
@@ -350,6 +353,13 @@ void main()
 		dPlanet = normalize(mat3(atm.viewToPlanet) * vPosView);
 		// terrain under the clouds (and, under an overcast, the haze's light from about the sun)
 		sunT = tile.params.z < 0.5 ? SurfaceSunlight(pPlanet) : SunTransmittance(pPlanet);
+	}
+	if (tile.params.z > 0.5) {
+		// (white clouds under a high sun: photographs are balanced to the
+		// sunlight through the air, whose lack of green - ozone - showed as
+		// pink from space; a low sun keeps its colours)
+		float mu = dot(normalize(pPlanet), atm.sunDir.xyz);
+		sunT = mix(sunT, vec3(dot(sunT, vec3(0.2126, 0.7152, 0.0722))), 0.8 * smoothstep(0.1, 0.45, mu));
 	}
 	vec3 sunAtm = sunT; // (before the shadows)
 	// terrain receives shadows: ray traced, or from the shadow maps
