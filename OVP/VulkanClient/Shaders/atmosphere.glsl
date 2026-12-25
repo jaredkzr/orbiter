@@ -389,8 +389,10 @@ float CloudShadow (vec3 p)
 	float vol = 1.0 - sh.r;
 	// (within the shell: what is above p of it)
 	if (r > base) vol = 1.0 - pow (max (sh.r, 1e-3), clamp (1.0 - (r - base) / (top - base) / max (sh.g, 0.02), 0.0, 1.0));
-	// (the 2D layer towards the map's edge)
-	return 1.0 - atm.cloud.z * mix (vol, a, smoothstep (0.8, 1.0, edge));
+	// (the 2D layer towards the map's edge, with its own depth; under the
+	// volumetric clouds a quarter of the sunlight is left, for the light they
+	// diffuse down)
+	return 1.0 - mix (max (atm.cloud.z, 0.75) * vol, atm.cloud.z * a, smoothstep (0.8, 1.0, edge));
 }
 
 // True on a planet with an overcast sun (C3: a hazy atmosphere whose ground
