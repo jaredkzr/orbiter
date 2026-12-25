@@ -464,6 +464,8 @@ void Field::Continue ()
 	for (auto it = cells.begin(); it != cells.end(); )
 		if (it->second->set != set.id) it = cells.erase (it); else ++it;
 	if (streets.size() > 12000) streets.clear(); // (read again as needed)
+	for (auto it = streets.begin(); it != streets.end(); ) // (a real city's are many: those left behind go)
+		if (!it->second.empty() && length (it->second.front().a - set.anchor) > ROAD_RANGE + 2000.0) it = streets.erase (it); else ++it;
 	StartRoads (set.anchor);
 
 	static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));

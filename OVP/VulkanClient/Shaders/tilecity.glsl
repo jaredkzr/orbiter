@@ -217,7 +217,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		CityWater(posView, sd);
 		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, sd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
-		lit0 *= dry * (1.0 - 0.7 * green * mapped); // (paved courts are lit as the yards)
+		lit0 = max(lit0, mapped * max(hard, smoothstep(0.05, 0.25, far.r))) * dry * (1.0 - 0.7 * green * mapped); // (courts are lit as the yards)
 	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
@@ -287,6 +287,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// (from afar the streets of the coarse road map, metres wider than they
 	// are, drew a black grid over the town: their contrast fades with
 	// distance, as the narrow streets and their trees average out)
+	near *= 1.0 - smoothstep(1600.0, 3200.0, dist);
 	float farS = smoothstep(600.0, 3000.0, dist), wide = fade * (1.0 - near);
 	base = mix(base, vec3(0.20, 0.19, 0.18), m.g * wide * (1.0 - 0.5 * farS)); // pavement
 	base = mix(base, mix(vec3(0.075, 0.075, 0.08), vec3(0.17, 0.165, 0.16), farS), m.r * wide * (1.0 - 0.7 * farS)); // asphalt
