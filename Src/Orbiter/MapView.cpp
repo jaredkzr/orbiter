@@ -797,7 +797,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		}
 		uianchor::SetItem ("map.panel.centre");
 		if (!pred) ImGui::TextDisabled ("Predicting...");
-		ImGui::TextDisabled ("Click the trajectory to add a node. M: close the map");
+		ImGui::TextDisabled ("Click the trajectory to add a node");
 	}
 	ImGui::End ();
 

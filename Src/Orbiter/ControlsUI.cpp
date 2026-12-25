@@ -52,12 +52,6 @@ const std::vector<Row> &Pairs ()
 	return p;
 }
 
-/// "LShift" is "Shift" where there is no doubt
-std::string Short (const std::string &k)
-{
-	return k == "LShift" ? "Shift" : k == "LCtrl" ? "Ctrl" : k;
-}
-
 std::string Lower (std::string s)
 {
 	for (char &c : s) c = (char)tolower ((unsigned char)c);
@@ -439,7 +433,7 @@ void Overlay::Display ()
 				float kx = x + cw;
 				const float ch = ImGui::GetTextLineHeight () + ui::Px (6);
 				for (size_t k = r.ids.size (); k-- > 0;) {
-					const std::string text = Short (c.Key (r.ids[k]));
+					const std::string text = c.Key (r.ids[k]);
 					kx -= Cap (nullptr, ImVec2 (), text, false);
 					const bool on = c.State (r.ids[k], v) > 0.5 || std::find (c.held.begin (), c.held.end (), r.ids[k]) != c.held.end ();
 					Cap (dl, ImVec2 (kx, y + (rh - ch) * 0.5f), text, on);

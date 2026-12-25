@@ -249,8 +249,9 @@ unsigned ControlsHost::Place (Vessel *v)
 std::string ControlsHost::Key (const std::string &id, bool all) const
 {
 	const controls::Keys k = player.KeysOf (id);
-	if (!all) return (k[0] ? k[0] : k[1]).Text ();
-	return k[0] && k[1] ? k[0].Text () + "  " + k[1].Text () : (k[0] ? k[0] : k[1]).Text ();
+	auto text = [](const Combo &c) { const std::string t = c.Text (); return t == "LShift" ? std::string ("Shift") : t == "LCtrl" ? std::string ("Ctrl") : t; };
+	if (!all) return text (k[0] ? k[0] : k[1]);
+	return k[0] && k[1] ? text (k[0]) + "  " + text (k[1]) : text (k[0] ? k[0] : k[1]);
 }
 
 std::string ControlsHost::KeysInText (const std::string &text) const
@@ -338,6 +339,13 @@ struct Does {
 	bool running = false;                             // only while the simulation runs
 };
 
+/// The key that opens a window closes it too
+template<class T> void Window (DialogManager *m)
+{
+	if (T *d = m->EntryExists<T> (); d && d->IsActive ()) d->Deactivate ();
+	else m->EnsureEntry<T> ();
+}
+
 void NextShip (Orbiter *o, int dir)
 {
 	std::vector<Vessel*> v;
@@ -421,23 +429,23 @@ bool Orbiter::DoFunction (const std::string &id, bool always)
 		{"names_sky", {[](O *o) { o->TogglePlanetariumMode (); }}},
 		{"names_ground", {[](O *o) { o->ToggleLabelDisplay (); }}},
 		{"forces", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgOptions> ()->SwitchPage ("Visual helpers"); }}},
-		{"camera_window", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgCamera> (); }}},
+		{"camera_window", {[](O *o) { Window<DlgCamera> (o->pDlgMgr); }}},
 		{"picture", {[](O *o) { Picture (o); }}},
 
 		{"time_faster", {[](O *o) { o->IncWarpFactor (); }, true}},
 		{"time_slower", {[](O *o) { o->DecWarpFactor (); }, true}},
 		{"time_real", {[](O *o) { o->SetShipWarp (0.0); o->SetWarpFactor (1.0); }, true}},
 		{"pause", {[](O *o) { o->TogglePause (); }}},
-		{"time_window", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgTacc> (); }}},
+		{"time_window", {[](O *o) { Window<DlgTacc> (o->pDlgMgr); }}},
 		{"save", {[](O *o) { o->Quicksave (); }}},
 		{"map", {[](O *o) { if (o->mapView) o->mapView->Toggle (); }}},
-		{"map_window", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgMap> (); }}},
+		{"map_window", {[](O *o) { Window<DlgMap> (o->pDlgMgr); }}},
 		{"ship_previous", {[](O *o) { NextShip (o, -1); }}},
 		{"ship_next", {[](O *o) { NextShip (o, 1); }}},
-		{"ships", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgFocus> (); }}},
+		{"ships", {[](O *o) { Window<DlgFocus> (o->pDlgMgr); }}},
 		{"ship_last", {[](O *o) { if (g_pfocusobj) o->SetFocusObject (g_pfocusobj); }}},
 		{"keys", {[](O *o) { o->OpenKeyHelp (); }}},
-		{"settings", {[](O *o) { o->pDlgMgr->EnsureEntry<DlgOptions> (); }}},
+		{"settings", {[](O *o) { Window<DlgOptions> (o->pDlgMgr); }}},
 		{"builder", {[](O *o) { if (o->builderView) o->builderView->Toggle (); }}},
 		{"menu_bar", {[](O *o) { CFG_UIPRM &prm = o->Cfg ()->CfgUIPrm; prm.MenuMode = prm.MenuMode == 0 ? 2 : 0; }}},
 		{"menu", {[](O *o) { o->FlightMenu (); }}},
@@ -682,7 +690,7 @@ double Orbiter::QuickLoadHeld () const { return m_controls && m_controls->loadHe
 
 void Orbiter::CameraKeys (const std::function<bool (const char*)> &is)
 {
-	const double vmax = td.UiDT () * 1.0, dv = vmax * 0.02;
+	const double vmax = td.UiDT () * 1.0, dv = vmax * std::min (1.0, td.UiDT () / 0.25); // (full speed after a quarter of a second, at any frame rate)
 	static double dphi = 0, dtht = 0, dphi_gm = 0, dtht_gm = 0;
 	auto smooth = [&](double &v, bool minus, bool plus) { // (it starts and stops softly)
 		if (minus) v = std::max (-vmax, v - dv);

@@ -461,6 +461,11 @@ HRESULT Orbiter::UserInput ()
 	} else if (nItems && !imguiWantsKeyboard) {
 		BroadcastBufferedKeyboardEvent (buffer, platformKbuf.data(), nItems);
 		if (!skipkbd) KeysPressed (buffer, platformKbuf.data(), nItems, false);
+	} else if (nItems && !skipkbd && !io.WantTextInput) { // a window has the keyboard: the function keys open and close windows all the same
+		std::vector<DIDEVICEOBJECTDATA> fkeys;
+		for (const DIDEVICEOBJECTDATA &k : platformKbuf)
+			if ((k.dwOfs >= OAPI_KEY_F1 && k.dwOfs <= OAPI_KEY_F10) || k.dwOfs == OAPI_KEY_F11 || k.dwOfs == OAPI_KEY_F12) fkeys.push_back (k);
+		if (!fkeys.empty ()) KeysPressed (buffer, fkeys.data (), (DWORD)fkeys.size (), false);
 	}
 	platformKbuf.clear();
 
