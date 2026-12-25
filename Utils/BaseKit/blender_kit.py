@@ -884,8 +884,8 @@ def a_earth_mast ():
 	A.add (cylinder (0.35, 14.0, 10, (0, 101.0, 0), r2=0.1), FIBRE, uv='cyl', axis=(0, 1, 0), centre=(0, 0, 0))
 	for y in (35.0, 70.0):
 		A.add (cylinder (1.5 - 0.007 * y, 0.3, 16, (0, y, 0)), STEEL_GREY, role='detail')
-	for y in (50.0, 100.5):
-		A.light ((0, y, 0), RED, 1.2)
+	for y, r in ((50.0, 1.3), (100.5, 0.75)):  # (a pair, about the pole: the client's lamps on arms)
+		for s in (-1, 1): A.light ((s * r, y, 0), RED, 1.2)
 	A.add (sphere (0.25, (0, 100.6, 0), 8, 6), KitMat ('beacon', None, RED, emissive=RED), role='detail')
 	return A
 
@@ -1278,8 +1278,10 @@ def lightning_tower (A, cx, cz):
 	tapered_lattice (A, cx, cz, 1.2, 150.0, 7.0, 1.6, 25, TOWER_STEEL, col=0.45)
 	A.add (cylinder (2.0, 1.0, 16, (cx, 150.0, cz)), TOWER_STEEL)
 	A.add (cylinder (0.9, 30.0, 12, (cx, 151.0, cz), r2=0.35), FIBRE)
-	for y in (60.0, 120.0, 181.2):
-		A.light ((cx, y, cz), RED, 1.6)
+	for y in (60.0, 120.0):  # (a pair at two of its legs: the client's lamps on arms)
+		r = 7.0 + (1.6 - 7.0) * (y - 1.2) / (150.0 - 1.2) + 0.7
+		for s in (-1, 1): A.light ((cx + s * r, y, cz + s * r), RED, 1.6)
+	A.light ((cx, 181.7, cz), RED, 1.6)
 	proxy_box (A, 15, 150, 15, (cx, 0, cz))
 	return (cx, 180.5, cz)
 
