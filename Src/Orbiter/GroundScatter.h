@@ -157,7 +157,7 @@ namespace scatter {
 		/// 40 m a texel on Earth; each more: half that)
 		bool Sample (double lat, double lng, Vector &rgb, double &water, int level = 0); ///< (any thread)
 		/// whether there is a water mask tile at a point
-		bool HasMask (double lat, double lng) { return Get (1, lat, lng) != nullptr; }
+		bool HasMask (double lat, double lng) { std::lock_guard<std::mutex> lk (mtx); return Get (1, lat, lng) != nullptr; } ///< (any thread)
 	private:
 		struct Tile { int lvl, ilat, ilng; std::vector<uint32_t> px; int w = 0, h = 0; uint64_t used = 0; };
 		const Tile *Get (int layer, double lat, double lng, int level = 0);

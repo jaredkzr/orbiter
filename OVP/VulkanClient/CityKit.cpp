@@ -619,6 +619,29 @@ int Kit::Far (int shape)
 	}
 }
 
+void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
+{
+	// (building.frag's: ROOF_TINT, the flat roofs' tints by the seed)
+	static const float TINT[16][3] = {
+		{ 1.0f, 1.0f, 1.0f }, { 0.75f, 0.42f, 0.32f }, { 0.42f, 0.43f, 0.46f }, { 0.45f, 0.68f, 0.58f },
+		{ 0.82f, 0.84f, 0.86f }, { 0.85f, 0.55f, 0.40f }, { 0.25f, 0.25f, 0.27f }, { 0.80f, 0.80f, 0.80f },
+		{ 0.90f, 0.82f, 0.66f }, { 0.55f, 0.25f, 0.22f }, { 0.35f, 0.55f, 0.60f }, { 0.55f, 0.45f, 0.35f },
+		{ 0.65f, 0.65f, 0.62f }, { 0.30f, 0.38f, 0.30f }, { 0.95f, 0.95f, 0.92f }, { 0.62f, 0.52f, 0.48f } };
+	bool pitched = shape == S_GABLE || shape == S_HIP || shape == S_MANSARD || shape == S_SHED || shape == S_PYRAMID;
+	const float *t = TINT[(bi.bits[0] >> 20) & 15u];
+	int m = (bi.bits[0] >> 12) & 15u;
+	float flat[3];
+	if (!pitched) {
+		auto h = [](uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; };
+		float r = (float)(h (h (h ((bi.bits[1] >> 16) ^ 71u)))) * (1.0f / 4294967296.0f);
+		flat[0] = r < 0.35f ? 0.42f : r < 0.75f ? 0.72f : 1.05f;
+		flat[1] = r < 0.35f ? 0.42f : r < 0.75f ? 0.70f : 1.05f;
+		flat[2] = r < 0.35f ? 0.43f : r < 0.75f ? 0.66f : 1.05f;
+		t = flat, m = M_ROOF_FLAT;
+	}
+	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * t[c]);
+}
+
 void Kit::RTBoxes (int shape, const BInst &bi, std::vector<float> &rows)
 {
 	float H = bi.dim[2];
@@ -764,6 +787,28 @@ void Kit::MakeShapes ()
 					Pt (0.5f * std::cos (a1), 1, 0.5f * std::sin (a1), -0.3f * std::cos (a1), 0.1f, -0.3f * std::sin (a1)) }, P_ROOF_FLAT, 1, 0, 1, 0);
 			}
 			break; }
+		case S_LAMP: { // a tapered post of six sides, an arm, the lamp's head
+			auto ring = [&](float y, float my, float r, int k) { float a = 6.2831853f * k / 6; return Pt (0, y, 0, r * std::cos (a), my, r * std::sin (a)); };
+			const float Y[3] = { 0, 0, 1 }, M[3] = { 0, 1.1f, -0.15f }, R0[3] = { 0.13f, 0.12f, 0.045f }; // (a wider foot)
+			for (int i = 0; i < 2; i++)
+				for (int k = 0; k < 6; k++) {
+					float a0 = 6.2831853f * k / 6, a1 = 6.2831853f * (k + 1) / 6, r0 = i ? 0.085f : R0[0];
+					P q[4] = { ring (Y[i], M[i], r0, k), ring (Y[i], M[i], r0, k + 1), ring (Y[i+1], M[i+1], R0[i+1], k + 1), ring (Y[i+1], M[i+1], R0[i+1], k) };
+					float n[4][3] = { { std::cos (a0), 0, std::sin (a0) }, { std::cos (a1), 0, std::sin (a1) }, { std::cos (a1), 0, std::sin (a1) }, { std::cos (a0), 0, std::sin (a0) } };
+					B.QuadN (q, n, P_POST, 1);
+				}
+			auto box = [&](float x, float y0, float y1, float dy, float z0, float z1) { // (dy: higher at z1)
+				auto c = [&](int i, int j, int k) { return Pt (0, 1, 0, i ? x : -x, (j ? y1 : y0) + (k ? dy : 0), k ? z1 : z0); };
+				B.Poly ({ c (0, 1, 0), c (1, 1, 0), c (1, 1, 1), c (0, 1, 1) }, P_POST, 1, 0, 1, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 0, 1), c (0, 0, 1) }, P_POST, 1, 0, -1, 0);
+				B.Poly ({ c (0, 0, 0), c (0, 1, 0), c (0, 1, 1), c (0, 0, 1) }, P_POST, 1, -1, 0, 0);
+				B.Poly ({ c (1, 0, 0), c (1, 1, 0), c (1, 1, 1), c (1, 0, 1) }, P_POST, 1, 1, 0, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 1, 0), c (0, 1, 0) }, P_POST, 1, 0, 0, -1);
+				B.Poly ({ c (0, 0, 1), c (1, 0, 1), c (1, 1, 1), c (0, 1, 1) }, P_POST, 1, 0, 0, 1);
+			};
+			box (0.035f, 0.13f, 0.20f, -0.32f, -1.2f, 0.0f);
+			box (0.15f, 0.07f, 0.17f, 0.0f, -1.85f, -1.15f);
+			break; }
 		}
 		range[s] = { first, (uint32_t)idx.size() - first };
 	}
@@ -785,9 +830,12 @@ void Kit::MakeTextures ()
 
 	// per material: albedo (a: 1), normal (x along u, y along v) and roughness
 	std::vector<uint8_t> data ((size_t)TN * TN * 4 * 2 * NMAT);
+	mean.assign (NMAT * 3, 0.0f);
 	auto b8 = [](float x) { return (uint8_t)std::clamp ((int)std::lround (x * 255.0f), 0, 255); };
 	for (int k = 0; k < NMAT; k++) {
 		const Layer &L = layers[k];
+		for (size_t i = 0; i < (size_t)TN * TN; i += 7)
+			for (int c = 0; c < 3; c++) mean[k*3+c] += std::pow (std::clamp (L.rgb[i*3+c], 0.0f, 1.0f), 2.2f) * 7.0f / ((float)TN * TN);
 		uint8_t *alb = &data[(size_t)TN * TN * 4 * (2 * k)], *nrm = alb + (size_t)TN * TN * 4;
 		float px = TILE[k] / TN; // [m]
 		for (int y = 0; y < TN; y++)

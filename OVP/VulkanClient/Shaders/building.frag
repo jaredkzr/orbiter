@@ -44,6 +44,7 @@ layout(location = 6) flat in vec2 vPrm;
 layout(location = 7) flat in uvec2 vBits;
 layout(location = 8) flat in vec3 vUpView;
 layout(location = 9) flat in float vFade;
+layout(location = 10) flat in vec3 vEye;
 
 layout(location = 0) out vec4 outColor;
 
@@ -52,14 +53,14 @@ layout(location = 0) out vec4 outColor;
 #include "meshshade.glsl"
 
 // parts (CityKit.h)
-const int P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6;
+const int P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7;
 // materials (CityKit.cpp): the size of their tiles [m]
 const int M_ROOF_FLAT = 10, M_PANEL = 12, M_REGOLITH = 13;
 const float TILE[14] = float[](4.0, 3.6, 3.6, 4.0, 4.0, 4.0, 4.0, 3.0, 3.0, 3.0, 4.0, 4.0, 4.0, 4.0);
-// roof colours (factors on the material's own)
+// roof colours (factors on the material's own; CityKit.cpp RoofColour has the same)
 const vec3 ROOF_TINT[16] = vec3[](
 	vec3(1.0), vec3(0.75, 0.42, 0.32), vec3(0.42, 0.43, 0.46), vec3(0.45, 0.68, 0.58),
-	vec3(0.52, 0.58, 0.68), vec3(0.85, 0.55, 0.40), vec3(0.25, 0.25, 0.27), vec3(0.80, 0.80, 0.80),
+	vec3(0.82, 0.84, 0.86), vec3(0.85, 0.55, 0.40), vec3(0.25, 0.25, 0.27), vec3(0.80, 0.80, 0.80),
 	vec3(0.90, 0.82, 0.66), vec3(0.55, 0.25, 0.22), vec3(0.35, 0.55, 0.60), vec3(0.55, 0.45, 0.35),
 	vec3(0.65, 0.65, 0.62), vec3(0.30, 0.38, 0.30), vec3(0.95, 0.95, 0.92), vec3(0.62, 0.52, 0.48));
 // window styles (CityKit.h): bay width [m], window width and height (shares
@@ -75,8 +76,10 @@ const vec3 WS_FRAME[16] = vec3[](
 	vec3(0.22, 0.23, 0.25), vec3(0.5), vec3(0.4), vec3(0.6, 0.55, 0.45), vec3(0.65), vec3(0.3),
 	vec3(0.4), vec3(0.55), vec3(0.5), vec3(0.3));
 const int WS_BANDS = 5, WS_CURTAIN = 6, WS_GRID = 7, WS_INDUSTRIAL = 8, WS_HANGAR = 12, WS_PORTHOLE = 13, WS_NONE = 14;
-// luminance of a lit window (the sun's illuminance on white: 1)
-const float WIN_LUM = 0.25;
+// lit rooms, as luminances seen from outside (the sun's illuminance on white: 1,
+// some 40,000 cd/m^2): offices some 16 cd/m^2, homes 8, shop windows 24
+// (their walls and ceilings, not their lamps)
+const float LUM_OFFICE = 4.0e-4, LUM_HOME = 2.0e-4, LUM_SHOP = 6.0e-4;
 
 uint Hash (uint x)
 {
@@ -91,15 +94,45 @@ float Rnd (ivec2 c, uint seed, uint salt)
 }
 
 // share of lit windows by the local time t [h]: homes (evenings, mornings),
-// offices (working hours), shops (opening hours, displays after), sheds
+// offices (working hours, some late; the cleaners), shops (opening hours,
+// displays after), sheds
 float Occupancy (int use, float t)
 {
 	float tt = t < 12.0 ? t + 24.0 : t;
-	if (use == 1) return 0.12 + 0.63 * smoothstep(6.5, 8.5, t) * (1.0 - smoothstep(17.5, 21.0, t));
-	if (use == 2) return mix(0.3, 0.95, smoothstep(6.5, 7.5, t) * (1.0 - smoothstep(20.5, 22.0, t)));
-	if (use == 3) return 0.3;
-	return 0.07 + 0.5 * smoothstep(16.5, 19.0, tt) * (1.0 - smoothstep(22.0, 25.5, tt))
-		+ 0.25 * smoothstep(5.0, 6.5, t) * (1.0 - smoothstep(8.0, 9.0, t));
+	if (use == 1) return 0.07 + 0.55 * smoothstep(6.5, 8.5, t) * (1.0 - smoothstep(17.0, 19.0, t)) + 0.13 * smoothstep(16.0, 17.0, t) * (1.0 - smoothstep(20.0, 23.0, t));
+	if (use == 2) return mix(0.35, 0.8, smoothstep(6.5, 7.5, t) * (1.0 - smoothstep(20.5, 22.0, t)));
+	if (use == 3) return 0.2;
+	return 0.05 + 0.38 * smoothstep(16.5, 19.0, tt) * (1.0 - smoothstep(22.0, 25.5, tt))
+		+ 0.2 * smoothstep(5.0, 6.5, t) * (1.0 - smoothstep(8.0, 9.0, t));
+}
+
+// A room behind a window: where the ray from o (x across it, y over its
+// floor, z in from the glass [m]) towards d meets its walls (size: its
+// width, height, depth): their albedo; h: the hit (z: how deep), lamp: its
+// light on them (about 1; the ceiling lights themselves more)
+vec3 Room (vec3 o, vec3 d, vec3 size, ivec2 id, uint seed, bool office, out vec3 h, out float lamp)
+{
+	vec3 t = vec3((d.x > 0.0 ? size.x - o.x : -o.x) / (abs(d.x) < 1e-4 ? (d.x < 0.0 ? -1e-4 : 1e-4) : d.x),
+	              (d.y > 0.0 ? size.y - o.y : -o.y) / (abs(d.y) < 1e-4 ? (d.y < 0.0 ? -1e-4 : 1e-4) : d.y),
+	              size.z / max(d.z, 1e-4));
+	float tm = min(t.x, min(t.y, t.z));
+	h = o + d * tm;
+	vec3 l = vec3(0.5 * size.x, size.y - 0.3, 0.5 * size.z) - h;
+	lamp = 0.35 + 1.1 / (1.0 + 0.35 * dot(l, l));
+	float r = Rnd(id, seed, 31u), r2 = Rnd(id, seed, 32u);
+	vec3 wall = office ? mix(vec3(0.62, 0.62, 0.60), vec3(0.50, 0.55, 0.60), r) : mix(vec3(0.66, 0.60, 0.50), mix(vec3(0.55, 0.62, 0.60), vec3(0.62, 0.45, 0.36), r2), r);
+	if (tm == t.y) {
+		if (d.y < 0.0) return office ? vec3(0.16, 0.17, 0.19) : mix(vec3(0.26, 0.17, 0.10), vec3(0.35, 0.32, 0.28), r2); // (carpet, boards)
+		// the ceiling: an office's panels of light in rows, a home's one lamp
+		vec2 q = office ? abs(fract(vec2(h.x / 1.8, h.z / 2.4)) - 0.5) : abs(h.xz - 0.5 * size.xz) / 2.0;
+		if (office ? (q.x < 0.17 && q.y < 0.28) : (max(q.x, q.y) < 0.09)) lamp = 5.0;
+		return vec3(0.75);
+	}
+	// furniture along the walls, a door in the back one
+	float u = tm == t.z ? h.x : h.z, f = floor(u / 1.1);
+	float top = 0.7 + 1.2 * Rnd(ivec2(int(f), id.x), seed ^ uint(id.y), tm == t.z ? 33u : 34u);
+	if (h.y < top && Rnd(ivec2(int(f), id.x), seed ^ uint(id.y), 35u) < 0.6) return wall * mix(vec3(0.30, 0.22, 0.16), vec3(0.55), Rnd(ivec2(int(f), id.y), seed, 36u));
+	return wall;
 }
 
 struct Surf {
@@ -166,13 +199,21 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	vec3 frameCol = WS_FRAME[ws];
 	bool shop = (bits & (1u << 24)) != 0u && cell.y == 0;
 	bool door = false;
-	if (shop) ww = 0.86, wh = 0.70, sill = 0.04, frameCol = vec3(0.2);
+	bool base = draw.specular.x > 0.5; // (a base's building)
+	if (shop) ww = 0.90, wh = 0.70, sill = 0.04, frameCol = vec3(0.2);
 	// a house's door: on its front, in the bay nearest the middle
 	bool front = curved ? true : (bits & (1u << 27)) != 0u ? face == 1 : face == 3;
 	if ((bits & (1u << 25)) != 0u && front && cell.y == 0 && cell.x == (curved ? 0 : int(floor(0.5 * nb)))) {
 		door = true;
 		if (ws == WS_PORTHOLE) ww = min(2.0 / bay, 0.9), wh = min(2.3 / sh, 0.9), sill = 0.0; // (an airlock)
 		else ww = min(1.0 / bay, 0.8), wh = min(2.1 / sh, 0.85), sill = 0.0;
+	}
+	// everywhere else the ways in: glazed doors every few bays of the ground floor
+	bool entry = false;
+	if (!base && !door && cell.y == 0 && !curved && (bits & (1u << 25)) == 0u && ws != WS_INDUSTRIAL
+		&& (int(nb) < 6 ? cell.x == int(nb) / 2 : cell.x % 6 == 2 + int(Rnd(ivec2(cell.x / 6, 0), fseed, 8u) * 3.0))) {
+		entry = true;
+		ww = min(1.9 / bay, 0.9), wh = min(2.5 / sh, 0.85), sill = 0.0, frameCol = vec3(0.3, 0.3, 0.32);
 	}
 	// sheds: roller doors on the ground
 	if (ws == WS_INDUSTRIAL && cell.y == 0 && Rnd(cell, fseed, 7u) < 0.35) {
@@ -198,18 +239,6 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	}
 	float frm = max(opening - glass, 0.0);
 
-	// behind the glass: rooms, some curtained, some blinds
-	float r = Rnd(cell, fseed, 1u);
-	vec3 room = vec3(0.025, 0.024, 0.022) * (0.6 + 0.8 * Rnd(cell, fseed, 2u));
-	if (r < 0.18) room = vec3(0.30, 0.26, 0.20);      // curtains
-	else if (r < 0.30) room = vec3(0.38, 0.38, 0.36); // blinds
-	vec3 glassBase = room;
-	float glassMetal = 0.0;
-	if (ws == WS_CURTAIN || (bits & (1u << 26)) != 0u) { // coated glass: tinted mirror
-		vec3 tint = (bits & (1u << 26)) != 0u ? vec3(0.30, 0.42, 0.45) : vec3(0.32, 0.34, 0.36);
-		glassBase = mix(tint, room, 0.15);
-		glassMetal = 0.6;
-	}
 	if (door) {
 		vec3 dc = ws == WS_INDUSTRIAL ? vec3(0.45, 0.46, 0.47)
 			: mix(vec3(0.25, 0.12, 0.06), vec3(0.6, 0.6, 0.58), Rnd(cell, fseed, 3u));
@@ -218,16 +247,103 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		sf.N = normalize(mix(sf.N, Ng, opening));
 		return;
 	}
-	// the lintel's shadow in the top of the opening
-	float top = smoothstep(0.0, 0.25, (sill + wh - f.y) * sh);
-	glassBase *= mix(1.0, 0.55 + 0.45 * top, 1.0 - far);
+	bool office = ws == WS_BANDS || ws == WS_CURTAIN || ws == WS_GRID || ws == 15;
+	int use = shop ? 2 : ws == WS_INDUSTRIAL ? 3 : office ? 1 : 0;
+	float near = 1.0 - smoothstep(0.03, 0.10, px); // (the rooms, blinds and mullions drawn)
 
-	// at night: rooms lit by the local time, the building's own habits
+	// a masonry wall's relief: the sill's ledge and its shadow, the foot of the wall dirtier
+	if (!base && near > 0.0 && ws != WS_CURTAIN && ws != WS_BANDS && !shop && !entry) {
+		float led = (abs(f.x - 0.5) - 0.5 * ww) * bay - 0.08, ly = (sill - f.y) * sh; // (ly: below the sill)
+		float in_ = 1.0 - smoothstep(-0.5 * px, 0.5 * px, led);
+		float ledge = in_ * (smoothstep(-0.5 * px, 0.5 * px, ly) - smoothstep(0.07 - 0.5 * px, 0.07 + 0.5 * px, ly));
+		float under = in_ * smoothstep(0.07, 0.08, ly) * (1.0 - smoothstep(0.08, 0.22, ly));
+		sf.base *= mix(1.0, 1.25, ledge * near) * (1.0 - 0.35 * under * near);
+	}
+	if (!base) sf.base *= mix(0.72, 1.0, smoothstep(0.0, 1.2, y + 0.4 * Rnd(ivec2(int(floor(s * 1.5)), 0), fseed, 4u)));
+
+	// a shop's sign over its window: a few bays to a shop, each its own colour
 	float dark = smoothstep(0.06, -0.06, dot(vUpView, frame.sunDir.xyz));
+	float t = draw.heat.x;
+	if (shop && !base) {
+		ivec2 sid = ivec2(int(floor(float(cell.x) / 3.0)), 0);
+		float yb = f.y * sh, y0 = 0.76 * sh, y1 = min(y0 + 0.75, 0.97 * sh);
+		float band = smoothstep(y0 - 0.5 * px, y0 + 0.5 * px, yb) * (1.0 - smoothstep(y1 - 0.5 * px, y1 + 0.5 * px, yb));
+		float sr = Rnd(sid, fseed, 41u), sg = Rnd(sid, fseed, 42u);
+		vec3 sc = sr < 0.22 ? vec3(0.45, 0.05, 0.04) : sr < 0.40 ? vec3(0.03, 0.12, 0.30) : sr < 0.55 ? vec3(0.03, 0.18, 0.09) : sr < 0.72 ? vec3(0.03) : sr < 0.88 ? vec3(0.62) : vec3(0.60, 0.32, 0.04);
+		// (its lettering: a row of strokes, no writing)
+		float lx = (fract(g.x / 3.0) - 0.5) * 3.0 * bay, lw = (0.18 + 0.2 * sg) * 3.0 * bay;
+		float let = step(abs(lx), lw) * step(0.35, Rnd(ivec2(int(floor(lx / 0.16)), sid.x), fseed, 43u)) * step(abs(yb - 0.5 * (y0 + y1)), 0.17) * near;
+		vec3 lc = dot(sc, vec3(0.333)) > 0.4 ? vec3(0.08) : vec3(0.75);
+		sf.base = mix(sf.base, mix(sc, lc, let), band);
+		sf.rough = mix(sf.rough, 0.4, band);
+		sf.N = normalize(mix(sf.N, Ng, band));
+		if (dark > 0.0 && sg < 0.75) sf.emis += mix(sc, lc, let) * (band * dark * LUM_SHOP * (0.4 + sr)); // (lit from within or by lamps)
+	}
+
+	// behind the glass: a room, its blinds or curtains
+	float r = Rnd(cell, fseed, 1u);
+	ivec2 rid = office ? ivec2(cell.x >> 2, cell.y) : cell; // (offices: rooms four bays wide)
+	vec3 roomCol = vec3(0.055, 0.052, 0.048) * (0.7 + 0.6 * Rnd(rid, fseed, 2u)); // (the mean of what follows, by day)
+	float lampAt = 0.5; // (the light on what is seen, its colour)
+	if (near > 0.0 && glass > 0.0 && ws != WS_PORTHOLE && !curved) {
+		float cx = office ? float(cell.x - (rid.x << 2)) : 0.0, W = office ? 4.0 * bay : bay;
+		vec3 ray = vObj - vEye;
+		vec3 S = sideX ? vec3(0.0, 0.0, sign(nO.x)) : vec3(-sign(nO.z), 0.0, 0.0);
+		vec3 d3 = vec3(dot(ray, S), ray.y, max(-dot(ray, nO), 1e-3)), h;
+		float lamp;
+		vec3 a = Room(vec3((cx + f.x) * bay, f.y * sh, 0.0), normalize(d3), vec3(W, sh - 0.3, shop ? 7.0 : office ? 8.0 : 4.5), rid, fseed, office || shop, h, lamp);
+		roomCol = mix(roomCol, a * 0.42 * exp(-h.z / 2.5), near); // (daylight, falling off from the window)
+		lampAt = mix(lampAt, dot(a, vec3(0.333)) * lamp, near);
+	}
+	// blinds let down some way, or curtains drawn to the sides or closed
+	float cover = 0.0;
+	vec3 coverCol = vec3(0.45, 0.44, 0.42);
+	if (!shop && !entry && ws != WS_PORTHOLE) {
+		float hy = clamp((f.y - sill) / wh, 0.0, 1.0), hx = abs(f.x - 0.5) / (0.5 * ww);
+		if (office ? r < 0.35 : r < 0.2) { // (offices: mostly alike along a room)
+			float dn = office ? mix(Rnd(rid, fseed, 5u), Rnd(cell, fseed, 6u), 0.25) : Rnd(cell, fseed, 6u);
+			cover = smoothstep(1.0 - dn - 0.02, 1.0 - dn, hy);
+			coverCol *= 1.0 - 0.25 * near * (1.0 - smoothstep(0.008, 0.03, px)) * step(0.7, fract(f.y * sh / 0.05)); // (slats)
+		} else if (!office && r < 0.62) {
+			float c = r < 0.30 ? 1.0 : 0.25 + 0.5 * Rnd(cell, fseed, 7u);
+			cover = smoothstep(1.0 - c - 0.03, 1.0 - c, hx);
+			coverCol = mix(vec3(0.50, 0.46, 0.38), mix(vec3(0.42, 0.20, 0.16), vec3(0.25, 0.32, 0.42), Rnd(cell, fseed, 9u)), step(0.6, Rnd(cell, fseed, 10u)));
+			coverCol *= 1.0 - 0.3 * near * (0.5 + 0.5 * sin(f.x * bay * 55.0 + 3.0 * sin(f.x * bay * 9.0)));
+		}
+		cover *= 1.0 - 0.7 * far; // (their mean, a pale haze otherwise)
+	}
+	vec3 glassBase = mix(roomCol, coverCol * 0.55, cover);
+	float glassMetal = 0.0;
+	if (ws == WS_CURTAIN || (bits & (1u << 26)) != 0u) { // coated glass: tinted mirror
+		vec3 tint = (bits & (1u << 26)) != 0u ? vec3(0.30, 0.42, 0.45) : vec3(0.32, 0.34, 0.36);
+		glassBase = mix(tint, glassBase, 0.3);
+		glassMetal = 0.6;
+	}
+	// mullions of large panes; the leaves of a glazed door
+	if (near > 0.0 && (shop || entry)) {
+		float mx = min(abs(f.x - 0.5) * bay, shop ? 1e3 : abs(f.y * sh - 1.05));
+		float mu = (1.0 - smoothstep(0.02, 0.02 + px, mx)) * glass * near;
+		frm += mu, glass -= mu;
+	}
+	// the reveal's shadow: glass and frame lie 0.15 m in from the wall
+	{
+		float ln = dot(Ng, frame.sunDir.xyz), lu = dot(vUpView, frame.sunDir.xyz), ls = dot(cross(Ng, vUpView), frame.sunDir.xyz);
+		if (ln > 0.02 && lu > 0.0 && near > 0.0) {
+			float k = 0.15 / ln, yT = (sill + wh - f.y) * sh, xS = (0.5 * ww + (ls > 0.0 ? 0.5 - f.x : f.x - 0.5)) * bay;
+			float sh_ = max(1.0 - smoothstep(k * lu - px, k * lu + px, yT), 1.0 - smoothstep(k * abs(ls) - px, k * abs(ls) + px, xS));
+			glassBase *= 1.0 - 0.6 * sh_ * near, frameCol *= 1.0 - 0.35 * sh_ * near;
+		}
+	}
+
+	// at night: rooms lit by the local time and the building's own habits
 	if (dark > 0.0) {
-		int use = shop ? 2 : ws == WS_INDUSTRIAL ? 3 : (ws == WS_BANDS || ws == WS_CURTAIN || ws == WS_GRID || ws == 15) ? 1 : 0;
-		float occ = clamp(Occupancy(use, draw.heat.x) * (0.6 + 0.8 * Rnd(ivec2(0), seed, 13u)), 0.0, 1.0);
+		float occ = clamp(Occupancy(use, t) * (0.5 + 1.0 * Rnd(ivec2(0), seed, 13u)), 0.0, 1.0);
 		if (ws == WS_PORTHOLE) occ = 0.7; // (a base's habitats: crews about the clock)
+		if (entry) occ = 1.0;
+		// (offices: whole storeys lit or dark - open plan, a tenant or the
+		// cleaners about -, elsewhere single rooms)
+		float fl = Rnd(ivec2(cell.y, 0), seed, 15u), occR = occ;
+		if (office && !shop) occR = fl < 0.45 * occ ? 0.88 : 0.62 * occ;
 		// (far: not the occupancy as an even glow, which looked like a grey
 		// haze over the skylines, but blocks of windows about a pixel in size,
 		// each lit or not at that rate: the lights' sparkle; the blocks' sizes
@@ -240,14 +356,24 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 			float b1 = Rnd(cell >> (l0 + 1), fseed, 12u + uint(l0)) < occ ? 1.0 : 0.0;
 			litFar = mix(b0, b1, fract(L));
 		}
-		float lit = mix(Rnd(cell, fseed, 11u) < occ ? 1.0 : 0.0, litFar, far);
-		float c = Rnd(cell, fseed, 12u);
-		vec3 lc = use == 1 ? (c < 0.8 ? vec3(0.85, 0.9, 1.0) : vec3(1.0, 0.8, 0.55))
+		float lit = mix(Rnd(office && !shop ? rid : cell, fseed, 11u) < occR ? 1.0 : 0.0, litFar, far);
+		float c = Rnd(rid, fseed, 12u);
+		vec3 lc = use == 1 ? (c < 0.55 ? vec3(0.95, 0.97, 0.92) : c < 0.8 ? vec3(0.80, 0.90, 1.0) : vec3(1.0, 0.82, 0.58))
 			: use == 2 ? vec3(1.0, 0.88, 0.7)
-			: c < 0.68 ? vec3(1.0, 0.66, 0.36) : c < 0.95 ? vec3(0.88, 0.88, 0.92) : vec3(0.55, 0.65, 1.0);
-		float lum = WIN_LUM * (use == 2 ? 2.0 : 1.0) * (ws == WS_PORTHOLE ? 2.0 : 1.0) * (r < 0.18 ? 0.6 : 1.0) * (0.6 + 0.8 * Rnd(cell, fseed, 14u));
-		lc = mix(lc, vec3(0.95, 0.8, 0.62), far); // (the average)
-		sf.emis += lc * (lum * lit * glass * dark * 4e-3); // (exposure plan M2: a lit window from outside about 10-100 cd/m^2)
+			: c < 0.62 ? vec3(1.0, 0.68, 0.38) : c < 0.90 ? vec3(1.0, 0.84, 0.64) : c < 0.97 ? vec3(0.86, 0.92, 1.0) : vec3(0.45, 0.58, 1.0);
+		float b = Rnd(rid, fseed, 14u);
+		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? 0.6 + 0.8 * b : 0.25 + 2.2 * b * b); // (some rooms bright, most dim)
+		if (ws == WS_PORTHOLE) lum = 2.0 * LUM_OFFICE;
+		if (glassMetal > 0.0) lum *= 0.6; // (the coating)
+		lc = mix(lc, vec3(0.95, 0.84, 0.66), far); // (the average)
+		float seen = mix(lampAt * 2.0, 0.55, cover); // (blinds and curtains glow)
+		sf.emis += lc * mix(vec3(1.0), coverCol * 1.6, cover * near) * (lum * lit * glass * dark * mix(1.0, seen, near));
+	}
+	// panes not quite in line: the skyline in them breaks up
+	if (near > 0.0 || far < 1.0) {
+		vec3 Sv = cross(Ng, vUpView);
+		vec2 tl = vec2(Rnd(cell, fseed, 51u), Rnd(cell, fseed, 52u)) - 0.5;
+		Ng = normalize(Ng + (Sv * tl.x + vUpView * tl.y) * (glass * (1.0 - far) * (office ? 0.02 : 0.035)));
 	}
 	sf.base = mix(sf.base, frameCol * frameCol, frm);
 	sf.base = mix(sf.base, glassBase, glass);
@@ -255,6 +381,45 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	sf.metal = mix(sf.metal, glassMetal, glass);
 	sf.refl = mix(sf.refl, 1.0, glass);
 	sf.N = normalize(mix(sf.N, Ng, opening));
+}
+
+// What a pane mirrors in direction R (view): the sky, the houses across the
+// street before it, the ground. (Not the environment probe: it is taken at
+// the ship the camera follows, not at the street - by day from a daylit
+// ship far off, every window of a city at night shone blue-white - and has
+// no cities in it.) y: over the ground [m]
+vec3 CityMirror (vec3 R, float y, uint seed)
+{
+	vec3 up = vUpView;
+	float el = dot(R, up);
+	vec3 col = Environment(normalize(mat3(atm.viewToPlanet) * R));
+	// the houses across: 25 m off, by the direction
+	vec3 a = R - up * el;
+	float az = atan(dot(a, cross(up, vec3(0.0, 0.0, 1.0)) + vec3(1e-5, 0.0, 0.0)), dot(a, vec3(0.0, 0.0, 1.0))) * 5.0;
+	float tanE = el / max(length(a), 1e-3), k = floor(az);
+	float top = 9.0 + 16.0 * Rnd(ivec2(int(k), 0), seed, 61u) * Rnd(ivec2(int(k), 1), seed, 62u);
+	float w = max(fwidth(tanE), 0.01);
+	float across = smoothstep(-w, w, (top - y) / 25.0 - tanE);
+	vec3 sunL = frame.sunColor.rgb * max(dot(up, frame.sunDir.xyz), 0.0);
+	vec3 wall = vec3(0.30, 0.28, 0.26) * (0.6 + 0.6 * Rnd(ivec2(int(k), 2), seed, 63u)) * (frame.ambient.rgb * ambientShare + 0.25 * sunL);
+	return mix(col, wall, across);
+}
+
+// The street lamps' light on the walls (the road map's pools: CityField),
+// and the city's glow from below; y: over the ground [m]
+vec3 StreetLight (vec3 N, float y)
+{
+	float dark = smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz));
+	if (dark <= 0.0 || frame.city[0].w < 0.5) return vec3(0.0);
+	vec3 d = vPosView + N * 4.0 - frame.city[0].xyz;
+	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz));
+	vec2 uc = p * frame.city[3].y + 0.5;
+	vec4 m = vec4(0.0);
+	float ec = max(abs(uc.x - 0.5), abs(uc.y - 0.5));
+	if (ec < 0.499) m = textureLod(cityMap[1], vec2(uc.x, uc.y * 0.5), 0.0) * vec4(vec3(smoothstep(0.5, 0.45, ec)), 1.0);
+	vec3 c = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.93, 0.82), m.a);
+	float side = 0.4 + 0.6 * clamp(1.0 - dot(N, vUpView), 0.0, 1.0);
+	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
 }
 
 void main()
@@ -288,6 +453,10 @@ void main()
 	float s = 0.0;
 	if (part == P_ROOF_FLAT) {
 		uv = vObj.xz, m = M_ROOF_FLAT, tint = vec3(1.0);
+		if (draw.specular.x < 0.5) { // (a city's: gravel, membranes light and dark)
+			float rt = Rnd(ivec2(0), seed, 71u);
+			tint = rt < 0.35 ? vec3(0.42, 0.42, 0.43) : rt < 0.75 ? vec3(0.72, 0.70, 0.66) : vec3(1.05);
+		}
 	} else if (part == P_ROOF) { // along the eaves and down the slope
 		vec2 dn = nO.xz;
 		float l = length(dn);
@@ -324,7 +493,30 @@ void main()
 	sf.N = normalize(CotangentFrame(Ng, vPosView, tuv) * nt);
 	if (!all(equal(sf.N, sf.N))) sf.N = Ng;
 
+	// a flat roof's plant: air handlers and hatches standing on it, with the
+	// shade beside them, streaks where water stood
+	if (part == P_ROOF_FLAT && draw.specular.x < 0.5) {
+		float px = max(length(fwidth(vObj.xz)), 1e-3), near = 1.0 - smoothstep(0.4, 1.6, px);
+		vec2 half_ = 0.5 * vDim.xy;
+		if (near > 0.0) {
+			vec2 q = vObj.xz / 5.5;
+			ivec2 c = ivec2(floor(q));
+			vec2 lo = (fract(q) - 0.5) * 5.5, hs = vec2(0.6) + vec2(1.3, 0.9) * vec2(Rnd(c, seed, 73u), Rnd(c, seed, 74u));
+			vec2 at = (vec2(c) + 0.5) * 5.5;
+			if (Rnd(c, seed, 72u) < 0.22 && all(lessThan(abs(at) + hs + 1.2, half_))) {
+				vec2 e = abs(lo) - hs, es = abs(lo - vec2(0.8, 0.5)) - hs;
+				float box = 1.0 - smoothstep(-0.5 * px, 0.5 * px, max(e.x, e.y));
+				float shade = (1.0 - smoothstep(-0.5 * px - 0.2, 0.5 * px + 0.2, max(es.x, es.y))) * (1.0 - box);
+				float fan = smoothstep(0.42, 0.42 + px, length(vec2(abs(lo.x) - 0.45 * hs.x, lo.y)));
+				sf.base = mix(sf.base * (1.0 - 0.6 * shade * near), vec3(0.42, 0.43, 0.43) * mix(0.35, 1.0, fan), box * near);
+			}
+		}
+		vec2 ed = half_ - abs(vObj.xz);
+		sf.base *= 1.0 - 0.3 * (1.0 - smoothstep(0.2, 1.6, min(ed.x, ed.y)));
+	}
+
 	if (part == P_TRIM) sf.base = mix(sf.base, vec3(0.55, 0.54, 0.52), 0.7);
+	else if (part == P_POST) sf.base = vec3(0.12, 0.125, 0.125), sf.rough = 0.5; // (a street lamp's post)
 	else if (part == P_SOFFIT) sf.base *= 0.45;
 	else if (part == P_FACADE) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, false);
 	else if (part == P_CURVED) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, true);
@@ -333,7 +525,8 @@ void main()
 	mat.N = sf.N;
 	mat.metal = sf.metal;
 	mat.rough = clamp(sf.rough, 0.04, 1.0);
-	mat.reflectivity = sf.refl;
+	bool own = draw.specular.x > 0.5; // (a base's: near the ship, the probe's surroundings are its own)
+	mat.reflectivity = own ? sf.refl : 0.0;
 	mat.specTint = vec3(1.0);
 	mat.reflTint = vec3(1.0);
 	vec3 sun;
@@ -344,6 +537,21 @@ void main()
 	if (debug) {
 		outColor = vec4(PreExp(col), 1.0);
 		return;
+	}
+	if (!own) {
+		float y = vObj.y - sunk;
+		if (sf.refl > 0.0 && dot(vUpView, frame.sunDir.xyz) > -0.2) { // (later at night nothing to mirror)
+			vec3 V = normalize(-vPosView);
+			vec3 F0 = mix(vec3(0.04), sf.base, sf.metal);
+			col += CityMirror(reflect(-V, sf.N), y, seed) * EnvBRDF(F0, mat.rough, max(dot(sf.N, V), 1e-4)) * (sf.refl * AmbientOcclusion());
+		}
+		col += sf.base * StreetLight(Ng, y);
+		// a tall tower's crown washed by floodlights, one in three
+		float H = vDim.z - sunk, rc = Rnd(ivec2(1), seed, 81u);
+		if (H > 70.0 && rc < 0.33 && part != P_ROOF_FLAT) {
+			vec3 cc = rc < 0.18 ? vec3(1.0, 0.80, 0.55) : rc < 0.27 ? vec3(0.85, 0.92, 1.0) : rc < 0.30 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.25, 0.15);
+			col += sf.base * cc * (4.0e-4 * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.35, smoothstep(0.90, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
+		}
 	}
 	col += sf.emis;
 	outColor = vec4(PreExp(AerialPerspective(col)), 1.0); // (the camera: pre-exposed, M3)

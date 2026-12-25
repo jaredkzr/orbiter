@@ -26,6 +26,8 @@
 #include "VkMesh.h"
 #include "Scene.h"
 #include "CityKit.h"
+#include <atomic>
+#include <chrono>
 #include <future>
 #include <memory>
 #include <unordered_map>
@@ -40,7 +42,7 @@ namespace vkcity {
 		/// the planet has cities
 		bool Active () const { return active; }
 		/// a set being built (the loading's hold: VulkanClient::WarmUp)
-		bool Busy () const { return active && (build.active || roadJob.valid ()); }
+		bool Busy () const { return active && (build.active || !set.whole || roadJob.valid () || roadUp); }
 		/// Read cells, continue the instance set (before the shadow maps)
 		void Prepare ();
 		void Render (RenderPass pass);
@@ -57,41 +59,71 @@ namespace vkcity {
 			std::vector<Inst> inst;
 			unsigned set = 0; // last set it went into
 		};
-		struct Batch { uint32_t first, count; int shape; };
+		typedef std::shared_ptr<Cell> CellPtr; // (the workers read them)
+		// instances of a shape, drawn together; those of a group (a sector of
+		// a ring about the anchor) have a bounding sphere (relative to the anchor)
+		struct Batch { uint32_t first, count; int shape; VECTOR3 centre; double radius; };
 
 		struct Set {
 			unsigned id = 0;
+			bool whole = true; // (false: the near cells only, the first set after an arrival)
 			VECTOR3 anchor{};
 			vkc::Buffer buf;
 			std::vector<Batch> batches, shadow;
 			std::vector<float> rt; // near buildings for ray tracing: boxes (rows of 3x4, scaled; relative to the anchor)
 		} set;
+		// a set being built: its cells made by the core on worker threads
+		// (oapiCityPrefetchCell), read here nearest first, then put together
+		// on a worker thread (Assemble)
+		struct Work {
+			struct Item { int row, col; double minHeight; bool cell, streets; };
+			OBJHANDLE hPlanet;
+			std::vector<Item> items;
+			std::unique_ptr<std::atomic<bool>[]> done;
+			std::atomic<size_t> next{ 0 };
+			std::atomic<bool> cancel{ false };
+			std::vector<std::future<void>> threads;
+			bool Running ();
+		};
 		struct Build {
-			bool active = false;
+			bool active = false, whole = true;
 			unsigned id = 0;
 			VECTOR3 anchor{};
 			std::vector<uint64_t> keys;
 			size_t next = 0;
-			std::vector<std::vector<BInst>> bucket, sbucket; // per shape
-			std::vector<float> rtRows;                        // near buildings (Set::rt)
+			std::shared_ptr<Work> work;
+			std::vector<CellPtr> cells;
+			vkc::Buffer buf;
+			std::future<Set> job; // (Assemble)
+			std::chrono::steady_clock::time_point start;
 		} build;
+		std::vector<std::shared_ptr<Work>> oldWork; // (cancelled, still running)
+		void Start (const VECTOR3 &P);
+		void Cancel ();
 		void Continue ();
+		static Set Assemble (std::vector<CellPtr> cells, VECTOR3 anchor, BInst *dst);
 		void Release (); // (far above the cities: all of it freed; rebuilt on the way down)
 
 		// the road map
 		struct Seg { VECTOR3 a, b; float width; int kind; };
 		struct RoadMap {
 			VECTOR3 centre{}, X{}, Y{};
-			std::vector<uint8_t> fine, coarse, far; // (far: the built-up share in r)
-			std::vector<float> lamps; // street lamps: position relative to centre (planet frame), white LED (1) or sodium (0)
+			std::vector<uint8_t> fine;   // the streets' geometry near the camera (StartRoads)
+			std::vector<uint8_t> coarse; // asphalt, pavement, the lamps' light, its LED share; below them (2nd half): the roofs' colour and cover
+			std::vector<uint8_t> far;    // the built-up share, the roofs' mean colour
+			std::vector<BInst> posts; // the posts of the lamps near
+			std::vector<float> lamps; // street lamps: position relative to centre (planet frame), white LED (1) to sodium (0); 2: a tower's red light
 		};
 		std::unordered_map<uint64_t, std::vector<Seg>> streets; // per cell (row, column)
 		std::vector<Seg> roadSegs;          // of the set being built
 		std::future<RoadMap> roadJob;
 		VkTexture *roadTex[3] = {};         // fine, coarse, far
-		vkc::Buffer lampBuf;                // the street lamps (RoadMap::lamps)
-		uint32_t lampCount = 0;
-		VECTOR3 lampCentre{};
+		std::unique_ptr<RoadMap> roadUp;    // being uploaded, a texture a frame
+		VkTexture *roadNew[3] = {};
+		vkc::Buffer lampBuf;                // the street lamps (RoadMap::lamps), then the posts
+		uint32_t lampCount = 0, postCount = 0;
+		VECTOR3 lampCentre{}, mapCentre{};
+		std::vector<CellPtr> roadCells;     // its cells (the roofs)
 		void StartRoads (const VECTOR3 &anchor);
 		void FinishRoads ();
 		void Fetch (uint64_t key, Cell &c);
@@ -102,11 +134,12 @@ namespace vkcity {
 		double R, cellSize = 0.0;
 		bool active = false;
 		bool first = true;       // no set built yet (the first one in more haste)
+		bool roadWaiting = false; // (the set's road map waits for the running job)
 		bool roadStale = false;  // the running road job's map is not wanted (Release)
 		double camAlt = 0.0;     // the camera's altitude above the ground [m] (Prepare)
 		std::unique_ptr<VkMesh> box;   // (ray tracing)
 		std::unique_ptr<Kit> kit;
-		std::unordered_map<uint64_t, Cell> cells;
+		std::unordered_map<uint64_t, CellPtr> cells;
 		unsigned generation = 0;
 		uint64_t frame = 0;
 		std::vector<std::pair<const VkMesh*, Mat4>> rtThis; // this frame

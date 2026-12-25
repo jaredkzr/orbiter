@@ -33,6 +33,7 @@ layout(location = 6) flat out vec2 vPrm;
 layout(location = 7) flat out uvec2 vBits;
 layout(location = 8) flat out vec3 vUpView;   // the building's up (view)
 layout(location = 9) flat out float vFade;    // 1: drawn, 0: gone (dithered between)
+layout(location = 10) flat out vec3 vEye;     // the camera in the building frame [m] (the rooms behind the windows)
 
 invariant gl_Position; // (the scene's depth starts as the prepass's: the same surfaces at the same depths, Scene::RenderPrepass)
 
@@ -44,6 +45,8 @@ void main()
 	vPosView = p.xyz;
 	vNormalView = mat3(draw.modelView) * (mat3(M) * inNormal);
 	vObj = pos;
+	mat3 toView = mat3(draw.modelView) * mat3(M);
+	vEye = -(transpose(toView) * (draw.modelView * vec4(M[3].xyz, 1.0)).xyz);
 	vObjN = inNormal;
 	vShape = inShape.zw;
 	vDim = instDim;
@@ -54,7 +57,7 @@ void main()
 	// building at least this near, whatever the camera's move from the
 	// set's anchor and the cells' size), not all at once at a new set
 	float h = instDim.z + instDim.w;
-	float range = h < 10.0 ? 3000.0 : h < 35.0 ? 9000.0 : 25000.0;
+	float range = h < 10.0 ? 5500.0 : h < 35.0 ? 9000.0 : 25000.0;
 	float d = length((draw.modelView * vec4(M[3].xyz, 1.0)).xyz);
 	vFade = 1.0 - smoothstep(range - 1700.0, range - 700.0, d);
 	// the hand-off to the night light texture by the camera's altitude above

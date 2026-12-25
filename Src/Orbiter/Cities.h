@@ -177,6 +177,11 @@ namespace cities {
 		const std::vector<Building> &Cell (int row, int col, double minHeight = 0.0);
 		/// The streets of a cell (cached): about its built-up blocks
 		const std::vector<Street> &Streets (int row, int col);
+		/// Make a cell's buildings (streets: its streets) ahead, on any thread,
+		/// for Cell and Streets (on the main thread) to take: the same ones.
+		/// PrepareThreads first (on the main thread: what they set up on first use)
+		void Prefetch (int row, int col, double minHeight, bool streets);
+		void PrepareThreads () const;
 		/// The obstacles within radius [m] of a point (planet frame)
 		void Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out);
 		/// Built-up share of the ground at a point (0-1; for the vegetation)
@@ -215,7 +220,9 @@ namespace cities {
 			uint64_t used = 0;
 		};
 		void Load ();
-		void Make (int row, int col, double minHeight, CellData &cd);
+		/// (both: any thread, with PrepareThreads done; etile: the thread's elevation tiles)
+		void Make (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void MakeStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		/// the street grid a point belongs to (index of its centre; -1: none near)
 		int Owner (const Vector &dir) const;
 		/// ... its id (none near: the grid of its degree square, < 0), the grid
@@ -266,6 +273,14 @@ namespace cities {
 		bool basesDone = false;
 		unsigned generation = 0;
 		std::unique_ptr<GroundFilter> ground; // (Ground)
+		// (Prefetch: made ahead, taken by Cell and Streets; Invalidate waits
+		// for those being made and drops them)
+		std::map<uint64_t, std::vector<Building>> prefCells;
+		std::map<uint64_t, std::vector<Street>> prefStreets;
+		std::mutex prefMtx;
+		mutable std::shared_mutex makeMtx;
+		mutable std::atomic<int> makeWait{ 0 }; // (writers waiting: the threads let them go first, the mutex alone would not)
+		mutable std::atomic<bool> threadsReady{ false };
 		const uint64_t serial;     // (this map, for the threads' caches of its cells: not its address, reused)
 	};
 

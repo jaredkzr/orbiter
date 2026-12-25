@@ -2282,6 +2282,7 @@ DLLEXPORT int oapiCityCells (OBJHANDLE hPlanet, const VECTOR3 &pos, double radiu
 {
 	cities::CityMap *cm = PlanetCities (hPlanet);
 	if (!cm) return 0;
+	cm->PrepareThreads (); // (for oapiCityPrefetchCell)
 	std::vector<std::pair<int,int>> cl;
 	cm->CellsNear (MakeVector (pos), radius, cl);
 	for (int i = 0; i < (int)cl.size() && i < maxCells; i++)
@@ -2321,6 +2322,11 @@ DLLEXPORT int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *
 			s[i].kind = c[i].kind;
 		}
 	return (int)c.size();
+}
+
+DLLEXPORT void oapiCityPrefetchCell (OBJHANDLE hPlanet, int row, int col, double minHeight, bool streets)
+{
+	if (cities::CityMap *cm = PlanetCities (hPlanet)) cm->Prefetch (row, col, minHeight, streets);
 }
 
 DLLEXPORT unsigned oapiCityGeneration (OBJHANDLE hPlanet)

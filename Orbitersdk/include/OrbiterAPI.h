@@ -5798,6 +5798,14 @@ struct CITYSTREET {
 OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s, int maxS);
 
 /**
+ * \brief Make the buildings (streets: the streets) of a city cell ahead, on
+ *   any thread (a client's worker), so that oapiCityCell (oapiCityStreets),
+ *   on the main thread, returns them at once: the same ones.
+ *   oapiCityCells is called first (on the main thread).
+ */
+OAPIFUNC void oapiCityPrefetchCell (OBJHANDLE hPlanet, int row, int col, double minHeight, bool streets);
+
+/**
  * \brief Incremented whenever cells of the planet's cities change (e.g. the
  *   ground cleared under a vessel placed there): cells kept by a client
  *   must then be read again.
