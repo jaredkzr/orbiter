@@ -1108,6 +1108,7 @@ namespace {
 				VECTOR3 up = unit (d - _V(0, tree ? 0.25 : 0.1, 0)); // (the blade droops from its stalk)
 				VECTOR3 c = top + d * (tree ? 0.45 : 0.1 * height) + up * (0.5 * sz);
 				Card (leaves, c, side * (0.5 * sz), up * (0.5 * sz), top - _V(0, 0.3, 0), fan * 1.2);
+				if (!tree) Cylinder (bark, _V(0, -0.1, 0), c - up * (0.35 * sz), 0.014, 0.009, 3, 1.0); // (its stalk)
 			}
 			} break;
 		case Species::SPRUCE: case Species::FIR: case Species::PINE: {
@@ -1688,7 +1689,7 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 			imp0 = std::make_unique<VkMesh> (ctx, texmgr, ip);
 		}
 		std::vector<VkMesh::Part> parts;
-		const bool bare = leaves.v.empty(), leafy = !leaves.i.empty();
+		const bool bare = leaves.v.empty(), leafy = !leaves.i.empty(); // (part takes them)
 		parts.push_back (part (bark, bt, cactus ? 0.6f : 0.9f));
 		if (leafy) parts.push_back (part (leaves, leafTex, 0.75f, 0.5f));
 		if (bare) rad = rb, h = hb;
