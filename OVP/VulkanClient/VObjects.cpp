@@ -4420,10 +4420,11 @@ namespace {
 	constexpr double LIGHT_GLOW_MIN_NDC = 0.0015 * 2.1445, LIGHT_GLOW_MAX_NDC = 0.004 * 2.1445;
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
-	// is its irradiance [units of sunlight] up to a fifth of its range, the
-	// inverse square beyond: 6 lights the pad 100 m away with ~2 % of
-	// sunlight (~2000 lux, a floodlit stadium), not twice the sun
-	constexpr double FLOOD_IRRADIANCE = 0.01;
+	// is its irradiance [units of sunlight, 1.27e5 lux] up to a fifth of its
+	// range, the inverse square beyond: 6 gives 76 lux at 80 m, the 2 to 5e5
+	// cd its glow is drawn with (100 times that until 2026-12-25: grass at
+	// 200 to 500 cd/m^2 beside walls at 0.2, no exposure could show both)
+	constexpr double FLOOD_IRRADIANCE = 1e-4;
 	constexpr double LAMP_MESH_RANGE = 25e3; // the lamps' models drawn to this distance from the base [m]
 }
 
