@@ -78,8 +78,10 @@ click @worlds.item.My_world
 wait 3
 click @worlds.duplicate
 waitfor @worlds.ask.ok
+wait 5
 click @worlds.ask.ok
 wait 5
+lua check ("duplicated", there ("My world 2/world.cfg"), "no copy")
 click @worlds.open
 wait 60
 waitfor @shell.stepin
