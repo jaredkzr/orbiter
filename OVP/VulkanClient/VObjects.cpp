@@ -5068,7 +5068,12 @@ void VBase::Render (RenderPass pass)
 		// (the lamps low over the ground raised a little with the distance, a
 		// thousandth of it: under the far terrain's coarser tiles they were lost)
 		const VECTOR3 camB = tmul (grot, scene->CameraPos () - gpos);
+		// (not in the surroundings a ship reflects: a lamp's few cm as large as the
+		// probe's glows are, and seen from the ship alone - the runway about a
+		// glider was green all over, from the threshold's lamps beside it)
+		const bool small = !scene->InProbe () || scene->InView ();
 		for (const Light &l : lights) {
+			if (!small) break;
 			VECTOR3 p = l.pos;
 			if (l.low > 0.0f)
 				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
@@ -5076,6 +5081,7 @@ void VBase::Render (RenderPass pass)
 		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
+			if (!small) break;
 			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 1000.0f);
 			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, 10.0f);
 		}
