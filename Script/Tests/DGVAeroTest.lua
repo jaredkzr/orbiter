@@ -1,6 +1,6 @@
 -- DeltaGlider V aerodynamics (Scenarios/Tests/DGVAeroTest.scn): the hull's own numbers (DgvHull.h AERO_*, MASS_*)
 -- and the flight computer (DeltaGliderV::FlightControl), which holds an angle of attack: hands off the one that
--- carries the weight (at most 5 degrees), the trim up to 40 more, the stick +-15, within +4 g and -1.5 g. The ship is put in the air at each case's height and
+-- carries the weight (at most 5 degrees), the trim up to 40 more, the stick +-25, within +9 g and -3 g. The ship is put in the air at each case's height and
 -- speed, engines off. Angles in degrees; rates in rad/s.
 
 local failed = false
@@ -60,6 +60,7 @@ local function main()
 	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
 	local v = vessel.get_interface("AV")
 	local r
+	local VESSELS = vessel.get_count()
 
 	-- ---- Mach 0.45, 3 km
 	neutral(v); launch(v, 3000, 150, 0, 5)
@@ -69,8 +70,19 @@ local function main()
 
 	launch(v, 3000, 150, 0, 5)
 	r = fly(v, 3, {[AIRCTRL.ELEVATOR] = 1}, 1)
-	check("pull", r.g > 2.5 and r.g < 4.6, string.format("full stick at 150 m/s: %.1f g (limited to 4)", r.g))
+	check("pull", r.g > 5 and r.g < 9.8, string.format("full stick at 150 m/s: %.1f g (limited to 9)", r.g))
 	neutral(v)
+	-- fast and low: the limit is reached, not passed, and the ship stays whole (it breaks at 12)
+	for _, V in ipairs({250, 300}) do
+		neutral(v); launch(v, 1500, V, 0, 1); fly(v, 1.5, nil, 1)   -- (the stick and the elevons at rest)
+		r = fly(v, 2, {[AIRCTRL.ELEVATOR] = 1}, 1.5)
+		check("fast pull", r.g > 7.5 and r.g < 10, string.format("full stick at %d m/s: %.1f g, angle of attack to %.1f", V, r.g, r.amax))
+		neutral(v); launch(v, 1500, V, 0, 1); fly(v, 1.5, nil, 1)   -- (the stick and the elevons at rest)
+		r = fly(v, 2, {[AIRCTRL.ELEVATOR] = -1}, 1.5)
+		check("fast push", r.g > 2 and r.g < 4, string.format("full stick forward at %d m/s: %.1f g, angle of attack to %.1f", V, r.g, r.amin))
+		neutral(v)
+	end
+	check("whole", vessel.get_interface("AV") ~= nil and vessel.get_count() == VESSELS, "no piece broke off")
 
 	launch(v, 3000, 150, 0, 5, {x=0, y=0.15, z=0})
 	r = fly(v, 10, nil, 3)
@@ -89,7 +101,7 @@ local function main()
 		string.format("hands off: angle of attack %.1f to %.1f, slip under %.2f, nose at %.1f after 15 s", r.amin, r.amax, r.bmax, math.deg(v:get_pitch())))
 	launch(v, 16000, 590, 0, 1)
 	r = fly(v, 3, {[AIRCTRL.ELEVATOR] = 1}, 1)
-	check("mach2 pull", r.g > 2 and r.g < 4.6, string.format("full stick: %.1f g (limited to 4)", r.g))
+	check("mach2 pull", r.g > 4 and r.g < 9.8, string.format("full stick: %.1f g, angle of attack to %.1f", r.g, r.amax))
 	neutral(v)
 
 	-- ---- Mach 7 at a low angle, a kick in yaw and roll
