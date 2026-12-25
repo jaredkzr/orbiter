@@ -512,7 +512,9 @@ void Orbiter::KeysPressed (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n, bool 
 		// the MFDs: with their key held
 		const controls::Function *mfd[2] = {t.Find ("mfd_left"), t.Find ("mfd_right")};
 		int id = -1;
-		for (int m = 0; m < 2; m++) if (mfd[m] && id < 0 && t.Held (*mfd[m], kstate, at)) id = m;
+		controls::Table::Context panes = at;
+		if (simulated) panes.place = controls::COCKPIT; // (a script's reach them from outside too, as ever: the launch demos)
+		for (int m = 0; m < 2; m++) if (mfd[m] && id < 0 && t.Held (*mfd[m], kstate, panes)) id = m;
 
 		// a ship nobody has described, with the keys it was made for: as ever, it comes first
 		const bool first = !ship.own && t.Current () == controls::ORBITER;

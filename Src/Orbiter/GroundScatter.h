@@ -267,14 +267,18 @@ namespace scatter {
 		// meshes' by their triangles, its pavement): the plants keep off
 		// that, not off its whole circle (some 10 km at Cape Canaveral, which
 		// stood on bare ground). Rectangles in the base's frame, found by a
-		// grid of cells, each with those within BUILT_REACH of it
-		enum BuiltKind { BUILT_OBJECT, BUILT_PAD, BUILT_RUNWAY, BUILT_KINDS };
+		// grid of cells, each with those within BUILT_REACH of it.
+		// BUILT_LAWN: open mown ground around hangars and launch pads (their
+		// floodlights' reach): no trees, but grass. BUILT_SCRUB: the same with
+		// shrubs, no trees (the coast about the launch pads)
+		enum BuiltKind { BUILT_OBJECT, BUILT_PAD, BUILT_RUNWAY, BUILT_LAWN, BUILT_SCRUB, BUILT_KINDS };
 		struct Built {
 			const Base *base;
 			Vector dir, north, east;
 			double radius;                          // [m] (with BUILT_REACH)
 			std::vector<basekit::Rect> rects;
 			std::vector<uint8_t> kind;
+			std::vector<float> lawn;                // [m] a lawn's or scrub's width around its rectangle (0: none)
 			std::unordered_map<uint64_t, std::vector<int>> grid;
 			/// distances [m] to the nearest of each kind (at most BUILT_REACH)
 			void Distance (const Vector &d, double R, double out[BUILT_KINDS]) const;

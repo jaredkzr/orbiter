@@ -45,6 +45,7 @@ namespace {
 	const double PROC_SNOW_CUT = 0.9;        // fraction of the objects snow takes away
 	const double PROC_COAST_MIN = 0.35;      // share of the objects left on sediment coasts
 	const double BUILT_REACH = 180.0;        // [m] distances to a base's pavement and buildings asked for (GroundScatter::Built)
+	const double HANGAR_LAWN = 100.0;        // [m] open ground around a hangar (floodlit at night: CityKit::BaseLights)
 	const double BUILT_CELL = 64.0;          // [m] ... the cells of its grid ...
 	const int BUILT_OFS = 1 << 20;           // ... numbered from here
 	const int PROC_STAT_CELLS = 2000;        // cells after which the cost of a procedural body is logged
@@ -509,7 +510,7 @@ void GroundScatter::Built::Distance (const Vector &d, double R, double out[BUILT
 		const basekit::Rect &r = rects[i];
 		double a = r.rotDeg * RAD, c = cos (a), s = sin (a), dx = x - r.x, dz = z - r.z;
 		double lx = std::max (fabs (c * dx + s * dz) - r.hx, 0.0), lz = std::max (fabs (c * dz - s * dx) - r.hz, 0.0);
-		out[kind[i]] = std::min (out[kind[i]], std::hypot (lx, lz));
+		out[kind[i]] = std::min (out[kind[i]], std::max (std::hypot (lx, lz) - lawn[i], 0.0));
 	}
 }
 
@@ -525,12 +526,22 @@ std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base
 	basetext::Doc d;
 	if (!basetext::Parse (b->SourceText (), d)) return B;
 	const basekit::Catalogue &kit = g_pOrbiter->Kit ();
-	auto add = [&](const basekit::Rect &r, BuiltKind k) { B->rects.push_back (r), B->kind.push_back ((uint8_t)k); };
+	auto add = [&](const basekit::Rect &r, BuiltKind k) { B->rects.push_back (r), B->kind.push_back ((uint8_t)k), B->lawn.push_back (0.0f); };
+	auto addLawn = [&](const basekit::Rect &r, double width, BuiltKind k = BUILT_LAWN) { add (r, k), B->lawn.back () = (float)width; };
 	std::vector<int> owner;
 	std::vector<basekit::Rect> fp = basekit::Footprints (d, kit, &owner);
 	for (size_t i = 0; i < fp.size (); i++) {
 		const basetext::Object &o = d.objects[owner[i]];
 		std::string key = basekit::Lower (o.keyword);
+		if (key.compare (0, 6, "hangar") == 0) addLawn (fp[i], HANGAR_LAWN);
+		for (const std::string &l : o.lines) { // (LAWN radius, SCRUB radius [m]: about the object's place)
+			std::istringstream ss (l);
+			std::string w;
+			double v, px, pz, prot;
+			if (!(ss >> w >> v) || v <= 0.0) continue;
+			w = basekit::Lower (w);
+			if ((w == "lawn" || w == "scrub") && basetext::Place (o, px, pz, prot)) addLawn ({ px, pz, 0.0, 0.0, 0.0 }, v, w == "lawn" ? BUILT_LAWN : BUILT_SCRUB);
+		}
 		if (key == "runway") {
 			for (const std::string &l : o.lines) { // (the paved overruns)
 				std::istringstream ss (l);
@@ -611,10 +622,10 @@ std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base
 	B->radius = 0.0;
 	for (size_t i = 0; i < B->rects.size (); i++) {
 		const basekit::Rect &r = B->rects[i];
-		B->radius = std::max (B->radius, std::hypot (r.x, r.z) + std::hypot (r.hx, r.hz) + BUILT_REACH);
+		B->radius = std::max (B->radius, std::hypot (r.x, r.z) + std::hypot (r.hx, r.hz) + BUILT_REACH + B->lawn[i]);
 		// (the grid's cells within reach: those along its length, a runway's not its whole box)
-		double a = r.rotDeg * RAD, ca = cos (a), sa = sin (a), half = 0.5 * BUILT_CELL * sqrt (2.0), reach = BUILT_REACH + half;
-		double ex = fabs (ca) * r.hx + fabs (sa) * r.hz + BUILT_REACH, ez = fabs (sa) * r.hx + fabs (ca) * r.hz + BUILT_REACH;
+		double a = r.rotDeg * RAD, ca = cos (a), sa = sin (a), half = 0.5 * BUILT_CELL * sqrt (2.0), about = BUILT_REACH + B->lawn[i], reach = about + half;
+		double ex = fabs (ca) * r.hx + fabs (sa) * r.hz + about, ez = fabs (sa) * r.hx + fabs (ca) * r.hz + about;
 		for (int gx = (int)floor ((r.x - ex) / BUILT_CELL); gx <= (int)floor ((r.x + ex) / BUILT_CELL); gx++)
 			for (int gz = (int)floor ((r.z - ez) / BUILT_CELL); gz <= (int)floor ((r.z + ez) / BUILT_CELL); gz++) {
 				double dx = (gx + 0.5) * BUILT_CELL - r.x, dz = (gz + 0.5) * BUILT_CELL - r.z;
@@ -656,19 +667,19 @@ double GroundScatter::Clearance (const Layer &L, const Vector &dir, double *gras
 	// grass grows to the edge of what is built, mown along runways and pads;
 	// shrubs and trees keep the strips beside them clear, boulders all of a base's ground
 	struct Keep { double r0, r1; };
-	static const Keep KEEP[4][BUILT_KINDS] = { // objects, pads, runways [m]: none within r0, all from r1
-		{ { 2, 8 }, { 25, 60 }, { 30, 70 } },     // rocks
-		{ { 0.7, 1.5 }, { 0.9, 2 }, { 0.9, 2 } }, // grass
-		{ { 3, 10 }, { 40, 90 }, { 70, 130 } },   // shrubs
-		{ { 10, 25 }, { 60, 120 }, { 110, 180 } } // trees
+	static const Keep KEEP[4][BUILT_KINDS] = { // objects, pads, runways, lawns, scrub [m]: none within r0, all from r1
+		{ { 2, 8 }, { 25, 60 }, { 30, 70 }, { 0, 20 }, { -2, -1 } },       // rocks
+		{ { 0.7, 1.5 }, { 0.9, 2 }, { 0.9, 2 }, { -2, -1 }, { -2, -1 } },  // grass
+		{ { 3, 10 }, { 40, 90 }, { 70, 130 }, { 0, 30 }, { -2, -1 } },     // shrubs
+		{ { 10, 25 }, { 60, 120 }, { 110, 180 }, { 5, 50 }, { 0, 100 } }   // trees
 	};
 	for (const auto &b : built) {
 		double d[BUILT_KINDS];
 		if ((dir - b->dir).length () * R > b->radius) continue;
 		b->Distance (dir, R, d);
-		if (L.kind == ROCK && L.collide && *std::min_element (d, d + BUILT_KINDS) < BUILT_REACH) return 0.0;
+		if (L.kind == ROCK && L.collide && *std::min_element (d, d + BUILT_SCRUB) < BUILT_REACH) return 0.0;
 		for (int k = 0; k < BUILT_KINDS; k++) f = std::min (f, SmoothStep (KEEP[L.kind][k].r0, KEEP[L.kind][k].r1, d[k]));
-		if (grass) *grass = std::min (*grass, 0.4 + 0.6 * SmoothStep (60.0, 150.0, std::min (d[BUILT_PAD] + 40.0, d[BUILT_RUNWAY])));
+		if (grass) *grass = std::min (*grass, 0.4 + 0.6 * SmoothStep (60.0, 150.0, std::min ({ d[BUILT_PAD] + 40.0, d[BUILT_RUNWAY], d[BUILT_LAWN] + 50.0 })));
 	}
 	// [basebuilder] the ground text-made bases' pieces clear
 	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
