@@ -188,7 +188,8 @@ def hit (at, hdg, sink, speed, cam, look=(0, 30, 1), h=4.5, pitch=4, bank=0, gea
 		g.lua ('LOOK.touch ("S", "%s", %.7f, %.7f, %g, %g, %g, %g, %g, %g)' % (body, lng, lat, hdg, h, sink, speed, pitch, bank))
 		for k in range (400):
 			g.fly (1)
-			if g.ev ('LOOK.touched ()'): break
+			t = g.ev ('LOOK.touched () or ""')
+			if t: print ('   touched', t); break
 		done = 0
 		for t in times:
 			n = max (1, round (t * 30)); g.wait (n - done); done = n; shoot ('@%gs' % t)

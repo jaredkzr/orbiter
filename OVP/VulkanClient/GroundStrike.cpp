@@ -86,13 +86,13 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 		const int K = 10;
 		for (int i = 0; i < K; i++) {
 			double a = TWOPI * (i + U ()) / K;
-			VECTOR3 ex = fwd, ey = crossp (up, fwd), d = unit (ex * cos (a) + ey * sin (a) + up * U (0.35, 0.9));
+			VECTOR3 ex = fwd, ey = crossp (up, fwd), d = unit (ex * cos (a) + ey * sin (a) + up * U (0.15, 0.6));
 			place (e, at + up * 0.1, gv + slip * 0.3);
 			e.dir = -d;
-			e.v0 = 4.0 * rs * U (0.5, 1.4), e.spread = 4.0 * rs, e.lifetime = 7.0;
-			e.size = (0.5 + 0.6 * s) * U (0.6, 1.4), e.growth = 0.4 * e.size, e.alpha = 0.2, e.slowdown = 0.001, /* (over 0: not faded near the camera) */ e.ballistic = true;
+			e.v0 = 2.6 * rs * U (0.3, 1.4), e.spread = 1.3 * rs, e.lifetime = 7.0;
+			e.size = (0.5 + 0.6 * s) * U (0.6, 1.4), e.growth = 0.2 * e.size, e.alpha = 0.13, e.slowdown = 0.001, /* (over 0: not faded near the camera) */ e.ballistic = true;
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (70.0 * s * dust + 3.0, 250.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (100.0 * s * dust + 3.0, 350.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -275,10 +275,10 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 				e.v0 = vac ? (0.12 * v + 0.8) * U (0.5, 1.2) : (0.6 + 1.7 * w) * U (0.3, 1.4), e.spread = vac ? 0.05 * v + 0.3 : 0.09 * v + 1.5 * w;
 				e.tinted = e.cold = true, e.ballistic = vac, e.volumetric = big;
 				e.lifetime = vac ? 4.0 : (3.0 + 2.5 * w) * U (0.7, 1.2);
-				e.size = vac ? (0.3 + 0.35 * w) * U (0.6, 1.4) : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.25 + 0.2 * w : 0.4 + 1.4 * w;
-				e.alpha = big ? 0.5 : vac ? 0.2 : 0.55, e.slowdown = vac ? 0.001 : 1.6 * std::min (air, 1.0);
+				e.size = vac ? (0.3 + 0.35 * w) * U (0.6, 1.4) : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.1 + 0.1 * w : 0.4 + 1.4 * w;
+				e.alpha = big ? 0.5 : vac ? 0.12 : 0.55, e.slowdown = vac ? 0.001 : 1.6 * std::min (air, 1.0);
 				for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
-				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 6.0 : 1.0), f), vac ? 3000.0 : 600.0);
+				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 10.0 : 1.0), f), vac ? 4500.0 : 600.0);
 			}
 			// on pavement: smoke of what is ground off the hull, grey, drifting up behind it
 			if (nSmoke > 0.0) {
