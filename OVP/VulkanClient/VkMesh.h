@@ -75,6 +75,11 @@ public:
 	};
 	/// Mesh from generated geometry (no template mesh)
 	VkMesh (vkc::Context *ctx, TextureManager *texmgr, const std::vector<Part> &parts);
+	/// Mesh of one material from geometry made elsewhere (on a thread): its groups, and buffers that
+	/// hold it already, to copy from in this frame (taken; destroyed when the copies are done)
+	struct Range { uint32_t firstIndex, nIndex; int32_t vertexOffset; };
+	VkMesh (vkc::Context *ctx, TextureManager *texmgr, std::vector<NTVERTEX> &&vtx, std::vector<uint16_t> &&idx,
+		const std::vector<Range> &groups, const MATERIAL &mat, vkc::Buffer vtxUpload, vkc::Buffer idxUpload);
 	~VkMesh ();
 
 	/// CPU copies of the geometry (Group: firstIndex, vertexOffset)

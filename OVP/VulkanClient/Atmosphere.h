@@ -93,6 +93,7 @@ public:
 	static constexpr uint32_t SKY_LUT_W = 256, SKY_LUT_H = 128;
 	void AllocSkyLutSets (VkDescriptorSet &sky, VkDescriptorSet &comp) const;
 	void FreeSkyLutSets (VkDescriptorSet sky, VkDescriptorSet comp) const;
+	void WriteSkyLut (VkDescriptorSet set, VkImageView light) const; ///< the table's light in an atmosphere's set (null: none)
 	VkDescriptorSet SkyLutNone () const { return skyLutNoneSet; }
 	VkSampler SkyLutSampler () const { return skyLutSampler; }
 	VkPipeline SkyLutPipe () const { return skyLutPipe; }
@@ -163,6 +164,7 @@ public:
 	/// camera in the air; outside rendering scopes; the uniforms written
 	/// later in this frame's recording)
 	void ComputeSkyLut ();
+	void CreateSkyLut ();
 	/// the sky is drawn (the air covers some of the view)
 	bool SkyVisible () const { return visible; }
 	double AtmRadius () const { return atmRadius; }
@@ -171,6 +173,8 @@ public:
 	/// Planet surface (hemisphere textures, level 4 tiles) and mean colour, used
 	/// for reflections of the planet. Call before the first use of the sets.
 	void SetGround (class VkTexture *west, class VkTexture *east, const float colour[3]);
+	/// PlanetSurface::PolarColour
+	void SetPolarColour (const float c[4]) { memcpy (polarColour, c, sizeof(polarColour)); }
 	/// Cloud layer (hemisphere textures) at the given altitude, for cloud shadows
 	void SetClouds (class VkTexture *west, class VkTexture *east, double alt);
 
@@ -213,6 +217,7 @@ private:
 	VECTOR3 oceanT1{}, oceanT2{};
 	VkDescriptorSet sets[NSETS] = {};
 	uint32_t SetIndex () const;
+	float polarColour[4] = { 0, 0, 0, 0 };
 	float groundColour[4] = { 0.5f, 0.5f, 0.5f, 0.0f };
 	float cloudParams[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	// waves on water (a sum of WAVE_COUNT waves, set on the CPU)

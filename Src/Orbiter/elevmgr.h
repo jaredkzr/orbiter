@@ -146,6 +146,8 @@ protected:
 	int  Quadrant(double lat, double lng, int lvl) const;
 	bool TileIdx (double lat, double lng, int lvl, int *ilat, int *ilng) const;
 	INT16 *LoadElevationTile (int lvl, int ilat, int ilng, double tgt_res) const;
+	/// a tile as it is in the files (scaled to tgt_res, gaps filled), its rows not averaged towards the poles
+	INT16 *LoadRawElevationTile (int lvl, int ilat, int ilng, double tgt_res) const;
 	/// LoadElevationTile and LoadElevationTile_mod at the body's resolution,
 	/// through the tiles shared by its managers (a copy; nullptr: none)
 	INT16 *LoadSharedTile (int lvl, int ilat, int ilng) const;

@@ -10,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -189,7 +190,11 @@ namespace vkc {
 
 		// Resource helpers
 		/// (shared: also used on the async compute queue, AsyncCompute)
-		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false);
+		/// pool: device memory of their own for the buffers that come and go in numbers while
+		/// flying. Mixed with everything else, they left the general blocks half empty: flying low
+		/// over the Cape these grew from 4.7 to 8.6 GB in 90 s with 5.8 GB in use
+		enum Pool { GENERAL, TERRAIN, STRUCTURES, NPOOL };
+		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
 		void DestroyBuffer (Buffer &buf);
@@ -217,6 +222,11 @@ namespace vkc {
 
 		/// Record and execute a command buffer, waiting for completion (resource uploads)
 		void ImmediateSubmit (const std::function<void(VkCommandBuffer)> &record);
+		/// Record and submit a copy from a staging buffer without waiting for it: done before
+		/// any command submitted later on this queue (record ends with the barrier that makes
+		/// the copy visible). Takes the staging buffer (size: its bytes), destroyed when done.
+		/// (A ship made in flight has 250 textures and meshes: waited for one by one, 0.35 s)
+		void Upload (const std::function<void(VkCommandBuffer)> &record, Buffer staging, VkDeviceSize size);
 		/// vkDeviceWaitIdle, counted as a wait on the GPU (the frame-time log)
 		void WaitIdle ();
 		/// the device memory heaps' use and budget [bytes] (VK_EXT_memory_budget
@@ -267,7 +277,10 @@ namespace vkc {
 		void CpuAdd (const char *name, double ms) { if (cpuTiming) cpuMarks.push_back ({ name, ms }); }
 		const std::vector<std::pair<const char*, double>> &CpuTimes () const { return cpuMarks; }
 		void ClearCpuTimes () { cpuMarks.clear (); }
-		double WaitTotal () const { return waitTotal; } // [ms] all waits on the GPU so far
+		double WaitTotal () const; // [ms] all waits on the GPU so far (0 with ORBITER_CPU_CLOCK: they take no CPU time)
+		/// the clock of the CPU's sections [ms]: the wall's, with ORBITER_CPU_CLOCK=1 the thread's own CPU
+		/// time (CoreStats.h: comparable while other programs take the cores)
+		static double SectionMs ();
 		/// [ms] a steady clock less the waits on the GPU: differences are CPU time
 		double CpuClock () const;
 		/// The device for logs: name, driver and its version, as key="value" pairs
@@ -333,6 +346,7 @@ namespace vkc {
 			VkDeviceSize transientUsed = 0;
 			VkQueryPool queries = VK_NULL_HANDLE; // timestamps (profiling)
 			std::vector<const char*> marks;
+			uint64_t uploads = 0; // (Upload's serial when the last of deferred came)
 			uint64_t serial = 0;  // FrameSerial of the frame submitted in it
 		} frames[FRAMES_IN_FLIGHT];
 		uint64_t lastEnd = 0;  // (its last timestamp)
@@ -387,6 +401,16 @@ namespace vkc {
 		float renderScale = 1.0f;
 		struct { Target color, depth; bool active = false, cleared = false; } redirect;
 		VkCommandPool uploadPool = VK_NULL_HANDLE;
+		VmaPool pools[NPOOL] = {};
+		static constexpr VkDeviceSize POOL_BLOCK = 64ull << 20;
+		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; Buffer staging; VkDeviceSize size = 0; uint64_t serial = 0; };
+		std::deque<PendingUpload> uploads;       // submitted, oldest first
+		std::vector<PendingUpload> freeUploads;  // (command buffers and fences to use again)
+		VkDeviceSize uploadBytes = 0;            // staging memory in uploads
+		uint64_t uploadSerial = 0;
+		static constexpr VkDeviceSize UPLOADS_MAX = 256ull << 20;
+		// give back what the GPU is done with; wait for the oldest while more than keep bytes are in flight, and for those up to upTo
+		void FinishUploads (VkDeviceSize keep, uint64_t upTo = 0);
 		uint32_t frameIndex = 0;
 		uint32_t imageIndex = 0;
 		bool inFrame = false;

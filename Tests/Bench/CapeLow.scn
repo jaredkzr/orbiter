@@ -1,0 +1,30 @@
+BEGIN_DESC
+Benchmark: a camera flying low over the Cape by day: plants, terrain tiles streaming (Script Bench/city_fly).
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Script Bench/city_fly
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DV
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DV
+  MODE Extern
+  TRACKMODE Ground Earth
+  GROUNDLOCATION -80.7200 28.7000 60
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DV:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6825040 28.5968040
+  HEADING 330.01
+  PRPLEVEL 0:1.000 1:1.000
+END
+END_SHIPS

@@ -34,6 +34,7 @@ const uint RT_ALPHA = 2u; // (rt.glsl)
 bool CandidateSolid (rayQueryEXT q)
 {
 	RTInstance r = inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)];
+	if ((r.flags & RT_TERRAIN) != 0u) return RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
 	if ((r.flags & RT_ALPHA) == 0u) return true;
 	uint prim = uint (rayQueryGetIntersectionPrimitiveIndexEXT (q, false));
 	vec2 bc = rayQueryGetIntersectionBarycentricsEXT (q, false);
@@ -47,7 +48,7 @@ bool CandidateSolid (rayQueryEXT q)
 	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
 }
 
-const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u; // (terrain: 0x02; a cabin's meshes: 0x08 besides)
+const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u, MASK_SEA = 0x10u; // (terrain: 0x02, the flat sea alone 0x10; a cabin's meshes: 0x08 besides)
 const float LIGHT_SHADOW_REACH = 1500.0; // local lights' shadows within this distance of the light [m]
 const float LIGHT_JITTER_PIXEL = 3.0;    // an extended source's shadow rays jittered per pixel within this of its point [m] (the rest per frame)
 const float LAMP_HOUSING = 0.06;         // what is this near a cabin's lamp casts no shadow of it [m]
@@ -295,14 +296,19 @@ void main ()
 
 	// sun
 	vec3 Ls = frame.sunDir.xyz;
-	float sun = 1.0;
+	// (none for what faces away: as lit, which it was here, it brightened the
+	// faces beside it in the history and the filter - stones in the shade
+	// of a hill had sunlit faces)
+	float sun = NO_SAMPLE;
 	if (dot (N, Ls) > -0.05) {
 		vec3 dir = InCone (Ls, sin (pc.sunRadius), u.xy);
 		// (the sea raised and lowered by the swell near the camera (swell.glsl)
 		// while the terrain the rays meet is its mean surface: a trough is not
 		// in the flat sea's shadow; vessels' shadows from where it is)
 		if (swell)
-			sun = (Occluded (o, dir, 1e6, MASK_OBJECTS) || Occluded (oSw, dir, 1e6, MASK_ALL & ~MASK_OBJECTS)) ? 0.0 : 1.0;
+			// (a sun above the horizon: not behind the flat sea, whose tiles took long to pass)
+			sun = (Occluded (o, dir, 1e6, MASK_OBJECTS) || Occluded (oSw, dir, 1e6, MASK_ALL & ~MASK_OBJECTS &
+				~(dot (dir, normalize (frame.swellRef.xyz - frame.swellCentre.xyz)) > 0.02 ? MASK_SEA : 0u))) ? 0.0 : 1.0;
 		else
 			sun = Occluded (o, dir, 1e6, MASK_ALL) ? 0.0 : 1.0;
 	}

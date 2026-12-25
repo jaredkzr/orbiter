@@ -21,6 +21,7 @@ namespace {
 	};
 	constexpr uint32_t FLAG_UNLIT = 1;
 	constexpr uint32_t FLAG_ALPHA = 2; // alpha-tested texture (foliage): not opaque to rays
+	constexpr uint32_t FLAG_TERRAIN = 8; // a cluster of terrain tiles
 	constexpr uint32_t FLAG_COMPACT = 4; // a terrain tile's compact vertices (rtvertex.glsl)
 	uint64_t nextGeometryId = 1;
 	RTScene *active = nullptr;
@@ -158,7 +159,7 @@ void RTScene::Shutdown ()
 	blas.clear ();
 	for (auto &f : frames) {
 		ctx->rt.destroyAS (ctx->device, f.tlas, nullptr);
-		for (vkc::Buffer *b : { &f.instances, &f.records, &f.transforms, &f.tlasBuf, &f.scratch }) ctx->DestroyBuffer (*b);
+		for (vkc::Buffer *b : { &f.instances, &f.records, &f.transforms, &f.tlasBuf, &f.scratch, &f.blasScratch }) ctx->DestroyBuffer (*b);
 	}
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, setLayout, nullptr);
@@ -341,7 +342,7 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 		VkAccelerationStructureBuildSizesInfoKHR sz{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
 		ctx->rt.buildSizes (ctx->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bi, bb.nPrim.data(), &sz);
 		b.buf = ctx->CreateBuffer (sz.accelerationStructureSize,
-			VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+			VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false, false, vkc::Context::STRUCTURES);
 		VkAccelerationStructureCreateInfoKHR aci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
 		aci.buffer = b.buf.buffer;
 		aci.size = sz.accelerationStructureSize;
@@ -365,10 +366,11 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 	for (int r = 0; r < 3; r++)
 		for (int c = 0; c < 4; c++) inst.transform.matrix[r][c] = m[c * 4 + r];
 	inst.instanceCustomIndex = nRec;
-	inst.mask = src[0].p->mat.shadowOnly ? 0x04 : src[0].p->mat.owner ? src[0].p->mat.cabin ? 0x09 : 0x01 : 0x02; // stand-ins, objects (a cabin's), terrain
+	inst.mask = src[0].p->mat.shadowOnly ? 0x04 : src[0].p->mat.owner ? src[0].p->mat.cabin ? 0x09 : 0x01 : src[0].p->mat.sea ? 0x10 : 0x02; // stand-ins, objects (a cabin's), the sea, terrain
 	// (stand-ins: closed volumes whose back faces are culled by shadow rays,
 	// so that rays leaving them, e.g. from the plants they stand in for, pass)
-	inst.flags = src[0].p->mat.shadowOnly ? 0 : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+	// (the terrain: its hits left to the shaders, RTTerrainSolid in rtvertex.glsl)
+	inst.flags = src[0].p->mat.shadowOnly ? 0 : offsets ? VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 	inst.accelerationStructureReference = b.addr;
 	memcpy ((VkAccelerationStructureInstanceKHR*)f.instances.mapped + nInst, &inst, sizeof(inst));
 	nInst++;
@@ -380,7 +382,7 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 		rec.idx[0] = (uint32_t)s.iaddr, rec.idx[1] = (uint32_t)(s.iaddr >> 32);
 		rec.firstIndex = s.p->geo.firstIndex;
 		rec.tex = TextureSlot (s.p->tex);
-		rec.flags = (mat.unlit ? FLAG_UNLIT : 0) | (mat.alphaTest ? FLAG_ALPHA : 0) | (s.p->geo.compact ? FLAG_COMPACT : 0);
+		rec.flags = (mat.unlit ? FLAG_UNLIT : 0) | (mat.alphaTest ? FLAG_ALPHA : 0) | (s.p->geo.compact ? FLAG_COMPACT : 0) | (offsets ? FLAG_TERRAIN : 0);
 		rec.owner = mat.owner;
 		memcpy (rec.diffuse, mat.diffuse, sizeof(rec.diffuse));
 		memcpy (rec.emissive, mat.emissive, 3 * sizeof(float));
@@ -439,17 +441,27 @@ void RTScene::Build ()
 		}
 		// (in batches of at most 256 MB of scratch memory: many new tiles at
 		// once must not need an allocation over the device's limit)
-		const VkDeviceSize MAX_SCRATCH = 256ull << 20;
+		const VkDeviceSize MAX_SCRATCH = 256ull << 20, KEEP_SCRATCH = 32ull << 20;
 		vkc::Context *c = ctx;
 		for (size_t b0 = 0; b0 < builds.size(); ) {
 			size_t b1 = b0 + 1;
 			while (b1 < builds.size() && ofs[b1] + ((b1 + 1 < builds.size() ? ofs[b1 + 1] : total) - ofs[b1]) - ofs[b0] <= MAX_SCRATCH) b1++;
 			VkDeviceSize size = (b1 < builds.size() ? ofs[b1] : total) - ofs[b0];
-			vkc::Buffer scratch = ctx->CreateBuffer (size + scratchAlign, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+			// (the frame's own, kept, for the usual few tiles; new ones for more)
+			auto make = [&] (VkDeviceSize n) { return ctx->CreateBuffer (n, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false); };
+			vkc::Buffer &own = frames[ctx->FrameIndex()].blasScratch, scratch;
+			const bool kept = b0 == 0 && size + scratchAlign <= KEEP_SCRATCH;
+			if (kept && own.size < size + scratchAlign) {
+				VkDeviceSize n = 1ull << 20;
+				while (n < size + scratchAlign) n *= 2;
+				ctx->DestroyBuffer (own); // (used in this slot's last frame, done)
+				own = make (n);
+			}
+			scratch = kept ? own : make (size + scratchAlign);
 			VkDeviceAddress sa = (ctx->BufferAddress (scratch.buffer) + scratchAlign - 1) / scratchAlign * scratchAlign;
 			for (size_t i = b0; i < b1; i++) infos[i].scratchData.deviceAddress = sa + ofs[i] - ofs[b0];
 			ctx->rt.cmdBuild (cmd, (uint32_t)(b1 - b0), infos.data() + b0, pr.data() + b0);
-			ctx->DeferDestroy ([c, scratch]() mutable { c->DestroyBuffer (scratch); });
+			if (!kept) ctx->DeferDestroy ([c, scratch]() mutable { c->DestroyBuffer (scratch); });
 			b0 = b1;
 		}
 		builds.clear ();

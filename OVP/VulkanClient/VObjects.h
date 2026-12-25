@@ -207,6 +207,7 @@ private:
 	double LightExit (const LightEmitter *le);
 	// default (unanimated) positions of animated vertex lists, keyed by the list pointer
 	std::map<VECTOR3*, std::vector<VECTOR3>> vtxListDefaults;
+	Scene::HillSight hills; // (whether the sun is on it: its fill light)
 	float glassGlow[3] = { 0, 0, 0 }; // emission of transparent groups from interior lights
 	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
 	std::vector<JetState> jets;

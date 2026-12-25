@@ -247,7 +247,17 @@ void TileLoader::Process (const Request &req, Result &res)
 	case ELEV: {
 		std::vector<uint8_t> d;
 		res.ok = pl.elev && pl.elev->Read (req.lvl, req.ilat, req.ilng, d) && DecodeElv (d, res.elev, false);
-		if (res.ok) oapi::PolarElevationRows (res.elev.h.data(), ElevGrid::N, req.lvl, req.ilat); // (as the core: towards the poles, rows resampled)
+		if (res.ok) { // (as the core, ElevationManager::LoadElevationTile: towards the poles, rows averaged or resampled)
+			float *h = res.elev.h.data();
+			if (pl.elev->Procedural ()) oapi::PolarElevationRows (h, ElevGrid::N, req.lvl, req.ilat);
+			else oapi::PolarElevationMean<float> (h, ElevGrid::N, req.lvl, req.ilat, req.ilng, [&](int k, float *t) {
+				const int nlng = 2 << (req.lvl - 4);
+				ElevGrid g;
+				if (!pl.elev->Read (req.lvl, req.ilat, ((req.ilng + k) % nlng + nlng) % nlng, d) || !DecodeElv (d, g, false)) return false;
+				std::copy (g.h.begin(), g.h.end(), t);
+				return true;
+			});
+		}
 		if (res.ok && pl.elevMod && pl.elevMod->HasTile (req.lvl, req.ilat, req.ilng) &&
 			pl.elevMod->Read (req.lvl, req.ilat, req.ilng, d))
 			DecodeElv (d, res.elev, true);
@@ -703,6 +713,12 @@ std::unique_ptr<PlanetSurface> PlanetSurface::Create (OBJHANDLE hPlanet, Scene *
 	layers->surf = std::make_unique<TileLayer> (dir, clouds ? TileLayer::CLOUD : TileLayer::SURF);
 	if (!layers->surf->Valid() || !layers->surf->HasTile (4, 0, 0)) return nullptr;
 	if (!clouds) {
+		if (!oapiPlanetHasAtmosphere (hPlanet))
+			layers->polarJob = std::async (std::launch::async, [l = layers.get ()] {
+				PolarAlbedo p;
+				p.Measure ([l] (int lvl, int ilat, int ilng, std::vector<uint8_t> &d) { return l->surf->Read (lvl, ilat, ilng, d); });
+				return p;
+			});
 		layers->mask = std::make_unique<TileLayer> (dir, TileLayer::MASK);
 		if (!layers->mask->Valid()) layers->mask.reset();
 		layers->elev = std::make_unique<TileLayer> (dir, TileLayer::ELEV);
@@ -794,11 +810,21 @@ PlanetSurface::PlanetSurface (OBJHANDLE h, Scene *s, std::shared_ptr<PlanetLayer
 	}
 }
 
+const float *PlanetSurface::PolarColour ()
+{
+	if (layers->polarJob.valid () && layers->polarJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready) {
+		polar = layers->polarJob.get ();
+		for (int k = 0; k < 3; k++) polarColour[k] = (float)std::pow (polar.Mean ()[k], 2.2);
+		polarColour[3] = (polar.On (0) ? 1.0f : 0.0f) + (polar.On (1) ? 2.0f : 0.0f);
+	}
+	return polarColour;
+}
+
 PlanetSurface::RootData PlanetSurface::ReadRoots (const std::shared_ptr<PlanetLayers> &layers)
 {
 	RootData r;
 	for (int i = 0; i < 2; i++) {
-		r.surfOk[i] = layers->surf->Read (4, 0, i, r.surf[i]);
+		r.surfOk[i] = layers->surf && layers->surf->Read (4, 0, i, r.surf[i]);
 		r.maskOk[i] = layers->mask && layers->mask->Read (4, 0, i, r.mask[i]) && (vkshore::EncodeShoreField (r.mask[i]), true);
 		std::vector<uint8_t> d;
 		if (layers->elev && layers->elev->Read (4, 0, i, d) && DecodeElv (d, r.elev[i], false)) {
@@ -1006,29 +1032,66 @@ template <class S> double PlanetSurface::SampleElevT (const S *src, double lat, 
 	fy = std::clamp (fy, 0.0, N - 1.000001);
 	int x0 = (int)fx, y0 = (int)fy;
 	double wx = fx - x0, wy = fy - y0;
+	const float *h = src->elev->h.data();
 	// (beyond the tile's edge nodes, e.g. the border of a mesh at the edge
 	// of its source tile, from which its normals are taken: linear, from the
 	// border nodes, which the spline lacks the neighbours for. Clamped to the
-	// edge, the slope there was halved: a line of shading along every edge.)
-	if (elevMode == 2 && fx >= 1.0 && fx <= N - 2.0 && fy >= 1.0 && fy <= N - 2.0) {
+	// edge, the slope there was halved: a line of shading along every edge.
+	// Each axis by itself: linear along both, the heights beyond an edge had
+	// a step to the spline's between the rows - towards the poles, where the
+	// columns are close, a wall in the normals along the edge)
+	if (elevMode == 2) {
 		// cubic spline (Catmull-Rom), as the core interpolates (ElevationManager)
-		x0 = std::clamp (x0, 1, N - 3), y0 = std::clamp (y0, 1, N - 3);
-		wx = std::clamp (fx - x0, 0.0, 1.0), wy = std::clamp (fy - y0, 0.0, 1.0);
-		auto cr = [](double t, double am1, double a0, double ap1, double ap2) {
-			return 0.5 * (2.0*a0 + t*(-am1+ap1) + t*t*(2.0*am1-5.0*a0+4.0*ap1-ap2) + t*t*t*(-am1+3.0*a0-3.0*ap1+ap2));
+		auto weights = [N] (double f, int &i, double w[4]) {
+			if (f >= 1.0 && f <= N - 2.0) {
+				i = std::clamp ((int)f, 1, N - 3);
+				const double t = std::clamp (f - i, 0.0, 1.0);
+				w[0] = 0.5 * t * (-1.0 + t * (2.0 - t));
+				w[1] = 0.5 * (2.0 + t * t * (3.0 * t - 5.0));
+				w[2] = 0.5 * t * (1.0 + t * (4.0 - 3.0 * t));
+				w[3] = 0.5 * t * t * (t - 1.0);
+			} else i = (int)f, w[0] = w[3] = 0.0, w[1] = 1.0 - (f - i), w[2] = f - i;
 		};
-		const float *h = src->elev->h.data() + (size_t)y0 * N + x0;
-		double b[4];
-		for (int r = -1; r <= 2; r++) {
-			const float *row = h + r * N;
-			b[r + 1] = cr (wx, row[-1], row[0], row[1], row[2]);
+		double u[4], v[4], e = 0.0;
+		weights (fx, x0, u), weights (fy, y0, v);
+		for (int r = 0; r < 4; r++) {
+			if (v[r] == 0.0) continue; // (also: no such row)
+			const float *row = h + (ptrdiff_t)(y0 + r - 1) * N + x0 - 1;
+			double q = 0.0;
+			for (int k = 0; k < 4; k++) if (u[k] != 0.0) q += u[k] * row[k];
+			e += v[r] * q;
 		}
-		return cr (wy, b[0], b[1], b[2], b[3]);
+		return e;
 	}
-	const float *h = src->elev->h.data() + (size_t)y0 * N + x0;
+	h += (size_t)y0 * N + x0;
 	double e0 = h[0] * (1.0 - wx) + h[1] * wx;
 	double e1 = h[N] * (1.0 - wx) + h[N + 1] * wx;
 	return e0 * (1.0 - wy) + e1 * wy;
+}
+
+// The mesh's nodes are up to four of the elevation data's apart, and the data
+// has one node beyond the tile's edges. The height four nodes out was that of
+// the one: too small a slope in the normals at the edge, and another one than
+// the neighbour's: a line along each edge, fine ribs all over the ground about
+// a pole, where the tiles are slivers. The border node's height such that the
+// slope across the edge is the one between the data's nodes on both sides of
+// it, which both tiles have
+template <class S, class T> double PlanetSurface::BorderElevT (const S *src, const T *n, int i, int j) const
+{
+	const int G = TileRenderer::GRID;
+	const bool bi = i < 0 || i > G, bj = j < 0 || j > G;
+	if (!src || !src->elev || bi == bj) return 0.0; // (the corners: not used)
+	const double dlat = (n->latmax - n->latmin) / G, dlng = (n->lngmax - n->lngmin) / G;
+	const double edge = bi ? (i < 0 ? n->latmax : n->latmin) : (j < 0 ? n->lngmin : n->lngmax);
+	const double lo = bi ? src->latmin : src->lngmin, hi = bi ? src->latmax : src->lngmax;
+	const double node = (hi - lo) / (ElevGrid::N - 3), step = bi ? dlat : dlng;
+	if (std::min (std::fabs (edge - lo), std::fabs (edge - hi)) > 0.01 * node) return 0.0; // (inside the data)
+	if (bi && std::fabs (edge) > PI05 - 0.5 * node) return 0.0; // (a pole)
+	const double at = bi ? n->lngmin + j * dlng : n->latmax - i * dlat;
+	auto h = [&](double x) { return bi ? SampleElevT (src, x, at) : SampleElevT (src, at, x); };
+	const double out = bi ? (i < 0 ? 1.0 : -1.0) : (j < 0 ? -1.0 : 1.0); // (the way beyond the edge)
+	const double slope = (h (edge + out * node) - h (edge - out * node)) / (2.0 * node);
+	return h (edge - out * step) + 2.0 * step * slope - h (edge + out * step);
 }
 
 template <class S> double PlanetSurface::SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const
@@ -1076,7 +1139,7 @@ void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const Ele
 			double lng = n->lngmin + (j - 1) * dlng;
 			VECTOR3 d = SurfaceDir (lat, lng);
 			double a = 0.0, f = 0.0, pl = 0.0;
-			double h = SurfaceElevT (src, lat, lng, lmin, &a, &f, &pl);
+			double h = SurfaceElevT (src, lat, lng, lmin, &a, &f, &pl) + BorderElevT (src, n, i - 1, j - 1);
 			A[3 * (i*W + j)] = (float)a, A[3 * (i*W + j) + 1] = (float)f, A[3 * (i*W + j) + 2] = (float)pl;
 			D[i*W + j] = d;
 			P[i*W + j] = d * (radius + h);
@@ -1087,11 +1150,11 @@ void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const Ele
 	for (int i = 0; i < V; i++)
 		for (int j = 0; j < V; j++) {
 			VECTOR3 dir = D[(i + 1) * W + (j + 1)];
-			// (across the columns drawn: one-sided at the edges of a tile taking
-			// every K-th; finer, their noise would differ from a neighbour's)
-			const int K = 1 << n->cols;
-			VECTOR3 nm = K > 1 ? crossp (at (i + 1, j) - at (i - 1, j), at (i, std::min (j + K, G)) - at (i, std::max (j - K, 0)))
-				: crossp (at (i + 1, j) - at (i - 1, j), at (i, j + 1) - at (i, j - 1));
+			// (across the columns drawn, every K-th, but no farther than to the
+			// tile's edge, on both sides alike; at an edge to the border's nodes:
+			// the neighbour takes the same slope there)
+			const int K = std::max (std::min (1 << n->cols, std::min (j, G - j)), 1);
+			VECTOR3 nm = crossp (at (i + 1, j) - at (i - 1, j), at (i, j + K) - at (i, j - K));
 			double len = length (nm);
 			nm = len > 1e-9 ? nm / len : dir;
 			if (dotp (nm, dir) < 0.0) nm = -nm;
@@ -1346,6 +1409,7 @@ void PlanetSurface::ApplyMesh (Node *n, MeshData &md)
 	n->rtVersion++;
 	n->meshElevLvl = md.elevLvl;
 	n->meshDetailed = md.detailed;
+	n->sea = md.sea;
 	memcpy (n->decErr, md.decErr, sizeof(n->decErr));
 }
 
@@ -1357,7 +1421,7 @@ void PlanetSurface::EnsureVertexBuffer (Node *n)
 	g_meshBytes += size;
 	n->vbuf = ctx->CreateBuffer (size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
 		(ctx->rayTracing ? VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0) |
-		(ctx->rayTracing || ctx->deviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), false);
+		(ctx->rayTracing || ctx->deviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), false, false, vkc::Context::TERRAIN);
 	n->rtId = RTNewGeometryId ();
 }
 
@@ -1389,7 +1453,7 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 			double lng = n->lngmin + (j - 1) * dlng;
 			double a = 0.0, f = 0.0, pl = 0.0;
 			float *p = &pts[4 * (i * W + j)];
-			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl) - (double)href);
+			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl) + BorderElevT (src, n, i - 1, j - 1) - (double)href);
 			p[1] = (float)a, p[2] = (float)f, p[3] = (float)pl;
 		}
 	}
@@ -1444,6 +1508,8 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 		md.scale = fs;
 		md.org = n->centre * ((double)href / radius);
 	}
+	md.sea = std::fabs (href) < 0.5f; // (the data's own sea level: some cm from 0)
+	for (size_t k = 0; k + 3 < pts.size () && md.sea; k += 4) md.sea = pts[k] == 0.0f && pts[k + 1] == 0.0f;
 	md.detailSpacing = (float)spacingOf (src);
 	double lmesh = std::max (lmin, detailPrm.lambdaMin);
 	md.detailLmesh = (lmesh >= md.detailSpacing) ? 1e30f : (float)lmesh;
@@ -2007,6 +2073,7 @@ void PlanetSurface::Prepare ()
 			n->rtVersion++;
 			n->meshElevLvl = r.md.elevLvl;
 			n->meshDetailed = true;
+			n->sea = r.md.sea;
 			n->vscale = r.md.scale, n->vorg = r.md.org;
 			for (float &e : n->decErr) e = 1e30f; // (until read back)
 			errPending[slot].push_back ({ n->lvl, n->ilat, n->ilng, n->rtVersion });
@@ -2265,13 +2332,20 @@ void PlanetSurface::AddRTClusters (Node *n, RTScene *rt, bool churn)
 	std::vector<std::array<float, 3>> ofs;
 	parts.reserve (tiles.size());
 	ofs.reserve (tiles.size());
+	bool sea = true;
 	for (Node *t : tiles) {
 		if (!t->vbuf.buffer) continue;
+		sea = sea && t->sea;
 		RTScene::Part p{};
 		p.tex = TexFor (t, &Node::surf, p.mat.uv);
 		if (!p.tex) continue;
 		p.geo = { t->rtId, t->rtVersion, t->vbuf.buffer, 0, t->nVtx, tr->IndexBuffer(), tr->Columns (t->cols).rtFirst, tr->Columns (t->cols).rtCount }; // (without the skirts)
 		p.mat.diffuse[0] = p.mat.diffuse[1] = p.mat.diffuse[2] = p.mat.diffuse[3] = 1.0f;
+		if (polarColour[3] > 0.0f && polar.Weight (asin (std::clamp (unit (t->centre).y, -1.0, 1.0)) * DEG) > 0.5) {
+			// (about a pole whose texture has the photographs' shadows: the mean colour)
+			p.tex = texmgr->White ();
+			for (int k = 0; k < 3; k++) p.mat.diffuse[k] = polarColour[k];
+		}
 		p.mat.light = 1.0f;
 		p.mat.pbr[1] = 1.0f, p.mat.pbr[3] = 1.0f; // matte
 		p.mat.unlit = false;
@@ -2281,6 +2355,7 @@ void PlanetSurface::AddRTClusters (Node *n, RTScene *rt, bool churn)
 		ofs.push_back ({ (float)d.x, (float)d.y, (float)d.z });
 	}
 	if (parts.empty()) return;
+	if (sea) for (RTScene::Part &p : parts) p.mat.sea = true;
 	if (!n->rtCluster) n->rtCluster = RTNewGeometryId ();
 	rt->AddCluster (n->rtCluster, parts.data(), reinterpret_cast<const float (*)[3]> (ofs.data()), (uint32_t)parts.size(),
 		scene->ModelView (ppos + mul (prot, n->centre), prot), churn);

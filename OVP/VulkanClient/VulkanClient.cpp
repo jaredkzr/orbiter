@@ -340,7 +340,7 @@ void VulkanClient::clbkUpdate (bool running)
 	if (Timing ()) {
 		// the core's part of the frame since the last one was displayed: its
 		// state update's parts, and the rest (time step, camera)
-		t0 = WallNow ();
+		t0 = ctx.SectionMs () * 1e-3;
 		double c[3] = { 0.0, 0.0, 0.0 };
 		if (running) oapiGetCoreStepTimes (c);
 		ctx.CpuAdd ("core pre", c[0]), ctx.CpuAdd ("core step", c[1]), ctx.CpuAdd ("core post", c[2]);
@@ -350,7 +350,7 @@ void VulkanClient::clbkUpdate (bool running)
 	double w0 = ctx.WaitTotal ();
 	auto section = [&](const char *name) { // (less any wait on the GPU in it)
 		if (!Timing ()) return;
-		double t = WallNow (), w = ctx.WaitTotal ();
+		double t = ctx.SectionMs () * 1e-3, w = ctx.WaitTotal ();
 		ctx.CpuAdd (name, std::max (0.0, (t - t0) * 1e3 - (w - w0)));
 		t0 = t, w0 = w;
 	};
@@ -398,7 +398,7 @@ void VulkanClient::clbkRenderScene ()
 	if (!warmedUp) WarmUp ();
 	if (Timing ()) {
 		renderStart = WallNow ();
-		if (updateEnd > 0.0) ctx.CpuAdd ("core input", (renderStart - updateEnd) * 1e3); // (user input, the dialogs' frame)
+		if (updateEnd > 0.0) ctx.CpuAdd ("core input", ctx.SectionMs () - updateEnd * 1e3); // (user input, the dialogs' frame)
 		ctx.BeginCpuFrame ();
 	}
 	if (!ctx.BeginFrame ()) return;
@@ -869,10 +869,10 @@ bool VulkanClient::clbkDisplayFrame ()
 			const char *ex = getenv ("ORBITER_VK_SCREENSHOT_EXIT");
 			if (ex && *ex && *ex != '0') oapiInputCloseRequest ();
 		}
-		double ts = Timing () ? WallNow () : 0.0;
+		double ts = Timing () ? ctx.SectionMs () * 1e-3 : 0.0;
 		ctx.EndFrame ();
 		if (Timing ()) {
-			displayEnd = WallNow (), displayWait = ctx.WaitTotal ();
+			displayEnd = ctx.SectionMs () * 1e-3, displayWait = ctx.WaitTotal ();
 			ctx.CpuAdd ("submit", (displayEnd - ts) * 1e3); // (the next frame's line)
 		}
 	} else {

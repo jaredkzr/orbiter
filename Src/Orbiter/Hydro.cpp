@@ -10,8 +10,34 @@ namespace hydro {
 
 int debugPanels = 0;
 
+// The sums here run over thousands of cells and hundreds of panels in each
+// of a frame's sub-steps, for every body in the water: a crash's pieces took
+// 6-10 ms a frame. What is done to save time leaves every result as it was,
+// to the last bit (a crash plays out the same): the matrix products inline,
+// no surface looked up for what is clear of it, and the terms that are zero
+// left out.
 
 namespace {
+
+	// (Vecmat's mul and tmul, inline)
+	inline Vector Mul (const Matrix &A, const Vector &b)
+	{ return Vector (A.m11*b.x + A.m12*b.y + A.m13*b.z, A.m21*b.x + A.m22*b.y + A.m23*b.z, A.m31*b.x + A.m32*b.y + A.m33*b.z); }
+	inline Vector TMul (const Matrix &A, const Vector &b)
+	{ return Vector (A.m11*b.x + A.m21*b.y + A.m31*b.z, A.m12*b.x + A.m22*b.y + A.m32*b.z, A.m13*b.x + A.m23*b.y + A.m33*b.z); }
+
+	// what the surface's grid spans: its lowest and highest, its fastest water
+	struct Span {
+		double lo = 0.0, hi = 0.0, vel = 0.0;
+		explicit Span (const Surface &s)
+		{
+			if (s.n < 2) return;
+			lo = hi = s.h[0];
+			for (double h : s.h) lo = std::min (lo, h), hi = std::max (hi, h);
+			for (const Vector &v : s.vel) vel = std::max (vel, v.length2 ());
+			vel = sqrt (vel);
+			lo -= 1e-6, hi += 1e-6, vel += 1e-6; // (the interpolation's rounding)
+		}
+	};
 
 	double Smooth01 (double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 
@@ -98,28 +124,28 @@ Vector Surface::Vel (double x, double z, double d) const
 	return (a + (b - a) * fv) * exp (-kp * std::max (d, 0.0));
 }
 
-void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double dt)
+static void Forces (const Model &m, const Surface &s, const Span &span, const Body &b, Result &r, double dt)
 {
 	const int parts = (int)r.partF.size();
 	const double M = b.mass;
 	const Vector I (b.pmi * M);
 	auto IinvL = [&](const Vector &t) { // (local frame)
-		Vector tb (tmul (b.R, t));
-		return mul (b.R, Vector (tb.x / I.x, tb.y / I.y, tb.z / I.z));
+		Vector tb (TMul (b.R, t));
+		return Mul (b.R, Vector (tb.x / I.x, tb.y / I.y, tb.z / I.z));
 	};
-	const Vector xcg (b.x + mul (b.R, b.cg));
+	const Vector xcg (b.x + Mul (b.R, b.cg));
 	// (within a sub-step (dt > 0) the velocities the forces see are those the
 	// forces before them left: each push is applied as an impulse before the
 	// next is found, as the contact solver does, so that together they can't
 	// reverse the body's motion through the water)
-	Vector vv (b.v), wl (mul (b.R, b.w));
+	Vector vv (b.v), wl (Mul (b.R, b.w));
 	auto cellSize = [&](const Cell &c) { return c.s > 0.0 ? c.s : m.h; }; // (a stack's cells: each its vessel's size)
 	Vector F, T; // (local frame; T about the CG)
 	auto add = [&](const Vector &f, const Vector &p, int part, bool drag) {
 		F += f;
 		Vector t (crossp (p - xcg, f));
 		T += t;
-		if (part >= 0 && part < parts) r.partF[part] += tmul (b.R, f);
+		if (part >= 0 && part < parts) r.partF[part] += TMul (b.R, f);
 		if (drag && dt > 0.0) vv += f * (dt / M), wl += IinvL (t) * dt;
 	};
 	// (a point's response to a push along a direction: its inverse effective mass)
@@ -129,37 +155,53 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 
 	// cells: buoyancy, and the waterline's damping
 	double awp = 0.0, sub = 0.0;
-	static thread_local std::vector<double> depth;
-	depth.resize (m.cells.size());
-	for (size_t i = 0; i < m.cells.size(); i++) {
-		const Cell &c = m.cells[i];
+	struct WL { Vector p, rc; double a, w, h, vy; int part; }; // (a cell across the waterline; vy: the water's vertical speed there)
+	static thread_local std::vector<WL> line;
+	line.clear();
+	const double rg = s.rho * s.g;
+	Vector *const partF = r.partF.data();
+	for (const Cell &c : m.cells) {
 		const double hc = cellSize (c), vc = hc * hc * hc;
-		Vector p (b.x + mul (b.R, c.c));
-		double d = s.Height (p.x, p.z) - p.y;
-		depth[i] = d;
-		double f = std::clamp (0.5 + d / hc, 0.0, 1.0);
-		if (f <= 0.0) continue;
-		if (f < 1.0) awp += c.w * hc * hc;
+		double py = b.x.y + (b.R.m21 * c.c.x + b.R.m22 * c.c.y + b.R.m23 * c.c.z);
+		double f;
+		if (py > span.hi + 0.5001 * hc) continue;                  // (dry wherever it is)
+		const double px = b.x.x + (b.R.m11 * c.c.x + b.R.m12 * c.c.y + b.R.m13 * c.c.z);
+		const double pz = b.x.z + (b.R.m31 * c.c.x + b.R.m32 * c.c.y + b.R.m33 * c.c.z);
+		if (py < span.lo - 0.5001 * hc) f = 1.0;                   // (under water wherever it is)
+		else {
+			double d = s.Height (px, pz) - py;
+			f = std::clamp (0.5 + d / hc, 0.0, 1.0);
+			if (f <= 0.0) continue;
+			if (f < 1.0) {
+				awp += c.w * hc * hc;
+				Vector p (px, py, pz);
+				line.push_back ({ p, p - xcg, c.w * hc * hc, c.w, hc, 0.0, c.part });
+			}
+		}
 		sub += f * c.w * vc;
-		add (Vector (0.0, s.rho * s.g * f * c.w * vc, 0.0), p, c.part, false);
+		// (an upward push: add's sums without their zero terms)
+		const double fy = rg * f * c.w * vc;
+		F.y += fy;
+		T.x -= fy * (pz - xcg.z);
+		T.z += (px - xcg.x) * fy;
+		if (c.part >= 0 && c.part < parts) {
+			Vector &pf = partF[c.part];
+			pf.x += b.R.m21 * fy, pf.y += b.R.m22 * fy, pf.z += b.R.m23 * fy;
+		}
 	}
 	if (awp > 0.0) {
 		// (heave damping per unit waterplane area: ZETA of critical for the heave)
 		double ca = 2.0 * ZETA * sqrt (s.rho * s.g * M / awp);
-		for (size_t i = 0; i < m.cells.size(); i++) {
-			const Cell &c = m.cells[i];
-			const double hc = cellSize (c);
-			double f = 0.5 + depth[i] / hc;
-			if (f <= 0.0 || f >= 1.0) continue;
-			Vector p (b.x + mul (b.R, c.c));
-			Vector rc (p - xcg);
-			double vr = (vv + crossp (wl, rc)).y - s.Vel (p.x, p.z, 0.0).y;
-			double fd = -ca * c.w * hc * hc * vr;
+		for (WL &c : line) {
+			const Vector &rc = c.rc;
+			c.vy = s.Vel (c.p.x, c.p.z, 0.0).y;
+			double vr = (vv + crossp (wl, rc)).y - c.vy;
+			double fd = -ca * c.w * c.h * c.h * vr;
 			if (dt > 0.0) { // (no reversal within the sub-step)
 				double lim = fabs (vr) / (kInv (rc, Vector (0, 1, 0)) * dt);
 				fd = std::clamp (fd, -lim, lim);
 			}
-			add (Vector (0.0, fd, 0.0), p, c.part, true);
+			add (Vector (0.0, fd, 0.0), c.p, c.part, true);
 		}
 		// pitch and roll: their own waves radiated - ZETA_ROT of the critical
 		// damping about each horizontal axis through the CG, by the
@@ -173,15 +215,10 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		// spinning end over end - cartwheels)
 		{
 			double Ix = 0.0, Iz = 0.0, Sx = 0.0, Sz = 0.0;
-			for (size_t i = 0; i < m.cells.size(); i++) {
-				const Cell &c = m.cells[i];
-				const double hc = cellSize (c);
-				double f = 0.5 + depth[i] / hc;
-				if (f <= 0.0 || f >= 1.0) continue;
-				Vector p (b.x + mul (b.R, c.c));
-				Vector rc (p - xcg);
-				double a = c.w * hc * hc;
-				double vr = (vv + crossp (wl, rc)).y - s.Vel (p.x, p.z, 0.0).y;
+			for (const WL &c : line) {
+				const Vector &rc = c.rc;
+				double a = c.a;
+				double vr = (vv + crossp (wl, rc)).y - c.vy;
 				Iz += a * rc.x * rc.x, Ix += a * rc.z * rc.z;    // (about z: the x arm; about x: the z arm)
 				Sx += a * rc.z * vr, Sz += a * rc.x * vr;        // (the relative rotation: -Sx / Ix about x, Sz / Iz about z)
 			}
@@ -211,9 +248,12 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 	ps.clear();
 	double wetted = 0.0;
 	Vector wetC;
+	const double fastest = (vv.length() + wl.length() * (m.radius + b.cg.length()) + span.vel) * 1.0001 + 1e-6;
 	for (const Panel &q : m.panels) {
-		Vector p (b.x + mul (b.R, q.c));
-		Vector n (mul (b.R, q.n));
+		Vector p (b.x + Mul (b.R, q.c));
+		// (dry, and not reaching the water within the sub-step, wherever it is)
+		if (p.y - span.hi > 0.5001 * std::max (q.size, 0.02) + fastest * std::max (dt, 0.0)) continue;
+		Vector n (Mul (b.R, q.n));
 		double sx, sz;
 		double d = s.Height (p.x, p.z, &sx, &sz) - p.y;
 		double ext = std::max ({ q.size * sqrt (std::max (0.0, 1.0 - n.y * n.y)), 0.1 * q.size, 0.02 });
@@ -242,7 +282,7 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		// waterline pressure damps its motion; at wf^DIG there, a DG dropped
 		// on the swell never settled)
 		double fastP = Smooth01 ((U - 5.0) / 15.0);
-		double Ap = q.area * pow (wf, 1.0 + (DIG - 1.0) * fastP);
+		double Ap = wf == 1.0 ? q.area : q.area * pow (wf, 1.0 + (DIG - 1.0) * fastP);
 		if (un > 0.0 && U > 0.0) {
 			double sa = un / U;
 			pn = 0.5 * s.rho * U * U * std::min (PI_ * sa, CN_MAX);
@@ -336,7 +376,7 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		for (const PS &x : ps) top.push_back (&x);
 		std::sort (top.begin(), top.end(), [](const PS *a, const PS *b) { return a->ln > b->ln; });
 		for (int q = 0; q < std::min ((int)top.size(), debugPanels); q++) {
-			Vector cb (tmul (b.R, top[q]->rc + xcg - b.x)), nb (tmul (b.R, top[q]->n));
+			Vector cb (TMul (b.R, top[q]->rc + xcg - b.x)), nb (TMul (b.R, top[q]->n));
 			fprintf (stderr, "hydro panel c (%.2f %.2f %.2f) n (%.2f %.2f %.2f) Jn %.0f Jt %.0f\n", cb.x, cb.y, cb.z, nb.x, nb.y, nb.z, top[q]->ln, top[q]->lt);
 		}
 		fprintf (stderr, "--\n");
@@ -346,14 +386,19 @@ void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double 
 		Vector f (x.n * (-x.ln * sc) + x.dt * (-x.lt * sc));
 		F += f;
 		T += crossp (x.rc, f);
-		if (x.part >= 0 && x.part < parts) r.partF[x.part] += tmul (b.R, f);
+		if (x.part >= 0 && x.part < parts) r.partF[x.part] += TMul (b.R, f);
 	}
 	r.F = F;
-	r.T = tmul (b.R, T);
+	r.T = TMul (b.R, T);
 	r.submerged = sub;
 	r.wetted = wetted;
 	r.wetC = wetted > 0.0 ? wetC / wetted : xcg;
 	r.waterline = awp;
+}
+
+void Forces (const Model &m, const Surface &s, const Body &b, Result &r, double dt)
+{
+	Forces (m, s, Span (s), b, r, dt);
 }
 
 int Substeps (const Model &m, const Surface &s, const Body &b, double h, const Vector &aExt)
@@ -375,11 +420,12 @@ void Step (const Model &m, const Surface &s, Body &b, const Vector &aExt, const 
 	int n = Substeps (m, s, b, h, aExt);
 	double dt = h / n;
 	r.substeps = n;
+	const Span span (s);
 	Result ri;
 	Vector xcg (b.x + mul (b.R, b.cg));
 	for (int i = 0; i < n; i++) {
 		ri.Clear (parts);
-		Forces (m, s, b, ri, dt);
+		Forces (m, s, span, b, ri, dt);
 		Vector aw (ri.F / b.mass);
 		r.accMax = std::max (r.accMax, aw.length());
 		b.v += (aExt + aw) * dt;

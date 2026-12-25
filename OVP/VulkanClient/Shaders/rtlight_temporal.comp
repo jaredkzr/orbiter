@@ -54,6 +54,7 @@ void main ()
 		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
 		counts |= n << (4 * c);
 	}
+	if (!sharing && z > 0.0 && (counts & 15u) == 0u) a.x = NO_SUN;
 	imageStore (accA, p, vec4 (a.xyz, z));
 	imageStore (accL, p, l);
 	imageStore (accN, p, uvec4 (counts, z > 0.0 ? PackNormal (d.xyz) : 0u, 0u, 0u));

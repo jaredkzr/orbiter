@@ -130,7 +130,8 @@ void PerfLog::Add (const Frame &f, uint64_t viewKey)
 	size_t k = 0;
 	for (const auto &m : *f.gpu) { g += m.second; if (k < MARKS) r.m[k++] = { m.first, (float)m.second }; }
 	r.nGpu = (uint16_t)k;
-	for (const auto &m : *f.cpu) { c += m.second; if (k < MARKS) r.m[k++] = { m.first, (float)m.second }; }
+	// ("prep terrain" etc.: parts of "prepare", not added again)
+	for (const auto &m : *f.cpu) { if (strncmp (m.first, "prep ", 5)) c += m.second; if (k < MARKS) r.m[k++] = { m.first, (float)m.second }; }
 	r.nCpu = (uint16_t)(k - r.nGpu);
 	r.gpu = (float)g;
 

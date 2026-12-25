@@ -48,7 +48,7 @@ bool RTSurface (vec3 o, vec3 d, float tMax, vec3 up, out float t, out vec3 N)
 {
 	uint owner;
 	vec4 vel;
-	if (!RTStrike (o, d, 0.0, tMax, 0x02u, t, N, owner, vel)) return false;
+	if (!RTStrike (o, d, 0.0, tMax, 0x12u, t, N, owner, vel)) return false;
 	if (dot (N, up) < 0.0) N = -N; // (the upper side)
 	return true;
 }

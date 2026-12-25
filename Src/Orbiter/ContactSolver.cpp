@@ -12,10 +12,27 @@ namespace contact {
 		// body turning at w is crossp(r, w), and the moment of a force F
 		// applied at r is crossp(F, r); rotations preserve both)
 
-		Vector InvInertia (const Body &b, const Vector &L)
+		// (as in Vecmat.cpp, in line: a wreck's hundreds of points go through
+		// here a million times a second)
+		inline Vector Mul (const Matrix &A, const Vector &b)
 		{
-			Vector l (tmul (b.R, L));
-			return mul (b.R, Vector (l.x / (b.mass * b.pmi.x), l.y / (b.mass * b.pmi.y), l.z / (b.mass * b.pmi.z)));
+			return Vector (
+				A.m11*b.x + A.m12*b.y + A.m13*b.z,
+				A.m21*b.x + A.m22*b.y + A.m23*b.z,
+				A.m31*b.x + A.m32*b.y + A.m33*b.z);
+		}
+		inline Vector TMul (const Matrix &A, const Vector &b)
+		{
+			return Vector (
+				A.m11*b.x + A.m21*b.y + A.m31*b.z,
+				A.m12*b.x + A.m22*b.y + A.m32*b.z,
+				A.m13*b.x + A.m23*b.y + A.m33*b.z);
+		}
+
+		inline Vector InvInertia (const Body &b, const Vector &L)
+		{
+			Vector l (TMul (b.R, L));
+			return Mul (b.R, Vector (l.x / (b.mass * b.pmi.x), l.y / (b.mass * b.pmi.y), l.z / (b.mass * b.pmi.z)));
 		}
 
 		// inverse effective mass of a body at r along d
@@ -155,7 +172,8 @@ namespace contact {
 				p.ln = ln;
 				if (dl) S.Apply (p, p.n * dl);
 
-				// friction (bounded by the normal impulse)
+				// friction (bounded by the normal impulse: none without it)
+				if (p.ln == 0.0 && p.l1 == 0.0 && p.l2 == 0.0) continue;
 				Vector vt (S.RelVel (p));
 				double u1 = dotp (vt, p.t1), u2 = dotp (vt, p.t2);
 				double l1 = std::clamp (p.l1 - u1 / p.K1, -p.mu1 * p.ln, p.mu1 * p.ln);
@@ -173,7 +191,7 @@ namespace contact {
 				if (!p.pbias) continue;
 				double dl = -(S.RelPseudoVel (p) + p.pbias) / p.Kn;
 				double lp = std::max (p.lp + dl, 0.0);
-				S.ApplyPseudo (p, lp - p.lp);
+				if (lp != p.lp) S.ApplyPseudo (p, lp - p.lp);
 				p.lp = lp;
 			}
 

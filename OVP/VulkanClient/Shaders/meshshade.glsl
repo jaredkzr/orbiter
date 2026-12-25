@@ -167,9 +167,10 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
 	// side - standing in for the light its sunlit parts throw on the rest,
-	// which is not traced; what is in its own shadow keeps its shape
+	// which is not traced; what is in its own shadow keeps its shape. (Under
+	// a sun at the horizon less of it: Scene::SetObjectFill)
 	if (frame.camera.w > 0.0)
-		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * ao * mix(0.35, 1.0, NoV));
+		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * (1.0 + min(draw.emissive.a, 0.0)) * ao * mix(0.35, 1.0, NoV));
 	if (sun.r + sun.g + sun.b > 0.0) col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
 	if (reflectivity > 0.0) {
 		float ps = ProbeShare(vPosView);

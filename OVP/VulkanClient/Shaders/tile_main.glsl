@@ -105,6 +105,8 @@ vec4 ValueNoiseD(vec3 p, float cell, int period)
 #include "ocean.glsl"
 
 #include "tilewater.glsl"
+#include "skylut.glsl"
+layout(set = ATM_SET, binding = 11) uniform sampler2D skyViewLut; // (its light)
 
 // Tracks of wheels and imprints of gear: a groove with raised edges (the
 // nearest segment), the tyres' tread across it, the disturbed soil a
@@ -237,6 +239,23 @@ vec2 PolarGradY(vec2 uvT, vec2 hs) { if (!polarDone) PolarGradients(uvT, hs); re
 
 #include "tilecloud.glsl"
 
+// About an airless body's poles the textures show the shadows of the days
+// they were photographed on (PolarAlbedo.h): near by, where the terrain has
+// relief of its own as fine, the middle latitudes' colour in their place
+// (from 60 to 80 degrees); gradually with the size of a pixel on the ground,
+// for from orbit the photographs' craters are finer than the tiles' relief.
+vec3 PolarAlbedo(vec3 base)
+{
+	vec3 p = mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz;
+	float r = length(p), s = p.y / r;
+	int which = int(atm.polarAlb.w + 0.5);
+	if (abs(s) < 0.866 || (which & (s > 0.0 ? 1 : 2)) == 0) return base;
+	float f = smoothstep(60.0, 80.0, degrees(asin(min(abs(s), 1.0))));
+	float fp = length(vPosView) * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0) / r; // [rad]
+	f *= 1.0 - smoothstep(log(4e-5), log(2.6e-4), log(max(fp, 1e-9))); // (the Moon: 70 to 450 m)
+	return pow(mix(pow(max(base, 0.0), vec3(1.0 / 2.2)), pow(atm.polarAlb.rgb, vec3(1.0 / 2.2)), f), vec3(2.2));
+}
+
 void main()
 {
 	vec3 N = normalize(vNormalView);
@@ -266,6 +285,7 @@ void main()
 		float pxC = max(length(dFdx(pc)), length(dFdy(pc)));
 		cloudA = atm.misc.x > 0.5 ? CloudLayerDetail(c.a, pc, pxC, cloudH) : c.a;
 	}
+	if (atm.polarAlb.w > 0.5 && tile.params.z < 0.5) base = PolarAlbedo(base);
 	if (tile.params.z < 0.5 && atm.surfPrm.x != 1.0) // (the textures' colour tints, per planet)
 		base = max(mix(vec3(dot(base, vec3(0.2126, 0.7152, 0.0722))), base, atm.surfPrm.x), 0.0);
 	// procedural detail below the textures' resolution (terrain only)
@@ -393,8 +413,12 @@ void main()
 	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
 	if (tile.params.z < 0.5) irr += SkyAmbient(N) * (ao * frame.skyBodyDir.w); // (starlight, as on a base)
-	// (the picture style's fill light, on the day side's shadows)
-	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, dot(Ng, L)));
+	// (the picture style's fill light, on the day side's shadows: the light
+	// that the sunlit ground about them throws back, so with the sun's height
+	// over the horizon. By the slope alone, shaded hillsides that face a sun a
+	// degree high were lighter than the sunlit flats. Both, multiplied: by the
+	// lesser of the two the shade had hard edges where a slope turned)
+	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, dot(Ng, L)) * smoothstep(0.0, 0.15, dot(upV, L)));
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
 	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));
@@ -450,9 +474,11 @@ void main()
 		// further: a glow, not dots)
 		vec2 muv = vUV * tile.maskUV.zw + tile.maskUV.xy, mt = 2.0 * hm; // (a texel)
 		vec3 ml = vec3(0.0);
-		for (int i = -1; i <= 1; i++)
-			for (int j = -1; j <= 1; j++)
-				ml += texture(maskTex, clamp(muv + vec2(i, j) * 1.5 * mt, hm, 1.0 - hm)).rgb * ((i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) / 16.0);
+		vec2 mx = dFdx(muv), my = dFdy(muv);
+		if (night > 0.0) // (none by day)
+			for (int i = -1; i <= 1; i++)
+				for (int j = -1; j <= 1; j++)
+					ml += textureGrad(maskTex, clamp(muv + vec2(i, j) * 1.5 * mt, hm, 1.0 - hm), mx, my).rgb * ((i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) / 16.0);
 		// the mask's texel [m] (shore foam), from derivatives: here, in uniform control flow
 		float texM = 0.0;
 		if (atm.shorePrm.x > 0.0 && atm.shorePrm.w > 0.0) {
@@ -474,7 +500,7 @@ void main()
 		vec3 nPl = pPl / rPl;
 		float latP = asin(clamp(nPl.y, -1.0, 1.0));
 		vec2 gm = vec2(atan(nPl.z, nPl.x) * cos(latP), latP) * rPl; // (east, north [m])
-		vec2 jx = dFdx(gm), jy = dFdy(gm), mx = dFdx(muv), my = dFdy(muv);
+		vec2 jx = dFdx(gm), jy = dFdy(gm);
 		float mpx = max(max(length(jx), length(jy)), 1e-6); // (metres a pixel, the narrower way)
 		float lvP = max(log2(3.0 * mpx / LIGHT_CELL), 0.0); // (the grid's level: cells 3 pixels wide)
 		float pts = 1.0 - smoothstep(2.5, 4.0, lvP);
@@ -530,8 +556,11 @@ void main()
 				// above the horizon)
 				float rh = dot(R, N);
 				if (rh < 0.02) R = normalize(R + N * (0.02 - rh));
-				vec3 T;
-				vec3 sky = AtmTonemap(Inscatter(normalize(mat3(atm.viewToPlanet) * R), ATM_NONE, T));
+				vec3 T, Rp = normalize(mat3(atm.viewToPlanet) * R);
+				// (the sky as it is drawn, from its table: the march, up to 16
+				// steps for every pixel of the sea, where there is none)
+				vec3 sky = AtmTonemap(atm.oceanVar.z > 0.5 ? textureLod(skyViewLut, SkyLutUv(Rp, float(textureSize(skyViewLut, 0).y), false), 0.0).rgb / SKYLUT_SCALE
+					: Inscatter(Rp, ATM_NONE, T));
 				// screen-space reflections (traced with the smooth surface),
 				// displaced by the waves
 				vec3 dN = Nw - N;
