@@ -462,7 +462,7 @@ GROUPS = {
 		('hit_soil', hit (('Earth', -115.80, 37.24), 0, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), fov=65), 'belly landing on the desert', {'fresh': True}),
 		('hit_gear', hit (('Earth',) + SLF, 150, 2.5, 85, (22, 26, 2), (0, 22, 1.5), gear=True, fov=65), 'a firm landing on the wheels', {'fresh': True}),
 		('hit_wing', hit (('Earth',) + SLF, 150, 1.5, 85, (22, 26, 2), (0, 22, 1.5), gear=True, bank=14, fov=65), 'a wing tip first', {'fresh': True}),
-		('hit_moon', hit (('Moon', -33.30, 41.20), 0, 1.5, 28, (24, 22, 2.5), (0, 18, 1.5), sun=25, fov=65), 'belly landing on the Moon', {'fresh': True}),
+		('hit_moon', hit (('Moon', -33.30, 41.20), 0, 0.6, 28, (26, 24, 2.5), (0, 20, 1.5), h=3.6, sun=25, fov=65), 'belly landing on the Moon', {'fresh': True}),
 	]},
 	'boom': {'about': 'explosions: every kind of crash', 'scn': BASE, 'views': [
 		('boom_land', boom ('Earth', -115.80, 37.24), 'DG-V, hard, by day', {'fresh': True}),

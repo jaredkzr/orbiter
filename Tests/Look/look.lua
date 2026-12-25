@@ -199,7 +199,9 @@ end
 function L.touch (name, body, lng, lat, hdg, h, sink, speed, pitch, bank)
 	local v, hb = vessel.get_interface (name), H (body)
 	local R = oapi.get_size (hb)
-	local back = h / sink * speed / R
+	-- (with no air to carry it, it falls besides)
+	local g = body == "Earth" and 0 or 6.6743e-11 * oapi.get_mass (hb) / (R * R)
+	local back = (g > 0 and (math.sqrt (sink * sink + 2 * g * h) - sink) / g or h / sink) * speed / R
 	local lo, la = math.rad (lng) - back * math.sin (math.rad (hdg)) / math.cos (math.rad (lat)), math.rad (lat) - back * math.cos (math.rad (hdg))
 	local ground = oapi.surface_elevation (hb, math.rad (lng), math.rad (lat))
 	local gam = -math.deg (math.atan2 (sink, speed))

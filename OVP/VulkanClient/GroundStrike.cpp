@@ -89,9 +89,9 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			place (e, at + up * 0.1, gv + slip * 0.3);
 			e.dir = -d;
 			e.v0 = 4.0 * rs * U (0.5, 1.4), e.spread = 4.0 * rs, e.lifetime = 7.0;
-			e.size = 0.3 + 0.35 * s, e.alpha = 1.0, e.slowdown = 0.0, e.ballistic = true;
+			e.size = (0.5 + 0.6 * s) * U (0.6, 1.4), e.growth = 0.25 * e.size, e.alpha = 0.3, e.slowdown = 0.001, /* (over 0: not faded near the camera) */ e.ballistic = true;
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (70.0 * s * dust + 3.0, 260.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (45.0 * s * dust + 3.0, 160.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -273,19 +273,19 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 				e.v0 = vac ? 0.12 * v + 1.0 : (0.6 + 1.7 * w) * U (0.3, 1.4), e.spread = 0.09 * v + 1.5 * w;
 				e.tinted = e.cold = true, e.ballistic = vac, e.volumetric = big;
 				e.lifetime = vac ? 4.0 : (3.0 + 2.5 * w) * U (0.7, 1.2);
-				e.size = vac ? 0.35 + 0.3 * w : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.0 : 0.4 + 1.4 * w;
-				e.alpha = big ? 0.5 : vac ? 1.0 : 0.55, e.slowdown = 1.6 * std::min (air, 1.0);
+				e.size = vac ? (0.4 + 0.7 * w) * U (0.6, 1.4) : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.1 : 0.4 + 1.4 * w;
+				e.alpha = big ? 0.5 : vac ? 0.3 : 0.55, e.slowdown = vac ? 0.001 : 1.6 * std::min (air, 1.0);
 				for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
-				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 7.0 : 1.0), f), vac ? 3500.0 : 600.0);
+				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 4.0 : 1.0), f), vac ? 2000.0 : 600.0);
 			}
 			// on pavement: smoke of what is ground off the hull, grey, drifting up behind it
 			if (nSmoke > 0.0) {
 				ParticleSystem::Emission e (b);
 				from (e, 0.3, 0.25);
 				e.dir = -up, e.v0 = 2.2, e.spread = 1.0 + 0.05 * v;
-				e.lifetime = 4.5, e.size = 0.6 + 0.45 * w, e.growth = 1.1 + 0.6 * w, e.alpha = 0.3, e.slowdown = 1.4;
+				e.lifetime = 4.5, e.size = 0.6 + 0.45 * w, e.growth = 1.1 + 0.6 * w, e.alpha = 0.5, e.slowdown = 1.4;
 				e.tinted = e.cold = true;
-				e.albedo[0] = 0.4f, e.albedo[1] = 0.39f, e.albedo[2] = 0.38f;
+				e.albedo[0] = 0.24f, e.albedo[1] = 0.235f, e.albedo[2] = 0.23f;
 				Emit (scene, SMOKE, e, share (nSmoke, f), 150.0);
 			}
 			// clods torn out of soft ground
