@@ -24,10 +24,11 @@ layout(push_constant) uniform Tile {
 	ivec4 refI;    // terrain detail: the tile's reference point d0 R [m], integer part (xyz)
 	vec4 refF;     // ... fraction (xyz); w: the planet's radius R [m]
 	vec4 refRel;   // d0 (R + h0) relative to the camera, planet frame (xyz); w: R + h0 [m]
-	vec4 tracks;   // ground tracks on the tile: first entry, count
+	vec4 tracks;   // ground tracks on the tile: first head, number of heads
 } tile;
 
-// ground tracks (GroundTracks.h), view space
+// ground tracks (GroundTracks.h), view space; or the head of a run of them
+// (a: centre and radius of what they shade, b: first entry, number)
 struct TrackSeg {
 	vec4 a;  // start; w: half width [m]
 	vec4 b;  // end; w: depth [m]
@@ -531,8 +532,14 @@ void TrackShading(vec3 P, inout vec3 N, inout vec3 base)
 	// added), not the nearest alone (seams where one meets the next)
 	float burnMax = 0.0, haloMax = 0.0;
 	vec3 scorchGrad = vec3(0.0);
-	for (int i = 0; i < count; i++) {
-		TrackSeg c = tracks.seg[first + i];
+	// (runs of segments, each with the sphere it shades: a tile driven about on
+	// holds thousands, a pixel is near a few)
+	for (int r = 0; r < count; r++) {
+	vec4 run = tracks.seg[first + r].a, rng = tracks.seg[first + r].b;
+	vec3 dr = P - run.xyz;
+	if (dot(dr, dr) > run.w * run.w) continue;
+	for (int i = int(rng.x), end = int(rng.x) + int(rng.y); i < end; i++) {
+		TrackSeg c = tracks.seg[i];
 		vec3 up = c.up.xyz;
 		vec3 ab = c.b.xyz - c.a.xyz, ap = P - c.a.xyz;
 		ab -= up * dot(ab, up), ap -= up * dot(ap, up);
@@ -577,6 +584,7 @@ void TrackShading(vec3 P, inout vec3 N, inout vec3 base)
 			dir = L2 > 1e-8 ? ab / sqrt(L2) : vec3(0.0);
 			along = L2 > 1e-8 ? dot(ap, dir) : 0.0;
 		}
+	}
 	}
 	if (haloMax > 0.0) base *= 1.0 + 1.6 * haloMax; // (the lit regolith compresses it: at 0.55 it could not be seen from above, 3 a white disc)
 	if (burnMax > 0.0 || dot(scorchGrad, scorchGrad) > 0.0) {
