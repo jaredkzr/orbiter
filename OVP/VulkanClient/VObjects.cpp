@@ -4069,11 +4069,12 @@ namespace {
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
 	// is its irradiance [units of sunlight] up to a fifth of its range, the
 	// inverse square beyond, for the range of a launch pad's (400 m): 6 gives
-	// some 600 lux at 80 m. Shorter ranges, weaker lamps (its square): the
-	// aprons' masts (250 m) 200 lux, the lamps over hangar doors (150 m) 40.
+	// some 100 lux at 100 m, the lamps about a pad 300 to 500 together.
+	// Shorter ranges, weaker lamps (its square): an apron's mast (250 m) up to
+	// 100 lux, a lamp over a hangar door (150 m) 40.
 	// (It was 0.01 at any range: thousands of lux, every pool of light clipped
 	// beside windows of 40 cd/m^2)
-	constexpr double FLOOD_IRRADIANCE = 0.001, FLOOD_RANGE = 400.0;
+	constexpr double FLOOD_IRRADIANCE = 0.0005, FLOOD_RANGE = 400.0;
 }
 
 VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (h)), scene(s)

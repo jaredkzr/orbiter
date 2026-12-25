@@ -117,19 +117,46 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// colour, so that the city drawn in three dimensions continues; lit
 	// windows at night (cityEmis)
 	float wc = max(smoothstep(3600.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
-	cityCarpet = wc * built;
+	// (its lights as far as the lamps drawn, CityField LAMP_FADE to LAMP_RANGE,
+	// the night light texture's beyond)
+	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);
+	cityCarpet = wc * built * lamps;
 	// the ground between the houses: yards and car parks in the dense parts
 	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP;
-	base = mix(base, vec3(0.20, 0.19, 0.175) * (0.8 + 0.4 * CityNoise(p, 24.0, 4.0)), 0.7 * dens);
+	// (from afar the photograph's own town), near by its paving: slabs with
+	// joints, stains, courses of setts between
+	float away = smoothstep(3500.0, 8000.0, dist);
+	vec3 yard = vec3(0.20, 0.19, 0.175) * (0.8 + 0.4 * CityNoise(p, 24.0, 4.0));
+	if (px < 0.4 && dens > 0.0) {
+		float fine = 1.0 - smoothstep(0.03, 0.18, px), mid = 1.0 - smoothstep(0.1, 0.4, px);
+		vec2 bay = abs(fract(p / 6.0) - 0.5) * 6.0; // (3: a course's middle)
+		float course = smoothstep(2.8 - px, 2.8 + px, max(bay.x, bay.y));
+		float cell = course > 0.5 ? 0.12 : 0.6;
+		vec2 q = p / cell, j = (0.5 - abs(fract(q) - 0.5)) * cell; // (from the joints [m])
+		float tone = CityHash(q, cell, 31), jw = course > 0.5 ? 0.012 : 0.006;
+		float joint = 1.0 - smoothstep(jw, jw + 0.004 + px, min(j.x, j.y));
+		vec3 pv = yard * mix(1.15, 0.72, course) * (1.0 + 0.22 * (tone - 0.5) * fine);
+		pv *= 0.80 + 0.25 * CityNoise(p, 1.6, 32.0) + 0.15 * CityNoise(p, 0.3, 33.0) * fine; // (stains, grit)
+		pv *= 1.0 - 0.45 * joint * fine * min(1.0, 2.0 * jw / max(px, 1e-4));
+		yard = mix(yard, pv, mid);
+	}
+	base = mix(base, yard, mix(0.7, 0.92, 1.0 - smoothstep(0.1, 0.5, px)) * dens * (1.0 - 0.85 * away));
 	if (wc > 0.0) {
 		float block = 0.75 + 0.5 * CityNoise(p, 96.0, 5.0); // (block by block)
 		vec4 r = vec4(far.gba * block, 1.0) * (0.42 * built);
 		if (fade > 0.0) r = mix(r, texture(cityMap[1], vec2(uc.x, 0.5 + max(uc.y * 0.5, 0.0002))), fade);
-		base = base * (1.0 - r.a * wc) * (1.0 - 0.25 * wc * built) + r.rgb * wc * 0.8; // (their sides and shadows)
-		float lit = CityHash(p / 15.0, 15.0, 9) < 0.35 ? 1.0 : 0.0;
-		cityEmis = vec3(1.0, 0.78, 0.5) * (1.5e-3 * mix(lit, 0.35, smoothstep(5.0, 20.0, px)) * wc * r.a);
+		// (roofs and the walls among them: less colour than the roofs alone;
+		// farther out more and more of the photograph)
+		r.rgb = mix(r.rgb, dot(r.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.10, 1.0, 0.88), 0.55);
+		float far_ = wc * mix(1.0, 0.25, smoothstep(5000.0, 11000.0, dist));
+		base = base * (1.0 - r.a * far_) * (1.0 - 0.15 * far_ * built) + r.rgb * far_;
+		// (the mean of a town's walls with some of their windows lit and of its
+		// lamps, seen from the side: some 1 cd/m^2; near, as single lights)
+		float lit = CityHash(p / 15.0, 15.0, 9) < 0.10 ? 10.0 : 0.0;
+		cityEmis = vec3(1.0, 0.74, 0.44) * (3.0e-5 * mix(lit, 1.0, smoothstep(6.0, 18.0, px)) * (0.4 + 1.2 * CityNoise(p, 160.0, 8.0)) * wc * r.a * mix(0.3, 1.0, lamps));
 	}
-	if (fade <= 0.0) return vec3(0.0);
+	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * dens); // (the town's glow, 2 lx: building.frag's)
+	if (fade <= 0.0) return glow;
 	// (from afar the streets of the coarse road map, metres wider than they
 	// are, drew a black grid over the town: their contrast fades with
 	// distance, as the narrow streets and their trees average out)
@@ -142,7 +169,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	if (near > 0.0) CityStreets(p, uf, px, near * cityP, base);
 	// (sodium lamps orange, LEDs white)
 	vec3 lamp = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.93, 0.82), m.a);
-	return lamp * (CITY_LAMP_IRR * m.b * fade * 5.3e-4); // (exposure plan M2: street lighting about 20 lx)
+	return lamp * (CITY_LAMP_IRR * m.b * fade * 7.5e-4) + glow; // (exposure plan M2: street lighting about 20 lx)
 }
 
 // The night light texture's lights as points (tile main: magnified, its

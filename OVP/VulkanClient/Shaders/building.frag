@@ -60,7 +60,7 @@ const float TILE[14] = float[](4.0, 3.6, 3.6, 4.0, 4.0, 4.0, 4.0, 3.0, 3.0, 3.0,
 // roof colours (factors on the material's own; CityKit.cpp RoofColour has the same)
 const vec3 ROOF_TINT[16] = vec3[](
 	vec3(1.0), vec3(0.75, 0.42, 0.32), vec3(0.42, 0.43, 0.46), vec3(0.45, 0.68, 0.58),
-	vec3(0.55, 0.58, 0.62), vec3(0.85, 0.55, 0.40), vec3(0.25, 0.25, 0.27), vec3(0.80, 0.80, 0.80),
+	vec3(0.82, 0.84, 0.86), vec3(0.85, 0.55, 0.40), vec3(0.25, 0.25, 0.27), vec3(0.80, 0.80, 0.80),
 	vec3(0.90, 0.82, 0.66), vec3(0.55, 0.25, 0.22), vec3(0.35, 0.55, 0.60), vec3(0.55, 0.45, 0.35),
 	vec3(0.65, 0.65, 0.62), vec3(0.30, 0.38, 0.30), vec3(0.95, 0.95, 0.92), vec3(0.62, 0.52, 0.48));
 // window styles (CityKit.h): bay width [m], window width and height (shares
@@ -77,8 +77,9 @@ const vec3 WS_FRAME[16] = vec3[](
 	vec3(0.4), vec3(0.55), vec3(0.5), vec3(0.3));
 const int WS_BANDS = 5, WS_CURTAIN = 6, WS_GRID = 7, WS_INDUSTRIAL = 8, WS_HANGAR = 12, WS_PORTHOLE = 13, WS_NONE = 14;
 // lit rooms, as luminances seen from outside (the sun's illuminance on white: 1,
-// some 40,000 cd/m^2): offices some 40 cd/m^2, homes 12, shop windows 120
-const float LUM_OFFICE = 1.0e-3, LUM_HOME = 3.0e-4, LUM_SHOP = 3.0e-3;
+// some 40,000 cd/m^2): offices some 16 cd/m^2, homes 8, shop windows 24
+// (their walls and ceilings, not their lamps)
+const float LUM_OFFICE = 4.0e-4, LUM_HOME = 2.0e-4, LUM_SHOP = 6.0e-4;
 
 uint Hash (uint x)
 {
@@ -98,8 +99,8 @@ float Rnd (ivec2 c, uint seed, uint salt)
 float Occupancy (int use, float t)
 {
 	float tt = t < 12.0 ? t + 24.0 : t;
-	if (use == 1) return 0.10 + 0.55 * smoothstep(6.5, 8.5, t) * (1.0 - smoothstep(17.0, 19.5, t)) + 0.14 * smoothstep(16.0, 17.0, t) * (1.0 - smoothstep(20.0, 23.0, t));
-	if (use == 2) return mix(0.35, 0.95, smoothstep(6.5, 7.5, t) * (1.0 - smoothstep(20.5, 22.0, t)));
+	if (use == 1) return 0.07 + 0.55 * smoothstep(6.5, 8.5, t) * (1.0 - smoothstep(17.0, 19.0, t)) + 0.13 * smoothstep(16.0, 17.0, t) * (1.0 - smoothstep(20.0, 23.0, t));
+	if (use == 2) return mix(0.35, 0.8, smoothstep(6.5, 7.5, t) * (1.0 - smoothstep(20.5, 22.0, t)));
 	if (use == 3) return 0.2;
 	return 0.05 + 0.38 * smoothstep(16.5, 19.0, tt) * (1.0 - smoothstep(22.0, 25.5, tt))
 		+ 0.2 * smoothstep(5.0, 6.5, t) * (1.0 - smoothstep(8.0, 9.0, t));
@@ -276,7 +277,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		sf.base = mix(sf.base, mix(sc, lc, let), band);
 		sf.rough = mix(sf.rough, 0.4, band);
 		sf.N = normalize(mix(sf.N, Ng, band));
-		if (dark > 0.0 && sg < 0.75) sf.emis += mix(sc, lc, let) * (band * dark * 2.0 * LUM_SHOP * (0.4 + sr)); // (lit from within or by lamps)
+		if (dark > 0.0 && sg < 0.75) sf.emis += mix(sc, lc, let) * (band * dark * LUM_SHOP * (0.4 + sr)); // (lit from within or by lamps)
 	}
 
 	// behind the glass: a room, its blinds or curtains
@@ -418,7 +419,7 @@ vec3 StreetLight (vec3 N, float y)
 	if (ec < 0.499) m = textureLod(cityMap[1], vec2(uc.x, uc.y * 0.5), 0.0) * vec4(vec3(smoothstep(0.5, 0.45, ec)), 1.0);
 	vec3 c = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.93, 0.82), m.a);
 	float side = 0.4 + 0.6 * clamp(1.0 - dot(N, vUpView), 0.0, 1.0);
-	return dark * side * (c * (1.0e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.85, 0.66) * 8.0e-6 * exp(-y / 70.0)); // (some 12 lx at the foot, 1 lx of glow)
+	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
 }
 
 void main()
@@ -515,7 +516,7 @@ void main()
 	}
 
 	if (part == P_TRIM) sf.base = mix(sf.base, vec3(0.55, 0.54, 0.52), 0.7);
-	else if (part == P_POST) sf.base = vec3(0.075, 0.08, 0.08), sf.rough = 0.5; // (a street lamp's post)
+	else if (part == P_POST) sf.base = vec3(0.12, 0.125, 0.125), sf.rough = 0.5; // (a street lamp's post)
 	else if (part == P_SOFFIT) sf.base *= 0.45;
 	else if (part == P_FACADE) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, false);
 	else if (part == P_CURVED) Facade(sf, Ng, nO, s, vObj.y - sunk, bits, seed, true);

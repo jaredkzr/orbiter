@@ -36,7 +36,7 @@ namespace {
 	// the set's groups, drawn if in view: rings about the anchor [m], each of so many sectors
 	const double RING[] = { 700.0, 2500.0, 5500.0, 9000.0, 1e30 };
 	const int SECTORS[] = { 1, 8, 12, 12, 12 };
-	const double RED_MIN = 60.0;        // [m] towers with red obstruction lights
+	const double RED_MIN = 60.0;        // [m] towers with red obstruction lights (tower by tower 60 to 123 m)
 	// the hand-off to the night light texture by the camera's altitude above
 	// the ground [m] (CityGround in tile_main.glsl and building.vert have the
 	// same numbers: keep them in sync): the procedural city (roof carpet,
@@ -67,7 +67,7 @@ namespace {
 	// (alternate sides) [m], the radius of their pool of light [m], the range
 	// they are drawn to (fading out from LAMP_FADE) [m], their glows' size
 	// [m] and brightness
-	const double LAMP_AVENUE = 30.0, LAMP_STREET = 36.0, LAMP_POOL = 16.0;
+	const double LAMP_AVENUE = 30.0, LAMP_STREET = 36.0, LAMP_POOL = 32.0;
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double WALK_AVENUE = 4.0, WALK_STREET = 2.5; // [m] the pavements (tilecity.glsl too)
 	const float LAMP_FADE = 5000.0f, LAMP_RANGE = 8000.0f, LAMP_SIZE = 0.45f, LAMP_GLOW = 12.0f;
@@ -343,7 +343,7 @@ void Field::Cancel ()
 void Field::Start (const VECTOR3 &P)
 {
 	build.active = true;
-	build.whole = set.id != 0; // (none: the near cells first)
+	build.whole = set.id != 0 && length (P - set.anchor) < TIERS[NTIER - 1].range; // (none about: the near cells first)
 	build.id = std::max (set.id, build.id) + 1;
 	build.anchor = P;
 	build.keys.clear(), build.cells.clear();
@@ -579,7 +579,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		for (const CellPtr &c : cl)
 			for (const Inst &x : c->inst) {
 				double h = x.bi.dim[2] + x.bi.dim[3];
-				if (h - x.bi.prm[1] < RED_MIN || length (x.pos - rm.centre) > 20e3) continue;
+				if (h - x.bi.prm[1] < RED_MIN + ((x.bi.bits[1] >> 16) & 63u) || length (x.pos - rm.centre) > 20e3) continue;
 				bool one = x.shape == S_PYRAMID || x.shape == S_SETBACK || x.shape == S_SETBACK2;
 				double f = one ? 0.0 : 0.46;
 				for (int k = 0; k < (one ? 1 : 2); k++) {
@@ -629,7 +629,8 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					for (int x = x0; x <= x1; x++) {
 						double qx = (x + 0.5 - cx) / rad, qy = (y + 0.5 - cy) / rad, q2 = qx * qx + qy * qy;
 						if (q2 >= 1.0) continue;
-						float f = (float)((1.0 - q2) * (1.0 - q2)), *l = &light[((size_t)y * ROAD_N + x) * 2];
+						double b = 1.0 + q2 * 6.0; // (12 m: a quarter)
+						float f = (float)((1.0 - q2) / (b * b)), *l = &light[((size_t)y * ROAD_N + x) * 2];
 						l[0] += f, l[1] += f * pl.led;
 					}
 			}

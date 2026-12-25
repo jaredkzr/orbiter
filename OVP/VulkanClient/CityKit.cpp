@@ -624,7 +624,7 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 	// (building.frag's: ROOF_TINT, the flat roofs' tints by the seed)
 	static const float TINT[16][3] = {
 		{ 1.0f, 1.0f, 1.0f }, { 0.75f, 0.42f, 0.32f }, { 0.42f, 0.43f, 0.46f }, { 0.45f, 0.68f, 0.58f },
-		{ 0.55f, 0.58f, 0.62f }, { 0.85f, 0.55f, 0.40f }, { 0.25f, 0.25f, 0.27f }, { 0.80f, 0.80f, 0.80f },
+		{ 0.82f, 0.84f, 0.86f }, { 0.85f, 0.55f, 0.40f }, { 0.25f, 0.25f, 0.27f }, { 0.80f, 0.80f, 0.80f },
 		{ 0.90f, 0.82f, 0.66f }, { 0.55f, 0.25f, 0.22f }, { 0.35f, 0.55f, 0.60f }, { 0.55f, 0.45f, 0.35f },
 		{ 0.65f, 0.65f, 0.62f }, { 0.30f, 0.38f, 0.30f }, { 0.95f, 0.95f, 0.92f }, { 0.62f, 0.52f, 0.48f } };
 	bool pitched = shape == S_GABLE || shape == S_HIP || shape == S_MANSARD || shape == S_SHED || shape == S_PYRAMID;

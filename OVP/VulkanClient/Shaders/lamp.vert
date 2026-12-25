@@ -33,7 +33,7 @@ void main()
 	float on = smoothstep(0.04, -0.02, dot(up, pc.sun.xyz));
 	vec4 v = pc.frameToView * vec4(inLamp.xyz, 1.0);
 	bool red = inLamp.w > 1.5;
-	float fade = on * (1.0 - smoothstep(pc.range.x, pc.range.y, length(v.xyz) * (red ? 0.35 : 1.0)));
+	float fade = on * (1.0 - smoothstep(pc.range.x, pc.range.y, length(v.xyz) * (red ? 0.6 : 1.0)));
 	if (fade <= 0.0 || v.z <= 1.0) { // (none: degenerate)
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		vUV = vec2(0.0), vColor = vec4(0.0);
@@ -42,7 +42,7 @@ void main()
 	float h = max(pc.range.z, v.z * pc.centre.w);
 	float e = pc.range.z / h; // (spread over a larger glow: dimmer, not all of it)
 	vec2 c = C[gl_VertexIndex % 6];
-	vec3 col = red ? vec3(1.0, 0.06, 0.03) : mix(vec3(1.0, 0.58, 0.2), vec3(0.95, 0.95, 0.95), inLamp.w);
+	vec3 col = red ? vec3(0.4, 0.024, 0.012) : mix(vec3(1.0, 0.58, 0.2), vec3(0.95, 0.95, 0.95), inLamp.w);
 	vColor = vec4(PreExpCap(col * (pc.sun.w * fade * mix(e, 1.0, 0.4))), 1.0);
 	vUV = c * 0.5 + 0.5;
 	vec3 a = RelApparentPos (v.xyz, pc.relBeta.xyz); // (relativistic view: where the lamp is seen)
