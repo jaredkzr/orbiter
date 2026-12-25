@@ -333,7 +333,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 			break;
 		case SHIPS:
 			if (t == "END") flush ();
-			else if (!line.empty() && !isspace ((unsigned char)line[0]) && vessel.empty()) {
+			else if (vessel.empty() && !t.empty() && t[0] != ';') { // (its first line, indented or not)
 				size_t c = t.find (':');
 				vessel = Trim (t.substr (0, c));
 				cls = c == std::string::npos ? vessel : Trim (t.substr (c + 1));
@@ -355,6 +355,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 	flush ();
 	for (auto &s : ships)
 		if (std::find (inf.classes.begin (), inf.classes.end (), s.cls) == inf.classes.end ()) inf.classes.push_back (s.cls);
+	if (std::none_of (ships.begin (), ships.end (), [&](const Ship &s) { return s.name == focus; })) focus.clear (); // (names none of them: the first)
 	for (auto &s : ships) {
 		if (!focus.empty() && s.name != focus) continue;
 		inf.vessel = s.name;
