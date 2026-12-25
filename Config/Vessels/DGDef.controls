@@ -1,0 +1,8 @@
+; Delta-glider, kit version: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
+gear | key G
+airbrake_out | key B
+airbrake_in | key Ctrl+B
+nose_cone | key K
+landing_light | key Ctrl+L | label Docking, landing light
+nav_lights | key Ctrl+N
+strobes | key Ctrl+Y
