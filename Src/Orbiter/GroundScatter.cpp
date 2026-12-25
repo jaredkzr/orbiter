@@ -906,6 +906,16 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			if (rain > 0.0 && L.cover == Layer::FOREST && have) { // (rain forest: green of any shade)
 				double sum = rgb.x + rgb.y + rgb.z + 1e-3;
 				if (water < 0.5) cf = std::max (cf, rain * SmoothStep (0.345, 0.375, rgb.y / sum) * SmoothStep (0.55, 0.42, sum / 3.0));
+				if (L.kind == TREE) cf *= 1.0 - 0.5 * rain; // (their crowns twice as wide)
+			}
+			// (under trees: less grass, none in the rain forest, and in their shade)
+			double shade = 0.0;
+			if (L.kind == GRASS && have && cover) {
+				double sum = rgb.x + rgb.y + rgb.z + 1e-3, g = rgb.y / sum, open = SmoothStep (0.4, 1.0, mown);
+				double wood = open * SmoothStep (0.345, 0.385, g) * SmoothStep (0.36, 0.2, sum / 3.0);
+				double wet = open * rain * SmoothStep (0.345, 0.375, g) * SmoothStep (0.55, 0.42, sum / 3.0);
+				cf *= (1.0 - 0.5 * wood) * (1.0 - wet);
+				shade = std::max (wood, wet);
 			}
 			p *= cf;
 			if (u >= p * coverMax) continue;
@@ -998,7 +1008,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			if (mown < 1.0) { // (cut short, as wide)
 				in.rot.m12 *= mown, in.rot.m22 *= mown, in.rot.m32 *= mown;
 			}
-			if (have) in.ground[0] = (float)rgb.x, in.ground[1] = (float)rgb.y, in.ground[2] = (float)rgb.z;
+			if (have) for (int k = 0; k < 3; k++) in.ground[k] = (float)(rgb.data[k] * (1.0 - 0.3 * shade));
 			in.pos = dir * (R + elev);
 			// (in built-up ground: none in buildings, Finish)
 			inst.push_back (in);

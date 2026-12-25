@@ -307,7 +307,7 @@ void main()
 		// sea gate holds the detail's fade at 0 there)
 		if (atm.coastPrm.w > 0.5) SeaIceShading(vPosView, N, base, land * (1.0 - smoothstep(0.1, 0.5, vDetailA.y)));
 		// (on the ground as its texture and relief have it, under streets and tracks)
-		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, detailShadow, detailSky));
+		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, clamp(vDetailA.y, 0.0, 1.0), detailShadow, detailSky));
 #endif
 		if (PartOn(128)) cityLight = CityGround(vPosView, base, cityCover);
 		if (PartOn(256)) TrackShading(vPosView, N, base);

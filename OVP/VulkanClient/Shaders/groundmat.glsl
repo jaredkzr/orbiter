@@ -59,7 +59,7 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 	ivec2 vtx[3] = ivec2[3] (up ? ivec2 (1, 1) : ivec2 (0, 0), up ? ivec2 (0, 1) : ivec2 (1, 0), up ? ivec2 (1, 0) : ivec2 (0, 1));
 	w = w * w; w = w * w * w;  // (narrow seams: most of a triangle from one corner)
 	w /= w.x + w.y + w.z;
-	w = max (w - 0.04, 0.0); w /= w.x + w.y + w.z;
+	w = max (w - 0.1, 0.0); w /= w.x + w.y + w.z;
 	vec3 ax = vec3 (0.0); ax[ia] = 1.0;
 	vec3 E0 = normalize (ax - N * dot (ax, N)), F0 = cross (N, E0);
 	GmSample r;
@@ -96,8 +96,8 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 				vec2 su = vec2 (dot (sh, U), dot (sh, V)) / sl;
 				float reach = min (0.5 * H / tn, 0.06 * size);
 				float over = 0.0;
-				for (int j = 1; j <= 3; j++) {
-					float q = reach * float (j) / 3.0;
+				for (int j = 1; j <= 2; j++) {
+					float q = reach * float (j) / 2.0;
 					float hj = textureGrad (gmColour, vec3 (uv + su * q / size, float (layer)), gx, gy).a;
 					over = max (over, (hj - t.a) * H - q * tn);
 				}
@@ -111,7 +111,7 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 
 // The materials of a place by its colour, slope and the kind of world
 // (tile.tracks.w): the two that share it most and the second's share
-void GmChoose (int world, vec3 base, float slope, vec3 nse, float playa, out int m0, out int m1, out float share)
+void GmChoose (int world, vec3 base, float slope, vec3 nse, float playa, float canopy, out int m0, out int m1, out float share)
 {
 	float s[12];
 	for (int i = 0; i < 12; i++) s[i] = 0.0;
@@ -126,7 +126,7 @@ void GmChoose (int world, vec3 base, float slope, vec3 nse, float playa, out int
 		float warm = smoothstep (0.0, 0.25, (base.r - base.b) / max (mx, 1e-4));
 		s[GM_GRASS] = open_ * veg * (1.0 - 0.8 * dark) * (0.8 + 0.5 * nse.y);
 		s[GM_DRYGRASS] = open_ * (0.35 * veg * (0.6 - nse.y) + 1.2 * veg * (1.0 - veg) + 0.35 * (1.0 - veg) * warm * (0.5 + nse.x) * (1.0 - smoothstep (0.15, 0.3, lum)));
-		s[GM_LITTER] = open_ * veg * dark * 1.1;
+		s[GM_LITTER] = open_ * max (veg * dark * 1.1, 1.6 * canopy);
 		s[GM_GRAVEL] = open_ * (1.0 - veg) * (0.75 + 0.8 * nse.x) * (1.0 - 0.8 * playa);
 		s[GM_SAND] = open_ * (1.0 - veg) * (0.6 - 0.6 * nse.x) * (0.4 + warm);
 		s[GM_DUNE] = open_ * (1.0 - veg) * smoothstep (0.22, 0.36, lum) * warm * 1.6 * (1.0 - playa);
@@ -161,10 +161,22 @@ vec3 GmGreens (vec3 c, float w)
 	return mix (c, leaf, 0.75 * veg * w);
 }
 
+// The share of a place under trees, by its colour (as the core plants them,
+// GroundScatter::CoverFactor FOREST, and the rain forest's rule in
+// MakeObjects); rain: 1 in the rain forest
+float GmCanopy (vec3 base, float sinLat, out float rain)
+{
+	vec3 c = pow (max (base, 0.0), vec3 (1.0 / 2.2));
+	float sum = c.r + c.g + c.b + 1e-3, g = c.g / sum;
+	rain = 1.0 - smoothstep (0.122, 0.208, abs (sinLat));
+	float f = smoothstep (0.345, 0.385, g) * (1.0 - smoothstep (0.2, 0.36, sum / 3.0));
+	return max (f, rain * smoothstep (0.345, 0.375, g) * (1.0 - smoothstep (0.42, 0.55, sum / 3.0)));
+}
+
 // Lay the materials over the ground at posView: its normal Nv, colour base,
-// the sunlight's factor and the sky's. land: 0 on water. Returns how much
+// the sunlight's factor and the sky's. land: 0 on water; wild: 0 about bases. Returns how much
 // the ground is covered by them (the older noise detail makes way)
-float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land, float playa, inout float sunShadow, inout float skyVis)
+float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land, float playa, float wild, inout float sunShadow, inout float skyVis)
 {
 	int world = int (tile.tracks.w + 0.5);
 	if (world == 0 || tile.refF.w <= 0.0) return 0.0; // (none, or a tile without the detail's points)
@@ -172,6 +184,7 @@ float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land,
 	float footprint = dist * 2.0 * atm.misc.z / max (frame.jitter.w, 1.0); // (across the view)
 	vec3 pdx = dFdx (posView), pdy = dFdy (posView);
 	// (the greens put right from 30 m a pixel on in: no step anywhere)
+	vec3 seen = base;
 	if (world == 1) base = GmGreens (base, land * (1.0 - smoothstep (1.0, 30.0, footprint)));
 	const float FAR = 1.2; // [m] a pixel: beyond, nothing of them is left
 	float cover = land * (1.0 - smoothstep (0.5 * FAR, FAR, footprint));
@@ -194,9 +207,18 @@ float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land,
 	f = DetLattice (242, pt, 3, cell, p, sg);
 	nse.y = DetNoise (cell, f, 9601u).w;
 	nse.xy = nse.xy * 0.7 + nse.yx * 0.3;
+	// under trees the picture shows their crowns: close up the floor, leaf
+	// litter in their shade, the sky mostly hidden
+	float canopy = 0.0;
+	if (world == 1 && footprint < 0.1) {
+		float rain;
+		canopy = GmCanopy (seen, d.y, rain) * wild * (1.0 - smoothstep (0.02, 0.1, footprint));
+		base = mix (base, vec3 (0.050, 0.037, 0.021), canopy * mix (0.45, 0.85, rain));
+		skyVis *= 1.0 - canopy * mix (0.4, 0.7, rain);
+	}
 	int m0, m1;
 	float share;
-	GmChoose (world, base, slope, nse, playa, m0, m1, share);
+	GmChoose (world, base, slope, nse, playa, canopy, m0, m1, share);
 	vec3 sun = atm.sunDir.xyz;
 	// near: life size; farther out the same scans eight times as large (tufts
 	// become clumps, stones blocks), which hold their contrast to some 2 km
@@ -209,11 +231,11 @@ float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land,
 		if (wp <= 0.0) { if (pass == 0) continue; else break; }
 		float sc = pass == 0 ? 1.0 : 8.0;
 		GmSample a = GmAt (pt, d, dx, dy, m0, sc, shadows && pass == 0 ? sun : vec3 (0.0));
-		if (pass == 0 && share > 0.12) {
+		if (pass == 0 && share > 0.22) {
 			GmSample b = GmAt (pt, d, dx, dy, m1, sc, vec3 (0.0));
 			// (the higher of the two shows, within a tenth of their heights)
 			float x = clamp ((share - 0.5) * 2.0 + (b.height - a.height) * 1.2, -0.15, 0.15);
-			float t = smoothstep (-0.15, 0.15, x) * smoothstep (0.12, 0.25, share);
+			float t = smoothstep (-0.15, 0.15, x) * smoothstep (0.22, 0.34, share);
 			a.ratio = mix (a.ratio, b.ratio, t), a.grad = mix (a.grad, b.grad, t), a.shadow = mix (a.shadow, 1.0, t);
 		}
 		float amp = pass == 0 ? 1.0 : 0.6;

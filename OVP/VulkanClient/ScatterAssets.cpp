@@ -1577,7 +1577,7 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 	VkTexture *barkTex = texmgr->Load ("Ground\\bark.dds", true, false, true); // (a scan, Utils/GroundMat; its far view as painted here)
 	if (barkTex) textures.push_back (barkTex);
 	else barkTex = Texture (bt.w, bt.h, bt.px);
-	Tex wb = BarkTexture (29, _V(0.44, 0.42, 0.38), true);
+	Tex wb = BarkTexture (29, _V(0.34, 0.33, 0.30), true);
 	VkTexture *birchTex = Texture (wb.w, wb.h, wb.px);
 	auto cpuOf = [](const Tex &t) { CpuTex c; c.w = t.w, c.h = t.h, c.px = t.px; return c; };
 	CpuTex barkCpu = cpuOf (bt), birchCpu = cpuOf (wb);

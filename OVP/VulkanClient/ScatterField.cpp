@@ -34,19 +34,19 @@ namespace {
 	const double SHADOW_RANGE = 300.0; // [m] rocks casting into the shadow maps
 	const double SHADOW_RANGE_PLANT = 150.0; // [m] plants (many, alpha-tested)
 	const double RT_RANGE = 150.0;     // [m] rocks in the ray tracing scene
-	const double RT_RANGE_PLANT = 260.0; // [m] plants (alpha-tested foliage: slow to trace)
+	const double RT_RANGE_PLANT = 160.0; // [m] plants (beyond: the far set's stand-ins)
 	const double RT_NEAR = 80.0;       // [m] ... also those out of view
-	const size_t RT_MAX = 4000;        // (the nearest)
+	const size_t RT_MAX = 2500;        // (the nearest)
 	// levels of detail: by size on screen [pixels]
 	const int SLOTS = 5; // per asset: levels of detail 0 to 3, impostor
-	const double FAR_DIST = 700.0;     // [m] far set: instances beyond this distance of its anchor
+	const double FAR_DIST = 500.0;     // [m] far set: instances beyond this distance of its anchor
 	const double FAR_MOVE = 150.0;     // [m] new far set when the camera has moved this far from the anchor
 	const size_t FAR_NEWCELLS = 64;    // ... or this many candidate cells have come since,
 	const uint64_t FAR_MIN_FRAMES = 180; // ... and this many frames have passed since the last one
 	const double FAR_BUDGET = 0.0015;  // [s] building the far set per frame
 	const double RT_PROXY_MIN = 100.0;  // [m] plants with impostors from this distance of the far set's anchor ...
 	const double RT_PROXY_MAX = 1500.0; // ... to this: stand-ins in the ray tracing scene (the near ones are meshes)
-	const double FAR_THIN = 1000.0;    // [m] beyond: a share FAR_THIN/d of the far plants, wider (canopy kept, less overdraw)
+	const double FAR_THIN = 700.0;    // [m] beyond: a share FAR_THIN/d of the far plants, wider (canopy kept, less overdraw)
 	inline int Lod (double px, size_t nLods)
 	{
 		int l = px > 400.0 ? 0 : px > 120.0 ? 1 : px > 30.0 ? 2 : 3;
@@ -57,7 +57,7 @@ namespace {
 	// (grass: patches of many blades, a level by the width of a blade)
 	inline int GrassLod (double px, size_t nLods)
 	{
-		int l = px > 330.0 ? 0 : px > 150.0 ? 1 : px > 65.0 ? 2 : 3;
+		int l = px > 450.0 ? 0 : px > 200.0 ? 1 : px > 90.0 ? 2 : 3;
 		return std::min (l, (int)nLods);
 	}
 
@@ -615,6 +615,11 @@ void Field::BuildFar (const VECTOR3 &P)
 		for (const Listing &ls : listing)
 			for (const auto &kv : ls.live)
 				if (kv.second->allImp) fb.keys.push_back (kv.first);
+		// (the nearest first: they hide the rest)
+		std::vector<std::pair<double, uint64_t>> by;
+		for (uint64_t k : fb.keys) by.push_back ({ length (cells.at (k).centre - P), k });
+		std::sort (by.begin(), by.end());
+		for (size_t k = 0; k < by.size(); k++) fb.keys[k] = by[k].second;
 		fb.next = 0;
 		fb.bucket.assign (kinds.size(), {});
 		fb.range.assign (kinds.size(), 0.0f);
