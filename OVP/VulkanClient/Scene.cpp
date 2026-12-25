@@ -2162,7 +2162,18 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 {
 	double f = SunVisibility (gpos) * DeckTransmittance (gpos);
 	objLight = (float)f;
+	objFill = 1.0f;
 	return f;
+}
+
+double Scene::GroundFill (const VECTOR3 &gpos) const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || hp == light.body) return 1.0;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	const double x = std::clamp (dotp (unit (gpos - pp), unit (light.pos - gpos)) / 0.15, 0.0, 1.0);
+	return x * x * (3.0 - 2.0 * x);
 }
 
 void Scene::PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec)
@@ -2839,6 +2850,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// flux)
 	const double lightFlux = light.flux * light.flare;
 	fu.camera[0] = 1.0f;
+	groundFill = (float)GroundFill (camPos);
 	fu.camera[3] = fillLight; // (the picture style's fill light, a share of the sunlight: PostFX::Look)
 	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
 	{
@@ -3545,9 +3557,9 @@ bool Scene::SunOnScreen (float uv[2]) const
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
 }
 
-double Scene::TerrainSunVisibility ()
+double Scene::TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h)
 {
-	// (the ground's elevation along the line from the camera to the star, at
+	// (the ground's elevation along the line from the place to the star, at
 	// distances growing by a fifth, at a resolution falling with them - few
 	// tiles, kept; at most ten times a second, the answer eased over 0.1 s:
 	// the lens's stray light had shone through hills)
@@ -3560,16 +3572,17 @@ double Scene::TerrainSunVisibility ()
 		const double R = oapiGetSize (hp);
 		const double *me = (const double*)oapiGetObjectParam (hp, OBJPRM_PLANET_MAXELEVATION);
 		const double top = me ? *me : 0.0;
-		const VECTOR3 rel = camPos - pp, d = unit (light.pos - camPos);
+		const VECTOR3 rel = gpos - pp, d = unit (light.pos - gpos);
 		const double r0 = length (rel), mu = dotp (rel, d) / r0;
 		if (top > 0.0 && r0 - R < top && mu < 0.8) {
-			if (hp == hillBody && now >= hillTime && now - hillTime < 0.1) seen = hillTarget;
+			if (hp == h.body && now >= h.time && now - h.time < 0.1) seen = h.target;
 			else {
 				if (hillTiles && hp != hillBody) ReleaseTileCache (hillTiles), hillTiles = nullptr;
 				if (!hillTiles) hillTiles = InitTileCache (8);
 				MATRIX3 rot;
 				oapiGetRotationMatrix (hp, &rot);
 				const VECTOR3 o = tmul (rot, rel), dl = tmul (rot, d);
+				hillBody = hp;
 				double clear = 1.0; // (the least angle over the ground)
 				for (double t = 30.0; t < 3e5; t *= 1.2) {
 					VECTOR3 p = o + dl * t;
@@ -3579,14 +3592,15 @@ double Scene::TerrainSunVisibility ()
 					double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, hillTiles);
 					clear = std::min (clear, (r - R - e) / t);
 				}
-				double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - camPos))), 1e-4);
+				double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - gpos))), 1e-4);
 				seen = std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
-				hillBody = hp, hillTime = now, hillTarget = seen;
+				h.body = hp, h.time = now, h.target = seen;
 			}
 		}
 	}
-	hillSeen += (seen - hillSeen) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.1);
-	return hillSeen < 0.005 ? 0.0 : hillSeen;
+	if (h.seen < 0.0) h.seen = seen;
+	h.seen += (seen - h.seen) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.1);
+	return h.seen < 0.005 ? 0.0 : h.seen;
 }
 
 bool Scene::SunAtLens (float dir[3], double &irr)
@@ -3596,7 +3610,7 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 	VECTOR3 v = ViewDir (unit (light.pos - camPos));
 	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
 	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
-	if (irr > 0.0) irr *= TerrainSunVisibility ();
+	if (irr > 0.0) irr *= TerrainSunVisibility (camPos, camHills);
 	// in a virtual cockpit no sunlight reaches the lens through the walls
 	const OBJHANDLE ship = irr > 0.0 && oapiCameraInternal () && oapiCockpitMode () == COCKPIT_VIRTUAL ? oapiCameraTarget () : nullptr;
 	auto it = ship ? visuals.find (ship) : visuals.end ();
@@ -4108,7 +4122,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			mv.ToFloat (pc.modelView);
 			pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 			pc.emissive[0] = m.emissive.r * displayGain, pc.emissive[1] = m.emissive.g * displayGain, pc.emissive[2] = m.emissive.b * displayGain;
-			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : 0.0f;
+			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : objFill - 1.0f; // (lit: less than all of the fill light)
 			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
 			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;
@@ -4150,7 +4164,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				}
 				memcpy (pp + 32, pc.pbr, sizeof(pc.pbr));
 				pp[36] = pc.maps[0];
-				pp[37] = pc.emissive[3]; // unlit
+				pp[37] = std::max (pc.emissive[3], 0.0f); // unlit
 				pp[38] = grp.alphaTest;
 				pp[39] = 0.0f;
 				vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pp), pp);
@@ -4283,7 +4297,7 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 		(frameToView ? *frameToView : view).ToFloat (pc.modelView);
 		pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 		if (tint) for (int c = 0; c < 3; c++) pc.diffuse[c] *= tint[c];
-		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = 0.0f;
+		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = groundFill - 1.0f;
 		pc.specular[0] = pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 		pc.light[3] = objNight;
@@ -4352,6 +4366,7 @@ void Scene::DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32
 	pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = pc.diffuse[3] = 1.0f;
 	pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 	pc.light[3] = objNight;
+	pc.emissive[3] = groundFill - 1.0f;
 	pc.pbr[0] = 0.0f, pc.pbr[1] = 0.8f, pc.pbr[2] = 0.0f, pc.pbr[3] = 1.0f;
 	pc.heat[0] = hour; // (building.frag: the windows lit at night)
 	pc.specular[0] = base ? 1.0f : 0.0f; // (building.vert: a base's, no fade)

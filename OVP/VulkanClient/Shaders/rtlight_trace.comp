@@ -34,6 +34,7 @@ const uint RT_ALPHA = 2u; // (rt.glsl)
 bool CandidateSolid (rayQueryEXT q)
 {
 	RTInstance r = inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)];
+	if ((r.flags & RT_TERRAIN) != 0u) return RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
 	if ((r.flags & RT_ALPHA) == 0u) return true;
 	uint prim = uint (rayQueryGetIntersectionPrimitiveIndexEXT (q, false));
 	vec2 bc = rayQueryGetIntersectionBarycentricsEXT (q, false);
@@ -295,7 +296,10 @@ void main ()
 
 	// sun
 	vec3 Ls = frame.sunDir.xyz;
-	float sun = 1.0;
+	// (none for what faces away: as lit, which it was here, it brightened the
+	// faces beside it in the history and the filter - stones in the shade
+	// of a hill had sunlit faces)
+	float sun = NO_SAMPLE;
 	if (dot (N, Ls) > -0.05) {
 		vec3 dir = InCone (Ls, sin (pc.sunRadius), u.xy);
 		// (the sea raised and lowered by the swell near the camera (swell.glsl)

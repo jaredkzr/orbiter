@@ -239,16 +239,31 @@ INT16 *ElevationManager::LoadSharedTile (int lvl, int ilat, int ilng) const
 
 INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double tgt_res) const
 {
-	INT16 *elev = 0;
-	INT16 ofs;
-
 	if (mode && proc) {
+		INT16 *elev;
 		if (lvl < 4 || lvl > proc->Prm ().maxLevel) return nullptr;
 		elev = new INT16[elev_stride*elev_stride];
 		proc->Tile (lvl, ilat, ilng, 0, tgt_res, elev);
 		oapi::PolarElevationRows (elev, elev_stride, lvl, ilat);
 		return elev;
 	}
+	INT16 *elev = LoadRawElevationTile (lvl, ilat, ilng, tgt_res);
+	if (elev) // (towards the poles: the rows averaged, with the tiles east and west)
+		oapi::PolarElevationMean<INT16> (elev, elev_stride, lvl, ilat, ilng, [&](int k, INT16 *h) {
+			const int nlng = 2 << (lvl - 4);
+			INT16 *t = LoadRawElevationTile (lvl, ilat, ((ilng + k) % nlng + nlng) % nlng, tgt_res);
+			if (t) memcpy (h, t, (size_t)elev_stride * elev_stride * sizeof(INT16));
+			delete []t;
+			return t != nullptr;
+		});
+	return elev;
+}
+
+INT16 *ElevationManager::LoadRawElevationTile (int lvl, int ilat, int ilng, double tgt_res) const
+{
+	INT16 *elev = 0;
+	INT16 ofs;
+
 	if (mode) {
 		int i;
 		const int ndat = elev_stride*elev_stride;
@@ -325,7 +340,6 @@ INT16 *ElevationManager::LoadElevationTile (int lvl, int ilat, int ilng, double 
 				for (i = 0; i < ndat; i++)
 					elev[i] += sofs;
 			}
-			oapi::PolarElevationRows (elev, elev_stride, lvl, ilat); // (towards the poles: rows resampled)
 		}
 	}
 	return elev;

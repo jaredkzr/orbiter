@@ -12,6 +12,7 @@
 #include "VkContext.h"
 #include "VkMath.h"
 #include "TileArchive.h"
+#include "PolarAlbedo.h"
 #include <atomic>
 #include <cstdlib>
 #include <condition_variable>
@@ -31,6 +32,7 @@ class TextureManager;
 struct PlanetLayers {
 	std::unique_ptr<TileLayer> surf, mask, elev, elevMod;
 	std::atomic<bool> alive{ true };
+	std::future<PolarAlbedo> polarJob; // (airless bodies with a texture of photographs: their poles)
 };
 
 /// Elevation grid of one tile: 259x259 heights [m], rows from south to
@@ -194,6 +196,10 @@ public:
 	/// by the caller); toMap: planet frame -> map clip space
 	void RenderCoverage (const Mat4 &toMap, VkPipelineLayout layout, const VECTOR3 &mapCentre, double mapRadius);
 	/// level 4 root texture of the western (0) or eastern (1) hemisphere
+	/// The colour that takes the place of the photographs' shadows about an
+	/// airless body's poles, linear, w: 1 the north, 2 the south, 3 both (0:
+	/// none, or not known yet)
+	const float *PolarColour ();
 	VkTexture *RootTexture (int i) const { TakeRoots (); return root[i] ? root[i]->surf : nullptr; }
 	/// The roots are in (a procedural planet's, made in the background:
 	/// taken now if they are done, or if the planet is near enough to be
@@ -278,6 +284,8 @@ private:
 	};
 	static RootData ReadRoots (const std::shared_ptr<PlanetLayers> &layers);
 	void ApplyRoots (RootData &d) const;
+	PolarAlbedo polar;
+	float polarColour[4] = { 0, 0, 0, 0 };
 	mutable std::future<RootData> rootJob;
 	void TakeRoots () const { if (rootJob.valid ()) { RootData d = rootJob.get (); ApplyRoots (d); } }
 	Node *NewNode (int lvl, int ilat, int ilng, Node *parent);
@@ -308,6 +316,9 @@ private:
 	};
 	static ElevSrc SrcOf (const Node *n) { return { n->elev, n->latmin, n->latmax, n->lngmin, n->lngmax, n->lvl }; }
 	template <class S> double SampleElevT (const S *src, double lat, double lng) const;
+	/// what to add to the elevation of a mesh's border node beyond the edge
+	/// of its elevation tile (i, j: -1 .. GRID + 1; 0 for all others)
+	template <class S, class T> double BorderElevT (const S *src, const T *n, int i, int j) const;
 	template <class S> double SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const;
 	/// A tile as the mesh jobs see it
 	struct TileGeo {

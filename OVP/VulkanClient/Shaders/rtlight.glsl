@@ -66,6 +66,8 @@ vec3 UnpackNormal (uint u)
 
 // a signal without a sample in this frame (rawA; rawL: visibility is 0 or 1, never between)
 const float NO_SAMPLE = -1.0, NO_SAMPLE_L = 0.5;
+// accumulated sun (accA.x) of a surface that has had none: it faces away
+const float NO_SUN = 2.0;
 
 vec3 ViewPos (vec2 pix, float z)
 {

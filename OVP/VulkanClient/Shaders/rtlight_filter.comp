@@ -82,7 +82,7 @@ void main ()
 	if (pc.sunRadius > 0.05) {
 		vec4 sa = vec4 (0.0), sl = vec4 (0.0);
 		float ws1 = 0.0, ws2 = 0.0;
-		float sw = 0.0;
+		float sw = 0.0, wx = 0.0; // (the sun: of the surfaces that have it)
 		for (int pass = 0; pass < 2; pass++)
 			for (int y = -2; y <= 2; y++)
 				for (int x = -2; x <= 2; x++) {
@@ -97,14 +97,14 @@ void main ()
 					} else {
 						sa.yz += va.yz * w;
 						ws2 += w;
-						sw += va.x * w;
+						if (va.x < NO_SUN) sw += va.x * w, wx += w;
 					}
 				}
-		imageStore (outA, p, vec4 (sw / ws2, sa.yz / ws2, 1.0));
+		imageStore (outA, p, vec4 (wx > 1e-4 ? sw / wx : 1.0, sa.yz / ws2, 1.0));
 		imageStore (outL, p, sl / ws1);
 	} else {
 		vec4 sa = vec4 (0.0), sl = vec4 (0.0);
-		float ws1 = 0.0, ws2 = 0.0;
+		float ws1 = 0.0, ws2 = 0.0, wx = 0.0;
 		for (int pass = 0; pass < 2; pass++)
 			for (int y = -2; y <= 2; y++)
 				for (int x = -2; x <= 2; x++) {
@@ -114,7 +114,7 @@ void main ()
 					w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
 					vec4 va = imageLoad (accA, q);
 					if (pass == 0) {
-						sa.x += va.x * w;
+						if (va.x < NO_SUN) sa.x += va.x * w, wx += w;
 						sl += imageLoad (accL, q) * w;
 						ws1 += w;
 					} else {
@@ -124,10 +124,13 @@ void main ()
 				}
 		// a young history (just uncovered: the camera or something moved): wider
 		// still, handed over to the narrow one as it grows
-		float n = float (imageLoad (accN, p).r & 15u), young = clamp ((10.0 - n) / 8.0, 0.0, 1.0);
+		// (what faces away from the sun has no samples of it: by the ambient occlusion's)
+		uint cn = imageLoad (accN, p).r;
+		sa.x = wx > 1e-4 ? sa.x / wx : 1.0;
+		float n = float (max (cn & 15u, (cn >> 4) & 15u)), young = clamp ((10.0 - n) / 8.0, 0.0, 1.0);
 		if (young > 0.0) {
-			vec4 ya = vec4 (sa.x / ws1, sa.yz / ws2, 0.0), yl = sl / ws1;
-			float wy = 1.0;
+			vec4 ya = vec4 (sa.x, sa.yz / ws2, 0.0), yl = sl / ws1;
+			float wy = 1.0, wn = 1.0;
 			for (int y = -2; y <= 2; y++)
 				for (int x = -2; x <= 2; x++) {
 					if (x == 0 && y == 0) continue;
@@ -135,14 +138,16 @@ void main ()
 					vec4 dq = texelFetch (prepass, q, 0);
 					float w = exp (-0.15 * float (x * x + y * y));
 					w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
-					ya.xyz += imageLoad (accA, q).xyz * w, yl += imageLoad (accL, q) * w;
+					vec4 va = imageLoad (accA, q);
+					if (va.x < NO_SUN) ya.x += va.x * w, wn += w;
+					ya.yz += va.yz * w, yl += imageLoad (accL, q) * w;
 					wy += w;
 				}
-			sa.x = mix (sa.x, ya.x / wy * ws1, young);
+			sa.x = mix (sa.x, ya.x / wn, young);
 			sa.yz = mix (sa.yz, ya.yz / wy * ws2, young);
 			sl = mix (sl, yl / wy * ws1, young);
 		}
-		imageStore (outA, p, vec4 (sa.x / ws1, sa.yz / ws2, 1.0));
+		imageStore (outA, p, vec4 (sa.x, sa.yz / ws2, 1.0));
 		imageStore (outL, p, sl / ws1);
 	}
 }

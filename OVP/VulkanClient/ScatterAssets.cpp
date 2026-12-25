@@ -1844,6 +1844,7 @@ void Gallery::Render (RenderPass pass)
 	for (const Item &it : items) {
 		VECTOR3 gpos = pp + mul (prot, it.pos);
 		scene->Sunlight (gpos);
+		scene->SetObjectFill (scene->GroundFill (gpos));
 		double px = scene->PixelSize (std::max (it.asset->radius, it.asset->height), length (gpos - scene->CameraPos ()));
 		scene->DrawMesh (it.asset->ForPixels (px), scene->ModelView (gpos, mul (prot, it.rot)), pass);
 	}

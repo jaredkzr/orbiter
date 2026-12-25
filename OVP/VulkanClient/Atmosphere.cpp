@@ -78,6 +78,7 @@ namespace {
 		float oceanMipVar[2][4]; //   the long layer's levels 0..5
 		float nearHaze[4];    // C4 (T4): haze near the ground: extinction at the surface [1/m] (rgb), scale height [m] (w; 0: none)
 		float saltFlat[SALT_MAX][4]; // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them
+		float polarAlb[4];    // PlanetSurface::PolarColour
 	};
 	static_assert (sizeof (AtmUniforms) % 16 == 0, "std140");
 
@@ -1431,6 +1432,7 @@ void Atmosphere::Update ()
 	memcpy (u.overcastPrm, overcastPrm, sizeof(overcastPrm));
 	memcpy (u.nearHaze, nearHaze, sizeof(nearHaze));
 	memcpy (u.ground, groundColour, sizeof(groundColour));
+	memcpy (u.polarAlb, polarColour, sizeof(polarColour));
 	if (cloudParams[3] > 0.0f)
 		if (const double *rot = (const double*)oapiGetObjectParam (hPlanet, OBJPRM_PLANET_CLOUDROTATION))
 			cloudParams[1] = (float)*rot;
