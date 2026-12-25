@@ -842,6 +842,10 @@ void Field::Render (RenderPass pass)
 	// the local (solar) time at the anchor [h]: east of the subsolar point, later
 	double dl = atan2 (set.anchor.z, set.anchor.x) - atan2 (sun.z, sun.x);
 	double hour = fmod (12.0 + dl * 12.0 / PI + 48.0, 24.0);
+	// (the sunlight here: without this it was that of the object drawn before, a ship in the
+	// Earth's shadow, say, and the city stood in skylight alone at noon)
+	const double before = scene->ObjectLight ();
+	scene->Sunlight (gp + mul (Rp, set.anchor + unit (set.anchor) * 30.0));
 	Mat4 fv = scene->View () * Mat4::FromRotTrans (Rp, gp + mul (Rp, set.anchor) - cam);
 	for (const Batch &b : set.batches) {
 		if (!scene->SphereInView (gp + mul (Rp, set.anchor + b.centre) - cam, b.radius)) continue;
@@ -854,6 +858,7 @@ void Field::Render (RenderPass pass)
 		scene->DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, lampBuf.buffer, (VkDeviceSize)lampCount * 4 * sizeof(float), postCount, pass,
 			scene->View () * Mat4::FromRotTrans (Rp, gp + mul (Rp, lampCentre) - cam), kit->Set(), (float)hour);
 	}
+	scene->SetObjectLight (before);
 	if (pass == RenderPass::Depth)
 		for (auto &r : rtThis) scene->AddMeshRT (r.first, scene->View () * r.second);
 }
