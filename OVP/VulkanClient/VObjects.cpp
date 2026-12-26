@@ -2059,6 +2059,16 @@ void VDebris::Effects ()
 			// about three times its size; up from one at rest (gpuparticle.vert)
 			e.streak = (float)std::clamp ((1.0 + 1.0 * fmod (simt * 7.3, 1.0)) * s / std::max (airSpd, 2.0), 0.03, 0.4);
 			e.cls = ParticleSystem::Class::Fire;
+			if (atRest) {
+				// (lying: tongues here and there along it, licking up - all from its middle they were a ball)
+				uint32_t h = (uint32_t)(simt * 25.0) * 2654435761u + info.serial * 40503u;
+				double a = (h >> 8 & 1023) * 6.2831853 / 1024.0, q = (h >> 18 & 1023) / 1024.0;
+				VECTOR3 side = unit (crossp (up, fabs (up.x) < 0.9 ? _V(1, 0, 0) : _V(0, 1, 0)));
+				e.p1 = gpos + (side * cos (a) + crossp (up, side) * sin (a)) * (0.7 * size * sqrt (q)) - up * std::min (0.5 * alt, 0.3 * size), e.p0 = e.p1 - vel * dt;
+				e.size *= 0.45, e.growth = 0.25 * e.size;
+				e.v0 = (2.0 + 1.6 * s) * (0.6 + 0.8 * (h >> 4 & 15) / 15.0), e.spread = 0.5;
+				e.lifetime = 0.55, e.slowdown = 0.4, e.streak = 0.22f;
+			}
 			Emit (fire, e, n, 0.7);
 		}
 		fire.prev = gpos, fire.havePrev = true;
@@ -2113,7 +2123,7 @@ void VDebris::Effects ()
 		double s = std::max (0.6 * size, 0.5);
 		if (!smoke.havePrev) smoke.prev = gpos - vel * dt;
 		// (fewer, larger and thicker ones where many pieces burn at once)
-		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 8.0 : 4.0), 50e3, simt), 0.08);
+		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 5.0 : 4.0), 50e3, simt), 0.08);
 		double puff = 2.5 * s * sz * std::min (std::pow (q, -0.25), 1.7);
 		smoke.accum += rate * q * dt;
 		uint32_t m = (uint32_t)std::min (smoke.accum, 400.0);
@@ -2124,9 +2134,9 @@ void VDebris::Effects ()
 			// (large, overlapping, little spread: a band widening as it
 			// ages; small eroded puffs scattered into dots - f6 midair)
 			e.v0 = 0.5, e.spread = 0.4;
-			e.lifetime = burning ? 8.0 : 4.0, e.dt = dt;
+			e.lifetime = burning ? 5.0 : 4.0, e.dt = dt;
 			// (about a spill's fire, whose column takes the smoke: gone soon, or it hung there in sheets)
-			if (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0)) e.lifetime = std::clamp (5.5 - (simt - info.created), 1.2, e.lifetime);
+			if (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0)) e.lifetime = std::clamp (4.5 - (simt - info.created), 0.8, e.lifetime);
 			e.size = burning ? puff : 0.6 * puff, e.growth = 1.5 * s * sz;
 			e.alpha = burning ? 0.35 * std::max (flameF, 0.3) : 0.12 * hot, e.slowdown = std::max (drag, 0.3);
 			e.alpha = 1.0 - std::pow (1.0 - e.alpha, std::min (std::pow (q, -0.5), 3.0));
@@ -2143,7 +2153,7 @@ void VDebris::Effects ()
 			// (a trail of smoke: keeps its coverage as it ages, thins by
 			// opacity - the band erosion; eroded as puffs it broke up)
 			e.cls = ParticleSystem::Class::WreckSmoke;
-			Emit (smoke, e, m, 8.0);
+			Emit (smoke, e, m, 5.0);
 		}
 		smoke.prev = gpos, smoke.havePrev = true;
 	} else smoke.havePrev = false;
@@ -2202,7 +2212,7 @@ void VDebris::Effects ()
 		// (thrown out at a few metres per second, however hard the blow:
 		// the ground gives way, it is not hit like a ball)
 		e.v0 = std::min (0.3 * info.impact, 6.0), e.spread = std::min (0.6 * info.impact, 12.0);
-		e.lifetime = 6.0, e.dt = dt;
+		e.lifetime = 4.0, e.dt = dt;
 		e.size = 0.8 * size * sz, e.growth = 0.5 * size * sz;
 		e.alpha = 0.4, e.slowdown = 1.5 * std::min (airDrag, 1.0);
 		e.tinted = true, e.cold = true, e.ballistic = false, e.planar = true, e.volumetric = true;

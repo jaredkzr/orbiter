@@ -187,17 +187,17 @@ void CrashBlasts::Burst (Scene *scene, Blast &b, double dt)
 	if (b.s.air <= 1e-3) {
 		// no air: the dust it blows off the ground, in sheets of grains on
 		// their arcs, a curtain round it that comes down all at once
-		const uint32_t ng = (uint32_t)(1500.0 * std::min (big, 1.5));
+		const uint32_t ng = (uint32_t)(2200.0 * std::min (big, 1.5));
 		if (!b.earth.tex) b.earth.tex = sys->SmokeTexture ();
 		if (sys->Reserve (b.earth, 0.0, 20.0, PClass::Dust, 1.1 * ng * K, b.earth.tex, false))
 			for (int i = 0; i < K; i++) {
-				double a = TWOPI * (i + 0.5) / K, el = 0.6 + 0.3 * ((i * 7) % 5) / 4.0;
+				double a = TWOPI * (i + 0.5) / K, el = 0.78 + 0.08 * std::sin (2.4 * i + b.s.seed % 7);
 				VECTOR3 h = b.Dir (_V(cos (a), sin (a), 0.0));
 				ParticleSystem::Emission e{};
 				e.vel = b.cv, e.dt = dt, e.dir = -b.ez;
 				e.p1 = b.At (_V(0, 0, b.floor + 0.1)) + h * (0.2 * b.s.R * (0.7 + 0.6 * ((i * 5) % 3) / 2.0)), e.p0 = e.p1 - e.vel * dt;
-				e.fan = h * cos (el), e.fanHalf = 0.42;
-				e.v0 = 17.0 * std::sqrt (big) * (0.8 + 0.4 * ((i * 5) % 7) / 6.0), e.spread = 0.04 * e.v0;
+				e.fan = h * cos (el), e.fanHalf = 0.34;
+				e.v0 = 10.5 * std::sqrt (big) * (0.85 + 0.3 * ((i * 5) % 7) / 6.0), e.spread = 0.04 * e.v0;
 				GroundStrikes::Grains (e, e.v0 * sin (el), b.s.g);
 				for (int k = 0; k < 3; k++) e.albedo[k] = b.dust[k];
 				e.soft = true, e.cls = PClass::Dust;

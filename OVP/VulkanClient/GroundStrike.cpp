@@ -51,7 +51,7 @@ void GroundStrikes::Grains (ParticleSystem::Emission &e, double vz, double g)
 	// go: in flight until the ground stops them (particle_update.glsl)
 	double T = 2.0 * vz / std::max (g, 0.1);
 	e.lifetime = std::clamp (2.2 * T, 1.5, 20.0);
-	e.size = 0.1, e.growth = 0.05 * e.v0, e.alpha = 0.34;
+	e.size = 0.07 + 0.004 * e.v0, e.growth = 0.013 * e.v0, e.alpha = 0.3;
 	e.slowdown = 0.001; // (over 0: not faded near the camera)
 	e.ballistic = e.tinted = e.cold = true;
 }
@@ -98,7 +98,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 		ParticleSystem::Emission e (b);
 		const int K = 7;
 		for (int i = 0; i < K; i++) {
-			double a = TWOPI * (i + 0.6 * U ()) / K, el = U (0.5, 0.95);
+			double a = TWOPI * (i + 0.6 * U ()) / K, el = U (0.65, 0.85);
 			VECTOR3 h = fwd * cos (a) + crossp (up, fwd) * sin (a);
 			double ahead = std::max (cos (a), 0.0) * std::min (0.12 * v, 7.0);
 			place (e, at + h * (0.25 * size) + up * 0.05, gv + slip * 0.1);
@@ -106,7 +106,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			e.v0 = 3.6 * rs * U (0.7, 1.2) + ahead, e.spread = 0.05 * e.v0;
 			Grains (e, e.v0 * sin (el), g);
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (420.0 * s * dust + 20.0, 1600.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (700.0 * s * dust + 30.0, 2200.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -120,7 +120,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			place (e, at + h * (0.3 * size * U ()) + up * (0.2 + 0.2 * s), gv + slip * U (0.08, 0.3));
 			e.dir = -unit (h + up * U (0.1, 0.6));
 			e.v0 = 4.5 * rs * U (0.5, 1.2), e.spread = 4.0 * rs;
-			e.lifetime = (large ? 4.0 + 1.5 * std::min (s, 4.0) : 1.5 + 1.8 * s) * U (0.7, 1.2);
+			e.lifetime = (large ? 3.0 + 0.6 * std::min (s, 4.0) : 1.5 + 1.8 * s) * U (0.7, 1.2);
 			e.size = large ? 0.8 + 0.9 * s : 0.35 + 0.8 * s, e.growth = e.size * (large ? 0.6 : 1.5);
 			e.alpha = big ? 0.5 : large ? 0.36 : 0.22, e.slowdown = 1.3 * std::min (air, 1.0);
 			e.volumetric = big;
@@ -283,11 +283,11 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 					VECTOR3 h = unit (fwd * 0.75 + crossp (up, fwd) * (double)m);
 					double el = 0.6 + 0.14 * std::sin (9.0 * st.fan + 2.0 * m);
 					e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.4;
-					e.v0 = (0.16 * v + 1.2) * (0.8 + 0.25 * std::sin (23.0 * st.fan + m) * std::sin (7.0 * st.fan)), e.spread = 0.06 * e.v0;
+					e.v0 = (0.18 * v + 1.5) * (0.8 + 0.25 * std::sin (23.0 * st.fan + m) * std::sin (7.0 * st.fan)), e.spread = 0.06 * e.v0;
 					Grains (e, e.v0 * sin (el), g);
 					e.lifetime = std::min (e.lifetime, 9.0);
 					for (int k = 0; k < 3; k++) e.albedo[k] = st.g.dust[k];
-					Emit (scene, FINE, e, share (nDust * 5.0, f), 3000.0);
+					Emit (scene, FINE, e, share (nDust * 8.0, f), 4000.0);
 				}
 			}
 			if (nDust > 0.0 && !vac) {

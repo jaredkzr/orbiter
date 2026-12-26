@@ -303,7 +303,7 @@ VECTOR3 CrashFires::Wind (OBJHANDLE hp, const VECTOR3 &gpos)
 bool CrashFires::Covers (const VECTOR3 &gpos, double reach) const
 {
 	for (const Fire &f : fires) {
-		if (!f.volume || f.smoke < 0.1) continue;
+		if (oapiGetSimTime () - f.t0 >= f.start && (!f.volume || f.smoke < 0.1)) continue; // (its column about to rise, too)
 		VECTOR3 c, up, east, north;
 		Frame (f, c, up, east, north);
 		if (length (gpos - c) < 1.3 * f.half + reach) return true;
