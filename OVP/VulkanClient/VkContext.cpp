@@ -1486,7 +1486,8 @@ void Context::EndFrame ()
 	if (capture.buffer && captureLater) { // (when this frame's slot comes round again its work is done)
 		CaptureFunc cb = std::move (captureCb);
 		captureCb = nullptr;
-		DeferDestroy ([this, cb, capture, w = extent.width, h = extent.height, fmt = colorFormat] () {
+		// (this slot's own list: DeferDestroy takes the frame before for the last one here, and that one is done first)
+		f.deferred.push_back ([this, cb, capture, w = extent.width, h = extent.height, fmt = colorFormat] () {
 			captures.erase (std::remove_if (captures.begin (), captures.end (), [] (std::future<void> &c) { return c.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }), captures.end ());
 			captures.push_back (std::async (std::launch::async, [this, cb, capture, w, h, fmt] () mutable {
 				vmaInvalidateAllocation (allocator, capture.alloc, 0, VK_WHOLE_SIZE);
