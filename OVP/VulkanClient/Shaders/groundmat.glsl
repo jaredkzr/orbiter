@@ -190,8 +190,8 @@ float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land,
 	float cover = land * (1.0 - smoothstep (0.5 * FAR, FAR, footprint));
 	if (cover <= 0.0) return 0.0;
 	mat3 v2p = mat3 (atm.viewToPlanet);
-	vec3 d;
-	DetPoint pt = DetPixelPoint (posView, d);
+	DetPoint pt = detPixel;
+	vec3 d = detPixelD;
 	vec3 N = normalize (v2p * Nv);
 	vec3 dx = v2p * pdx, dy = v2p * pdy;
 	// (at most three samples along the longer side of a pixel's footprint: the eight of

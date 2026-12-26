@@ -345,6 +345,10 @@ vec3 SiteColour (vec3 base, vec3 w)
 // and its albedo (weathered: darker in the hollows, lighter on the crests;
 // fresh crater ejecta)
 // the pixel's point on the sphere (DetPoint) and its unit direction d, from its view-space position
+// (from the tile's reference point D0 = d0 R (tile.refI + refF), the
+// position relative to d0 (R + h0) (refRel): D - D0 = d0 R f + e R/(R+h0) (1 + f),
+// f = (1 + u)^-1/2 - 1, written without cancellation, exact also for the large
+// offsets of coarse tiles)
 DetPoint DetPixelPoint (vec3 posView, out vec3 d)
 {
 	mat3 v2p = mat3 (atm.viewToPlanet);
@@ -358,6 +362,8 @@ DetPoint DetPixelPoint (vec3 posView, out vec3 d)
 	d = normalize (d0 + dl / R);
 	return DetPointAt (tile.refI.xyz, tile.refF.xyz, dl);
 }
+DetPoint detPixel; // (the pixel's, tile_main: the detail, the materials and the mottling have it from here)
+vec3 detPixelD;
 
 // Far mottling (pass 2, T1): the ground's brightness varies at 256, 64 and 16 m (the textures of many
 // bodies have texels of a kilometre and more: beyond the pebbles' and cracks' reach the ground was one
@@ -377,8 +383,7 @@ float DetFarMottle (vec3 posView, float footprint, float amp)
 		any_ = any_ || v;
 	}
 	if (!any_) return 1.0;
-	vec3 d;
-	DetPoint pt = DetPixelPoint (posView, d);
+	DetPoint pt = detPixel;
 	float m = 0.0;
 	const float W[3] = float[3] (0.5, 0.35, 0.25);
 	if (MOTTLE_QUAD) {
@@ -508,19 +513,8 @@ void TerrainDetailShading (vec3 posView, inout vec3 Nv, inout vec3 base, vec3 Af
 	float occS = 0.0;     // (the stones' contact occlusion of the ground about them, T2)
 	DetPebbleShape S = DetPebbleShape (atm.pebShape.x, atm.pebShape.y, atm.pebShape.z, atm.pebShape.w, atm.pebShape2.x, atm.pebShape2.y);
 	mat3 v2p = mat3 (atm.viewToPlanet);
-	// the point on the sphere: from the tile's reference point D0 = d0 R
-	// (tile.refI + refF), the position relative to d0 (R + h0) (refRel):
-	// D - D0 = d0 R f + e R/(R+h0) (1 + f), f = (1 + u)^-1/2 - 1 (written
-	// without cancellation, exact also for the large offsets of coarse tiles)
-	vec3 e = v2p * posView - tile.refRel.xyz;
-	float R = tile.refF.w, Rh = tile.refRel.w;
-	vec3 d0 = normalize (vec3 (tile.refI.xyz) + tile.refF.xyz);
-	float u = 2.0 * dot (d0, e) / Rh + dot (e, e) / (Rh * Rh);
-	float su = sqrt (max (1.0 + u, 1e-6));
-	float fu = -u / (su * (1.0 + su));
-	vec3 dl = d0 * (R * fu) + e * ((R / Rh) * (1.0 + fu));
-	DetPoint pt = DetPointAt (tile.refI.xyz, tile.refF.xyz, dl);
-	vec3 d = normalize (d0 + dl / R);
+	DetPoint pt = detPixel;
+	vec3 d = detPixelD;
 	playa = (SITE_MATERIALS && atm.sitePrm.x > 0.5) ? 0.0 : atm.playaPrm.x * Af.z * land; // (the core's weight: where it levels the ground; not on drawn water)
 	float dist = length (posView);
 	// pixel size [m] (stretched along the view at grazing angles)

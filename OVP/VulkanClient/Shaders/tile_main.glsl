@@ -337,6 +337,7 @@ void main()
 			float salt = PlayaSalt(normalize(mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz));
 			base = mix(base, PlayaColour(base, salt), clamp(vDetailA.z, 0.0, 1.0) * land);
 		}
+		if (tile.refF.w > 0.0) detPixel = DetPixelPoint(vPosView, detPixelD);
 		if (PartOn(8192)) TerrainDetailShading(vPosView, N, base, vDetailA, detailShadow, land, detailSky, playa, siteG, siteSmooth);
 		// the pack ice of a procedural ocean world: land in the mask, flat at the sea level (the core's
 		// sea gate holds the detail's fade at 0 there)
