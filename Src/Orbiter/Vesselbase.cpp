@@ -9,6 +9,7 @@
 #include "Sea.h"
 #include "Psys.h"
 #include "Planet.h"
+#include "Astro.h"
 
 using std::max;
 
@@ -425,6 +426,41 @@ bool VesselBase::SurfaceProximity () const
 
 // ==============================================================
 
+const std::vector<VesselBase::Touch> &VesselBase::Touches () const
+{
+	static const std::vector<Touch> none;
+	return std::fabs (touches_t - td.SimT0) < 1e-6 || touches_t == td.SimT1 ? touches : none;
+}
+
+void VesselBase::NoteTouches (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre)
+{
+	if (h <= 0.0) return;
+	bool any = false;
+	for (const contact::Point &p : pts) if (p.a == index && p.b < 0 && p.ln > 0.0) { any = true; break; }
+	if (!any) return;
+	touches.clear ();
+	touches_t = td.SimT1;
+	const contact::Body me = (pre && index >= 0 && index < (int)pre->size ()) ? (*pre)[index] : ContactBody ();
+	const StateVectors &s = StartState ();
+	const double g = proxybody ? Ggrav * proxybody->Mass () / std::max (s.pos.dist2 (proxybody->GPos ()), 1.0) : 0.0;
+	for (const contact::Point &p : pts) {
+		if (p.a != index || p.b >= 0 || p.ln <= 0.0) continue;
+		Vector v (me.v + crossp (p.ra, me.w) - p.vs);
+		Touch t;
+		double vn = dotp (v, p.n);
+		t.pos = s.pos + p.ra + p.vs * h, t.n = p.n, t.slip = v - p.n * vn;
+		t.vn = std::max (-vn - g * h, 0.0);
+		t.J = p.ln, t.Jt = std::hypot (p.l1, p.l2);
+		t.m = p.Kn > 0.0 ? 1.0 / p.Kn : me.mass;
+		t.id = p.id, t.gear = p.id >= 0 && GearPoint (p.id);
+		if (touches.size () < MAX_TOUCHES) { touches.push_back (t); continue; }
+		// (the strongest of them)
+		size_t k = 0;
+		for (size_t i = 1; i < touches.size (); i++) if (touches[i].J < touches[k].J) k = i;
+		if (t.J > touches[k].J) touches[k] = t;
+	}
+}
+
 void VesselBase::ResolveContacts (double h)
 {
 	contact_force.Set (0,0,0);
@@ -442,6 +478,7 @@ void VesselBase::ResolveContacts (double h)
 	std::vector<Vector> P, L;
 	contact::Solve (contact_pts, b, h, &P, &L);
 	clk.End (corestats::GROUND);
+	NoteTouches (contact_pts, 0, h, nullptr);
 	ContactsResolved (contact_pts, 0, h);
 	if (StackBreaking ()) return; // (its docks failed: the pieces meet the ground on their own)
 	if (!P[0].length() && !L[0].length() && !b[0].vp.length() && !b[0].wp.length()) return; // (no contact within the step)

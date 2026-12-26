@@ -114,6 +114,14 @@ public:
 		/// growth / JET_GROWTH, denser while narrower (particles.glsl
 		/// ParticleAlpha: the same smoke) - as wide as the flame's end
 		bool jetSmoke = false;
+		/// a speck carried by the air (an ember): it does not fall or bounce
+		bool floats = false;
+		/// a glowing speck as bright as a fire's sparks are (its colours up to
+		/// some twenty-five times a sunlit white), not its texture's own
+		bool bright = false;
+		/// dust thrown up by a blow: its puffs without an edge (seen singly
+		/// against the sky they were balls of cotton)
+		bool soft = false;
 		static constexpr double JET_GROWTH = 0.65; ///< (particles.glsl)
 		/// its motion relative to the air drawn as a streak over this time
 		/// [s] (up to 0.5; brightness spread over the streak). 0: the

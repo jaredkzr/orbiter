@@ -30,6 +30,8 @@ struct FireballRenderer::Params { // fireball.glsl
 	float asym[4];    // its lean (ball space xy, per unit height), the finest octave's weight, its blend weight (thin air: its share)
 	float adv[4];     // the noise carried outward, two phases cross-faded (phase 4c): A's scale and weight, B's scale and weight
 	float adv2[4];    // the ring's turn since each phase began [rad] (A, B); each phase's number (its seed) (A, B)
+	float below[4];   // the fire burning on the ground under it: where (ball space) [m], its light on what is close (0: none)
+	float below2[4];  // its size [m]
 };
 
 namespace {
@@ -62,12 +64,12 @@ void FireballRenderer::ModelTemps (double u, double &Th, double &Ts)
 	// 1890 K to 1700 K, a bright saturated orange under the march's
 	// knee - at 1690 K it was a dark orange and the ball's area was all
 	// its yellow-white cores - FbPlanck)
-	static const double ku[] = { 0.0, 0.1, 0.25, 0.6, 0.9, 1.2, 1.8 };
-	static const double kT[] = { 2350.0, 2250.0, 2150.0, 2000.0, 1750.0, 1500.0, 1200.0 }; // (its core)
-	static const double kS[] = { 1890.0, 1860.0, 1830.0, 1780.0, 1700.0, 1560.0, 1230.0 }; // (its surface: the mixing layer)
-	Th = kT[6], Ts = kS[6];
+	static const double ku[] = { 0.0, 0.1, 0.25, 0.6, 0.9, 1.2, 1.8, 2.4 };
+	static const double kT[] = { 2350.0, 2250.0, 2150.0, 2000.0, 1800.0, 1550.0, 1150.0, 700.0 }; // (its core)
+	static const double kS[] = { 1890.0, 1860.0, 1830.0, 1780.0, 1700.0, 1540.0, 1130.0, 700.0 }; // (its surface: the mixing layer)
+	Th = kT[7], Ts = kS[7];
 	if (u < 0.0) u = 0.0;
-	for (int k = 0; k < 6; k++)
+	for (int k = 0; k < 7; k++)
 		if (u < ku[k + 1]) {
 			double f = (u - ku[k]) / (ku[k + 1] - ku[k]);
 			Th = kT[k] + (kT[k + 1] - kT[k]) * f, Ts = kS[k] + (kS[k + 1] - kS[k]) * f;
@@ -489,6 +491,7 @@ void FireballRenderer::SetPrepass (VkImageView prepass)
 void FireballRenderer::BeginFrame (double pxr)
 {
 	list.clear ();
+	frame++;
 	pxPerRad = pxr;
 	drawn = computed = false;
 	share = 0.0;
@@ -613,7 +616,7 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		// and thinning, its box the widest - half as coarse again by the end:
 		// the close view's widest frames were its costliest)
 		double uu = b.t / std::max (b.tf, 1e-3);
-		step *= 1.0 + 0.5 * std::clamp ((uu - 1.3) / 0.5, 0.0, 1.0);
+		step *= 1.0 + 0.5 * std::clamp ((uu - 1.5) / 0.7, 0.0, 1.0);
 		// (the free cloud: smooth streamers, no billows to resolve - two cells
 		// a step; at the fireball's half a cell, a cloud filling the view at
 		// 1440p took 3.7 ms to march)
@@ -637,9 +640,9 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		ModelTemps (u, Th, Ts);
 		p.heat[0] = (float)Th;
 		p.centre[3] = (float)Ts;
-		p.heat[1] = (float)(-0.55 + 1.15 * u);
-		p.heat[2] = (float)std::clamp ((0.1 - b.t) / 0.05, 0.0, 1.0);
-		p.heat[3] = (float)(Smooth01 ((1.8 - u) / 0.5) * std::clamp (b.fade, 0.0, 1.0)); // (the soot ball, rising, fading into the smoke volume's cap; its cross-fade with its sprites)
+		p.heat[1] = (float)(-0.34 + 0.92 * u);
+		p.heat[2] = (float)std::clamp ((0.13 - b.t) / 0.09, 0.0, 1.0);
+		p.heat[3] = (float)(Smooth01 ((b.end - u) / (b.end > 2.0 ? FADE_U : 0.5)) * std::clamp (b.fade, 0.0, 1.0)); // (the soot ball, rising, fading into the smoke volume's cap; its cross-fade with its sprites)
 		p.flow[0] = (float)b.roll;
 		p.flow[1] = 0.55f;
 		p.flow[2] = (float)(0.2 * b.t * tuneChurn); // (boiling: the warp field drifting - 0.08 left the billows frozen in place)
@@ -668,14 +671,19 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		}
 		p.flow[3] = (float)(tuneSigma * b.ext);
 		for (int k = 0; k < 4; k++) p.tune[k] = tune[k];
+		if (b.below > 0.0) {
+			VECTOR3 q = b.belowPos - b.centre;
+			p.below[0] = (float)dotp (q, ex), p.below[1] = (float)dotp (q, ey), p.below[2] = (float)dotp (q, ez), p.below[3] = (float)b.below;
+			p.below2[0] = (float)std::max (b.belowR, 1.0);
+		}
 		if (b.vacuum) {
 			// the free cloud (VACUUM_PLAN.md 3.3): white-hot as it flashes
 			// (its first two frames), its core cooling as it expands
-			// (adiabatically: 2800 K to a dull red by 0.1 s, gone by 0.2), its
+			// (white to orange by 0.1 s, a dull red by 0.25, gone by 0.4), its
 			// droplets and ice lit by the sun; thinning by itself (mode.z, 1 /
 			// s^3), faded out over its last column depths 0.15 to 0.06 - not
 			// cut when its marching ends
-			double Tc = 2800.0 * pow (1.0 + b.t / 0.08, -1.2);
+			double Tc = 2750.0 * pow (1.0 + b.t / 0.3, -1.1);
 			p.heat[0] = (float)Tc;
 			p.centre[3] = p.heat[0];
 			p.heat[1] = 0.0f, p.heat[2] = 0.0f;

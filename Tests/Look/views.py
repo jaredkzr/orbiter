@@ -143,6 +143,62 @@ def crash (body, lng, lat, times, sun=35, dive=20, speed=90, alt=30, cam=(150, 6
 	return f
 
 
+BOOM = (0.05, 0.15, 0.4, 0.8, 1.5, 3, 6, 12)
+
+
+def boom (body, lng, lat, sun=35, dive=30, speed=100, alt=40, cam=(125, -25, 4), pitch=9, fov=58, cls='DeltaGliderV', how='crash', times=BOOM, follow=0, hold=False, aoa=4):
+	"""a crash for its explosion (the DG-V first): seen from cam (east, north, up [m] of where it strikes), looking at it"""
+	def f (g, shoot):
+		g.sun (body, lng, lat, sun)
+		if how == 'collide':
+			for n in ('S', 'SB'): g.lua ('LOOK.orbit ("%s", "%s", "%s", %g, %g, 0.3, 0.8, 0.4)' % (n, cls, body, alt, sun)); g.wait (3)
+			# (the focus on it: the camera stays with its wreck)
+			g.lua ('LOOK.focus ("S")'); g.lua ('LOOK.about ("S", 0.8, 0.3, -0.7, %g, %g)' % (cam[0], fov)); g.settle (6)
+			g.lua ('LOOK.collide ("%s", "%s", %g, %g, %g, 1.5)' % (cls, body, alt, sun, speed))
+		else:
+			R = RADIUS[body]; k = 1 / (R * math.cos (math.radians (lat)))
+			g.lua ('LOOK.ground ("%s", %.7f, %.7f, %g, %g, %g, %g%s)' % (body, lng + math.degrees (cam[0] * k), lat + math.degrees (cam[1] / R), cam[2], math.degrees (math.atan2 (-cam[0], -cam[1])), pitch, fov, ', true' if how == 'tear' else ''))
+			g.settle (6)
+			if how == 'tear': g.lua ('LOOK.tear ("S", "%s", "%s", %.7f, %.7f, %g, %g)' % (cls, body, lng, lat - math.degrees (speed * 0.6 / R), alt, speed))
+			else: g.lua ('LOOK.crash ("S", "%s", "%s", %.7f, %.7f, %g, %g, %g, %s, %g)' % (cls, body, lng, lat, alt, dive, speed, 'true' if hold else 'false', aoa))
+			if follow: g.lua ('LOOK.focus ("S")'); g.lua ('LOOK.about ("S", 0.75, -0.1, -0.65, %g, %g)' % (follow, fov))
+		for k in range (400):
+			g.fly (1)
+			if g.ev ('LOOK.broken ()'): break
+		done = 0
+		for t in times:
+			n = max (1, round (t * 30)); g.wait (n - done); done = n; shoot ('@%gs' % t)
+	return f
+
+
+HIT = (0.1, 0.3, 0.7, 1.5, 3, 6)
+
+
+def hit (at, hdg, sink, speed, cam, look=(0, 30, 1), h=4.5, pitch=4, bank=0, gear=False, sun=35, fov=55, cls='DeltaGliderV', times=HIT):
+	"""a ship touching the ground at a place: cam, look: metres to the right of its path, ahead of the place, up"""
+	body, lng, lat = at
+	def f (g, shoot):
+		g.sun (body, lng, lat, sun)
+		R = RADIUS[body]; k = 1 / (R * math.cos (math.radians (lat))); s, c = math.sin (math.radians (hdg)), math.cos (math.radians (hdg))
+		en = lambda p: (p[0] * c + p[1] * s, p[1] * c - p[0] * s)
+		(ce, cn), (le, ln) = en (cam), en (look)
+		g.lua ('LOOK.fly ("S", "%s", "%s", %.7f, %.7f, 6000, %g, 0, 0, 0, 200)' % (cls, body, lng, lat, hdg)); g.wait (2)
+		if not gear and cls == 'DeltaGliderV': g.lua ('LOOK.focus ("S")'); g.wait (2); g.cmd ('key G'); g.wait (240); g.lua ('LOOK.focus ("OBS")'); g.wait (2)
+		g.lua ('LOOK.ground ("%s", %.7f, %.7f, %g, %g, %g, %g)' % (body, lng + math.degrees (ce * k), lat + math.degrees (cn / R), cam[2],
+			math.degrees (math.atan2 (le - ce, ln - cn)), math.degrees (math.atan2 (look[2] - cam[2], math.hypot (le - ce, ln - cn))), fov))
+		g.settle (6)
+		g.lua ('LOOK.touch ("S", "%s", %.7f, %.7f, %g, %g, %g, %g, %g, %g)' % (body, lng, lat, hdg, h, sink, speed, pitch, bank))
+		for k in range (400):
+			g.fly (1)
+			t = g.ev ('LOOK.touched () or ""')
+			if t: print ('   touched', t); break
+		done = 0
+		for t in times:
+			n = max (1, round (t * 30)); g.wait (n - done); done = n; shoot ('@%gs' % t)
+		print ('   pieces', g.ev ('oapi.get_debriscount ()'))
+	return f
+
+
 def scene (settle=8, shots=None):
 	"""a scenario as it is; shots: (simulation time [s], suffix)"""
 	def f (g, shoot):
@@ -401,6 +457,28 @@ GROUPS = {
 		('fx_crash_dgv', crash ('Earth', -115.80, 37.24, (0.1, 0.5, 1.5, 6), cls='DeltaGliderV', dive=50, speed=170, alt=60), 'DG-V crash on land', {'fresh': True}),
 		('fx_crash_moon', crash ('Moon', -33.30, 41.20, (0.1, 0.5, 2, 8), sun=25), 'crash on the Moon', {'fresh': True}),
 		('fx_crash_night', crash ('Earth', -115.80, 37.24, (0.3, 1.5, 8), sun=-25), 'crash at night', {'fresh': True}),
+	]},
+	'hit': {'about': 'hits on the ground and slides, hard and light', 'scn': BASE, 'views': [
+		('hit_strike', hit (('Earth', -80.6812, 28.5974), 150, 25, 130, (55, 60, 4), (0, 45, 3), h=20, pitch=-6), 'DG-V flown into the grass at the Cape', {'fresh': True}),
+		('hit_slide', hit (('Earth',) + SLF, 150, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), fov=65), 'belly landing on the runway', {'fresh': True}),
+		('hit_slide_night', hit (('Earth',) + SLF, 150, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), sun=-25, fov=65), 'belly landing on the runway at night', {'fresh': True}),
+		('hit_soil', hit (('Earth', -115.80, 37.24), 0, 2.5, 70, (34, 62, 2.5), (0, 56, 1.5), fov=65), 'belly landing on the desert', {'fresh': True}),
+		('hit_gear', hit (('Earth',) + SLF, 150, 2.5, 85, (24, -78, 2), (0, -84, 1.5), gear=True, fov=65), 'a firm landing on the wheels', {'fresh': True}),
+		('hit_wing', hit (('Earth',) + SLF, 150, 1.5, 85, (24, -190, 2), (0, -196, 1.5), gear=True, bank=14, fov=65), 'a wing tip first', {'fresh': True}),
+		('hit_moon', hit (('Moon', -33.30, 41.20), 0, 0.6, 28, (26, 24, 2.5), (0, 20, 1.5), h=3.6, sun=25, fov=65), 'belly landing on the Moon', {'fresh': True}),
+	]},
+	'boom': {'about': 'explosions: every kind of crash', 'scn': BASE, 'views': [
+		('boom_land', boom ('Earth', -115.80, 37.24), 'DG-V, hard, by day', {'fresh': True}),
+		('boom_night', boom ('Earth', -115.80, 37.24, sun=-25), 'DG-V, hard, at night', {'fresh': True}),
+		('boom_dusk', boom ('Earth', -115.80, 37.24, sun=3, cam=(-125, -25, 4)), 'DG-V, hard, the Sun low behind the camera', {'fresh': True}),
+		('boom_glance', boom ('Earth', -115.80, 37.24, dive=10, speed=120, alt=12, cam=(120, 60, 4), aoa=-2), 'DG-V, glancing', {'fresh': True}),
+		('boom_sea', boom ('Earth', -70.0, 28.0), 'DG-V into the sea', {'fresh': True}),
+		('boom_air', boom ('Earth', -115.80, 37.24, how='tear', alt=2600, speed=420, cam=(170, 0, 2540), pitch=18), 'DG-V torn apart in the air', {'fresh': True}),
+		('boom_thin', boom ('Earth', -115.80, 37.24, how='tear', alt=30000, speed=3200, cam=(260, 0, 29940), pitch=12, follow=60), 'DG-V torn apart at 30 km', {'fresh': True}),
+		('boom_moon', boom ('Moon', -33.30, 41.20, sun=25), 'DG-V on the Moon', {'fresh': True}),
+		('boom_vac', boom ('Earth', 0, 0, how='collide', alt=300e3, sun=50, speed=450, cam=(7, 0, 0)), 'DG-V struck in orbit', {'fresh': True}),
+		('boom_dg', boom ('Earth', -115.80, 37.24, cls='DeltaGlider'), 'DG, hard, by day', {'fresh': True}),
+		('boom_stack', boom ('Earth', -115.80, 37.24, cls='Atlantis', speed=120, cam=(330, -60, 6), pitch=12, hold=True), 'the Shuttle orbiter, hard', {'fresh': True}),
 	]},
 	'launch': {'about': 'the Shuttle launch (lift-off at 3 s: Script/Bench/launch.lua)', 'scn': BASE, 'env': {'BENCH_END': '600'}, 'views': [
 		('launch_day', scene (8, ((9, '@T9'), (14, '@T14'), (30, '@T30'), (75, '@T75'))), 'the launch from 850 m', {'scn': 'Tests/Bench/Launch.scn'}),

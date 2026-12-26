@@ -1,0 +1,32 @@
+The files *.ocm in this folder
+==============================
+
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+The files hold streets, railways, waters, parks and land use of single cities,
+taken from OpenStreetMap. They are a database derived from it and are made
+available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+This licence is for the *.ocm files only. Orbiter's code and its other data are
+separate works under their own licences; Orbiter only reads these files, and
+runs without them (its cities are then made up).
+
+Contents
+  paris.ocm     40 x 40 km about 48.8566 N, 2.3522 E
+  houston.ocm   48 x 48 km about 29.76 N, 95.45 W
+
+Source   the Overpass API, https://overpass-api.de
+Date     the map of 2026-12-25
+Made by  Utils/Cities/osm_fetch.py (the download) and
+         Utils/Cities/osm_build.py (the file)
+
+What was changed: only streets, railways, waters, green areas and land use were
+taken, without names; no buildings and no points of interest. Lines were
+simplified (0.3 m streets, 0.5 m waters, 1 m other areas), places rounded to
+0.000002 degrees, tunnels left out, pieces of the same water joined.
+
+To make the same file again, or another city's:
+  python3 -I Utils/Cities/osm_fetch.py NAME LAT LNG KM RAW_FOLDER 3
+  python3 -I Utils/Cities/osm_build.py NAME LAT LNG KM RAW_FOLDER Config/Cities/OpenStreetMap

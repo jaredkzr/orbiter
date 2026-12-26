@@ -383,7 +383,7 @@ void main ()
 			// 3-4 ms slower over the sea in its range); the rest of it by one
 			// point of it per frame, the same for all pixels, the filter's
 			// history averaging the frames into its soft shadow)
-			float rp = min (rad, LIGHT_JITTER_PIXEL);
+			float rp = min (rad, l.spot.w < 0.5 ? 0.6 : LIGHT_JITTER_PIXEL); // (a crash's fire, no engine's flame: closer together still)
 			float ph = 2.0 * PI * r.y, cz = r.x * 2.0 - 1.0, sz = sqrt (max (1.0 - cz * cz, 0.0));
 			j = vec3 (sz * cos (ph), sz * sin (ph), cz) * (rp * pow (r.z, 1.0 / 3.0));
 			if (rad > rp) {
@@ -392,6 +392,9 @@ void main ()
 				j += vec3 (szf * cos (phf), szf * sin (phf), czf) * ((rad - rp) * pow (rf.z, 1.0 / 3.0));
 			}
 			if (dot (j, Lv) > 0.0) j = -j;
+			// (a fire on the ground: its points over it. Those under it, half of them, hid it from all the picture for a frame:
+			// seen where there is no history, at the edges as the camera shakes)
+			if (l.spot.w < 0.5) j -= 2.0 * max (dot (j, frame.planetDir.xyz), 0.0) * frame.planetDir.xyz;
 		}
 		// (a look trade, RTLighting::shadowCut: where the light brings too
 		// little to be seen, as displayed, it is taken as unshadowed - the
@@ -408,6 +411,12 @@ void main ()
 			vec3 to = lp + j - o;
 			float far = length (to);
 			lv[i] = far > LAMP_HOUSING && Occluded (o, to / far, far - LAMP_HOUSING, MASK_OBJECTS) ? 0.0 : 1.0;
+			continue;
+		}
+		if (rad > 0.0 && l.spot.w < 0.5) { // (a crash's fire: large, in the open, what lies in it hides none of it: the first thing in the way short of it will do. From inside it out, each surface met asked for its side, its light on all the ground in view took 5-10 ms at 1440p)
+			vec3 to = lp + j - o;
+			float far = length (to);
+			lv[i] = far > 1.5 * rad && Occluded (o, to / far, far - 1.5 * rad, MASK_ALL) ? 0.0 : 1.0;
 			continue;
 		}
 		lv[i] = LightOccluded (lp + j, o, uint (l.spot.y + 0.5), 1.5 * rad) ? 0.0 : 1.0;

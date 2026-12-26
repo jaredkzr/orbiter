@@ -57,6 +57,9 @@ public:
 		double g = 9.81;      // [m/s^2] the gravity it rises in (its rise, its ring's turn: sqrt (g R))
 		double blend = 1.0;   // its weight (0..1): in thin air the ball's share of the burst, its opacity and light scaled by it (its extinction would not show it: still opaque at a sixth)
 		double ext = 1.0;     // its extinction's scale (thin air: its share of the burst, spread wider - VACUUM_PLAN V5)
+		double end = END_U;   // (u) gone by then, fading over FADE_U before (one of 1.8: over 0.5)
+		VECTOR3 belowPos{};   // view space: the fire burning on the ground under it,
+		double below = 0.0, belowR = 0.0; // its light on what is close to it (0: none), its size [m]
 		double fade = 1.0;    // its volume's weight (0..1): cross-faded with its sprites as it switches (phase 6)
 	};
 	/// the model's temperatures at u = t / t_f: the hottest gas (its core)
@@ -79,6 +82,13 @@ public:
 	/// R and stopped), and growing on by a quarter of the height it rose
 	/// (the air it draws in) - risen [m]
 	static double Radius (double u, double R, double risen) { return R * (1.0 - 0.7 * std::exp (-u / BURST_U)) + ENTRAIN * risen; }
+	/// a fire's light (its own, on what it lights) at a display exposure far
+	/// above the day's: held down, so that at night its shapes and colours, and
+	/// the ground's about it, are seen (fireball.glsl FbNightGain)
+	static double NightGain (double display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * std::log (display / 0.65)) / display : 1.0; }
+	/// a crash's soot ball is marched on to this u, fading into the smoke
+	/// volume's cap over the last FADE_U of it
+	static constexpr double END_U = 3.2, FADE_U = 0.8;
 	static constexpr double LIFT_U = 0.5, RISE_K = 0.95, RISE_U = 1.5, BURST_U = 0.1, ENTRAIN = 0.25;
 	/// the vortex ring's turn so far [rad] at u = t / t_f (about 1.4 sqrt (g / R)
 	/// once lifted - its surface rolling at about its rise speed: the integral
@@ -116,6 +126,7 @@ public:
 	/// "nothing" while no fireball has been marched for two minutes)
 	VkImageView OcclusionView () const { return halfAlloc ? halfOcc.view : dummyOcc.view; }
 	bool Drawn () const { return drawn; }
+	uint32_t frame = 0; ///< frames begun (BeginFrame)
 	uint32_t Count () const { return (uint32_t)list.size (); }
 	/// their share of the view (exposure metering: they count partly)
 	double ScreenShare () const { return share; }

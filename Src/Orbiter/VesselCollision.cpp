@@ -377,7 +377,7 @@ void VesselCollider::Resolve (double h)
 		}
 	}
 	for (VesselBase *v : dynamic)
-		if (!v->IsStack () && !skip[index[v]]) v->ContactsResolved (pts, index[v], h, &pre);
+		if (!v->IsStack () && !skip[index[v]]) v->NoteTouches (pts, index[v], h, &pre), v->ContactsResolved (pts, index[v], h, &pre);
 	// (who touches whom: the Docking MFD shows a vessel pressed against its target)
 	for (size_t k = 0; k < pts.size(); k++) {
 		const contact::Point &p = pts[k];

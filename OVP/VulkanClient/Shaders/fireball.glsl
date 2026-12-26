@@ -22,6 +22,8 @@ struct FireballParams { // must match FireballRenderer::Params
 	vec4 asym;     // its lean (ball space xy, per unit height), the finest octave's weight, its blend weight
 	vec4 adv;      // the noise carried outward, two phases cross-faded (phase 4c): A's scale and weight, B's scale and weight
 	vec4 adv2;     // the ring's turn since each phase began [rad] (A, B); each phase's number (its seed) (A, B)
+	vec4 below;    // the fire burning on the ground under it: where (ball space) [m], its light on what is close (0: none)
+	vec4 below2;   // its size [m]
 };
 
 const uint FB_MAX = 4u;                          // fireballs per frame slot (FireballRenderer::MAX_MARCHED)
@@ -50,6 +52,13 @@ vec3 FbGridCoordB (vec3 uvw, float s)
 	float z = clamp (uvw.z * float (FB_BZ), 0.5, float (FB_BZ) - 0.5);
 	return vec3 (uvw.xy, (s * float (FB_BZ) + z) / float (FB_BZ * int (FB_MAX)));
 }
+
+// a fire's light at a display exposure (frame.camera.y * 4) far above the
+// day's: held down, so that at night too its hot and dark parts and its
+// colours are told apart (a camera set for the fire, not for the night; the
+// meter takes a second or two to follow, longer than the fire lasts).
+// Must match FireballRenderer::NightGain and particles.glsl FireNightGain
+float FbNightGain (float display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * log (display / 0.65)) / display : 1.0; } // (0.5-0.75: the day's exposure during a crash)
 
 // radiance of a blackbody at temperature T [K], scene-linear (1 ~ a sunlit
 // white surface), as a camera balanced for daylight sees it: its

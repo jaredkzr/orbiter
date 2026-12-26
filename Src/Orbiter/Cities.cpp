@@ -13,9 +13,13 @@
 #include "elevmgr.h"
 #include "ZTreeMgr.h"
 #include "Log.h"
+#include "zlib.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <climits>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -33,6 +37,7 @@ namespace {
 
 	const double CELL = 500.0;      // [m] cell size
 	const size_t MAX_CELLS = 30000; // cached cells (all height filters)
+	const size_t MAX_BUILDINGS = 400000, MAX_STREETS = 300000; // in the cached cells (a real city's are full: 128 and 72 bytes each)
 	const int LIGHT_LEVEL = 10;     // night light tile level read (Earth: ~600 m per texel, global between 56 S and 56 N)
 	const size_t PREFETCH_MAX = 20000; // cells made ahead and not taken (dropped beyond)
 	const size_t LIGHT_TILES = 64;  // cached night light tiles (and absent ones)
@@ -97,7 +102,7 @@ namespace {
 	{
 		std::vector<Vector> pts;
 		for (int i = 0; i < 8; i++) {
-			Vector l ((i & 1 ? 0.5 : -0.5) * b.w, i & 2 ? (double)b.h : -1.0, (i & 4 ? 0.5 : -0.5) * b.d);
+			Vector l ((i & 1 ? 0.5 : -0.5) * b.w, i & 2 ? (double)b.h : b.kind >= BRIDGE ? 0.0 : -1.0, (i & 4 ? 0.5 : -0.5) * b.d);
 			pts.push_back (mul (b.rot, l) + b.pos);
 		}
 		convex::Polytope P;
@@ -347,7 +352,7 @@ void CityMap::Load ()
 	std::string cfgName = std::string ("Cities/") + planet->Name() + ".cfg";
 	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigPathNoext (cfgName.c_str()));
 	if (!ifs.good()) return; // (a planet without cities)
-	std::string line, centresFile, downtownsFile;
+	std::string line, centresFile, downtownsFile, mapsDir;
 	while (std::getline (ifs, line)) {
 		size_t c = line.find (';');
 		if (c != std::string::npos) line.erase (c);
@@ -356,6 +361,11 @@ void CityMap::Load ()
 		if (!(ss >> tok)) continue;
 		if (tok == "CENTRES") ss >> centresFile;
 		else if (tok == "DOWNTOWNS") ss >> downtownsFile;
+		else if (tok == "MAPS") ss >> mapsDir;
+		else if (tok == "GROUND") {
+			std::string f;
+			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + f).c_str()))) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
+		}
 		else if (tok == "STYLE") {
 			Style s;
 			ss >> s.name;
@@ -382,6 +392,11 @@ void CityMap::Load ()
 				else if (k == "industrial") s.industrial = x;
 				else if (k == "park") s.park = x;
 				else if (k == "towers") s.towerScale = x;
+				else if (k == "net") { size_t co = v.find (':'); s.net = v.substr (0, co) == "radial" ? Style::RADIAL : v.substr (0, co) == "grid" ? Style::GRID : Style::NONE; if (co != std::string::npos) s.netSize = std::max (300.0, atof (v.c_str() + co + 1)); }
+				else if (k == "oldtown") s.oldTown = x;
+				else if (k == "places") s.places = x;
+				else if (k == "boulevard") s.boulevard = x;
+				else if (k == "wings") s.houseWing = x;
 			}
 			styles.push_back (s);
 		} else if (tok == "REGION") {
@@ -395,6 +410,8 @@ void CityMap::Load ()
 		}
 	}
 	if (styles.empty()) styles.push_back (Style ());
+	if (!mapsDir.empty ()) LoadReal (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + mapsDir).c_str()));
+	for (const Style &st : styles) if (st.net != Style::NONE) netReach = std::max (netReach, 1.6 * st.netSize);
 	if (centresFile.empty()) return;
 	std::ifstream cf (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + centresFile).c_str()));
 	if (!cf.good()) { LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), centresFile.c_str()); return; }
@@ -630,6 +647,7 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	// (a block belongs to the cell of its centre: the cells within a block's reach more)
 	double reach = 0.0;
 	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
+	if (netReach > 0.0) reach = std::max (reach, 200.0);
 	radius += reach;
 	{
 		makeWait++;
@@ -637,6 +655,8 @@ void CityMap::Invalidate (const Vector &p, double radius)
 		makeWait--;
 		std::lock_guard<std::mutex> pk (prefMtx);
 		prefCells.clear (), prefStreets.clear ();
+		std::lock_guard<std::mutex> nk (netMtx);
+		realBlocks.clear (), realTrees.clear (), realCount = realTreeCount = 0;
 	}
 	std::vector<std::pair<int,int>> rc;
 	CellsNear (p, radius, rc);
@@ -674,7 +694,15 @@ void CityMap::Clear (const Vector &p, double radius)
 bool CityMap::Water (double lat, double lng)
 {
 	Vector rgb;
-	double water = 0.0;
+	double water = 0.0, park, tone;
+	if (const OsmCity *C = Real (RealAt (lat, lng))) {
+		double x, y; float sd;
+		C->ToPlane (lat, lng, x, y);
+		C->Land (x, y, &sd);
+		return sd < 0.0f;
+	}
+	if (GroundAt (lat, lng, water, park, tone)) return water > 0.5;
+	water = 0.0;
 	if (!cover->Sample (lat, lng, rgb, water)) return false;
 	if (water > 0.5) return true;
 	// (no water mask there, e.g. Earth poleward of 56 deg: dark blue ground)
@@ -775,6 +803,7 @@ void CityMap::Blocks (int row, int col, const std::function<void(const Grid&, in
 	for (int64_t id : owners) {
 		Grid g = GridOf (id);
 		const Style &st = *g.st;
+		if (st.net != Style::NONE) continue; // (CityNet.inl)
 		// the cell's extent in street coordinates (warp and a block of margin)
 		double smin = 1e30, smax = -1e30, tmin = 1e30, tmax = -1e30;
 		for (int j = 0; j <= 2; j++)
@@ -790,7 +819,7 @@ void CityMap::Blocks (int row, int col, const std::function<void(const Grid&, in
 		for (int64_t bj = j0; bj <= j1; bj++)
 			for (int64_t bi = i0; bi <= i1; bi++) {
 				Vector bdir (g.BlockCentre (bi, bj));
-				if (inCell (bdir) && OwnerId (bdir) == id) fn (g, bi, bj, bdir);
+				if (inCell (bdir) && OwnerId (bdir) == id && !Mapped (bdir)) fn (g, bi, bj, bdir);
 			}
 	}
 }
@@ -819,15 +848,9 @@ void CityMap::PrepareThreads () const
 	threadsReady = true;
 }
 
-void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
+// (the thread's elevation tiles, per planet's cities)
+std::vector<ElevationTile> *CityMap::ThreadTiles () const
 {
-	if (!active || !threadsReady) return;
-	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
-	{
-		std::lock_guard<std::mutex> pk (prefMtx);
-		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
-	}
-	// (the thread's elevation tiles, per planet's cities)
 	struct Tiles { uint64_t owner = 0; std::unique_ptr<std::vector<ElevationTile>> t; };
 	thread_local Tiles tiles[2];
 	thread_local unsigned next = 0;
@@ -838,17 +861,29 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 		tl->owner = serial;
 		tl->t = std::make_unique<std::vector<ElevationTile>> (16);
 	}
+	return tl->t.get ();
+}
+
+void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
+{
+	if (!active || !threadsReady) return;
+	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
+	}
+	std::vector<ElevationTile> *tl = ThreadTiles ();
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	if (doStreets) {
 		std::vector<Street> s;
-		MakeStreets (row, col, s, tl->t.get());
+		MakeStreets (row, col, s, tl);
 		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefStreets.size() >= PREFETCH_MAX) prefStreets.clear();
 		prefStreets[key] = std::move (s);
 	} else {
 		std::vector<Building> b;
-		Make (row, col, minHeight, b, tl->t.get());
+		Make (row, col, minHeight, b, tl);
 		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefCells.size() >= PREFETCH_MAX) prefCells.clear();
 		prefCells[key] = std::move (b);
@@ -858,6 +893,8 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	if (!real.empty ()) MakeReal (row, col, minHeight, out, etile);
+	MakeNet (row, col, minHeight, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
 				uint32_t nth = 0; // (the block's buildings, those left out too - low ones, [basebuilder] cleared ones - so that each keeps its looks)
@@ -1043,6 +1080,24 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 	});
 }
 
+/// The cells used longest ago go when there are more than MAX_CELLS, or (looked
+/// at now and then) more than most things in them: down to half
+template<class Map, class Count> static void DropOld (Map &m, size_t most, unsigned &inserts, Count count)
+{
+	if (m.size () <= MAX_CELLS && ++inserts % 512) return;
+	std::vector<std::pair<uint64_t, size_t>> u; // (last use, things)
+	size_t sum = 0;
+	for (auto &c : m) { size_t n = count (c.second); sum += n; u.push_back ({ c.second.used, n }); }
+	if (m.size () <= MAX_CELLS && sum <= most) return;
+	std::sort (u.begin (), u.end (), std::greater<> ());
+	size_t k = 0, n = 0;
+	while (k < u.size () && k < MAX_CELLS / 2 && (k < 64 || n + u[k].second <= most / 2)) n += u[k++].second; // (the latest stay: they may be in use)
+	if (k == u.size ()) return;
+	const uint64_t limit = u[k].first;
+	for (auto i = m.begin (); i != m.end (); )
+		if (i->second.used <= limit) i = m.erase (i); else ++i;
+}
+
 const std::vector<Street> &CityMap::Streets (int row, int col)
 {
 	static const std::vector<Street> none;
@@ -1055,14 +1110,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		it->second.used = ++clock;
 		return it->second.s;
 	}
-	if (streetCells.size() > MAX_CELLS) {
-		std::vector<uint64_t> used;
-		for (auto &c : streetCells) used.push_back (c.second.used);
-		std::nth_element (used.begin(), used.begin() + used.size() / 4, used.end());
-		uint64_t limit = used[used.size() / 4];
-		for (auto i = streetCells.begin(); i != streetCells.end(); )
-			if (i->second.used <= limit) i = streetCells.erase (i); else ++i;
-	}
+	DropOld (streetCells, MAX_STREETS, streetInserts, [](const StreetCell &c) { return c.s.size (); });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
@@ -1083,6 +1131,8 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vector<ElevationTile> *etile)
 {
 	out.clear();
+	if (!real.empty ()) MakeRealStreets (row, col, out, etile);
+	MakeNetStreets (row, col, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	// each block's streets on its lower sides (s0, t0), if it or its
 	// neighbour across them is built up (the other sides: the neighbours')
@@ -1109,7 +1159,7 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 				if (i) {
 					// (not over water)
 					LatLng ((prev + d).unit(), la, lo);
-					if (!Water (la, lo)) out.push_back ({ prev, d, (float)w, (uint8_t)(avenue ? 1 : 0) });
+					if (!Water (la, lo)) { Street q; q.a = prev, q.b = d, q.width = (float)w, q.kind = avenue ? 1 : 0; out.push_back (q); }
 				}
 				prev = d;
 			}
@@ -1119,23 +1169,17 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 
 void CityMap::Trim ()
 {
-	if (cells.size() <= MAX_CELLS) return;
-	std::vector<uint64_t> used;
-	for (auto &c : cells) used.push_back (c.second.used);
-	std::nth_element (used.begin(), used.begin() + used.size() / 4, used.end());
-	uint64_t limit = used[used.size() / 4];
-	for (auto it = cells.begin(); it != cells.end(); )
-		if (it->second.used <= limit) it = cells.erase (it); else ++it;
+	DropOld (cells, MAX_BUILDINGS, cellInserts, [](const CellData &c) { return c.b.size (); });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 {
 	static const std::vector<Building> none;
 	if (!active) return none;
-	Trim ();
 	uint64_t key = CellKey (row, col, minHeight);
 	auto it = cells.find (key);
 	if (it == cells.end()) {
+		Trim ();
 		it = cells.emplace (key, CellData ()).first;
 		bool ahead = false; // (made by Prefetch)
 		{
@@ -1155,6 +1199,9 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 	it->second.used = ++clock;
 	return it->second.b;
 }
+
+#include "CityNet.inl"
+#include "CityReal.inl"
 
 void CityMap::Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out)
 {

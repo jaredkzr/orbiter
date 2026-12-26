@@ -17,7 +17,7 @@ void main()
 {
 	// (gone by the hand-off to the night light texture: casting nothing, as
 	// the colour pass draws nothing, building.vert)
-	if (BuildingFadedOut(BuildingAltFade(caster.city.x))) {
+	if (BuildingGone(0.0, caster.city.x)) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}

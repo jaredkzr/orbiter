@@ -207,7 +207,7 @@ public:
 	/// shading): textures of its fine and coarse level (r: asphalt, g:
 	/// pavement; null: none), on the tangent plane at centre (planet frame)
 	/// with axes X, Y (planet frame, unit), their sizes [m]
-	void SetCityMap (VkTexture *fine, VkTexture *coarse, VkTexture *far, OBJHANDLE hPlanet, const VECTOR3 &centre,
+	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
 		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize);
 	/// The camera's altitude above the ground of the planet with cities [m]
 	/// (CityField, every frame; 0: none): the shaders' hand-off from the
@@ -657,7 +657,7 @@ private:
 	vkframe::FrameState frameState;
 	void WriteSSRDescriptors ();
 	void WriteCityDescriptors ();
-	VkTexture *cityMap[3] = {}, *cityNone = nullptr;
+	VkTexture *cityMap[5] = {}, *cityNone = nullptr;
 	// the water's shelter (UpdateShelter)
 	static constexpr int SHELTER_N = 512;
 	static constexpr double SHELTER_ALT = 300e3; // [m] the camera's height above which the surf is not seen
@@ -665,7 +665,7 @@ private:
 	OBJHANDLE shelterPlanet = nullptr;
 	bool shelterHave = false;
 	int shelterOrg[2][2] = {}, shelterRows[2] = {}; // (first row, column of each grid's map)
-	VkTexture *cityBound[vkc::FRAMES_IN_FLIGHT][3];
+	VkTexture *cityBound[vkc::FRAMES_IN_FLIGHT][5];
 	VkSampler citySampler = VK_NULL_HANDLE;
 	OBJHANDLE cityPlanet = nullptr;
 	VECTOR3 cityCentre{}, cityX{}, cityY{};

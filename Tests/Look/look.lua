@@ -157,7 +157,7 @@ function L.seat (mode, pos, fov)
 end
 
 -- things done every frame (look.py calls LOOK.step before each) until L.free
-local each
+local each, touched
 function L.free () each = nil end
 function L.step () if each then each () end end
 
@@ -185,13 +185,80 @@ function L.hover (name, body, lng, lat, h)
 end
 
 -- a ship into the ground (or the sea) at a place: from alt up, dive degrees down, heading north
-function L.crash (name, class, body, lng, lat, alt, dive, speed)
+function L.crash (name, class, body, lng, lat, alt, dive, speed, hold, aoa)
 	local R = oapi.get_size (H (body))
 	local back = alt / math.tan (math.rad (dive))
 	local ground = oapi.surface_elevation (H (body), math.rad (lng), math.rad (lat))
 	if body == "Earth" then ground = math.max (0, ground) end -- (the sea, not its bed)
-	L.fly (name, class, body, lng, lat - math.deg (back / R), ground + alt, 0, -dive, 4, 0, speed)
+	L.fly (name, class, body, lng, lat - math.deg (back / R), ground + alt, 0, -dive, aoa or 4, 0, speed)
+	L.fuel (name, 0.6)
+	-- (hold: kept on its path till it touches, where its lift would carry it over the place)
+	local v, vz = vessel.get_interface (name), -speed * math.sin (math.rad (dive))
+	each = function ()
+		if L.broken () then return end
+		if hold and v:get_groundcontact () then each = nil return end
+		if hold then
+			local st = v:get_status (2)
+			local up = vec.unit (st.rpos)
+			local vs = vec.dotp (st.rvel, up)
+			if vs - vz > 5 then hold = false
+			else st.rvel = vec.add (st.rvel, vec.mul (up, vz - vs)); v:defset_status (st) end
+		end
+		L.setatt ()
+	end
+end
+-- a ship touching the ground at a place: from h over it (its own height at rest
+-- added), sinking at sink [m/s], attitude held until it touches
+function L.touch (name, body, lng, lat, hdg, h, sink, speed, pitch, bank)
+	local v, hb = vessel.get_interface (name), H (body)
+	local R = oapi.get_size (hb)
+	-- (with no air to carry it, it falls besides)
+	local g = body == "Earth" and 0 or 6.6743e-11 * oapi.get_mass (hb) / (R * R)
+	local back = (g > 0 and (math.sqrt (sink * sink + 2 * g * h) - sink) / g or h / sink) * speed / R
+	local lo, la = math.rad (lng) - back * math.sin (math.rad (hdg)) / math.cos (math.rad (lat)), math.rad (lat) - back * math.cos (math.rad (hdg))
+	local ground = oapi.surface_elevation (hb, math.rad (lng), math.rad (lat))
+	local gam = -math.deg (math.atan2 (sink, speed))
+	L.fly (name, "", body, math.deg (lo), math.deg (la), ground + h, hdg, gam, pitch - gam, bank, math.sqrt (sink * sink + speed * speed))
+	L.fuel (name, 0.3)
+	touched = false
+	-- (in air the wings' lift would change its sink rate: held until it touches.
+	-- A light touch is over within a step: seen by the jump of its vertical speed)
+	local vs0, k = nil, 0
+	each = function ()
+		local st = v:get_status (2)
+		local up = vec.unit (st.rpos)
+		local vs = vec.dotp (st.rvel, up)
+		k = k + 1
+		if v:get_groundcontact () or (k > 3 and vs - vs0 > 0.3 * sink + 0.1) then
+			touched = string.format ("%.2f m up, %.2f to %.2f m/s, frame %d%s", L.agl (name), vs0 or 0, vs, k, v:get_groundcontact () and ", contact" or ""); each = nil
+			return
+		end
+		vs0 = vs
+		if g == 0 then
+			st.rvel = vec.add (st.rvel, vec.mul (up, -sink - vs)); v:defset_status (st)
+			vs0 = -sink
+		end
+		L.setatt ()
+	end
+end
+function L.touched () return touched end
+function L.broken () return oapi.get_debriscount () >= 3 end
+
+-- a crash without the ground: two ships at each other, closing at speed [m/s] (they meet after t [s])
+function L.collide (class, body, alt, sunel, speed, t)
+	L.orbit ("S", class, body, alt, sunel, 0.3, 0.8, 0.4)
+	L.orbit ("SB", class, body, alt, sunel, 0.3, 0.8, 0.4)
+	L.turn ("S", body, 0.3, 0.8, 0.4); L.turn ("SB", body, -0.5, 0.6, -0.5)
+	L.fuel ("S", 0.6); L.fuel ("SB", 0.1)
+	local v = vessel.get_interface ("SB")
+	local st = v:get_status (2)
+	local d = vec.unit (vec.crossp (st.rpos, st.rvel))
+	st.rpos = vec.add (st.rpos, vec.mul (d, -speed * t)); st.rvel = vec.add (st.rvel, vec.mul (d, speed))
+	v:defset_status (st)
+end
+-- a ship torn apart in the air: thrown across its path every frame until it breaks
+function L.tear (name, class, body, lng, lat, alt, speed)
+	L.fly (name, class, body, lng, lat, alt, 0, 0, 65, 0, speed)
 	L.fuel (name, 0.6)
 	each = function () if not L.broken () then L.setatt () end end
 end
-function L.broken () return oapi.get_debriscount () >= 3 end
