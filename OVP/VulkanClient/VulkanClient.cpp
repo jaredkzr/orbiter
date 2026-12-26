@@ -24,6 +24,7 @@
 #include "PerfLog.h"
 #include "PlanetSurface.h"
 #include "PerfSensors.h"
+#include <array>
 #include <cmath>
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -453,7 +454,7 @@ void VulkanClient::clbkRenderScene ()
 			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
 			double white = 4.0e4 / std::max (E, 1e-30);
 			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f,%.2f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
-				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, postfx->maxExposure, postfx->meterLow, postfx->meterHigh,
+				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, std::min (postfx->maxExposure, postfx->sunCap), postfx->meterLow, postfx->meterHigh,
 				postfx->meterFlames, postfx->adaptStrength, 0.0, // (sky_boost_stops: none since the old model went)
 				// (the subject's reading as the EV100 it alone would give: log2 (8 L), L in cd/m^2)
 				std::log2 (4.0e4 * 8.0) + scene->subjectLogLum, scene->subjectWeight);
@@ -540,6 +541,7 @@ void VulkanClient::CameraExposure ()
 	// (which had left a white blob in grey fog); fading out with the Sun
 	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
 	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
+	postfx->sunCap = postfx->maxExposure;
 	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
 		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);
 		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
@@ -547,8 +549,19 @@ void VulkanClient::CameraExposure ()
 		t = t * t * (3.0 - 2.0 * t);
 		double cap = 0.875 * PI / irr * std::exp2 (sunCap);
 		if (cap < postfx->maxExposure)
-			postfx->maxExposure = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
+			postfx->sunCap = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
 	}
+	// near the ground, outside, that far only as leaves the ship in focus
+	// readable, and without one the ground (adapt.comp SunLimit;
+	// ORBITER_VK_SUN_SHUT=stops,open with a ship, stops,open without)
+	static const std::array<float, 4> shut = [] {
+		std::array<float, 4> s = { 2.0f, 5.0f, 3.0f, 3.5f };
+		if (const char *e = getenv ("ORBITER_VK_SUN_SHUT")) sscanf (e, "%f,%f,%f,%f", &s[0], &s[1], &s[2], &s[3]);
+		return s;
+	} ();
+	const float ship = scene->subjectOnScreen;
+	postfx->sunShut = shut[2] + (shut[0] - shut[2]) * ship;
+	postfx->sunOpen = (shut[3] + (shut[1] - shut[3]) * ship) * outside * scene->nearGround;
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)

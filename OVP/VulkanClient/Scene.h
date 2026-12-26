@@ -22,6 +22,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <future>
 #include <map>
 #include <memory>
@@ -290,9 +291,23 @@ public:
 	double GroundFill (const VECTOR3 &gpos) const;
 	/// what TerrainSunVisibility keeps of a place between its searches
 	struct HillSight {
-		OBJHANDLE body = nullptr;
-		double time = -1.0, target = 1.0, seen = -1.0;
+		/// first: the answer until the first search about a body is done (it is
+		/// waited for with a fixed frame time only)
+		explicit HillSight (double first = 1.0): first (first) {}
+		~HillSight () { Stop (); }
+		void Stop () { // (waits for the tile being read at most)
+			if (stop) *stop = true;
+			if (job.valid ()) job.get ();
+			stop.reset (), tiles.reset (), body = nullptr, seen = -1.0;
+		}
+		const double first;
+		OBJHANDLE body = nullptr, jobBody = nullptr; // (the answer's, the search's)
+		uint64_t frame = ~0ull; // (the frame of the last call: several passes ask)
+		double wait = 0.0;      // [s] to the next search
+		double target = 1.0, seen = -1.0;
+		VECTOR3 from = {0, 0, 0}; // (where the last search began, in the body's frame)
 		std::shared_ptr<std::vector<ElevationTile>> tiles; // (its own: a search runs on a thread)
+		std::shared_ptr<std::atomic<bool>> stop;
 		std::future<double> job; // (the next answer)
 	};
 	/// how much of the star's disc the terrain leaves to a place (0..1; its hills, not the body's sphere: SunVisibility)
@@ -546,7 +561,7 @@ public:
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
 	bool SunAtLens (float dir[3], double &irr);
 	/// (TerrainSunVisibility: at the camera)
-	HillSight camHills;
+	HillSight camHills {0.0}; // (no glare before it is known)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
