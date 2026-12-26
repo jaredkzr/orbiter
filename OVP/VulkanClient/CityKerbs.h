@@ -46,6 +46,7 @@ inline int KerbCode (int mark, double walk, bool us)
 	return mark | std::clamp ((int)std::lround (walk / 0.6), 0, 6) << 4 /* (the map knows the distance from the kerb up to 4 m) */ | (us ? 128 : 0);
 }
 
+const double KERB_CUT = 1.5e4; ///< ja, jb from this on: cut off there (at a player's base), straight across
 const double KERB_PAST = 1.5; ///< [m] a pavement's distances go on this far past it, where no other street's are
 
 /// The streets on N x N texels, size [m] wide, (0, 0) in the middle: fine (4 bytes a texel, cleared): r the
@@ -74,7 +75,8 @@ inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint
 		for (int y = y0; y <= y1; y++)
 			for (int x = x0; x <= x1; x++) {
 				double qx = (x + 0.5) * px - H - e.ax, qy = (y + 0.5) * px - H - e.ay;
-				double t = l2 > 0.0 ? std::clamp ((qx * ux + qy * uy) / l2, 0.0, 1.0) : 0.0;
+				const double t_ = l2 > 0.0 ? (qx * ux + qy * uy) / l2 : 0.0, t = std::clamp (t_, 0.0, 1.0);
+				if ((t_ < 0.0 && e.ja > KERB_CUT) || (t_ > 1.0 && e.jb > KERB_CUT)) continue;
 				double c = std::hypot (qx - t * ux, qy - t * uy), d = e.hw - c;
 				size_t i = (size_t)y * N + x;
 				uint8_t *p = fine + i * 4, &k = code[i * 4];

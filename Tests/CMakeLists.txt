@@ -634,6 +634,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.BaseTextTest PROPERTIES ENVIRONMENT "ORBITER_TEST_REMOVE_BASE=Moon/Brighton Beach")
 	# (a city's map is given up a few seconds after it was left, not 45)
 	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 120)
+	set_tests_properties(Scenario.CityBaseTest PROPERTIES TIMEOUT 120)
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
 	set_tests_properties(Scenario.TransferMarsFlightTest PROPERTIES TIMEOUT 400)

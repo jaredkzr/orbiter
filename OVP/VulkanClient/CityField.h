@@ -159,8 +159,8 @@ namespace vkcity {
 		std::vector<CellPtr> roadCells;     // its cells (the roofs)
 		void StartRoads (const VECTOR3 &anchor);
 		static void FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vector<uint8_t> &core);
-		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props, std::vector<uint8_t> &core); // (core: ROAD_N^2, 1 where all is paved; empty: nowhere)
-		static void LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core);
+		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props, std::vector<uint8_t> &core, std::vector<uint8_t> &bare); // (core: ROAD_N^2, 1 where all is paved; bare: 1 where a player's base cleared the ground; empty: nowhere)
+		static void LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core, const std::vector<uint8_t> &bare);
 		void FinishRoads ();
 		void Fetch (uint64_t key, Cell &c);
 		VECTOR3 CellCentre (int row, int col) const;

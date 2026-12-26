@@ -1155,6 +1155,8 @@ void Interpreter::LoadAPI ()
 		{"city_cached", oapi_city_cached},
 		{"city_maps", oapi_city_maps},
 		{"city_streets", oapi_city_streets},
+		{"city_props", oapi_city_props},
+		{"city_ground", oapi_city_ground},
 		{"init_tilecache", oapi_init_tilecache},
 		{"release_tilecache", oapi_release_tilecache},
 
@@ -7128,7 +7130,8 @@ int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L
 /*** @function city_maps @tparam handle hplanet @treturn int maps of cities in memory (test hook) */
 int Interpreter::oapi_city_maps (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityMaps (h) : 0); return 1; }
 /*** @function city_streets @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius
-  @treturn table the pieces of streets with their middle within radius: lng, lat, length, width, class (-1: made up), dist */
+  @treturn table the pieces of streets with their middle within radius: lng, lat, length, width, class (-1: made up),
+  raised, walk (the pavement's width), hdg (which way it runs [rad]), dist */
 int Interpreter::oapi_city_streets (lua_State *L)
 {
 	OBJHANDLE hPlanet = lua_toObject (L, 1);
@@ -7155,10 +7158,63 @@ int Interpreter::oapi_city_streets (lua_State *L)
 			lua_pushnumber (L, length (q.b - q.a)); lua_setfield (L, -2, "length");
 			lua_pushnumber (L, q.width); lua_setfield (L, -2, "width");
 			lua_pushinteger (L, q.cls); lua_setfield (L, -2, "class");
+			lua_pushboolean (L, q.cls >= 0 && (q.flags & 128)); lua_setfield (L, -2, "raised");
+			lua_pushnumber (L, q.walk); lua_setfield (L, -2, "walk");
+			const VECTOR3 d = q.b - q.a, e = unit (_V(-m.z, 0, m.x)), nn = crossp (e, m * (1.0 / r));
+			lua_pushnumber (L, atan2 (dotp (d, e), dotp (d, nn) * (nn.y < 0.0 ? -1.0 : 1.0))); lua_setfield (L, -2, "hdg");
 			lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
 			lua_rawseti (L, -2, ++n);
 		}
 	}
+	return 1;
+}
+
+/*** @function city_props @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius
+  @treturn table the small things of mapped cities within radius: kind (CITYPROPKIND), lng, lat, length, width, height, dist */
+int Interpreter::oapi_city_props (lua_State *L)
+{
+	OBJHANDLE hPlanet = lua_toObject (L, 1);
+	const double lng = luaL_checknumber (L, 2), lat = luaL_checknumber (L, 3), radius = luaL_checknumber (L, 4);
+	lua_newtable (L);
+	if (!hPlanet) return 1;
+	const double R = oapiGetSize (hPlanet);
+	const VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * R;
+	const int nc = oapiCityCells (hPlanet, p, radius, nullptr, 0);
+	std::vector<int> cells (2 * nc);
+	oapiCityCells (hPlanet, p, radius, cells.data (), nc);
+	std::vector<CITYPROP> v;
+	int n = 0;
+	for (int c = 0; c < nc; c++) {
+		v.resize (oapiCityProps (hPlanet, cells[2*c], cells[2*c+1], nullptr, 0));
+		oapiCityProps (hPlanet, cells[2*c], cells[2*c+1], v.data (), (int)v.size ());
+		for (const CITYPROP &q : v) {
+			const double r = length (q.pos), dist = length (q.pos - p * (r / R));
+			if (dist > radius) continue;
+			lua_newtable (L);
+			lua_pushinteger (L, q.kind); lua_setfield (L, -2, "kind");
+			lua_pushnumber (L, atan2 (q.pos.z, q.pos.x)); lua_setfield (L, -2, "lng");
+			lua_pushnumber (L, asin (q.pos.y / r)); lua_setfield (L, -2, "lat");
+			lua_pushnumber (L, q.length); lua_setfield (L, -2, "length");
+			lua_pushnumber (L, q.width); lua_setfield (L, -2, "width");
+			lua_pushnumber (L, q.height); lua_setfield (L, -2, "height");
+			lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
+			lua_rawseti (L, -2, ++n);
+		}
+	}
+	return 1;
+}
+
+/*** @function city_ground @tparam handle hplanet @tparam number lng @tparam number lat
+  @treturn integer the kind of ground of a mapped city there (oapiCityLandMap; 254: cleared for a player's base), nil: no map */
+int Interpreter::oapi_city_ground (lua_State *L)
+{
+	OBJHANDLE hPlanet = lua_toObject (L, 1);
+	const double lng = luaL_checknumber (L, 2), lat = luaL_checknumber (L, 3);
+	const VECTOR3 u = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), e = _V(-sin (lng), 0, cos (lng)), nn = _V(-sin (lat) * cos (lng), cos (lat), -sin (lat) * sin (lng));
+	unsigned char kind[4]; // (2 x 2 points 1 cm apart: the last is the place itself)
+	float sd[4];
+	if (!hPlanet || !oapiCityLandMap (hPlanet, u * oapiGetSize (hPlanet), e, nn, 2, 0.01, 1.0, kind, sd)) return 0;
+	lua_pushinteger (L, kind[3]);
 	return 1;
 }
 

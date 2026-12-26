@@ -632,7 +632,7 @@ void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vecto
 			node[e.nb].d = std::min (node[e.nb].d, node[e.na].d + l);
 			node[e.na].d = std::min (node[e.na].d, node[e.nb].d + l);
 		}
-	for (Near &e : near) if (e.na >= 0) e.ja = node[e.na].d, e.jb = node[e.nb].d;
+	for (Near &e : near) if (e.na >= 0) e.ja = e.ja > city::KERB_CUT ? e.ja : node[e.na].d, e.jb = e.jb > city::KERB_CUT ? e.jb : node[e.nb].d;
 	// (a tram's rails last: over the street they run in)
 	std::stable_partition (near.begin (), near.end (), [](const Near &e) { return (e.code & 15) != 7; });
 	rm.fine.assign ((size_t)ROAD_N * ROAD_N * 4, 0);
@@ -646,7 +646,7 @@ void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vecto
 ///         yards, drives)
 ///   wide  r the distance from the water (-128 to 128 m), g green, b paved,
 ///         a 1 where there is a map
-void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props, std::vector<uint8_t> &core)
+void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props, std::vector<uint8_t> &core, std::vector<uint8_t> &bare)
 {
 	const int N = ROAD_N;
 	const size_t NN = (size_t)N * N;
@@ -723,12 +723,14 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	};
 	auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
 	rm.wide.assign (NN * 4, 0);
+	std::vector<uint32_t> wideBare;
 	for (int y = 0; y < N; y++)
 		for (int x = 0; x < N; x++) {
 			size_t i = (size_t)y * N + x;
 			if (kind[i] == 255) continue; // (beyond the map)
-			float g, h;
-			share (kind[i], (x + 0.5) * pw - 0.5 * ROAD_FAR, (y + 0.5) * pw - 0.5 * ROAD_FAR, g, h, false);
+			float g = 0.0f, h = 0.0f;
+			if (kind[i] == 254) wideBare.push_back ((uint32_t)i);
+			else share (kind[i], (x + 0.5) * pw - 0.5 * ROAD_FAR, (y + 0.5) * pw - 0.5 * ROAD_FAR, g, h, false);
 			uint8_t *p = &rm.wide[i*4];
 			p[0] = b8 (0.5 + sd[i] / 256.0), p[1] = b8 (g), p[2] = b8 (h), p[3] = 255;
 		}
@@ -739,8 +741,9 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		for (int x = 0; x < N; x++) {
 			size_t i = (size_t)y * N + x;
 			if (kind[i] == 255) continue;
-			float g, h;
-			share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h, true);
+			float g = 0.0f, h = 0.0f; // (254: cleared for a player's base: the plain ground)
+			if (kind[i] == 254) { if (bare.empty ()) bare.assign (NN, 0); bare[i] = 1; }
+			else share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h, true);
 			if (any && !core.empty ()) core[i] = inCore (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H);
 			uint8_t *p = &rm.ground[i*4];
 			p[1] = b8 (0.5 + sd[i] / 32.0), p[2] = b8 (g), p[3] = b8 (h);
@@ -789,6 +792,8 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 				p[1] = (uint8_t)(p[1] * (1.0 - n / 16.0)), p[2] = (uint8_t)std::min (255.0, p[2] * (1.0 - n / 16.0) + 235.0 * n / 16.0);
 			}
 	}
+	for (uint32_t i : wideBare) rm.wide[(size_t)i*4+1] = rm.wide[(size_t)i*4+2] = 0;
+	if (!bare.empty ()) for (size_t i = 0; i < NN; i++) if (bare[i]) rm.ground[i*4+2] = rm.ground[i*4+3] = 0;
 }
 
 /// What the lots' ground is, where no street is (fine r 0): in the ground map's first channel 10 asphalt,
@@ -797,7 +802,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 ///   10-13  b, a: across and along the lot, up and down with a period of 12 m
 ///   14, 15 g the row's cover, b 0.5 + the distance from its middle / 16 m, a along it, up and down with
 ///          a period of four bays, a bay's middle at the ends of the range
-void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core)
+void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core, const std::vector<uint8_t> &bare)
 {
 	const int N = ROAD_N;
 	const double pn = ROAD_FINE / N, H = 0.5 * ROAD_FINE;
@@ -842,6 +847,8 @@ void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::
 				else rm.fine[i+1] = 0, rm.fine[i+2] = b8 (fold (v, 12.0)), rm.fine[i+3] = b8 (fold (u, 12.0));
 			}
 	}
+	if (!bare.empty ()) for (size_t i = 0; i < bare.size (); i++)
+		if (bare[i] && !rm.fine[i*4]) rm.ground[i*4] = 0, rm.fine[i*4+1] = rm.fine[i*4+2] = rm.fine[i*4+3] = 0;
 }
 
 void Field::StartRoads (const VECTOR3 &anchor)
@@ -909,11 +916,11 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		// street lamps: along avenues on both sides, along streets on
 		// alternate sides; their light on the ground about the foot of the
 		// pole, towards the road
-		std::vector<uint8_t> core;
-		GroundMaps (rm, segs, hp, props, core);
+		std::vector<uint8_t> core, bare;
+		GroundMaps (rm, segs, hp, props, core, bare);
 		FineMap (rm, segs, core);
-		if (!rm.wide.empty ()) LotMap (rm, props, core);
-		core = std::vector<uint8_t> ();
+		if (!rm.wide.empty ()) LotMap (rm, props, core, bare);
+		core = std::vector<uint8_t> (), bare = std::vector<uint8_t> ();
 		auto onStreet = [&](const VECTOR3 &p) { // (a street of a city's map near)
 			VECTOR3 d = p - rm.centre;
 			int x = (int)floor ((dotp (d, rm.X) / ROAD_FINE + 0.5) * ROAD_N), y = (int)floor ((dotp (d, rm.Y) / ROAD_FINE + 0.5) * ROAD_N);
@@ -1055,7 +1062,8 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				for (int y = y0; y <= y1; y++)
 					for (int x = x0; x <= x1; x++) {
 						double qx = x + 0.5 - ax, qy = y + 0.5 - ay;
-						double t = l2 > 0.0 ? std::clamp ((qx * ux + qy * uy) / l2, 0.0, 1.0) : 0.0;
+						const double t_ = l2 > 0.0 ? (qx * ux + qy * uy) / l2 : 0.0, t = std::clamp (t_, 0.0, 1.0);
+						if ((t_ < 0.0 && s.ja > city::KERB_CUT) || (t_ > 1.0 && s.jb > city::KERB_CUT)) continue; // (cut off at a player's base)
 						double dx = qx - t * ux, dy = qy - t * uy, d = sqrt (dx * dx + dy * dy);
 						uint8_t *p = &out[((size_t)y * ROAD_N + x) * 4];
 						double r = std::clamp (hw - d + 0.5, 0.0, 1.0), g = std::clamp (hw + walk - d + 0.5, 0.0, 1.0);

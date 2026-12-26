@@ -992,7 +992,7 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 					double la, lo;
 					LatLng (d0, la, lo);
 					if (Clearance (d0) < 0.5) return;
-					const bool cleared = planet->Clearing ().Distance (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d); // [basebuilder] (a piece's footprint)
+					const bool cleared = planet->Clearing ().Cleared (d0) < CLEAR_MARGIN + 0.5 * std::hypot (w, d); // [basebuilder] (a piece's footprint)
 					if (Water (la, lo)) return;
 					// its frame: x along the street, y up
 					Vector up (d0);
@@ -1243,6 +1243,44 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 			}
 		}
 	});
+	CutStreets (out);
+}
+
+void CityMap::CutStreets (std::vector<Street> &out) const
+{
+	const GroundClearing &g = planet->Clearing ();
+	if (!g.Any ()) return;
+	std::vector<Street> in;
+	in.swap (out);
+	for (const Street &s : in) {
+		const Vector ab (s.b - s.a);
+		const double l = ab.length (), keep = CLEAR_STREET + 0.5 * s.width + s.walk;
+		if (g.Distance ((s.a + ab * 0.5).unit ()) > keep + 0.5 * l + CLEAR_GAP) { out.push_back (s); continue; }
+		auto open = [&](double t) { return g.Cleared ((s.a + ab * t).unit ()) >= keep; };
+		if (s.cls != 0xff && s.flags & STREET_RAISED) { if (open (0.5)) out.push_back (s); continue; } // (whole pieces, as their decks)
+		const int n = std::max (1, (int)ceil (l / 2.0));
+		bool was = open (0.0);
+		double from = 0.0;
+		auto put = [&](double t0, double t1) {
+			if (t0 > 0.0 && t1 < 1.0 && (t1 - t0) * l < 8.0) return; // (a crumb between two pieces)
+			if ((t1 - t0) * l < 0.5) return;
+			Street q = s;
+			q.a = s.a + ab * t0, q.b = s.a + ab * t1;
+			q.s = s.s + (float)(t0 * l);
+			q.ja = t0 > 0.0 ? STREET_CUT : s.ja, q.jb = t1 < 1.0 ? STREET_CUT : s.jb;
+			out.push_back (q);
+		};
+		for (int i = 1; i <= n; i++) {
+			const bool is = open ((double)i / n);
+			if (is != was) {
+				double lo = (double)(i - 1) / n, hi = (double)i / n;
+				for (int k = 0; k < 6; k++) { const double m = 0.5 * (lo + hi); (open (m) == was ? lo : hi) = m; }
+				if (was) put (from, lo); else from = hi;
+				was = is;
+			}
+		}
+		if (was) put (from, 1.0);
+	}
 }
 
 void CityMap::Trim ()

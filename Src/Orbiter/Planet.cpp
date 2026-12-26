@@ -694,11 +694,11 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 			b->EquPos (lng, lat);
 			add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
 		}
-		if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+		if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_GAP);
 	}
 	if (old) Clearing ().Remove (old);
 	if (nw && nw->FromText ()) Clearing ().Set (nw);
-	if (!isLocal && nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	if (!isLocal && nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_GAP);
 	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second);
 	if (!emgr) return;
 	if (old) {
@@ -739,7 +739,7 @@ bool Planet::LocalGroundChanges (const Base *old, const Base *nw, bool oldClears
 			int n = std::max (1, (int)std::ceil (len / std::max (2.0 * wid, 100.0)));
 			for (int i = 0; i < n; i++) {
 				double t = (i + 0.5) / n - 0.5;
-				ch.push_back ({ cx + ax * t, cz + az * t, std::hypot (0.5 * len / n, 0.5 * wid) + CLEAR_MARGIN + CLEAR_FADE });
+				ch.push_back ({ cx + ax * t, cz + az * t, std::hypot (0.5 * len / n, 0.5 * wid) + CLEAR_GAP + CLEAR_MARGIN });
 			}
 		}
 	}
