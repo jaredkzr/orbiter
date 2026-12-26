@@ -20,6 +20,9 @@ namespace launch {
 
 struct Result { Vessel *v = nullptr; std::string err; };
 
+/// whether a ship made gets the focus at once (the world map gives it a frame later)
+extern bool focusNow;
+
 /// a ship of class cls on pad (0-based) of the base; an empty name: UniqueName
 Result OnPad (Planet *pl, const std::string &base, int pad, const std::string &cls, const std::string &name);
 /// a ship at the start of a runway (0-based) from its end (0: END1 towards END2, 1: back)

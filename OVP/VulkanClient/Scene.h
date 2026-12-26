@@ -19,6 +19,7 @@
 #include "SkySettings.h"
 #include "FrameState.h"
 #include "SkyAmbient.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -120,6 +121,22 @@ public:
 	/// still coming
 	bool WarmUpStep (bool report = false);
 	bool warmingUp = false; // (the loading's hold: streaming budgets raised)
+	/// whether something that takes a good part of a frame (a base's visual,
+	/// a planet's plants) may be made now: one a frame
+	bool MayMake ()
+	{
+		if (!shown || warmingUp || vkc::FixedFrames ()) return true;
+		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
+		held = 0;
+		return madeOne = true;
+	}
+	bool madeOne = false;
+	bool shown = false; // (a picture shown: until then all that is new is the loading's)
+	int held = 0;
+	VECTOR3 updatePos{};
+	/// [s] since the last frame was rendered: this frame so far
+	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
+	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
 
 	VObject *GetVisual (OBJHANDLE hObj);
 	void DeleteVisual (OBJHANDLE hObj);

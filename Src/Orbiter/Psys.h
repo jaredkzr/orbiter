@@ -88,6 +88,15 @@ public:
 	// removed beyond MAXDEBRIS.
 	void DelDebris (Debris *d);
 
+	/// Old wreckage taken away, once a frame: when there is a lot of it,
+	/// the pieces of the oldest crashes that have been far away and out of
+	/// view for a minute. Nothing during a recording, a playback or an
+	/// instant replay, nor what the replay could still show.
+	void ClearWrecks (class Camera *cam, const Body *focus);
+	/// Whether a piece is near the camera or the ship flown, on the screen,
+	/// or burning
+	static bool InSight (const Debris *d, class Camera *cam, const Body *focus);
+
 	DWORD nBase(const Planet *planet) const { return planet->nBase(); }
 	Base *GetBase (const Planet *planet, DWORD i) { return planet->GetBase(i); }
 	Base *GetBase (const Planet *planet, const char *name, bool ignorecase = false);
@@ -265,6 +274,7 @@ private:
 	// List of spacecraft groups (composite vessels)
 
 	std::vector<Debris*> debris;
+	double wreckClock = 0.0, wreckNext = 0.0; // [s] (ClearWrecks: the player's time)
 	// Pieces broken off vessels (not in 'bodies')
 
 	VesselCollider collider;

@@ -12,6 +12,7 @@
 #include <vk_mem_alloc.h>
 #include <deque>
 #include <functional>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,10 @@ namespace vkc {
 	/// the scene image's and its histories' format: 16-bit float, 32-bit with
 	/// the light not pre-exposed (its range: about 60 stops in a frame)
 	VkFormat HdrFormat ();
+
+	/// a fixed frame time (ORBITER_VK_FRAMETIME: tests, pictures): work is not
+	/// spread over frames by the time it takes, every run is the same
+	bool FixedFrames ();
 
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
@@ -289,7 +294,8 @@ namespace vkc {
 		/// Read back the next presented frame. The callback receives the pixels
 		/// (4 bytes per pixel in colorFormat, rows top to bottom).
 		using CaptureFunc = std::function<void(const uint8_t *pixels, uint32_t w, uint32_t h, VkFormat fmt)>;
-		void RequestCapture (CaptureFunc cb) { captureCb = std::move (cb); }
+		/// later: the callback comes on a thread, once the frame has been drawn (no wait for it)
+		void RequestCapture (CaptureFunc cb, bool later = false) { captureCb = std::move (cb), captureLater = later; }
 
 		VkInstance instance = VK_NULL_HANDLE;
 		VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
@@ -403,7 +409,9 @@ namespace vkc {
 		VkCommandPool uploadPool = VK_NULL_HANDLE;
 		VmaPool pools[NPOOL] = {};
 		static constexpr VkDeviceSize POOL_BLOCK = 64ull << 20;
-		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; Buffer staging; VkDeviceSize size = 0; uint64_t serial = 0; };
+		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; std::vector<Buffer> staging; VkDeviceSize size = 0; uint64_t first = 0, serial = 0; };
+		PendingUpload batch;                     // being recorded (cmd: some are)
+		void SendUploads ();                     // submits it
 		std::deque<PendingUpload> uploads;       // submitted, oldest first
 		std::vector<PendingUpload> freeUploads;  // (command buffers and fences to use again)
 		VkDeviceSize uploadBytes = 0;            // staging memory in uploads
@@ -416,6 +424,8 @@ namespace vkc {
 		bool inFrame = false;
 		bool swapchainDirty = false;
 		CaptureFunc captureCb;
+		bool captureLater = false;
+		std::vector<std::future<void>> captures; // (the callbacks running on threads)
 	};
 
 } // namespace vkc

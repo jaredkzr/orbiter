@@ -25,6 +25,12 @@ namespace vkc {
 
 static VmaAllocator g_allocator = VK_NULL_HANDLE; // (for the report of Check)
 
+bool FixedFrames ()
+{
+	static const bool fixed = getenv ("ORBITER_VK_FRAMETIME") != nullptr;
+	return fixed;
+}
+
 FrameStats &Stats ()
 {
 	static FrameStats s;
@@ -538,17 +544,20 @@ void Context::Drain ()
 	SubmitPending ();
 	WaitIdle ();
 	for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) FlushDeferred (i);
+	captures.clear (); // (waited for)
 }
 
 void Context::Shutdown ()
 {
 	if (!device) return;
+	SendUploads ();
 	vkDeviceWaitIdle (device);
 	FinishUploads (0);
 	for (PendingUpload &u : freeUploads) vkDestroyFence (device, u.done, nullptr);
 	freeUploads.clear ();
 	for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		FlushDeferred (i);
+		captures.clear ();
 		for (auto &b : frames[i].transient) DestroyBuffer (b);
 		frames[i].transient.clear();
 		vkDestroyCommandPool (device, frames[i].pool, nullptr);
@@ -1467,13 +1476,26 @@ void Context::EndFrame ()
 	si.pCommandBufferInfos = &cbi;
 	si.signalSemaphoreInfoCount = offscreen ? 1 : 2;
 	si.pSignalSemaphoreInfos = signal;
+	SendUploads ();
 	vkResetFences (device, 1, &f.inFlight);
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, f.inFlight));
 
 	f.serial = ++frameSerial;
 	// (VMA refreshes the driver's heap budgets on a new frame index: every 10 frames)
 	if (frameSerial % 10 == 0) vmaSetCurrentFrameIndex (allocator, (uint32_t)(frameSerial / 10));
-	if (capture.buffer) {
+	if (capture.buffer && captureLater) { // (when this frame's slot comes round again its work is done)
+		CaptureFunc cb = std::move (captureCb);
+		captureCb = nullptr;
+		// (this slot's own list: DeferDestroy takes the frame before for the last one here, and that one is done first)
+		f.deferred.push_back ([this, cb, capture, w = extent.width, h = extent.height, fmt = colorFormat] () {
+			captures.erase (std::remove_if (captures.begin (), captures.end (), [] (std::future<void> &c) { return c.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }), captures.end ());
+			captures.push_back (std::async (std::launch::async, [this, cb, capture, w, h, fmt] () mutable {
+				vmaInvalidateAllocation (allocator, capture.alloc, 0, VK_WHOLE_SIZE);
+				cb ((const uint8_t*)capture.mapped, w, h, fmt);
+				DestroyBuffer (capture);
+			}));
+		});
+	} else if (capture.buffer) {
 		auto tc = std::chrono::steady_clock::now ();
 		vkWaitForFences (device, 1, &f.inFlight, VK_TRUE, UINT64_MAX);
 		AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tc).count ());
@@ -1528,6 +1550,7 @@ void Context::SubmitPending ()
 	si.pCommandBufferInfos = &cbi;
 	si.signalSemaphoreInfoCount = 1;
 	si.pSignalSemaphoreInfos = &signal;
+	SendUploads ();
 	vkResetFences (device, 1, &f.inFlight);
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, f.inFlight));
 	f.serial = frameSerial;
@@ -1686,6 +1709,7 @@ void Context::ImmediateSubmit (const std::function<void(VkCommandBuffer)> &recor
 	VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
 	si.commandBufferInfoCount = 1;
 	si.pCommandBufferInfos = &cbi;
+	SendUploads ();
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, VK_NULL_HANDLE));
 	auto t0 = std::chrono::steady_clock::now ();
 	vkQueueWaitIdle (queue);
@@ -1696,58 +1720,74 @@ void Context::ImmediateSubmit (const std::function<void(VkCommandBuffer)> &recor
 
 void Context::Upload (const std::function<void(VkCommandBuffer)> &record, Buffer staging, VkDeviceSize size)
 {
-	// (what is done given back; the staging memory in flight kept within bounds)
-	FinishUploads (UPLOADS_MAX);
-	PendingUpload u;
-	if (!freeUploads.empty ()) u = freeUploads.back (), freeUploads.pop_back ();
-	else {
-		VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-		cai.commandPool = uploadPool;
-		cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-		cai.commandBufferCount = 1;
-		VK_CHECK(vkAllocateCommandBuffers (device, &cai, &u.cmd));
-		VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-		VK_CHECK(vkCreateFence (device, &fci, nullptr, &u.done));
+	// Many together in one submission, sent before the next one of the queue:
+	// the kernel driver lets a context have a few submissions on their way (32
+	// on amdgpu) and holds the thread that sends one more until the first has
+	// run - the frame before, with a ship's meshes and textures sent singly
+	if (!batch.cmd) {
+		// (what is done given back; the staging memory in flight kept within bounds)
+		FinishUploads (UPLOADS_MAX);
+		if (!freeUploads.empty ()) batch = std::move (freeUploads.back ()), freeUploads.pop_back ();
+		else {
+			VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+			cai.commandPool = uploadPool;
+			cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+			cai.commandBufferCount = 1;
+			VK_CHECK(vkAllocateCommandBuffers (device, &cai, &batch.cmd));
+			VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+			VK_CHECK(vkCreateFence (device, &fci, nullptr, &batch.done));
+		}
+		VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+		bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		VK_CHECK(vkBeginCommandBuffer (batch.cmd, &bi));
 	}
-	u.staging = staging, u.size = size;
-	VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	vkBeginCommandBuffer (u.cmd, &bi);
-	record (u.cmd);
-	vkEndCommandBuffer (u.cmd);
+	record (batch.cmd);
+	batch.staging.push_back (staging), batch.size += size;
+	batch.serial = ++uploadSerial;
+	if (!batch.first) batch.first = batch.serial;
+	if (batch.size > UPLOADS_MAX / 8) SendUploads ();
+}
+
+void Context::SendUploads ()
+{
+	if (!batch.cmd) return;
+	VK_CHECK(vkEndCommandBuffer (batch.cmd));
 	VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
-	cbi.commandBuffer = u.cmd;
+	cbi.commandBuffer = batch.cmd;
 	VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
 	si.commandBufferInfoCount = 1;
 	si.pCommandBufferInfos = &cbi;
-	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, u.done));
-	u.serial = ++uploadSerial;
-	uploads.push_back (u);
-	uploadBytes += size;
+	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, batch.done));
+	uploadBytes += batch.size;
+	uploads.push_back (std::move (batch));
+	batch = PendingUpload ();
 }
 
 void Context::FinishUploads (VkDeviceSize keep, uint64_t upTo)
 {
+	if (batch.cmd && (!keep || batch.first <= upTo)) SendUploads ();
 	while (!uploads.empty ()) {
-		PendingUpload u = uploads.front ();
+		PendingUpload &u = uploads.front ();
 		if (vkGetFenceStatus (device, u.done) != VK_SUCCESS) {
-			if (uploadBytes <= keep && u.serial > upTo) return;
+			if (uploadBytes <= keep && u.first > upTo) return;
 			auto t0 = std::chrono::steady_clock::now ();
 			vkWaitForFences (device, 1, &u.done, VK_TRUE, UINT64_MAX);
 			AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
 		}
+		PendingUpload d = std::move (u);
 		uploads.pop_front ();
-		uploadBytes -= u.size;
-		DestroyBuffer (u.staging);
-		vkResetFences (device, 1, &u.done);
-		vkResetCommandBuffer (u.cmd, 0);
-		u.staging = Buffer (), u.size = 0;
-		freeUploads.push_back (u);
+		uploadBytes -= d.size;
+		for (Buffer &b : d.staging) DestroyBuffer (b);
+		vkResetFences (device, 1, &d.done);
+		vkResetCommandBuffer (d.cmd, 0);
+		d.staging.clear (), d.size = 0, d.first = 0;
+		freeUploads.push_back (std::move (d));
 	}
 }
 
 void Context::WaitIdle ()
 {
+	SendUploads ();
 	auto t0 = std::chrono::steady_clock::now ();
 	vkDeviceWaitIdle (device);
 	AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());

@@ -5169,7 +5169,21 @@ void VBase::MakeLamps ()
 	for (auto &m : structures) s.push_back ({ m.get (), nullptr });
 	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
 	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
-	vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
+	// (the survey's rays through the base's meshes: 10 ms and more. Kept for
+	// when the base comes into view again, unless it or its ground was edited)
+	struct Surveyed { std::string name; DWORD revision, ground; std::vector<vklamps::Lamp> asked, lamps; };
+	static std::map<OBJHANDLE, Surveyed> known;
+	Surveyed &k = known[hBase];
+	const DWORD tg = oapiGetTerrainEditGeneration (oapiGetBasePlanet (hBase));
+	const bool same = k.name == name && k.revision == revision && k.ground == tg && k.asked.size () == l.size () &&
+		std::equal (l.begin (), l.end (), k.asked.begin (), [](const vklamps::Lamp &a, const vklamps::Lamp &b) {
+			return a.kind == b.kind && a.pos.x == b.pos.x && a.pos.y == b.pos.y && a.pos.z == b.pos.z && !memcmp (a.col, b.col, sizeof(a.col)); });
+	if (same) l = k.lamps;
+	else {
+		k = { name, revision, tg, l, {} };
+		vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
+		k.lamps = l;
+	}
 	std::vector<VkMesh::Part> parts = vklamps::Build (l, lampSeen);
 	const size_t nl = lights.size (), nf = floods.size ();
 	std::vector<Light> li;
@@ -5506,7 +5520,7 @@ void VPlanet::UpdateBases ()
 		double d = length (bp - scene->CameraPos());
 		auto it = std::find_if (bases.begin(), bases.end(), [hb](const auto &b) { return b->Handle() == hb; });
 		bool have = it != bases.end();
-		if (!have && d < BASE_VIS_RANGE) {
+		if (!have && d < BASE_VIS_RANGE && scene->MayMake ()) {
 			bases.push_back (std::make_unique<VBase> (hb, scene));
 			if (!rebuiltBases.empty ()) { // [basebuilder]
 				char name[256];
@@ -5631,7 +5645,7 @@ void VPlanet::PrepareFrame ()
 	if (surface) surface->Prepare ();
 	part (0);
 	// the ground scatter: made when the camera comes near the surface
-	if (surface && !fieldInit && camDist < size + 20e3) {
+	if (surface && !fieldInit && camDist < size + 20e3 && scene->MayMake ()) {
 		fieldInit = true;
 		field = std::make_unique<vkscatter::Field> (scene, hObj);
 		if (!field->Active ()) field.reset ();
