@@ -3037,6 +3037,11 @@ void Scene::FillFrameUniforms (void *pfu)
 	// local light sources, nearest to the camera first
 	std::vector<LightSource> ls;
 	for (auto &it : Visuals ()) it.second->CollectLights (ls);
+	if (!inProbe && !inView) {
+		flamePower = 0.0f;
+		for (const LightSource &l : ls)
+			if (l.flame && l.att[2] > 0.0) flamePower += (float)((0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2]);
+	}
 	if (crashFires) crashFires->CollectLights (this, ls);
 	// lightning in a gas giant's storms (the flashes of the last frame)
 	for (const VolumetricClouds::Flash &fl : vclouds->Flashes ()) {

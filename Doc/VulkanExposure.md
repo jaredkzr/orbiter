@@ -16,6 +16,7 @@ Sunlight there is about 1.27e5 lx.
 | A sunlit white surface at Saturn (9.5 AU) | 0.011 | 440 |
 | A lit window, a display (emission 1) | 7.5e-3 | 300 |
 | A street-lit road at night | about 5e-4 | about 20 |
+| Concrete under a base's floodlights (76 lx a lamp) | 1e-4 to 5e-4 | 5 to 20 |
 | Regolith lit by a full Earth | 1e-5 | 0.4 |
 | The brightest Milky Way | 6e-9 | 2.5e-4 |
 
@@ -26,6 +27,7 @@ There is one exposure for the whole view, metered each frame:
 - **Range.** EV100 −8 (wide open: the brightest Milky Way at about 5 % of white) to EV100 +22. A star's or an accretion disc's disc filling the view adds an automatic solar filter of up to 20 stops.
 - **White.** Display white is L_max = 1.2 · 2^EV100 cd/m² (ISO 100, the usual saturation-based rating). The exposure in scene units is E = 4.0e4 / L_max.
 - **Meter.** The meter averages the light in view and leaves out the darkest and brightest few percent: the Sun's disc and glints.
+- **Lit surfaces in a dark picture.** A floodlit building at night, or the sunlit slopes along the Moon's terminator, are often only a few percent of the view, which the averaging meter leaves out or averages with the dark. The Cinematic style holds the exposure so that such surfaces stay below white (at most half of white before the print), and the dark surroundings go darker. The brightest 0.3 % of the picture are taken for lamps and windows and do not count. The rule holds by night up to 3 km above the ground (none from 12 km), and in sunlight where most of the picture is dark; not in the cockpit, not where a launcher's flames light the scene. `ORBITER_VK_LIT_WHITE=share` changes the share (0: no rule).
 - **The focused vessel.** When it fills much of the screen, it is metered by the light falling on it, as an incident-light meter would, so it is properly exposed whatever is behind it. The cockpit view is metered the same way, by the light on the vessel, so the world is as bright from the cockpit as from outside. The vessel's own engine flames are not metered: at night they blow out and what it flies over is shown.
 - **The Sun in view.** The camera opens at most 3 stops past the exposure for a sunlit white while the Sun is within about 50° of the view's centre: it does not expose for its own glare.
 - **Adaptation.** The exposure adapts in 1–2 s each way.
