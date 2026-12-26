@@ -79,7 +79,7 @@ const int WS_BANDS = 5, WS_CURTAIN = 6, WS_GRID = 7, WS_INDUSTRIAL = 8, WS_HANGA
 // lit rooms, as luminances seen from outside (the sun's illuminance on white: 1,
 // some 40,000 cd/m^2): offices some 16 cd/m^2, homes 8, shop windows 24
 // (their walls and ceilings, not their lamps)
-const float LUM_LIT = 2.4e-5, FAR_LIT = 0.2, FAR_WINDOW = 3.0; // (a wall in the street lamps' light; what it and the windows are held at in a town far off [white])
+const float LUM_LIT = 2.4e-5, FAR_LIT = 0.25, FAR_WINDOW = 3.0; // (a wall in the street lamps' light; what it and the windows are held at in a town far off [white])
 const float LUM_OFFICE = 4.0e-4, LUM_HOME = 2.0e-4, LUM_SHOP = 6.0e-4;
 
 uint Hash (uint x)

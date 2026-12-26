@@ -19,13 +19,14 @@ layout(push_constant) uniform Lamps {
 	vec4 centre;  // xyz: origin of the frame of the transforms (planet frame), w: smallest half size per view depth
 	vec4 sun;     // xyz: direction to the sun (planet frame), w: brightness
 	vec4 range;   // x: fading out from, y: to [m], z: half size [m], w: how bright (1: white) what is written as 1 is shown (0: not the camera's picture)
-	vec4 relBeta; // relativistic view: the camera's velocity (view space, units of c; 0: at rest); w: how far the camera is open for the night (0 .. 1)
+	vec4 relBeta; // relativistic view: the camera's velocity (view space, units of c; 0: at rest); w: how much far towns are held back (Scene::FarHold)
 } pc;          // (sun.w: the brightness pre-exposed, M3)
 
 layout(location = 0) out vec2 vUV;
 layout(location = 1) out vec4 vColor; // (a: what is held back, for the meter)
 
-const float FAR_LAMP = 2.0, FAR_COVER = 0.25; // (a far town's lamps held at [white]; the share of the picture they cover)
+const float FAR_LAMP = 2.0, FAR_COVER = 0.3; // (a far town's lamps held at, all of them on a pixel together at [white])
+float FarHeld(float shown, float at) { return shown > at ? at * pow(shown / at, 0.1) : shown; }
 
 const vec2 C[6] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
 
@@ -60,19 +61,20 @@ void main()
 	float shown = max(col.r, max(col.g, col.b)) * pc.range.w; // (its glare kept short: Scene::Held)
 	// (near by only: of a whole city from the air the camera makes its picture, as it was)
 	if (shown > 100.0) col *= mix(pow(shown / 100.0, -0.9), 1.0, smoothstep(150.0, 400.0, length(v.xyz)));
-	// (a town far off, flat, the camera open: frame.glsl FarFlat. Each lamp a
-	// few times white at most, some dimmer, and no more of them than leave dark
-	// between: where many stand on one pixel, a share of them for all)
+	// (a town far off, flat: frame.glsl FarFlat. Each lamp a few times white at
+	// most, some dimmer, and no more of them than leave dark between: where
+	// many stand on one pixel, a share of them for all. All of it grows with
+	// the exposure, if slowly: the town does not dim as the camera opens)
 	float flat_ = pc.range.w > 0.0 ? pc.relBeta.w * smoothstep(150.0, 600.0, dist) * (1.0 - smoothstep(0.03, 0.10, steep)) : 0.0;
 	float full = dot(PreExpCap(col), vec3(0.2126, 0.7152, 0.0722)), held = 0.0;
 	shown = max(col.r, max(col.g, col.b)) * pc.range.w;
-	if (flat_ > 0.0 && shown > FAR_LAMP) {
+	if (flat_ > 0.0 && shown > 0.0) {
 		vec2 r = fract(sin(vec2(dot(inLamp.xyz, vec3(39.346, 11.135, 83.155)), dot(inLamp.xyz, vec3(73.156, 52.235, 9.151)))) * 43758.5453);
 		float many = 5.0e-4 * 4.0 * h * h / max(steep, 8.0 / dist); // (lamps over a pixel: 1 on 2000 m2, seen flat)
-		float some = red ? 1.0 : min(FAR_COVER / many, 1.0), open_ = flat_ * smoothstep(1.0, 8.0, shown / FAR_LAMP);
-		col *= pow(shown / FAR_LAMP, -0.9 * flat_) * mix(1.0, 0.3 + 0.7 * r.y * r.y, open_)
-		     * mix(1.0, smoothstep(0.0, 0.1 * some, some * 1.05 - r.x), open_);
-		held = max(full - dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+		float level = FAR_LAMP * clamp(0.2 / many, 1.0, 15.0); // (those that stand apart, a string of lamps, brighter)
+		float some = red ? 1.0 : min(FarHeld(many * shown, FAR_COVER) / (many * FarHeld(shown, 0.65 * level)), 1.0);
+		col *= pow(FarHeld(shown, level * (0.35 + 0.9 * r.y * r.y)) / shown, flat_) * mix(1.0, smoothstep(0.0, 0.1 * some, some * 1.05 - r.x), flat_);
+		held = max(full - dot(PreExpCap(col), vec3(0.2126, 0.7152, 0.0722)), 0.0);
 	}
 	vColor = vec4(PreExpCap(col), held);
 	vUV = c * 0.5 + 0.5;

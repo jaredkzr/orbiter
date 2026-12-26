@@ -721,6 +721,8 @@ private:
 	VECTOR3 cityCentre{}, cityX{}, cityY{};
 	double citySize[3] = { 1.0, 1.0, 1.0 };
 	float cityAlt = 0.0f; // (SetCityAltitude)
+	float farHold = 0.0f; // (FarHold, this frame's)
+	float FarHold (double height) const;
 	std::unique_ptr<class TemporalAA> taa;
 	std::unique_ptr<class FsrUpscaler> fsr;
 	std::unique_ptr<class VolumetricClouds> vclouds;

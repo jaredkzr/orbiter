@@ -957,6 +957,17 @@ void Scene::DrawBillboards (VkTexture *tex, bool additive, const PVtx *v, size_t
 	vkCmdDraw (cmd, (uint32_t)n, 1, 0, 0);
 }
 
+// How much the lights of a town far off, seen flat, are held back (frame.glsl
+// FarFlat): all of it near the ground, up to 40 m, whatever the exposure;
+// from 250 m up only with the camera open, from EV100 1.5 down, all at -2
+float Scene::FarHold (double height) const
+{
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	double low = 1.0 - ramp (std::log (std::max (height, 1.0) / 40.0) / std::log (250.0 / 40.0));
+	double open = ramp ((1.5 - std::log2 (8333.0 / std::max ((double)OutP (), 1e-9))) / 3.5);
+	return (float)(1.0 - (1.0 - low) * (1.0 - open));
+}
+
 void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
 	float fadeFrom, float range, float halfSize, float bright)
 {
@@ -977,8 +988,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
-	const float open = std::clamp ((1.5f - std::log2 (8333.0f / std::max (OutP (), 1e-9f))) / 3.5f, 0.0f, 1.0f);
-	pc[47] = open * open * (3.0f - 2.0f * open); // (frame.glsl FarFlat)
+	pc[47] = farHold; // (frame.glsl FarFlat)
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 6, count, 0, 0);
 }
@@ -2961,7 +2971,6 @@ void Scene::FillFrameUniforms (void *pfu)
 	// planetshine below are relative to the light at 1 AU: scaled by its
 	// flux)
 	const double lightFlux = light.flux * light.flare;
-	fu.camera[0] = 1.0f;
 	groundFill = (float)GroundFill (camPos);
 	fu.camera[3] = fillLight; // (the picture style's fill light, a share of the sunlight: PostFX::Look)
 	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
@@ -2977,6 +2986,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
 	if (!inProbe) nearGround = 0.0f;
+	double height = 1e9; // (of the camera over the ground)
 	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
 		VECTOR3 gp;
 		MATRIX3 R;
@@ -2988,8 +2998,11 @@ void Scene::FillFrameUniforms (void *pfu)
 			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
 			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
 			nearGround = (float)(g * g * (3.0 - 2.0 * g));
+			height = alt;
 		}
 	}
+	if (!inProbe) farHold = FarHold (height);
+	fu.camera[0] = inProbe ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];

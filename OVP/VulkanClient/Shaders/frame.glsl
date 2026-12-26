@@ -61,7 +61,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
-	// the camera exposure: x unused; y: the pre-exposure P scene light is
+	// the camera exposure: x: how much far towns are held back (FarFlat); y: the pre-exposure P scene light is
 	// written with (1 in the env probe and with ORBITER_VK_SCENE32), z: 1/P
 	vec4 camera;
 	// the light of the bodies in the sky other than the one
@@ -110,11 +110,12 @@ float HeldShare (float r)
 // the level a source of radiance r is held at, one share for all of a kind).
 // The meter goes on by the light as it is: what is held back goes into the
 // picture's alpha (over 1), histogram.comp adds it.
-// Only as far as the camera is open: from EV100 1.5 down, all of it at -2 (a
-// city from the air makes its own exposure and stays as it was).
+// camera.x: how much of it - all near the ground, whatever the exposure (or a
+// town would change as the camera opens after a fire); higher up only with the
+// camera open (Scene::FarHold: a city from the air stays as it was).
 float FarFlat (float dist, float steep)
 {
-	return (1.0 - smoothstep (-2.0, 1.5, log2 (8333.0 / max (frame.camera.y, 1e-9)))) * smoothstep (150.0, 600.0, dist) * (1.0 - smoothstep (60e3, 120e3, dist)) * (1.0 - smoothstep (0.03, 0.10, steep));
+	return frame.camera.x * smoothstep (150.0, 600.0, dist) * (1.0 - smoothstep (60e3, 120e3, dist)) * (1.0 - smoothstep (0.03, 0.10, steep));
 }
 float FarShare (float r, float white, float flat_)
 {
