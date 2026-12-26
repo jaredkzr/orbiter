@@ -93,6 +93,7 @@ set(SHADER_SRC
 	Shaders/prepass_building.vert
 	Shaders/shadow_building.vert
 	Shaders/lamp.vert
+	Shaders/lamp.frag
 	Shaders/post.vert
 	Shaders/bloom_down.frag
 	Shaders/bloom_up.frag

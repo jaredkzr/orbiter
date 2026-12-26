@@ -61,7 +61,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
-	// the camera exposure: x unused; y: the pre-exposure P scene light is
+	// the camera exposure: x: how much far towns are held back (FarFlat); y: the pre-exposure P scene light is
 	// written with (1 in the env probe and with ORBITER_VK_SCENE32), z: 1/P
 	vec4 camera;
 	// the light of the bodies in the sky other than the one
@@ -103,6 +103,26 @@ float HeldShare (float r)
 	float shown = r * frame.camera.y * 4.0; // (white is P 0.25: Scene::PRE_EXP_WHITE)
 	return frame.camera.y != 1.0 && shown > HELD_WINDOW ? pow (shown / HELD_WINDOW, HELD_POWER - 1.0) : 1.0;
 }
+// Towns far off, seen flat from dark ground with the camera open for the
+// night: all their lamps, lit walls and streets were far over white, a solid
+// band on the horizon. What is far and flat (FarFlat: 1; not a town seen from
+// the air or from orbit) is held to so many times white (FarShare: white is
+// the level a source of radiance r is held at, one share for all of a kind).
+// The meter goes on by the light as it is: what is held back goes into the
+// picture's alpha (over 1), histogram.comp adds it.
+// camera.x: how much of it - all near the ground, whatever the exposure (or a
+// town would change as the camera opens after a fire); higher up only with the
+// camera open (Scene::FarHold: a city from the air stays as it was).
+float FarFlat (float dist, float steep)
+{
+	return frame.camera.x * smoothstep (150.0, 600.0, dist) * (1.0 - smoothstep (60e3, 120e3, dist)) * (1.0 - smoothstep (0.03, 0.10, steep));
+}
+float FarShare (float r, float white, float flat_)
+{
+	float shown = r * frame.camera.y * 4.0;
+	return frame.camera.y != 1.0 && flat_ > 0.0 && shown > white ? pow (shown / white, (HELD_POWER - 1.0) * flat_) : 1.0;
+}
+float FarMeter (vec3 held) { return min (dot (held, vec3 (0.2126, 0.7152, 0.0722)) * frame.camera.y, 3.0e4); }
 vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
 vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
 // share of the environment probe in the reflections at posView: it shows the

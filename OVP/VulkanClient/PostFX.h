@@ -19,7 +19,8 @@ public:
 
 	/// Tone-map an HDR image of the scene (the scene image, or the temporal
 	/// anti-aliasing output) into the backbuffer (within a frame)
-	void Apply (VkImageView input, VkExtent2D inputSize);
+	/// raw: the scene as drawn (its alpha is read by the meter)
+	void Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw);
 	/// the session's images are gone (the scene closed): the sets made for
 	/// them go too; made again for the next session's at its first Apply
 	void SessionEnd ();
@@ -147,8 +148,9 @@ private:
 	void Doppler (VkImageView &input, VkExtent2D &inputSize);
 	VkDescriptorSet sceneSet = VK_NULL_HANDLE;
 	// descriptor sets of input images (scene image, temporal history)
-	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; };
+	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; };
 	std::vector<InputSets> inputs;
+	VkImageView rawView = VK_NULL_HANDLE; // the scene as drawn
 	void SelectInput (VkImageView view);
 
 	// auto-exposure
