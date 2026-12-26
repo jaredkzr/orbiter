@@ -135,6 +135,19 @@ namespace {
 		return std::make_unique<VkMesh> (ctx, tm, std::vector<VkMesh::Part>{ p });
 	}
 
+	/// (with ORBITER_VK_PROFILE: the steps of a frame that took over 2 ms)
+	struct Step {
+		const char *name;
+		std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now ();
+		explicit Step (const char *n): name (n) {}
+		~Step ()
+		{
+			static const bool on = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
+			const double ms = 1e3 * std::chrono::duration<double> (std::chrono::steady_clock::now () - t0).count ();
+			if (on && ms > 2.0) oapiWriteLogV ("VulkanClient: city step %s: %.1f ms", name, ms);
+		}
+	};
+
 } // namespace
 
 Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
@@ -160,6 +173,8 @@ Field::~Field ()
 	Cancel ();
 	for (auto &w : oldWork) for (auto &t : w->threads) t.wait ();
 	if (roadJob.valid()) roadJob.wait ();
+	DropUpload ();
+	DropStage ();
 	VkTexture *const none[5] = {};
 	scene->SetCityMap (none, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
 	TextureManager *tm = scene->Client()->TexMgr();
@@ -293,8 +308,16 @@ void Field::Prepare ()
 	}
 }
 
+void Field::DropUpload ()
+{
+	if (lampCopy.valid ()) lampCopy.get ();
+	if (lampNew.buffer) scene->Client()->Ctx()->DestroyBuffer (lampNew); // (not drawn yet)
+	roadUp.reset ();
+}
+
 void Field::Release ()
 {
+	if (roadStale && roadJob.valid () && roadJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready) roadJob.get (), roadStale = false, DropStage ();
 	if (!set.id && !build.active && !roadTex[0] && !lampBuf.buffer && cells.empty() && !roadJob.valid() && !roadUp) return; // (done)
 	vkc::Context *ctx = scene->Client()->Ctx();
 	TextureManager *tm = scene->Client()->TexMgr();
@@ -313,7 +336,9 @@ void Field::Release ()
 			if (VkTexture *t = m[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 			m[i] = nullptr;
 		}
-	roadUp.reset ();
+	DropUpload ();
+	trash.clear ();
+	if (!roadJob.valid ()) DropStage ();
 	if (lampBuf.buffer) {
 		vkc::Buffer lb = lampBuf;
 		ctx->DeferDestroy ([ctx, lb]() mutable { ctx->DestroyBuffer (lb); });
@@ -345,6 +370,7 @@ void Field::Cancel ()
 
 void Field::Start (const VECTOR3 &P)
 {
+	Step step ("start");
 	build.active = true;
 	build.whole = set.id != 0 && length (P - set.anchor) < TIERS[NTIER - 1].range; // (none about: the near cells first)
 	build.id = std::max (set.id, build.id) + 1;
@@ -410,6 +436,7 @@ void Field::Continue ()
 		uint64_t key = build.keys[build.next++];
 		CellPtr &c = cells[key];
 		if (!c) {
+			Step step ("cell");
 			c = std::make_shared<Cell> ();
 			Fetch (key, *c);
 		}
@@ -421,19 +448,22 @@ void Field::Continue ()
 			uint64_t rk = ((uint64_t)(uint32_t)row << 28) | (uint64_t)(uint32_t)col;
 			auto sit = streets.find (rk);
 			if (sit == streets.end()) {
-				std::vector<Seg> &v = streets[rk];
+				Step step ("streets");
+				auto sp = std::make_shared<std::vector<Seg>> ();
+				std::vector<Seg> &v = *sp;
 				int n = oapiCityStreets (hPlanet, row, col, nullptr, 0);
 				std::vector<CITYSTREET> in (n);
 				if (n) oapiCityStreets (hPlanet, row, col, in.data(), n);
 				for (const CITYSTREET &x : in) v.push_back ({ x.a, x.b, (float)x.width, x.kind, (int8_t)x.cls, (uint8_t)x.flags, (uint8_t)x.lanes, (float)x.walk, (float)x.ja, (float)x.jb, (float)x.s });
-				sit = streets.find (rk);
+				sit = streets.emplace (rk, sp).first;
 			}
-			roadSegs.insert (roadSegs.end(), sit->second.begin(), sit->second.end());
+			roadSegs.push_back (sit->second);
 		}
 		if (spent () > budget) return;
 	}
 
 	// all read: put together on a worker thread, into its buffer
+	Step step ("set");
 	vkc::Context *ctx = scene->Client()->Ctx();
 	if (!build.job.valid ()) {
 		size_t total = 0;
@@ -453,6 +483,7 @@ void Field::Continue ()
 		vkc::Buffer old = set.buf;
 		ctx->DeferDestroy ([ctx, old]() mutable { ctx->DestroyBuffer (old); });
 	}
+	trash.push_back (std::make_shared<Set> (std::move (set)));
 	set = std::move (ns);
 	first = false;
 	roadCells = std::move (build.cells);
@@ -462,10 +493,10 @@ void Field::Continue ()
 	build = Build{};
 	build.id = id;
 	for (auto it = cells.begin(); it != cells.end(); )
-		if (it->second->set != set.id) it = cells.erase (it); else ++it;
+		if (it->second->set != set.id) trash.push_back (std::move (it->second)), it = cells.erase (it); else ++it;
 	if (streets.size() > 12000) streets.clear(); // (read again as needed)
 	for (auto it = streets.begin(); it != streets.end(); ) // (a real city's are many: those left behind go)
-		if (!it->second.empty() && length (it->second.front().a - set.anchor) > ROAD_RANGE + 2000.0) it = streets.erase (it); else ++it;
+		if (!it->second->empty() && length (it->second->front().a - set.anchor) > ROAD_RANGE + 2000.0) trash.push_back (std::const_pointer_cast<std::vector<Seg>> (it->second)), it = streets.erase (it); else ++it;
 	StartRoads (set.anchor);
 
 	static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -648,7 +679,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	// where people live: the share of the streets about that are residential (cells of 96 m, 3 x 3)
 	const int M = 256;
 	const double pm = ROAD_FAR / M;
-	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f);
+	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f), town (M * M, 0.0f); // (town: streets without the residential ones and the motorways)
 	bool us = false;
 	for (const Seg &s : segs) {
 		if (s.cls < 0 || s.cls > 6) continue;
@@ -658,25 +689,33 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		if (x < 0 || y < 0 || x >= M || y >= M) continue;
 		float l = (float)length (s.b - s.a);
 		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
-			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f;
+			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l;
 	}
-	auto lives = [&](double x, double y) { // (x, y: from the centre [m]; interpolated)
+	auto lives = [&](double x, double y, double *streets_ = nullptr) { // (x, y: from the centre [m]; interpolated)
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
 		int i = (int)u, j = (int)v;
-		double f = u - i, g = v - j, s = 0.0;
+		double f = u - i, g = v - j, s = 0.0, t = 0.0;
 		for (int k = 0; k < 4; k++) {
 			size_t q = (size_t)(j + (k >> 1)) * M + i + (k & 1);
 			s += (k & 1 ? f : 1.0 - f) * (k & 2 ? g : 1.0 - g) * (all[q] > 0.0f ? res[q] / all[q] : 0.5);
+			t += (k & 1 ? f : 1.0 - f) * (k & 2 ? g : 1.0 - g) * town[q];
 		}
+		if (streets_) *streets_ = t;
 		return s;
 	};
-	auto share = [&](int k, double x, double y, float &green, float &hard) {
+	auto share = [&](int k, double x, double y, float &green, float &hard, bool near) {
 		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
-		if (k == 0 || k == 5) {
-			double l = lives (x, y);
-			green = (float)(us ? 0.9 * Smooth (0.25, 0.6, l) : k == 5 ? 0.35 * Smooth (0.3, 0.8, l) : 0.15);
-			hard = us ? (float)(0.92 * (1.0 - Smooth (0.25, 0.6, l))) : 0.0f;
+		if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
+			double t;
+			lives (x, y, &t);
+			hard = k ? 0.0f : (float)(0.9 * Smooth (900.0, 1700.0, t));
+			green = 0.9f - hard;
+		} else if (us && (k == 6 || k == 7 || k == 8 || k == 11)) { // (near: the grass between the lots, LotMap; far: both)
+			hard = near ? k == 8 ? 0.2f : 0.0f : k == 7 ? 0.55f : k == 11 ? 0.2f : 0.45f;
+			green = near ? k == 8 ? 0.55f : 0.85f : k == 11 ? 0.6f : 0.38f;
+		} else if (k == 0 || k == 5) {
+			green = (float)(k == 5 ? 0.35 * Smooth (0.3, 0.8, lives (x, y)) : 0.15), hard = 0.0f;
 		} else green = G[std::min (k, 20)], hard = H[std::min (k, 20)];
 	};
 	auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
@@ -686,7 +725,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			size_t i = (size_t)y * N + x;
 			if (kind[i] == 255) continue; // (beyond the map)
 			float g, h;
-			share (kind[i], (x + 0.5) * pw - 0.5 * ROAD_FAR, (y + 0.5) * pw - 0.5 * ROAD_FAR, g, h);
+			share (kind[i], (x + 0.5) * pw - 0.5 * ROAD_FAR, (y + 0.5) * pw - 0.5 * ROAD_FAR, g, h, false);
 			uint8_t *p = &rm.wide[i*4];
 			p[0] = b8 (0.5 + sd[i] / 256.0), p[1] = b8 (g), p[2] = b8 (h), p[3] = 255;
 		}
@@ -697,13 +736,26 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			size_t i = (size_t)y * N + x;
 			if (kind[i] == 255) continue;
 			float g, h;
-			share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h);
+			share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h, true);
 			uint8_t *p = &rm.ground[i*4];
 			p[1] = b8 (0.5 + sd[i] / 32.0), p[2] = b8 (g), p[3] = b8 (h);
 		}
-	// drives and paths
-	for (const CITYPROP &q : props) {
-		if (q.kind != CITYPROP_DRIVE && q.kind != CITYPROP_PATH) continue;
+	{ // (the areas' edges, a texel's steps: smooth)
+		std::vector<uint8_t> t (NN * 2);
+		for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+			const uint8_t *a = &rm.ground[((size_t)y * N + std::max (0, x - 1)) * 4], *b = &rm.ground[((size_t)y * N + x) * 4], *c = &rm.ground[((size_t)y * N + std::min (N - 1, x + 1)) * 4];
+			for (int k = 0; k < 2; k++) t[((size_t)y * N + x) * 2 + k] = (uint8_t)((a[2+k] + 2 * b[2+k] + c[2+k] + 2) >> 2);
+		}
+		for (int y = 0; y < N; y++) {
+			const uint8_t *a = &t[(size_t)std::max (0, y - 1) * N * 2], *b = &t[(size_t)y * N * 2], *c = &t[(size_t)std::min (N - 1, y + 1) * N * 2];
+			uint8_t *p = &rm.ground[(size_t)y * N * 4];
+			for (int x = 0; x < N; x++) for (int k = 0; k < 2; k++) p[x*4+2+k] = (uint8_t)((a[x*2+k] + 2 * b[x*2+k] + c[x*2+k] + 2) >> 2);
+		}
+	}
+	// the lots' ground, drives and paths, then the islands on them (green)
+	for (int pass = 0; pass < 2; pass++) for (const CITYPROP &q : props) {
+		const bool lot = q.kind >= CITYPROP_ASPHALT && q.kind <= CITYPROP_PLAZA, isle = q.kind == CITYPROP_ISLAND;
+		if (pass ? !isle : !lot && q.kind != CITYPROP_DRIVE && q.kind != CITYPROP_PATH) continue;
 		VECTOR3 d = q.pos - rm.centre, f = unit (q.fwd - up * dotp (q.fwd, up));
 		double cx = dotp (d, rm.X) + H, cy = dotp (d, rm.Y) + H, fx = dotp (f, rm.X), fy = dotp (f, rm.Y), hl = 0.5 * q.length, hw = 0.5 * q.width, r = hl + hw + 1.0;
 		int x0 = std::max (0, (int)floor ((cx - r) / pn)), x1 = std::min (N - 1, (int)floor ((cx + r) / pn)), y0 = std::max (0, (int)floor ((cy - r) / pn)), y1 = std::min (N - 1, (int)floor ((cy + r) / pn));
@@ -714,16 +766,86 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 				double t = std::clamp (c / pn + 0.5, 0.0, 1.0);
 				if (t <= 0.0) continue;
 				uint8_t *p = &rm.ground[((size_t)y * N + x) * 4];
-				p[2] = (uint8_t)(p[2] * (1.0 - t)), p[3] = std::max (p[3], b8 (t));
+				if (isle) p[2] = std::max (p[2], b8 (0.9 * t)), p[3] = (uint8_t)(p[3] * (1.0 - t));
+				else p[2] = (uint8_t)(p[2] * (1.0 - t)), p[3] = std::max (p[3], b8 (t));
+			}
+		if (!lot) continue;
+		// (and on the wide map: the share of its texels)
+		cx = dotp (d, rm.X) + 0.5 * ROAD_FAR, cy = dotp (d, rm.Y) + 0.5 * ROAD_FAR;
+		x0 = std::max (0, (int)floor ((cx - r) / pw)), x1 = std::min (N - 1, (int)floor ((cx + r) / pw)), y0 = std::max (0, (int)floor ((cy - r) / pw)), y1 = std::min (N - 1, (int)floor ((cy + r) / pw));
+		for (int y = y0; y <= y1; y++)
+			for (int x = x0; x <= x1; x++) {
+				int n = 0;
+				for (int k = 0; k < 16; k++) {
+					double qx = (x + ((k & 3) + 0.5) * 0.25) * pw - cx, qy = (y + ((k >> 2) + 0.5) * 0.25) * pw - cy;
+					n += fabs (qx * fx + qy * fy) < hl && fabs (qy * fx - qx * fy) < hw;
+				}
+				uint8_t *p = &rm.wide[((size_t)y * N + x) * 4];
+				p[1] = (uint8_t)(p[1] * (1.0 - n / 16.0)), p[2] = (uint8_t)std::min (255.0, p[2] * (1.0 - n / 16.0) + 235.0 * n / 16.0);
+			}
+	}
+}
+
+/// What the lots' ground is, where no street is (fine r 0): in the ground map's first channel 10 asphalt,
+/// 11 a yard's slabs, 12 gravel, 13 a plaza, 14 two rows of bays head to head, 15 one; in the fine map's
+/// others (all linear in the place, but for folds away from the lines):
+///   10-13  b, a: across and along the lot, up and down with a period of 12 m
+///   14, 15 g the row's cover, b 0.5 + the distance from its middle / 16 m, a along it, up and down with
+///          a period of four bays, a bay's middle at the ends of the range
+void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props)
+{
+	const int N = ROAD_N;
+	const double pn = ROAD_FINE / N, H = 0.5 * ROAD_FINE;
+	const VECTOR3 up = unit (rm.centre);
+	auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
+	auto fold = [](double x, double period) { x = x / period - floor (x / period); return x < 0.5 ? 2.0 * x : 2.0 - 2.0 * x; };
+	{ // (car parks of the map, drives: plain asphalt; two texels past their edges, which the cover draws)
+		auto plain = [&](int x, int y) { const uint8_t *p = &rm.ground[((size_t)y * N + x) * 4]; return p[3] > 100 && p[2] < 40 && p[1] > 128; };
+		std::vector<uint8_t> row (N), wide ((size_t)N * N);
+		for (int y = 0; y < N; y++) {
+			for (int x = 0; x < N; x++) row[x] = plain (x, y);
+			for (int x = 2; x < N - 2; x++) wide[(size_t)y * N + x] = row[x-2] | row[x-1] | row[x] | row[x+1] | row[x+2];
+		}
+		for (int y = 2; y < N - 2; y++) for (int x = 0; x < N; x++) {
+			const size_t i = (size_t)y * N + x;
+			if (!rm.fine[i*4] && !rm.ground[i*4] && (wide[i-2*N] | wide[i-N] | wide[i] | wide[i+N] | wide[i+2*N])) rm.ground[i*4] = 10;
+		}
+	}
+	for (int pass = 0; pass < 2; pass++) for (const CITYPROP &q : props) {
+		const bool bays = q.kind == CITYPROP_BAYS;
+		if (pass ? !bays : q.kind < CITYPROP_ASPHALT || q.kind > CITYPROP_PLAZA) continue;
+		const int code = bays ? q.width > 8.0 ? 14 : 15 : 10 + q.kind - CITYPROP_ASPHALT;
+		VECTOR3 d = q.pos - rm.centre, f = unit (q.fwd - up * dotp (q.fwd, up));
+		const double cx = dotp (d, rm.X) + H, cy = dotp (d, rm.Y) + H, fx = dotp (f, rm.X), fy = dotp (f, rm.Y), hl = 0.5 * q.length, hw = 0.5 * q.width, r = hl + hw + 2.0, more = 1.3;
+		const int x0 = std::max (0, (int)floor ((cx - r) / pn)), x1 = std::min (N - 1, (int)floor ((cx + r) / pn)), y0 = std::max (0, (int)floor ((cy - r) / pn)), y1 = std::min (N - 1, (int)floor ((cy + r) / pn));
+		for (int y = y0; y <= y1; y++)
+			for (int x = x0; x <= x1; x++) {
+				const double qx = (x + 0.5) * pn - cx, qy = (y + 0.5) * pn - cy, u = qx * fx + qy * fy, v = qy * fx - qx * fy;
+				if (fabs (u) > hl + more || fabs (v) > hw + more) continue;
+				const size_t i = ((size_t)y * N + x) * 4;
+				if (rm.fine[i]) continue;
+				if (bays && rm.ground[i] >= 14 && (fabs (u) > hl || fabs (v) > hw)) continue; // (another row's)
+				rm.ground[i] = (uint8_t)code;
+				// (the row's cover: none where two rows meet)
+				if (bays) rm.fine[i+1] = b8 (std::clamp (std::min (hl - fabs (u), hw - fabs (v)) / pn + 0.25, 0.0, 1.0)), rm.fine[i+2] = b8 (0.5 + v / 16.0), rm.fine[i+3] = b8 (fold (u + hl - 0.5 * CITYPARK_BAY, 4.0 * CITYPARK_BAY));
+				else rm.fine[i+1] = 0, rm.fine[i+2] = b8 (fold (v, 12.0)), rm.fine[i+3] = b8 (fold (u, 12.0));
 			}
 	}
 }
 
 void Field::StartRoads (const VECTOR3 &anchor)
 {
-	roadWaiting = roadJob.valid();
-	if (roadWaiting) return; // (one at a time: FinishRoads starts it)
+	roadWaiting = roadJob.valid() || roadUp || (roadStage[0].buffer && frame < roadUsed + 4);
+	if (roadWaiting) return; // (one at a time, and the maps before it copied: FinishRoads starts it)
+	Step step ("road job's start");
 	RoadMap rm;
+	const size_t RN = (size_t)ROAD_N * ROAD_N * 4, BYTES[5] = { RN, 2 * RN, (size_t)FAR_N * FAR_N * 4, RN, RN };
+	Plane *const plane[5] = { &rm.fine, &rm.coarse, &rm.far, &rm.ground, &rm.wide };
+	for (int i = 0; i < 5; i++) {
+		if (!roadStage[i].buffer) roadStage[i] = scene->Client()->Ctx()->CreateStagingBuffer (BYTES[i]);
+		plane[i]->p = (uint8_t*)roadStage[i].mapped;
+	}
+	roadUsed = frame;
 	// (the centre: in steps of MAP_STEP from the last one's, so that the maps'
 	// texels and the shader's noise, of that period, stay where they were)
 	VECTOR3 c = unit (anchor) * R;
@@ -736,16 +858,28 @@ void Field::StartRoads (const VECTOR3 &anchor)
 	double lng = atan2 (c.z, c.x), lat = asin (c.y / R);
 	rm.X = _V(-sin (lng), 0, cos (lng));
 	rm.Y = _V(-sin (lat) * cos (lng), cos (lat), -sin (lat) * sin (lng));
-	std::vector<Seg> segs;
-	segs.swap (roadSegs);
+	std::vector<SegsPtr> sv;
+	sv.swap (roadSegs);
+	std::vector<std::shared_ptr<void>> old;
+	old.swap (trash);
 	std::vector<CellPtr> cl;
 	cl.swap (roadCells);
 	// (the cells whose dressing is drawn or paved)
 	int np = oapiCityCells (hPlanet, anchor, PROP_CELLS, nullptr, 0);
 	std::vector<int> pc (2 * np);
 	if (np) oapiCityCells (hPlanet, anchor, PROP_CELLS, pc.data (), np);
-	roadJob = std::async (std::launch::async, [rm, segs, cl, pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
+	roadJob = std::async (std::launch::async, [rm, sv = std::move (sv), cl_ = std::move (cl), old = std::move (old), pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
 		auto tj = std::chrono::steady_clock::now ();
+		{ auto o = std::move (old); } // (freed here, not in a frame)
+		const std::vector<CellPtr> cl = std::move (cl_);
+		std::vector<Seg> segs;
+		{
+			std::vector<SegsPtr> in = std::move (sv);
+			size_t n = 0;
+			for (auto &s : in) n += s->size ();
+			segs.reserve (n);
+			for (auto &s : in) segs.insert (segs.end (), s->begin (), s->end ());
+		}
 		std::vector<CITYPROP> props;
 		for (size_t i = 0; i + 1 < pc.size (); i += 2) {
 			std::vector<CITYPROP> v (4096);
@@ -758,6 +892,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		// pole, towards the road
 		GroundMaps (rm, segs, hp, props);
 		FineMap (rm, segs);
+		if (!rm.wide.empty ()) LotMap (rm, props);
 		auto onStreet = [&](const VECTOR3 &p) { // (a street of a city's map near)
 			VECTOR3 d = p - rm.centre;
 			int x = (int)floor ((dotp (d, rm.X) / ROAD_FINE + 0.5) * ROAD_N), y = (int)floor ((dotp (d, rm.Y) / ROAD_FINE + 0.5) * ROAD_N);
@@ -821,6 +956,17 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				}
 			}
 		}
+		for (const CITYPROP &q : props) { // the car parks' lamps
+			if (q.kind != CITYPROP_LAMP) continue;
+			VECTOR3 up = unit (q.pos), z = unit (q.fwd - up * dotp (q.fwd, up)), x = crossp (up, z), f = q.pos - rm.centre, r = f + up * q.height - z * 1.5;
+			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, 1.0f });
+			pools.push_back ({ q.pos - z * 1.5, 1.0f });
+			if (length (f) > POST_RANGE) continue;
+			BInst b{};
+			for (int i = 0; i < 3; i++) b.row[i*4] = (float)x.data[i], b.row[i*4+1] = (float)up.data[i], b.row[i*4+2] = (float)z.data[i], b.row[i*4+3] = (float)f.data[i];
+			b.dim[0] = b.dim[1] = 0.2f, b.dim[2] = (float)q.height, b.prm[0] = 3.0f, b.bits[0] = 1u, b.bits[1] = 255u;
+			rm.posts.push_back (b);
+		}
 		// the towers' red lights: on two corners of the roof
 		for (const CellPtr &c : cl)
 			for (const Inst &x : c->inst) {
@@ -839,7 +985,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		// antialiased; the lamps' light (b) and its share of LED light (a)
 		const size_t NN = (size_t)ROAD_N * ROAD_N;
 		{
-			std::vector<uint8_t> &out = rm.coarse;
+			Plane &out = rm.coarse;
 			out.assign (NN * 4 * 2, 0);
 			double px = ROAD_COARSE / ROAD_N;
 			for (const Seg &s : segs) {
@@ -964,27 +1110,28 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		rm.nPost = (uint32_t)rm.posts.size ();
 		// the dressing: in batches, the near ones first (they cast shadows), farther ones by sectors
 		const int NS = 8;
-		std::vector<BInst> part[(NS + 1) * 2];
+		const int KIND[] = { S_CAR, S_PLAIN, S_TRUCK, S_SIGN, S_POLE }, NK = 5;
+		std::vector<BInst> part[(NS + 1) * NK];
 		uint32_t nProp = 0;
 		for (const CITYPROP &q : props) {
-			if (q.kind > CITYPROP_HEDGE) continue;
+			if (q.kind > CITYPROP_HEDGE && (q.kind < CITYPROP_CONTAINER || q.kind > CITYPROP_POLE)) continue; // (flat ones)
 			const double d = length (q.pos - anchor);
 			BInst b{};
 			float reach;
-			const bool car = kt->MakeProp (q, b, reach) == S_CAR;
+			const int kd = (int)(std::find (KIND, KIND + NK, kt->MakeProp (q, b, reach)) - KIND);
 			if (d > reach + MOVE) continue;
 			const VECTOR3 r = q.pos - rm.centre, ra = q.pos - anchor;
 			for (int i = 0; i < 3; i++) b.row[i*4+3] = (float)r.data[i] - b.row[i*4+1] * b.prm[1];
 			const int k = d < PROP_SHADOW ? 0 : 1 + std::min (NS - 1, (int)((atan2 (dotp (ra, rm.Y), dotp (ra, rm.X)) / PI2 + 0.5) * NS));
-			part[(car ? 0 : NS + 1) + k].push_back (b);
+			part[kd * (NS + 1) + k].push_back (b);
 			nProp++;
 		}
-		for (int k = 0; k < 2 * (NS + 1); k++) {
+		for (int k = 0; k < NK * (NS + 1); k++) {
 			if (part[k].empty ()) continue;
 			VECTOR3 lo = _V(1e30, 1e30, 1e30), hi = lo * -1.0;
 			for (const BInst &b : part[k]) for (int i = 0; i < 3; i++) lo.data[i] = std::min (lo.data[i], (double)b.row[i*4+3]), hi.data[i] = std::max (hi.data[i], (double)b.row[i*4+3]);
-			rm.dress.push_back ({ (uint32_t)rm.posts.size (), (uint32_t)part[k].size (), k > NS ? S_PLAIN : S_CAR, (lo + hi) * 0.5, 0.5 * length (hi - lo) + 20.0 });
-			if (k % (NS + 1) == 0) rm.nShadow |= 1u << (rm.dress.size () - 1);
+			rm.dress.push_back ({ (uint32_t)rm.posts.size (), (uint32_t)part[k].size (), KIND[k / (NS + 1)], (lo + hi) * 0.5, 0.5 * length (hi - lo) + 20.0 });
+			if (k % (NS + 1) == 0) rm.nShadow |= (uint64_t)1 << (rm.dress.size () - 1);
 			rm.posts.insert (rm.posts.end (), part[k].begin (), part[k].end ());
 		}
 		static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -994,28 +1141,59 @@ void Field::StartRoads (const VECTOR3 &anchor)
 	});
 }
 
+void Field::DropStage ()
+{
+	vkc::Context *ctx = scene->Client()->Ctx();
+	for (vkc::Buffer &b : roadStage) if (b.buffer) {
+		vkc::Buffer o = b;
+		ctx->DeferDestroy ([ctx, o]() mutable { ctx->DestroyBuffer (o); });
+		b = {};
+	}
+}
+
 void Field::FinishRoads ()
 {
 	if (!roadUp) {
-		if (!roadJob.valid() || roadJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+		if (!roadJob.valid()) {
+			if (roadWaiting && frame >= roadUsed + 4) StartRoads (set.anchor);
+			else if (roadStage[0].buffer && !build.active && frame > roadUsed + 600) DropStage (); // (the camera stays)
+			return;
+		}
+		if (roadJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
 		RoadMap m = roadJob.get ();
+		roadUsed = frame;
 		if (roadStale) { // (the field was released while it ran: not uploaded; the set, if there is one by now, gets its own)
 			roadStale = false;
-			if (roadWaiting) StartRoads (set.anchor);
 			return;
 		}
 		roadUp = std::make_unique<RoadMap> (std::move (m));
-		if (roadWaiting) StartRoads (set.anchor);
 	}
+	Step step (!lampNew.buffer ? "lamps' buffer" : !roadNew[2] ? "map upload" : "map taken");
 	TextureManager *tm = scene->Client()->TexMgr();
 	vkc::Context *ctx = scene->Client()->Ctx();
-	// a texture a frame (each some milliseconds of copying), then all taken together
+	// a texture a frame, the lamps' buffer meanwhile on a thread, then all taken together
 	RoadMap &rm = *roadUp;
-	if (!roadNew[0]) { roadNew[0] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.fine.data()); return; }
-	if (!roadNew[1]) { roadNew[1] = tm->CreateRGBADeferred (ROAD_N, 2 * ROAD_N, rm.coarse.data()); return; }
-	if (!roadNew[3]) { roadNew[3] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.ground.data()); return; }
-	if (!roadNew[4] && !rm.wide.empty ()) { roadNew[4] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.wide.data()); return; }
-	roadNew[2] = tm->CreateRGBADeferred (FAR_N, FAR_N, rm.far.data());
+	roadUsed = frame;
+	const size_t nl = rm.lamps.size() * sizeof(float), np = rm.posts.size() * sizeof(BInst);
+	if (nl + np && !lampNew.buffer) {
+		lampNew = ctx->CreateBuffer (nl + np, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+		lampCopy = std::async (std::launch::async, [to = (char*)lampNew.mapped, r = roadUp.get (), nl, np]() {
+			if (nl) memcpy (to, r->lamps.data(), nl);
+			if (np) memcpy (to + nl, r->posts.data(), np);
+			std::vector<float> ().swap (r->lamps);
+			std::vector<BInst> ().swap (r->posts);
+		});
+		lampCountNew = (uint32_t)(nl / (4 * sizeof(float)));
+		return;
+	}
+	static const int ORDER[5] = { 0, 1, 3, 4, 2 };
+	for (int i : ORDER) {
+		if (roadNew[i] || (i == 4 && rm.wide.empty ())) continue;
+		roadNew[i] = i == 2 ? tm->CreateRGBAStaged (FAR_N, FAR_N, roadStage[i]) : tm->CreateRGBAStaged (ROAD_N, i == 1 ? 2 * ROAD_N : ROAD_N, roadStage[i]);
+		return;
+	}
+	if (lampCopy.valid () && lampCopy.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+	if (lampCopy.valid ()) lampCopy.get ();
 	for (int i = 0; i < 5; i++) {
 		if (VkTexture *t = roadTex[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 		roadTex[i] = roadNew[i], roadNew[i] = nullptr;
@@ -1025,16 +1203,10 @@ void Field::FinishRoads ()
 	if (lampBuf.buffer) {
 		vkc::Buffer old = lampBuf;
 		ctx->DeferDestroy ([ctx, old]() mutable { ctx->DestroyBuffer (old); });
-		lampBuf = {};
 	}
-	lampCount = (uint32_t)(rm.lamps.size() / 4), postCount = rm.nPost;
+	lampBuf = lampNew, lampNew = {};
+	lampCount = lampBuf.buffer ? lampCountNew : 0, postCount = rm.nPost;
 	dress = rm.dress, dressShadow = rm.nShadow;
-	if (lampCount || rm.posts.size ()) {
-		size_t nl = rm.lamps.size() * sizeof(float), np = rm.posts.size() * sizeof(BInst);
-		lampBuf = ctx->CreateBuffer (nl + np, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
-		memcpy (lampBuf.mapped, rm.lamps.data(), nl);
-		if (np) memcpy ((char*)lampBuf.mapped + nl, rm.posts.data(), np);
-	}
 	lampCentre = rm.centre;
 	roadUp.reset ();
 }

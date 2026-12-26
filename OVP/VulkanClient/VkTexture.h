@@ -77,6 +77,8 @@ public:
 	/// RGBA8 linear, with mip levels; the upload recorded into the current
 	/// frame (no wait)
 	VkTexture *CreateRGBADeferred (uint32_t w, uint32_t h, const uint8_t *rgba);
+	/// the same from a buffer that holds the pixels already (Context::CreateStagingBuffer): no copy here
+	VkTexture *CreateRGBAStaged (uint32_t w, uint32_t h, const vkc::Buffer &pixels);
 	/// An array of RGBA8 linear layers (sampler2DArray; layers one after
 	/// another in rgba), with mip levels
 	VkTexture *CreateArrayLinear (uint32_t w, uint32_t h, uint32_t layers, const uint8_t *rgba);
@@ -154,7 +156,7 @@ private:
 	VkTexture *CreateImage (VkFormat fmt, uint32_t w, uint32_t h, uint32_t nMip,
 		const uint8_t *data, const std::vector<size_t> &mipOffsets, size_t dataSize, bool genMips,
 		const VkComponentMapping *swizzle = nullptr, bool deferred = false, uint32_t layers = 1,
-		bool clampEdges = false);
+		bool clampEdges = false, const vkc::Buffer *ready = nullptr); // (ready: the data, in the place of data)
 	VkDescriptorSet AllocSet (VkImageView view, bool clampEdges = false);
 	void Destroy (VkTexture *tex);
 
