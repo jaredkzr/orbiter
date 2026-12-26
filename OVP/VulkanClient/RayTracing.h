@@ -124,6 +124,11 @@ private:
 	};
 	void Add (uint64_t key, const Part *parts, const float (*offsets)[3], uint32_t nParts, const Mat4 &modelView, bool fastBuild = false);
 	uint64_t frameCount = 0;
+	uint32_t newTris = 0;       // (triangles of the frame's new structures)
+	static constexpr uint32_t NEW_TRIS_MAX = 2000000;
+public:
+	bool spread = true;         ///< new structures over a few frames (not in the loading, nor at a fixed frame time)
+private:
 	uint32_t TextureSlot (VkTexture *tex);
 	void DestroyBlas (Blas &b);
 

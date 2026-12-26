@@ -25,6 +25,12 @@ namespace vkc {
 
 static VmaAllocator g_allocator = VK_NULL_HANDLE; // (for the report of Check)
 
+bool FixedFrames ()
+{
+	static const bool fixed = getenv ("ORBITER_VK_FRAMETIME") != nullptr;
+	return fixed;
+}
+
 FrameStats &Stats ()
 {
 	static FrameStats s;

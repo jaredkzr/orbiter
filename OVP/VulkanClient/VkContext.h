@@ -38,6 +38,10 @@ namespace vkc {
 	/// the light not pre-exposed (its range: about 60 stops in a frame)
 	VkFormat HdrFormat ();
 
+	/// a fixed frame time (ORBITER_VK_FRAMETIME: tests, pictures): work is not
+	/// spread over frames by the time it takes, every run is the same
+	bool FixedFrames ();
+
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
 	/// Per-frame workload counters for the frame-time log (ORBITER_VK_FRAMETIMES,

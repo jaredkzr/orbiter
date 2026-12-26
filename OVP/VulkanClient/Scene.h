@@ -119,6 +119,15 @@ public:
 	/// still coming
 	bool WarmUpStep (bool report = false);
 	bool warmingUp = false; // (the loading's hold: streaming budgets raised)
+	/// whether something that takes a good part of a frame (a base's visual,
+	/// a planet's plants) may be made now: one a frame
+	bool MayMake ()
+	{
+		if (warmingUp || vkc::FixedFrames ()) return true;
+		if (madeOne) return false;
+		return madeOne = true;
+	}
+	bool madeOne = false;
 
 	VObject *GetVisual (OBJHANDLE hObj);
 	void DeleteVisual (OBJHANDLE hObj);

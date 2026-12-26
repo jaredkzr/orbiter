@@ -1201,6 +1201,7 @@ void Scene::OrderVisuals ()
 
 void Scene::Update ()
 {
+	madeOne = false;
 	UpdateCamera ();
 
 	DWORD n = oapiGetObjectCount();
@@ -2611,7 +2612,7 @@ void Scene::BeginFrame ()
 	plasma->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
-	if (rt) rt->BeginFrame ();
+	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
 	ctx->GpuMark ("begin");
 	if (galaxy) {
 		// (a star's ring of dust within 2000 AU: the nearest; ecliptic,
