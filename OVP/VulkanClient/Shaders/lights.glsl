@@ -22,41 +22,97 @@ float FlameOcc (vec3 p, float owner)
 
 // A lamp in a room, a bay or a well (RoomLight.h: spot.z -1 - its map): the
 // share of its light that gets to p past the walls. The map holds how far the
-// light goes, in an octahedron of directions in the global frame. N: the
-// surface's normal (0: none): it is looked up a little off the surface, by
-// about a texel there, or the surface would shade itself.
-// Each map is four, their texels a part of one apart: the edges of openings
-// are found between the texels (one map's were saw-toothed on the ground).
+// light goes, in an octahedron of directions in the global frame, with an edge
+// of ROOM_EDGE texels more, folded over it. Each map is four, their texels a
+// part of one apart (the edges of openings are found between the texels), and
+// in the last layer a table of the nearest and the farthest of each 8 x 8
+// texels of them, 4 more all round: most places are plainly lit or plainly
+// dark by it.
 const vec2 ROOM_AT[4] = vec2[4] (vec2 (-0.125, -0.375), vec2 (0.375, -0.125), vec2 (-0.375, 0.125), vec2 (0.125, 0.375));
+const float ROOM_SIZE = 256.0, ROOM_EDGE = 8.0; // (RoomLight::SIZE)
+const int ROOM_LAMPS = 32, ROOM_CELL = 8;       // (RoomLight::LAMPS; the table: 32 x 32 a lamp)
+const float ROOM_LENS = 0.05, ROOM_SOFT = 0.06;  // a lamp's radius [m]: the soft edges; the widest of them [rad]
 vec3 RoomDir (vec2 u)
 {
+	if (u.x < 0.0 || u.x > 1.0) u = vec2 (u.x < 0.0 ? -u.x : 2.0 - u.x, 1.0 - u.y); // (over the edge)
+	if (u.y < 0.0 || u.y > 1.0) u = vec2 (1.0 - u.x, u.y < 0.0 ? -u.y : 2.0 - u.y);
 	vec2 e = u * 2.0 - 1.0;
 	vec3 n = vec3 (e, 1.0 - abs (e.x) - abs (e.y));
 	float t = max (-n.z, 0.0);
 	n.xy += vec2 (n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
 	return normalize (n);
 }
-#ifndef ROOM_MAP_WRITTEN
 layout(set = FRAME_SET, binding = 15) uniform sampler2DArray roomMap;
+#ifndef ROOM_MAP_WRITTEN
+vec2 RoomTexel (vec3 g) // where the map has the direction g
+{
+	g /= abs (g.x) + abs (g.y) + abs (g.z);
+	vec2 u = g.z >= 0.0 ? g.xy : (1.0 - abs (g.yx)) * vec2 (g.x >= 0.0 ? 1.0 : -1.0, g.y >= 0.0 ? 1.0 : -1.0);
+	return (u * 0.5 + 0.5) * (ROOM_SIZE - 2.0 * ROOM_EDGE) + ROOM_EDGE;
+}
+// N: the surface's normal (0: none)
 float RoomVis (LocalLight l, vec3 p, vec3 N)
 {
 	if (l.spot.z > -0.5) return 1.0;
 	vec3 v = p - l.pos.xyz;
-	v += N * (0.02 + 0.025 * length (v));
-	float d = length (v);
-	vec3 g = mat3 (frame.viewToGlobal) * v;
-	g /= max (abs (g.x) + abs (g.y) + abs (g.z), 1e-6);
-	vec2 u = (g.z >= 0.0 ? g.xy : (1.0 - abs (g.yx)) * vec2 (g.x >= 0.0 ? 1.0 : -1.0, g.y >= 0.0 ? 1.0 : -1.0)) * 0.5 + 0.5;
-	float size = float (textureSize (roomMap, 0).x);
-	float vis = 0.0;
-	for (int k = 0; k < 8; k++) { // (eight places about it, near and far: the soft edge of a lamp's width)
-		float t = float (k) * 2.3562; // (135 degrees on: each map one near and one opposite, far)
-		vec2 at = u + (vec2 (cos (t), sin (t)) * (k < 4 ? 0.9 : 2.2) - ROOM_AT[k & 3]) / size;
-		vec4 lit = vec4 (greaterThan (textureGather (roomMap, vec3 (at, (-l.spot.z - 1.0) * 4.0 + float (k & 3))), vec4 (d * 0.99 - 0.02)));
-		vec2 f = fract (at * size - 0.5);
-		vis += 0.125 * mix (mix (lit.w, lit.z, f.x), mix (lit.x, lit.y, f.x), f.y);
+	v += N * (0.02 + 0.005 * length (v));
+	float d = max (length (v), 1e-3), q = d * 0.99 - 0.02;
+	vec3 g = mat3 (frame.viewToGlobal) * (v / d);
+	int slot = int (-l.spot.z - 0.5);
+	vec2 c = clamp (RoomTexel (g) / float (ROOM_CELL), 1.0, 31.0) + vec2 (slot & 7, slot >> 3) * 32.0;
+	vec4 m = textureGather (roomMap, vec3 (c / ROOM_SIZE, float (ROOM_LAMPS * 4)));
+	if (q < min (min (m.x, m.y), min (m.z, m.w))) return 1.0;
+
+	// The places about it (across: S, towards the surface's normal: T) are
+	// compared with where the surface goes on there, not with its distance
+	// here: ground seen flat from the lamp is in the map too, and would shade
+	// itself
+	vec3 Ng = mat3 (frame.viewToGlobal) * N, S = cross (g, Ng);
+	float ls = length (S), nd = dot (g, Ng);
+	S = ls > 1e-3 ? S / ls : normalize (abs (g.x) < 0.7 ? vec3 (0.0, -g.z, g.y) : vec3 (g.z, 0.0, -g.x));
+	vec3 T = cross (S, g);
+	// (not for what the lamp sees all but edge on, or light would get past the
+	// wall behind; the ground within its range is never so flat)
+	float slope = nd < -0.02 ? dot (T, Ng) / nd : 0.0;
+	slope *= clamp (2.0 + 0.2 * slope, 0.0, 1.0);
+	float rim = 1.0 + 0.012 * abs (slope); // (a texel)
+	m = textureGather (roomMap, vec3 ((c + vec2 (0.0, 128.0)) / ROOM_SIZE, float (ROOM_LAMPS * 4)));
+	if (q >= max (max (m.x, m.y), max (m.z, m.w)) * (rim + 1.1 * ROOM_SOFT * abs (slope))) return 0.0;
+
+	// An edge near.
+	float map = float (slot * 4);
+	// as wide as the lamp makes it, by how far off what shades is: the mean
+	// over the places that do (between the texels: the width would jump from
+	// one to the next), and a little of the widest
+	vec2 sum = 0.15 * vec2 (1.0, 1.0 / (ROOM_SOFT / ROOM_LENS + 1.0 / d));
+	const vec2 ABOUT[16] = vec2[16] (vec2 (0.0053), vec2 (-0.0053, 0.0053), vec2 (-0.0053), vec2 (0.0053, -0.0053), vec2 (0.0, 0.03), vec2 (-0.03, 0.0), vec2 (0.0, -0.03), vec2 (0.03, 0.0),
+		vec2 (0.0508, 0.0210), vec2 (0.0210, 0.0508), vec2 (-0.0210, 0.0508), vec2 (-0.0508, 0.0210), vec2 (-0.0508, -0.0210), vec2 (-0.0210, -0.0508), vec2 (0.0210, -0.0508), vec2 (0.0508, -0.0210)); // [rad]
+	float shut = 0.0; // (how many of the 64 texels shade: the rim's eight places for this only)
+	for (int k = 0; k < 16; k++) {
+		vec2 o = ABOUT[k], at = RoomTexel (g + S * o.x + T * o.y) - ROOM_AT[k & 3], f = fract (at - 0.5 + 1.0 / 512.0); // (as the texture unit rounds)
+		vec4 t = textureGather (roomMap, vec3 (at / ROOM_SIZE, map + float (k & 3)));
+		vec4 s = vec4 (lessThanEqual (t, vec4 (q / max (rim + o.y * slope, 1.0))));
+		shut += dot (s, vec4 (1.0));
+		vec4 w = vec4 (1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4 (f.y, f.y, 1.0 - f.y, 1.0 - f.y) * s;
+		if (k < 8) sum += (k < 4 ? 1.0 : 0.5) * vec2 (dot (w, vec4 (1.0)), dot (w, t));
 	}
-	return vis;
+	if (shut < 0.5) return 1.0;
+	float r = clamp (ROOM_LENS * (sum.x / sum.y - 1.0 / d), 0.015, ROOM_SOFT);
+	// (a disc of places, a quarter of them in each map; those at its rim count
+	// next to nothing, or each would show against the dark)
+	int n = r > 0.5 * ROOM_SOFT && shut < 63.5 ? 64 : 32; // (all shut: still not dark, light may come between them)
+	const mat2 TURN = mat2 (-0.737369, 0.675490, -0.675490, -0.737369); // (the golden angle)
+	vec2 a = vec2 (1.0, 0.0);
+	float vis = 0.0;
+	for (int k = 0; k < n; k++) {
+		float r2 = (float (k) + 0.5) / float (n);
+		vec2 o = a * (sqrt (r2) * r * 1.1);
+		a = TURN * a;
+		vec2 at = RoomTexel (g + S * o.x + T * o.y) - ROOM_AT[k & 3], f = fract (at - 0.5 + 1.0 / 512.0);
+		vec4 lit = vec4 (greaterThan (textureGather (roomMap, vec3 (at / ROOM_SIZE, map + float (k & 3))), vec4 (q / max (rim + o.y * slope, 1.0))));
+		vis += (1.0 - r2) * mix (mix (lit.w, lit.z, f.x), mix (lit.x, lit.y, f.x), f.y);
+	}
+	return vis * (2.0 / float (n));
 }
 #else
 float RoomVis (LocalLight l, vec3 p, vec3 N) { return 1.0; }
@@ -149,8 +205,9 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 			a *= smoothstep(l.spot.x, l.att.w, dot(-L, l.dir.xyz));
 		if (i < 4) a *= vis[i];
 		if (l.dir.w < 1.5 && l.spot.w > 0.5) a *= FlameOcc (posView, l.spot.y); // (a flame)
-		if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis (l, posView, N);
-		sum += l.col.rgb * a * SphereLightCos (dot (N, L), l.dir.w < 1.5 ? l.att.w / d : 0.0);
+		a *= SphereLightCos (dot (N, L), l.dir.w < 1.5 ? l.att.w / d : 0.0);
+		if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis (l, posView, N); // (last: not for faces turned away)
+		sum += l.col.rgb * a;
 	}
 	if (!cabin) sum += LampLight (posView, N);
 	return sum;

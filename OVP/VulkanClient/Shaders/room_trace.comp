@@ -3,7 +3,8 @@
 
 // The lamps of rooms, bays and wells (RoomLight.h): how far the light of each
 // goes in each direction of its map. The first thing met ends it, whichever
-// way it faces; glass is not in the ray tracing scene.
+// way it faces; glass is not in the ray tracing scene. Then the table of the
+// nearest and the farthest in each map (lights.glsl RoomVis).
 
 #version 460
 #extension GL_GOOGLE_include_directive : require
@@ -20,7 +21,7 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0, r32f) uniform writeonly image2DArray roomOut;
-layout(push_constant) uniform Params { int layer, light; } pc;
+layout(push_constant) uniform Params { int layer, light; } pc; // (light -1: the table of the lamp's maps, layer its number)
 
 const uint MASK_OBJECTS = 0x01u; // (vessels and bases, no terrain: what is lit there is nearer than nothing)
 const float HOUSING = 0.08;      // the lamp's own lens and frame [m]
@@ -28,8 +29,21 @@ const float HOUSING = 0.08;      // the lamp's own lens and frame [m]
 void main ()
 {
 	ivec2 at = ivec2 (gl_GlobalInvocationID.xy);
+	if (pc.light < 0) {
+		float near = 1e30, far = 0.0;
+		for (int k = 0; k < 4; k++)
+			for (int y = -3; y < ROOM_CELL + 4; y += 2)
+				for (int x = -3; x < ROOM_CELL + 4; x += 2) {
+					vec4 t = textureGather (roomMap, vec3 (vec2 (at * ROOM_CELL + ivec2 (x, y)) / ROOM_SIZE, float (pc.layer * 4 + k)));
+					near = min (near, min (min (t.x, t.y), min (t.z, t.w))), far = max (far, max (max (t.x, t.y), max (t.z, t.w)));
+				}
+		at += ivec2 (pc.layer & 7, pc.layer >> 3) * 32;
+		imageStore (roomOut, ivec3 (at, ROOM_LAMPS * 4), vec4 (near));
+		imageStore (roomOut, ivec3 (at + ivec2 (0, 128), ROOM_LAMPS * 4), vec4 (far));
+		return;
+	}
 	LocalLight l = frame.lights[pc.light];
-	vec3 d = transpose (mat3 (frame.viewToGlobal)) * RoomDir ((vec2 (at) + 0.5 + ROOM_AT[pc.layer & 3]) / vec2 (imageSize (roomOut).xy));
+	vec3 d = transpose (mat3 (frame.viewToGlobal)) * RoomDir ((vec2 (at) + 0.5 + ROOM_AT[pc.layer & 3] - ROOM_EDGE) / (ROOM_SIZE - 2.0 * ROOM_EDGE));
 	float far = 1e6; // (nothing in its range)
 	if (all (lessThan (abs (l.pos.xyz), vec3 (1e30))) && l.pos.w > HOUSING && l.pos.w < 1e30) {
 		rayQueryEXT q;
