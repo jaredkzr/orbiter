@@ -71,6 +71,7 @@ struct LightSource {
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
 	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
+	uint64_t room = 0;      // a lamp in a room, a bay or a well: its key (RoomLight), its light ends at what it meets
 };
 constexpr int MAX_LIGHTS = 64; // must match frame.glsl (the nearest; each costs every lit pixel a test: 64 in use ~0.6 ms more than 26 at 1080p, RX 9070 XT)
 /// A base's runway with markings, as the shaders take it (frame.glsl
@@ -685,6 +686,7 @@ private:
 	std::unique_ptr<class ScreenReflections> ssr;
 	std::unique_ptr<class RTScene> rt;
 	std::unique_ptr<class RTLighting> rtl;
+	std::unique_ptr<class RoomLight> rooms;
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
 	std::vector<RTScene::Part> rtJoined[2]; // ... of all meshes since JoinRT (1: a cabin's)
 	Mat4 rtJoinMv;

@@ -21,32 +21,7 @@
 #include "frame.glsl"
 #include "swell.glsl"
 
-layout(set = 2, binding = 0) uniform accelerationStructureEXT tlas;
-struct RTInstance { uvec2 vtx, idx; uint firstIndex, tex, flags, owner; vec4 diffuse, emissive, pbr, uv, vel; }; // (rt.glsl)
-layout(set = 2, binding = 1, std430) readonly buffer Instances { RTInstance inst[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RTFloats { float f[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RTUints { uint u[]; };
-#include "rtvertex.glsl"
-layout(set = 3, binding = 0) uniform sampler2D rtTex[];
-const uint RT_ALPHA = 2u; // (rt.glsl)
-
-// a candidate hit on alpha-tested geometry (foliage) is solid where its texture is
-bool CandidateSolid (rayQueryEXT q)
-{
-	RTInstance r = inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)];
-	if ((r.flags & RT_TERRAIN) != 0u) return RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
-	if ((r.flags & RT_ALPHA) == 0u) return true;
-	uint prim = uint (rayQueryGetIntersectionPrimitiveIndexEXT (q, false));
-	vec2 bc = rayQueryGetIntersectionBarycentricsEXT (q, false);
-	vec3 w = vec3 (1.0 - bc.x - bc.y, bc.x, bc.y);
-	vec2 uv = vec2 (0.0);
-	for (int k = 0; k < 3; k++) {
-		uint i = r.firstIndex + prim * 3u + uint (k);
-		uint word = RTUints (r.idx).u[i >> 1];
-		uv += w[k] * RTVertexUV (r.vtx, r.flags, (i & 1u) != 0u ? word >> 16 : word & 0xffffu);
-	}
-	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
-}
+#include "rtsolid.glsl"
 
 const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u, MASK_SEA = 0x10u, MASK_TERRAIN = 0x02u; // (the flat sea alone 0x10; a cabin's meshes: 0x08 besides)
 const float LIGHT_SHADOW_REACH = 1500.0; // local lights' shadows within this distance of the light [m]
@@ -162,6 +137,7 @@ layout(constant_id = 1) const bool OUTSIDE = false; // (SHARE: there are lights 
 bool Reaches (LocalLight l, vec3 o, vec3 N)
 {
 	if (l.dir.w > 2.5) return dot (N, l.dir.xyz) > 0.0;
+	if (l.spot.z < -0.5) return false; // (a room's lamp: by its map, lights.glsl)
 	vec3 Lv = l.pos.xyz - o;
 	float dist = length (Lv), rad = l.dir.w < 1.5 ? l.att.w : 0.0;
 	if (dist > min (l.pos.w, LIGHT_SHADOW_REACH) || dist < 1e-3 || dot (N, Lv) <= -rad) return false;
@@ -361,6 +337,7 @@ void main ()
 	for (int i = 0; i < nl; i++) {
 		if (shared_[i]) continue;
 		LocalLight l = frame.lights[i];
+		if (l.spot.z < -0.5) continue; // (a room's lamp: by its map, lights.glsl)
 		float groupN = 1.0; // (the lights sharing this ray)
 		if (l.dir.w < 1.5 && l.att.w > 0.0) {
 			int group[4], ng = 0;

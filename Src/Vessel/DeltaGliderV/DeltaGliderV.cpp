@@ -580,6 +580,7 @@ void DeltaGliderV::MakeLights ()
 			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 0.09, 0, 1, s.umbra * RAD, s.penumbra * RAD, col, col, none)
 			: (LightEmitter*)AddPointLight (l.pos, s.range, 0.09, 0, 1, col, col, none);
 		e->SetVisibility ((LightEmitter::VISIBILITY)s.vis);
+		e->SetEnclosed (c >= CABIN);      // (the cabin, the bay, the wells and the nose's tunnel: out through windows and doors only)
 		e->Activate (false);
 		lamps.push_back ({e, c});
 	}
