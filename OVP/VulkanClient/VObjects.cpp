@@ -3292,13 +3292,17 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 			const COLOUR4 &c = le->GetDiffuseColour ();
 			in *= scene->Held (0.3 * in * std::max ({c.r, c.g, c.b}), Scene::HELD_ROOM);
 		}
-		// (the ground a ship's own area lights light, seen from its cockpit, which is exposed for the cabin and the
-		// night: held a little under white where it comes into view over the sill - 10 m away, lit from
-		// 2.3 m up, 0.3 bright. Not in the reflections' probe: the cabin's metal mirrored it through the hull)
 		else if (internal && le->IsEnclosed () && le->GetType () == LightEmitter::LT_SPOT) {
-			if (scene->InProbe ()) continue;
-			const COLOUR4 &c = le->GetDiffuseColour ();
-			in *= scene->Held (0.3 * 2.3 / 1000.0 * in * std::max ({c.r, c.g, c.b}), 0.9);
+			// (area lights, bay lamps: not in the cockpit's reflections. The probe has no ship in it, so they lit the
+			// ground through the hull, and the cabin's metal and panes mirrored that. A photograph has them all)
+			if (scene->InProbe () && !scene->InView ()) continue;
+			// (the ground a ship's own area lights light, seen from its cockpit, which is exposed for the cabin and
+			// the night: held a little under white where it comes into view over the sill - 10 m away, lit from
+			// 2.3 m up, 0.3 bright. The bay's lamps stay as they are)
+			if (le->IsGroundLight ()) {
+				const COLOUR4 &c = le->GetDiffuseColour ();
+				in *= scene->Held (0.3 * 2.3 / 1000.0 * in * std::max ({c.r, c.g, c.b}), 0.9);
+			}
 		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
