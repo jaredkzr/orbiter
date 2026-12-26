@@ -61,10 +61,14 @@ vec3 SampleVNDF (vec3 Ve, float a, vec2 u)
 void main ()
 {
 	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
+	const bool cityPass = pc.cityPass > 0.5;
+	if (cityPass) p = p * 2 + CityPick ();
 	if (p.x >= int (pc.size.x) || p.y >= int (pc.size.y)) return;
 	vec4 d = texelFetch (prepass, p, 0);
 	vec4 m = texelFetch (material, p, 0);
 	bool water = m.z < 0.0; // (terrain that reflects)
+	if (cityPass && !CityWater (m)) return;
+	if (!cityPass && CityWater (m)) m.w = 0.0; // (the other pass's)
 	m.z = abs (m.z);
 	float z = d.w;
 	if (z <= 0.0 || m.w <= 0.0 || m.z >= pc.maxRough) {

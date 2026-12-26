@@ -46,7 +46,7 @@ void main()
 
 	// water (mask alpha 0): smooth near the camera (as in tile.frag); far
 	// away its reflections are those of the sky
-	float refl = 0.0, rough = 1.0;
+	float refl = 0.0, rough = 1.0, ofMap = 1.0;
 	float dist = length(vPosView);
 	if (pp.params.x > 0.5 && dist < 5e4) {
 		vec2 hm = 0.5 / vec2(textureSize(maskTex, 0));
@@ -57,12 +57,12 @@ void main()
 			vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5, uf = p * frame.city[3].x + 0.5;
 			vec4 w = max(abs(ud.x - 0.5), abs(ud.y - 0.5)) < 0.485 ? textureLod(cityMap[4], ud, 0.0) : vec4(0.0);
 			if (w.a > 0.5) {
-				a = w.r;
+				a = w.r, ofMap = 0.75;
 				if (max(abs(uf.x - 0.5), abs(uf.y - 0.5)) < 0.485) a = textureLod(cityMap[3], uf, 0.0).g;
 			}
 		}
 		if (a < 0.5) {
-			refl = 1.0;
+			refl = ofMap; // (a city's: ssr.glsl CityWater)
 			rough = mix(0.05, 0.3, smoothstep(2e3, 3e5, dist));
 		}
 	}
