@@ -1158,11 +1158,11 @@ def areas (col, S, sol):
 	the wing's root and its outer half, and under the engines. Their light starts 10 cm off the skin (its map must begin outside the
 	hull); too small for texels of their own: plain patches of the atlas, which stays as it is"""
 	h = S.r; l = S.ra; s = L.Surf (sol.bm); down = Vector ((0, -1, 0))
-	def side (out, fwd, tilt):          # (tilt from straight down, towards out and fwd)
-		a = math.radians (tilt); q = Vector ((out, 0, fwd)).normalized (); return down * math.cos (a) + q * math.sin (a)
+	def side (tilt, at):          # (from straight down, towards at: 0 outward, 90 forward. Chosen together, for an even light under the ship and about it)
+		a, b = math.radians (tilt), math.radians (at); return Vector ((math.sin (a) * math.cos (b), -math.cos (a), math.sin (a) * math.sin (b)))
 	a = math.radians (-68); n = Vector ((math.cos (a), math.sin (a), 0)); aft = (Vector ((S.eng['x'], S.eng['y'], -5.35)) + n * S.eng['r'], n)
-	for name, (p, n), d in (('Cabin', s.ray ((3.2, -2.2, 5.6), (-1, .95, 0)), side (.7, .7, 42)), ('Root', s.ray ((3.5, -3, .9), (0, 1, 0)), side (.9, .3, 30)),
-	                        ('Wing', s.ray ((5.5, -3, -3.6), (0, 1, 0)), side (1, -.2, 38)), ('Engine', aft, side (-.1, -1, 42))):
+	for name, (p, n), d in (('Cabin', s.ray ((3.2, -2.2, 5.6), (-1, .95, 0)), side (30, 38)), ('Root', s.ray ((3.5, -3, .9), (0, 1, 0)), side (16, -51)),
+	                        ('Wing', s.ray ((5.5, -3, -3.6), (0, 1, 0)), side (17, -58)), ('Engine', aft, side (69, -82))):
 		u, v = L.frame (n, (0, 0, 1)); n0 = len (h.bm.faces)
 		h.plate (S.rrect (.150, .052, .016), p + n * .002, u, v, .008, 'carbon', ch=.002)
 		h.plate (S.rrect (.132, .036, .010), p + n * .0065, u, v, .003, 'titan', ch=.001)
