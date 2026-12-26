@@ -27,7 +27,7 @@
 
 class FireballRenderer {
 public:
-	static constexpr uint32_t MAX_MARCHED = 4;          ///< fireballs marched at once (the others: sprites)
+	static constexpr uint32_t MAX_MARCHED = 6;          ///< fireballs marched at once (the others: sprites)
 	static constexpr uint32_t GX = 96, GY = 96, GZ = 112; ///< grid size (x along its path, y across, z up)
 	static constexpr double MIN_PIXELS = 12.0;          ///< marched from this screen radius [pixels] up (below: sprites)
 	static constexpr double KEEP_PIXELS = 8.0;          ///< one marched stays marched down to this (hysteresis: no flicker at the threshold)

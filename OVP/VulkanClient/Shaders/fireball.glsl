@@ -26,7 +26,7 @@ struct FireballParams { // must match FireballRenderer::Params
 	vec4 below2;   // its size [m]
 };
 
-const uint FB_MAX = 4u;                          // fireballs per frame slot (FireballRenderer::MAX_MARCHED)
+const uint FB_MAX = 6u;                          // fireballs per frame slot (FireballRenderer::MAX_MARCHED)
 const int FB_GX = 96, FB_GY = 96, FB_GZ = 112;    // FireballRenderer::GX, GY, GZ
 
 layout(set = FB_SET, binding = FB_BINDING, std430) readonly buffer FireballBuffer {

@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "CrashBlast.h"
+#include "CrashFire.h"
 #include "GroundStrike.h"
 #include "Fireball.h"
 #include "Scene.h"
@@ -371,7 +372,15 @@ void CrashBlasts::Update (Scene *scene)
 				if (Log ()) oapiWriteLogV ("VulkanClient: stage blast at +%.2f s: a tank goes up (R %.1f m, %.0f m up)", b.t, p.R, b.floor > -1e8 ? p.p.z - b.floor : 0.0);
 			}
 			double u = tp / p.tf;
-			if (u > 1.8) { p.volume = false; continue; }
+			if (u > p.End ()) { p.volume = false; continue; }
+			// (its soot stays in the air: left behind by what falls on, carried off by the wind)
+			if (u > 0.5) {
+				VECTOR3 g = b.At (p.p), up = b.ez;
+				double lng, lat, rad;
+				oapiGlobalToEqu (b.s.hp, g, &lng, &lat, &rad);
+				VECTOR3 air = oapiGetGroundVector (b.s.hp, lng, lat, 3) + CrashFires::Wind (b.s.hp, g) - b.cv;
+				p.p += _V(dotp (air, b.ex), dotp (air, b.ey), dotp (air, up)) * ((1.0 - std::exp (-(u - 0.5) * p.tf / 1.5)) * dt);
+			}
 			p.rise += FireballRenderer::Rise (u, p.R, b.s.g) * dt;
 			p.volume = fr && fr->WantsVolume (p.id, p.R, length (b.At (p.p) - scene->CameraPos ()));
 		}
@@ -443,7 +452,7 @@ void CrashBlasts::CollectFireballs (Scene *scene, FireballRenderer &fr)
 	for (Blast &b : blasts)
 		for (Pop &p : b.pops) {
 			double t = simt - b.t0 - p.t, u = t / p.tf;
-			if (!p.volume || t < 0.0 || u > 1.8) continue;
+			if (!p.volume || t < 0.0 || u > p.End ()) continue;
 			FireballRenderer::Ball q;
 			q.owner = p.id;
 			double r = FireballRenderer::Radius (u, p.R, p.rise);
@@ -451,10 +460,15 @@ void CrashBlasts::CollectFireballs (Scene *scene, FireballRenderer &fr)
 			q.up = scene->ViewDir (b.ez), q.axis = scene->ViewDir (b.ex);
 			q.r = r, q.R = p.R, q.t = t, q.tf = p.tf, q.g = b.s.g;
 			q.lift = FireballRenderer::Lift (u), q.roll = FireballRenderer::RingTurn (u, p.tf, p.R, b.s.g);
-			q.end = 1.8;
+			q.end = p.End ();
 			double h = b.floor - p.p.z - p.rise;
 			q.ground = b.floor > -1e8 && h > -4.0 * r ? h : -1e9;
 			q.seed = p.id * 2654435761u;
+			if (scene->Fires ()) { // (its soot lit by the spill's fire beside it)
+				VECTOR3 at;
+				q.below = scene->Fires ()->Below (b.At (p.p), 4.0 * b.s.R, at, q.belowR);
+				if (q.below > 0.0) q.belowPos = scene->ViewPos (at);
+			}
 			fr.Add (q);
 		}
 }
