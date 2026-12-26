@@ -111,6 +111,8 @@ public:
 
 	void Update () override;
 	void Render (RenderPass pass) override;
+	/// how much of the star's disc the hills leave to it (at its place now)
+	double SunOverHills (const VECTOR3 &gp) { return scene->TerrainSunVisibility (gp, hills); }
 	void RenderShadow (ShadowMap &sm) override;
 	void CollectLights (std::vector<LightSource> &lights) override;
 	void CollectPlumes (PlumeRenderer &pr) override;
@@ -260,7 +262,7 @@ private:
 	double LightExit (const LightEmitter *le);
 	// default (unanimated) positions of animated vertex lists, keyed by the list pointer
 	std::map<VECTOR3*, std::vector<VECTOR3>> vtxListDefaults;
-	Scene::HillSight hills; // (whether the sun is on it: its fill light)
+	Scene::HillSight hills; // (whether the sun is on it: what the camera exposes for)
 	float glassGlow[3] = { 0, 0, 0 }; // emission of transparent groups from interior lights
 	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
 	std::vector<JetState> jets;
