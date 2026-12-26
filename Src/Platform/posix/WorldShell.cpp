@@ -208,6 +208,7 @@ void WorldShell::Step ()
 	if (!boarding.empty ()) {
 		Vessel *v = g_psys->GetVessel (boarding.c_str (), true);
 		if (!v) boarding.clear ();
+		else if (v != g_focusobj) { orbiter->SetFocusObject (v, false); return; } // (a frame of its own: its panel is made)
 		else if (v->StructureReady ()) { StepIn (v, false); return; }
 	}
 	// the time stands, but for a few steps for what has just been put
@@ -618,6 +619,7 @@ void WorldShell::Put (bool getIn)
 	const std::string name = worldstart::ShipName (k.prefix.empty () ? k.title : k.prefix, taken);
 	Vessel *before = g_focusobj;
 	launch::Result r;
+	launch::focusNow = !getIn || td.FixedStep ();
 	switch (site.kind) {
 	case Site::PAD: r = launch::OnPad (pl, base, site.index, k.cls, name); break;
 	case Site::RUNWAY: r = launch::OnRunway (pl, base, site.index, site.end, k.cls, name); break;
@@ -627,8 +629,9 @@ void WorldShell::Put (bool getIn)
 		q.altKm = altKm, q.incDeg = incDeg;
 		r = launch::ToOrbit (pl, q, k.cls, name);
 	} break;
-	default: return;
+	default: break;
 	}
+	launch::focusNow = true;
 	if (!r.v) { error = Capital (r.err.empty () ? "the ship could not be made" : r.err) + "."; return; }
 	error.clear ();
 	orbiter->World ().SetChanged ();

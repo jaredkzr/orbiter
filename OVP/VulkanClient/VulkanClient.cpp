@@ -421,6 +421,7 @@ void VulkanClient::clbkRenderScene ()
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->Render ();
+	scene->rendered = std::chrono::steady_clock::now ();
 	ctx.GpuMark ("effects");
 	VkExtent2D sceneSize;
 	VkImageView sceneImage = scene->ResolveTemporal (sceneSize);

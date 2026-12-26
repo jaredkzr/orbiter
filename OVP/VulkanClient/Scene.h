@@ -18,6 +18,7 @@
 #include "SkySettings.h"
 #include "FrameState.h"
 #include "SkyAmbient.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -124,10 +125,15 @@ public:
 	bool MayMake ()
 	{
 		if (warmingUp || vkc::FixedFrames ()) return true;
-		if (madeOne) return false;
+		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
+		held = 0;
 		return madeOne = true;
 	}
 	bool madeOne = false;
+	int held = 0;
+	/// [s] since the last frame was rendered: this frame so far
+	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
+	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
 
 	VObject *GetVisual (OBJHANDLE hObj);
 	void DeleteVisual (OBJHANDLE hObj);

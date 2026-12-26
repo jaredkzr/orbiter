@@ -434,7 +434,7 @@ void Field::Prepare ()
 	auto t0 = std::chrono::steady_clock::now();
 	// (while empty up to 8 ms, waiting for them; in the loading's hold, and at a fixed frame time, 50)
 	const bool first = cells.empty() || scene->warmingUp;
-	double budget = !first ? FETCH_BUDGET : scene->warmingUp || fixedFrames ? 0.05 : FIRST_BUDGET;
+	double budget = !first ? FETCH_BUDGET : scene->warmingUp || fixedFrames ? 0.05 : std::clamp (0.024 - scene->Elapsed (), 0.001, FIRST_BUDGET); // (less in a frame long already)
 	if (!jobs) jobs = std::make_shared<PrefetchJobs> ();
 	auto send = [&] () {
 		while (inflight.size() < MAX_INFLIGHT) {

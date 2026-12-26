@@ -1225,7 +1225,7 @@ void Scene::Update ()
 		if (want && !have) {
 			std::unique_ptr<VObject> vo;
 			if (type == OBJTP_VESSEL) vo = std::make_unique<VVessel> (h, this);
-			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR);
+			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR), madeOne = true; // (its base in the next frame)
 			VObject *raw = vo.get();
 			visuals[h] = std::move (vo);
 			gc->RegisterVisObject (h, (VISHANDLE)raw);
