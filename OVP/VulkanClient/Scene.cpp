@@ -2794,6 +2794,10 @@ int Scene::LampGlow (OBJHANDLE hPlanet, VECTOR3 p[4], double k[4]) const
 	oapiGetPlanetAtmParams (hPlanet, oapiGetSize (hPlanet), &prm);
 	// (scattering 1e-4/m in the air at sea level, hazy; in a thin dusty one, Mars's, 3e-5)
 	double beta = 1e-4 * std::min (prm.rho / 1.225, 2.0) + (prm.rho > 1e-3 && prm.rho < 0.1 ? 3e-5 : 0.0);
+	// (not where the camera has opened for the night sky, EV100 -2 to -6: the
+	// base some km behind the trees had washed it out)
+	double ev = std::log2 (4.0e4 / 1.2 / std::max ((double)displayExposure, 1e-9));
+	beta *= std::clamp ((ev + 6.0) / 4.0, 0.0, 1.0);
 	if (beta <= 1e-9) return 0;
 	VECTOR3 gp;
 	MATRIX3 gr;
