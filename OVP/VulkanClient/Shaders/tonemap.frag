@@ -39,7 +39,8 @@ layout(push_constant) uniform Params {
 	float eyeNorm;                   // 1 / the surround level's total weight
 	float whiteX;                    // the print's shoulder reaches white at this many times its span (0: never, the camera)
 	float floorLogExp;               // log2 of the exposure at the camera's EV floor (the print's contrast fades out near it)
-	float pad5, pad6, pad7;
+	float sunHold;                   // the share of the Sun's stray light and ghosts shown (PostFX::sunHold)
+	float pad6, pad7;
 } pc;
 
 #include "veil.glsl"
@@ -157,7 +158,7 @@ void main ()
 	// the Sun's light on the screen; and the Sun's stray light
 	vec3 c = texture (scene, vUV).rgb * ((1.0 - pc.bloomStrength) * pc.invPreExp);
 	vec3 glare = texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm * pc.invPreExp);
-	float seen = pc.autoExposure > 0.5 ? autoExp.sunSeen : 1.0;
+	float seen = (pc.autoExposure > 0.5 ? autoExp.sunSeen : 1.0) * pc.sunHold;
 	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5 && autoExp.sunPeak > 8.0)
 		glare += Flare (vUV, pc.flareStrength * autoExp.sunPeak * seen, exposure);
 	float veil = seen * SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);

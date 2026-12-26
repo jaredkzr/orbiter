@@ -124,7 +124,7 @@ bool PostFX::Init (vkc::Context *c)
 	lci.pBindings = &sb;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &stateSetLayout));
 
-	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8 * sizeof(float) };
+	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12 * sizeof(float) };
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &setLayout;
@@ -419,7 +419,9 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 		Level &l = levels[i];
 		ctx->BindTarget ({ l.img.image, l.img.view, vkc::HdrFormat (), l.extent });
 		VkExtent2D se = i ? levels[i-1].extent : inputSize;
-		float pc[4] = { 1.0f / se.width, 1.0f / se.height, i ? 0.0f : threshold, 0.5f * threshold };
+		// (the Sun's disc, from the scene itself: sunHold of its light)
+		const float sunR = i || !sunOnScreen || sunHold >= 1.0f ? 0.0f : 1.5f * sunDiscR + 4.0f / se.height;
+		float pc[9] = { 1.0f / se.width, 1.0f / se.height, i ? 0.0f : threshold, 0.5f * threshold, sunUV[0], sunUV[1], sunR, sunHold, 8.0f * preExp };
 		Pass (downPipe, layout, i ? levels[i-1].set : sceneSet, pc, sizeof(pc));
 	}
 	// ... and added back up the chain with a widening blur
@@ -447,7 +449,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 		look.contrast, norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure), 0.0f, 0.0f, 0.0f };
+		std::log2 (floorExposure), sunHold, 0.0f, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }

@@ -91,7 +91,7 @@ float LitSurfaces (float all, out float share)
 // asks for). Held to sunCap whatever was asked for, a ship against a low Sun
 // over dark ground was black: a photographer exposes for the ship and lets
 // the Sun burn out. The Sun closes the exposure by sunShut stops at most, and
-// leaves it no more than sunOpen over sunCap, where its glare would fog all.
+// leaves it no more than sunOpen over sunCap (its glare is held, sunHold).
 // Both without a kink: the exposure moves steadily as the Sun sets
 float SunLimit (float want)
 {
