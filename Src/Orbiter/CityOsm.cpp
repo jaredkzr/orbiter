@@ -372,7 +372,7 @@ void OsmCity::Spans (const WayRules &rules, const std::vector<float> &wet, std::
 			S.rise = (float)std::min (half, std::max (30.0, S.high / 0.028));
 			const Way &w0 = ways[edges[i0].way];
 			S.wide = w0.w + 2.0f * std::max (0.8f, w0.walk);
-			S.main = !rail && w0.cls <= W_PRIMARY && S.high >= 26.0f && W > 330.0 && W <= 3500.0 ? (float)std::min ({ 0.62 * W, 1000.0, 0.9 * half }) : 0.0f;
+			S.main = !rail && w0.cls <= W_PRIMARY && S.high >= 22.0f && W > 330.0 && W <= 3500.0 ? (float)std::min ({ 0.62 * W, 1300.0, 0.9 * half }) : 0.0f;
 			const double from = mid - half, to = mid + half;
 			double d = 0.0;
 			int mine = 0;
