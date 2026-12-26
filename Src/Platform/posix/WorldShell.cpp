@@ -209,7 +209,9 @@ void WorldShell::Step ()
 		Vessel *v = g_psys->GetVessel (boarding.c_str (), true);
 		if (!v) boarding.clear ();
 		else if (v != g_focusobj) { orbiter->SetFocusObject (v, false); return; } // (a frame of its own: its panel is made)
-		else if (v->StructureReady ()) { StepIn (v, false); return; }
+		// (not in the second frame: the cockpit's first pages would wait there for the graphics card,
+		// still at the first one with the ship in it: 35 to 39 ms, one before or after it 20 to 33)
+		else if (++boardFrames != 2 && v->StructureReady ()) { StepIn (v, false); return; }
 	}
 	// the time stands, but for a few steps for what has just been put
 	if (settle > 0) {
@@ -638,7 +640,7 @@ void WorldShell::Put (bool getIn)
 	settle = 5;
 	if (getIn && (td.FixedStep () || r.v->StructureReady ())) { StepIn (r.v, false); return; }
 	if (getIn) { // (its parts being made on a thread: a few frames more of the map, the time standing)
-		boarding = r.v->Name (), settle = 0;
+		boarding = r.v->Name (), boardFrames = 0, settle = 0;
 		orbiter->Pause (true);
 		return;
 	}
