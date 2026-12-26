@@ -604,6 +604,8 @@ protected:
 	static int oapi_city_generation (lua_State *L);
 	static int oapi_scatter_cached (lua_State *L);
 	static int oapi_city_cached (lua_State *L);
+	static int oapi_city_maps (lua_State *L);
+	static int oapi_city_streets (lua_State *L);
 
 	// Vessel functions
 	static int oapi_get_propellanthandle (lua_State *L);

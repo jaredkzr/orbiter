@@ -5926,6 +5926,8 @@ OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, d
 
 /// \brief [basebuilder] (test hook) city cells made and kept by the core
 OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
+/// \brief (test hook) maps of cities (Config/Cities/OpenStreetMap) in memory
+OAPIFUNC int oapiCityMaps (OBJHANDLE hPlanet);
 
 /**
  * \brief A graphics client that draws the cities calls this when it is

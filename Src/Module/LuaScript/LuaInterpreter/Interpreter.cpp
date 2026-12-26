@@ -1153,6 +1153,8 @@ void Interpreter::LoadAPI ()
 		{"city_generation", oapi_city_generation},
 		{"scatter_cached", oapi_scatter_cached},
 		{"city_cached", oapi_city_cached},
+		{"city_maps", oapi_city_maps},
+		{"city_streets", oapi_city_streets},
 		{"init_tilecache", oapi_init_tilecache},
 		{"release_tilecache", oapi_release_tilecache},
 
@@ -7122,6 +7124,43 @@ int Interpreter::oapi_city_generation (lua_State *L) { OBJHANDLE h = lua_toObjec
 int Interpreter::oapi_scatter_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiScatterCachedCells (h) : 0); return 1; }
 /*** @function city_cached @tparam handle hplanet @treturn int */
 int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityCachedCells (h) : 0); return 1; }
+
+/*** @function city_maps @tparam handle hplanet @treturn int maps of cities in memory (test hook) */
+int Interpreter::oapi_city_maps (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityMaps (h) : 0); return 1; }
+/*** @function city_streets @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius
+  @treturn table the pieces of streets with their middle within radius: lng, lat, length, width, class (-1: made up), dist */
+int Interpreter::oapi_city_streets (lua_State *L)
+{
+	OBJHANDLE hPlanet = lua_toObject (L, 1);
+	const double lng = luaL_checknumber (L, 2), lat = luaL_checknumber (L, 3), radius = luaL_checknumber (L, 4);
+	lua_newtable (L);
+	if (!hPlanet) return 1;
+	const double R = oapiGetSize (hPlanet);
+	const VECTOR3 p = _V(cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)) * R;
+	const int nc = oapiCityCells (hPlanet, p, radius, nullptr, 0);
+	std::vector<int> cells (2 * nc);
+	oapiCityCells (hPlanet, p, radius, cells.data (), nc);
+	std::vector<CITYSTREET> s;
+	int n = 0;
+	for (int c = 0; c < nc; c++) {
+		s.resize (oapiCityStreets (hPlanet, cells[2*c], cells[2*c+1], nullptr, 0));
+		oapiCityStreets (hPlanet, cells[2*c], cells[2*c+1], s.data (), (int)s.size ());
+		for (const CITYSTREET &q : s) {
+			const VECTOR3 m = (q.a + q.b) * 0.5;
+			const double r = length (m), dist = length (m - p * (r / R));
+			if (dist > radius) continue;
+			lua_newtable (L);
+			lua_pushnumber (L, atan2 (m.z, m.x)); lua_setfield (L, -2, "lng");
+			lua_pushnumber (L, asin (m.y / r)); lua_setfield (L, -2, "lat");
+			lua_pushnumber (L, length (q.b - q.a)); lua_setfield (L, -2, "length");
+			lua_pushnumber (L, q.width); lua_setfield (L, -2, "width");
+			lua_pushinteger (L, q.cls); lua_setfield (L, -2, "class");
+			lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
+			lua_rawseti (L, -2, ++n);
+		}
+	}
+	return 1;
+}
 
 /*** @function city_prefetch @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius @tparam number minheight
   cells within radius made ahead on four threads (oapiCityPrefetchCell; test hook) */

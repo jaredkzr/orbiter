@@ -2399,6 +2399,12 @@ DLLEXPORT int oapiCityCachedCells (OBJHANDLE hPlanet)
 	return cm ? cm->CachedCells () : 0;
 }
 
+DLLEXPORT int oapiCityMaps (OBJHANDLE hPlanet)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm ? cm->Maps () : 0;
+}
+
 DLLEXPORT void oapiCitySupported ()
 {
 	cities::CityMap::clientSupport = true;
