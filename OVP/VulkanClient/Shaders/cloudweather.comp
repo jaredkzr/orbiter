@@ -19,19 +19,28 @@ layout(set = 0, binding = 3) uniform sampler2D weatherMap;
 layout(set = 0, binding = 4, rgba8) uniform writeonly image2D outWeather;
 layout(set = 0, binding = 5, r8) uniform writeonly image2D outSkip;
 layout(set = 0, binding = 6, rg8) uniform writeonly image2D outShadow;
+layout(set = 0, binding = 7) uniform sampler2D reliefMap; // the high ground's envelope, altitude [m]
 
 layout(push_constant) uniform Params {
 	vec4 shell;   // base radius, top radius [m], extinction [1/m], pass
 	vec4 centre;  // map centre (planet frame), w: half size [m]
 	vec4 east;    // map axes (planet frame); w: size of the map [texels]
-	vec4 north;
-	vec4 noise;   // the wind's drift
-	vec4 sun;     // direction (planet frame)
+	vec4 north;   // w: altitude of the shell's base [m]
+	vec4 noise;   // the wind's drift, w: its direction (map x)
+	vec4 sun;     // direction (planet frame), w: the wind's direction (map y)
+	vec4 reliefX; // from a place on the map (metres from its centre) to the
+	vec4 reliefY; // relief map: xy: its axes, z: origin; w: weight (of the first)
 } pc;
 
 #include "cloudshape.glsl"
 
 shared uint cover;
+
+// the high ground's envelope at q (metres from the map's centre)
+float Relief (vec2 q)
+{
+	return textureLod (reliefMap, vec2 (dot (q, pc.reliefX.xy) + pc.reliefX.z, dot (q, pc.reliefY.xy) + pc.reliefY.z), 0.0).r;
+}
 
 vec2 MapPos (vec3 p)
 {
@@ -47,8 +56,17 @@ void main ()
 	if (pc.shell.w < 0.5) {
 		if (gl_LocalInvocationIndex == 0u) cover = 0u;
 		barrier ();
-		vec3 w = CloudColumn (shapeNoise, textureLod (coverageMap, mc, 0.0).r, x + pc.noise.xyz);
-		imageStore (outWeather, px, vec4 (w, 1.0));
+		float a = textureLod (coverageMap, mc, 0.0).r, e = 0.0, lee = 0.0;
+		vec4 w = vec4 (CloudColumn (shapeNoise, a, x + pc.noise.xyz), 0.0);
+		if (a > 0.0 && pc.reliefX.w > 0.0) {
+			e = (Relief (q) - pc.north.w) * pc.reliefX.w;
+			if (e > 0.0) {
+				vec2 dw = vec2 (pc.noise.w, pc.sun.w) * 1500.0;
+				lee = clamp ((Relief (q - dw) - Relief (q + dw)) / 500.0, 0.0, 1.0);
+				w = CloudRelief (shapeNoise, w.rgb, a, x + pc.noise.xyz, e / (pc.shell.y - pc.shell.x), lee);
+			}
+		}
+		imageStore (outWeather, px, w);
 		if (w.r > 0.001) atomicOr (cover, 1u);
 		barrier ();
 		if (gl_LocalInvocationIndex == 0u) imageStore (outSkip, px / 8, vec4 (cover != 0u ? 1.0 : 0.0));
