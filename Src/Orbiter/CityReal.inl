@@ -1006,6 +1006,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			else if (k == L_INDUSTRY) use = x < 0.22 ? PARK : x < 0.68 ? YARD : x < 0.86 ? GRAVEL : LAWN;
 			else if (k == L_WORKS) use = x < 0.8 ? GRAVEL : LAWN;
 			else if (k == L_SCHOOL) use = x < 0.35 && lot > 0 ? PARK : LAWN;
+			else if (styles[styleMid].fronts != Style::MIXED) use = town && x < 0.12 ? PARK : town && x < 0.5 ? PLAZA : LAWN; // (yards behind closed fronts)
 			else if (town) use = x < 0.70 ? PARK : x < 0.80 ? PLAZA : LAWN;
 			else if (shops) use = x < 0.45 ? PARK : LAWN;
 			if (use == PARK && ld < 12.5) use = LAWN;
