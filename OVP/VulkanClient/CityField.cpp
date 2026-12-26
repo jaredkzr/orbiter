@@ -72,7 +72,7 @@ namespace {
 	// (LAMP_LUX, tilecity.glsl) on main and side streets and car parks, the
 	// limit of their sum [lx], and how far a side street's reaches [m] (its
 	// houses stand in the way: the courts behind are not lit by it)
-	const double LAMP_LUX = 28.6, LAMP_MAIN = 0.75, LAMP_SIDE = 0.35, LAMP_LOT = 0.3, LAMP_SUM = 20.0, LAMP_POOL_SIDE = 20.0;
+	const double LAMP_LUX = 28.6, LAMP_MAIN = 2.0, LAMP_SIDE = 0.8, LAMP_LOT = 0.4, LAMP_SUM = 18.0, LAMP_POOL_SIDE = 28.0; // (15 to 16 lx on the mean of a main street, 7 of a side street; at 20 and more its pavement was white from the air)
 	const float LED_MAIN = 0.35f, LED_SIDE = 0.10f; // (its streets all warm, the main ones less orange: one colour along a street)
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double PROP_SHADOW = 260.0, PROP_CELLS = 1700.0; // [m] the dressing (cars, fences) casting shadows; the cells it is read from
