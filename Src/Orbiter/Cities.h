@@ -456,6 +456,7 @@ namespace cities {
 		// for those being made and drops them)
 		std::map<uint64_t, std::vector<Building>> prefCells;
 		std::map<uint64_t, std::vector<Street>> prefStreets;
+		std::unordered_set<uint64_t> wanted[2]; // (of them those asked for ahead: not dropped before the next pass; else the frame that reads one makes it anew, 34 ms)
 		std::unordered_set<uint64_t> had[2];  // (keys in cells, streetCells: not made ahead again)
 		std::set<uint64_t> prefMaking[2];     // (being made ahead: others that want them wait)
 		std::condition_variable prefDone;
