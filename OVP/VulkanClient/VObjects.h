@@ -261,7 +261,9 @@ private:
 	// default (unanimated) positions of animated vertex lists, keyed by the list pointer
 	std::map<VECTOR3*, std::vector<VECTOR3>> vtxListDefaults;
 	Scene::HillSight hills; // (whether the sun is on it: its fill light)
-	float glassGlow[3] = { 0, 0, 0 }; // emission of transparent groups from interior lights
+	// emission of transparent groups from interior lights: in the main view, and in a vessel camera's picture, which is
+	// drawn between that view's lights and the view itself (the cockpit's displays had a grey veil in every other frame)
+	float glassGlow[2][3] = {};
 	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
 	std::vector<JetState> jets;
 	std::vector<uint8_t> plumeExhaust; // exhausts drawn as plume volumes this frame

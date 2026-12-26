@@ -1668,6 +1668,17 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Vulkan.KitArtView PROPERTIES TIMEOUT 430
 				PASS_REGULAR_EXPRESSION "KitArtView: passed"
 				FAIL_REGULAR_EXPRESSION "KitArtView: failed")
+			# a vessel's outside camera leaves nothing behind in the main view: the
+			# cockpit's page the same from frame to frame
+			add_test(
+				NAME "Vulkan.ViewerFrames"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/ViewerFrames.py ${CMAKE_CURRENT_BINARY_DIR}/ViewerFrames
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.ViewerFrames PROPERTIES TIMEOUT 300
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "ViewerFrames: passed"
+				FAIL_REGULAR_EXPRESSION "ViewerFrames: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(
