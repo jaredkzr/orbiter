@@ -187,7 +187,7 @@ void CrashBlasts::Burst (Scene *scene, Blast &b, double dt)
 	if (b.s.air <= 1e-3) {
 		// no air: the dust it blows off the ground, in sheets of grains on
 		// their arcs, a curtain round it that comes down all at once
-		const uint32_t ng = (uint32_t)(2200.0 * std::min (big, 1.5));
+		const uint32_t ng = (uint32_t)(3000.0 * std::min (big, 1.5));
 		if (!b.earth.tex) b.earth.tex = sys->SmokeTexture ();
 		if (sys->Reserve (b.earth, 0.0, 20.0, PClass::Dust, 1.1 * ng * K, b.earth.tex, false))
 			for (int i = 0; i < K; i++) {
