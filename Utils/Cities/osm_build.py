@@ -193,9 +193,16 @@ def main ():
 	node, way, rel, date = {}, {}, {}, ''
 	for f in sorted (glob.glob ('%s/%s_*.json.gz' % (raw, name))):
 		d = json.loads (gzip.open (f).read ()); date = max (date, d['osm3s']['timestamp_osm_base'][:10])
+		def pid (g): # (points without numbers: ways that meet share the place exactly)
+			k = (g['lat'], g['lon']); node[k] = (round ((k[0] - lat0) / U), round ((k[1] - lng0) / U)); return k
+		nr = { e['id']: pid (e) for e in d['elements'] if e['type'] == 'node' } # (older answers: numbered nodes)
 		for e in d['elements']:
-			if e['type'] == 'node': node[e['id']] = (round ((e['lat'] - lat0) / U), round ((e['lon'] - lng0) / U))
-			elif e['type'] == 'way':
+			if e['type'] == 'way' and 'nodes' in e: e['nodes'] = [nr[k] for k in e['nodes'] if k in nr]
+			if e['type'] == 'way' and 'geometry' in e: e['nodes'] = [pid (g) for g in e['geometry'] if g]
+			for m in e.get ('members', ()):
+				if m.get ('geometry') and m['ref'] not in way: way[m['ref']] = ([pid (g) for g in m['geometry'] if g], {})
+			if e['type'] == 'node': continue
+			if e['type'] == 'way':
 				if e['id'] not in way or 'tags' in e: way[e['id']] = (e.get ('nodes', []), e.get ('tags', {}))
 			else: rel[e['id']] = e
 	# the ways

@@ -1090,7 +1090,7 @@ void Kit::SetStyles (OBJHANDLE hPlanet)
 {
 	static const struct { const char *name; int region; } names[] = {
 		{ "namerica", R_NAMERICA }, { "latin", R_LATIN }, { "europe", R_EUROPE }, { "soviet", R_SOVIET },
-		{ "eastasia", R_EASTASIA }, { "japan", R_JAPAN }, { "southasia", R_SOUTHASIA }, { "mideast", R_MIDEAST },
+		{ "eastasia", R_EASTASIA }, { "japan", R_JAPAN }, { "tokyo", R_JAPAN }, { "southasia", R_SOUTHASIA }, { "mideast", R_MIDEAST },
 		{ "africa", R_AFRICA }, { "oceania", R_OCEANIA }, { "haussmann", R_HAUSSMANN },
 		{ "newyork", R_NEWYORK }, { "brownstone", R_BROWNSTONE }, { "sanfrancisco", R_SANFRAN }, { "london", R_LONDON }, { "stucco", R_STUCCO }, { "florida", R_FLORIDA } };
 	styles.clear();

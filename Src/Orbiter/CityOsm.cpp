@@ -288,6 +288,13 @@ double OsmCity::Height (const Edge &e, double s) const
 // The big bridges: runs of bridge pieces with water under them. They climb to
 // the middle, as high as they are long (rules.spans at most); the longest have
 // a main span between two towers. H: the nodes' heights
+static PF Along (const std::vector<PF> &line, const std::vector<float> &at, double d)
+{
+	size_t k = std::clamp<size_t> (std::upper_bound (at.begin (), at.end (), (float)d) - at.begin (), 1, at.size () - 1);
+	const double t = std::clamp ((d - at[k-1]) / std::max (1e-3f, at[k] - at[k-1]), 0.0, 1.0);
+	return { (float)(line[k-1].x + (line[k].x - line[k-1].x) * t), (float)(line[k-1].y + (line[k].y - line[k-1].y) * t) };
+}
+
 void OsmCity::Spans (const WayRules &rules, const std::vector<float> &wet, std::vector<float> &H)
 {
 	std::vector<uint8_t> used (edges.size (), 0);
@@ -295,9 +302,10 @@ void OsmCity::Spans (const WayRules &rules, const std::vector<float> &wet, std::
 		PF a = end ? pts[e.p0 + e.n - 1] : pts[e.p0], b = end ? pts[e.p0 + e.n - 2] : pts[e.p0 + 1];
 		return atan2 (b.y - a.y, b.x - a.x);
 	};
-	for (uint32_t i0 = 0; i0 < edges.size (); i0++) {
+	for (int pass = 0; pass < 2; pass++) for (uint32_t i0 = 0; i0 < edges.size (); i0++) { // (roads, then rails)
 		if (used[i0] || wet[i0] < 20.0f || ways[edges[i0].way].cls > W_TRAM || ways[edges[i0].way].cls == W_SERVICE) continue;
 		const bool rail = ways[edges[i0].way].cls >= W_RAIL;
+		if (rail != (pass == 1)) continue;
 		std::vector<std::pair<uint32_t, bool>> run{ { i0, false } }; // (edge, walked backwards)
 		used[i0] = 1;
 		for (int side = 0; side < 2; side++) {
@@ -320,45 +328,80 @@ void OsmCity::Spans (const WayRules &rules, const std::vector<float> &wet, std::
 				if (side) run.insert (run.begin (), { (uint32_t)(next >> 1), !(next & 1) }); else run.push_back ({ (uint32_t)(next >> 1), (bool)(next & 1) });
 			}
 		}
-		double L = 0.0, W = 0.0, w0 = 1e30, w1 = 0.0;
-		for (auto [k, back] : run) { if (wet[k] > 0.0f) w0 = std::min (w0, L), w1 = std::max (w1, L + edges[k].len); L += edges[k].len, W += wet[k]; }
-		if (W < 40.0 || spans.size () > 60000 || onSpan.size () + run.size () > 65000) continue;
-		Span S;
-		S.len = (float)L;
-		S.high = (float)std::min (rules.spans, std::max (3.0, 0.062 * W - 4.0));
-		if (W > 3500.0) S.high = (float)std::min<double> (S.high, 20.0); // (a causeway)
-		S.high = (float)std::min<double> (S.high, 0.028 * 0.5 * L);
-		S.rise = (float)std::min (0.5 * L, std::max (30.0, S.high / 0.028));
-		const uint8_t cls = ways[edges[i0].way].cls;
-		S.wide = ways[edges[i0].way].w + 2.0f * std::max (0.8f, ways[edges[i0].way].walk);
-		S.main = !rail && cls <= W_PRIMARY && S.high >= 26.0f && W > 330.0 && W <= 3500.0 ? (float)std::min (0.62 * W, 1000.0) : 0.0f;
-		double d = 0.0;
+		// the whole run's line, where there is water under it
+		std::vector<PF> line;
+		std::vector<float> at;
 		for (auto [k, back] : run) {
-			Edge &e = edges[k];
-			onSpan.push_back ({ (uint16_t)spans.size (), back, (float)(back ? d + e.len : d) });
-			e.span = (uint16_t)onSpan.size ();
+			const Edge &e = edges[k];
 			for (uint32_t i = 0; i < e.n; i++) {
 				PF p = pts[back ? e.p0 + e.n - 1 - i : e.p0 + i];
-				if (!S.line.empty ()) { if (!i) continue; S.at.push_back (S.at.back () + (float)Dist (S.line.back (), p)); } else S.at.push_back (0.0f);
-				S.line.push_back (p);
+				if (!line.empty ()) { if (!i) continue; at.push_back (at.back () + (float)Dist (line.back (), p)); } else at.push_back (0.0f);
+				line.push_back (p);
 			}
-			for (int s = 0; s < 2; s++) { int n = (s != (int)back) ? e.b : e.a; H[n] = std::max (H[n], (float)S.High (s ? d + e.len : d)); }
-			d += e.len;
 		}
-		struct V { double x, y; } u, m = Along (S, 0.5 * L, u);
-		S.cx = (float)m.x, S.cy = (float)m.y;
-		if (S.main > 0.0f) for (Span &o : spans) if (o.main > 0.0f && std::hypot (o.cx - S.cx, o.cy - S.cy) < 60.0) { // (the other carriageway: one pair of towers about both)
-			V v, c = Along (o, 0.5 * o.len, v);
-			double q = fabs ((m.x - c.x) * v.y - (m.y - c.y) * v.x);
-			if (fabs (u.x * v.y - u.y * v.x) > 0.15) continue;
-			const double lo = std::min (-0.5 * o.wide, q - 0.5 * S.wide), hi = std::max (0.5 * o.wide, q + 0.5 * S.wide), mv = 0.5 * (lo + hi);
-			const double sg = ((m.x - c.x) * -v.y + (m.y - c.y) * v.x) < 0.0 ? -1.0 : 1.0;
-			for (size_t i = 0; i < o.line.size (); i++) o.line[i].x += (float)(-v.y * sg * mv), o.line[i].y += (float)(v.x * sg * mv);
-			o.wide = (float)(hi - lo);
-			S.main = -std::max (o.main, S.main); // (no piers there, no towers of its own)
-			break;
+		const double L = at.back ();
+		struct Wet { double from, to, wide; bool river; }; // (less than 70 m apart: one; wide: how much of it is far from a shore)
+		std::vector<Wet> water;
+		double s = 5.0;
+		for (size_t k = 1; k < line.size (); k++)
+			for (; s < at[k]; s += 10.0) {
+				const double t = (s - at[k-1]) / std::max (1e-3f, at[k] - at[k-1]);
+				float sd;
+				const uint8_t kind = Land (line[k-1].x + (line[k].x - line[k-1].x) * t, line[k-1].y + (line[k].y - line[k-1].y) * t, &sd);
+				if (sd >= -1.0f) continue;
+				if (water.empty () || s - water.back ().to > 70.0) water.push_back ({ s - 5.0, s + 5.0, 80.0, kind != L_SEA }); else water.back ().to = s + 5.0;
+				if (sd < -29.0f) water.back ().wide += 10.0;
+			}
+		std::sort (water.begin (), water.end (), [](auto &x, auto &y) { const double a = std::min (x.wide, x.to - x.from), b = std::min (y.wide, y.to - y.from); return a > b || (a == b && x.from < y.from); });
+		for (auto [wa, wb, wide, river] : water) {
+			const double W = std::min (wb - wa, wide); // (one that runs along a canal does not cross much)
+			if (W < 40.0 || spans.size () > 60000 || onSpan.size () + run.size () > 65000) break;
+			Span S;
+			double high = std::min (rules.spans, std::max (3.0, 0.062 * W - 4.0));
+			if (W > 3500.0) high = std::min (high, 20.0); // (a causeway)
+			if (river && !rules.us) high = std::min (high, 9.0);
+			// (it climbs on the bridge's pieces over land too; as steep as 1 in 24)
+			const double mid = 0.5 * (wa + wb), half = std::min ({ 0.5 * (wb - wa) + high / 0.028, mid, L - mid });
+			if (rail) { // (as high as the road beside it; low by itself)
+				const PF c = cities::Along (line, at, mid);
+				double by = 9.0;
+				for (const Span &o : spans) if (std::hypot (o.cx - c.x, o.cy - c.y) < 60.0) by = std::max<double> (by, o.high);
+				high = std::min (high, by);
+			}
+			S.high = (float)std::min (high, 0.028 * half), S.len = (float)(2.0 * half);
+			S.rise = (float)std::min (half, std::max (30.0, S.high / 0.028));
+			const Way &w0 = ways[edges[i0].way];
+			S.wide = w0.w + 2.0f * std::max (0.8f, w0.walk);
+			S.main = !rail && w0.cls <= W_PRIMARY && S.high >= 26.0f && W > 330.0 && W <= 3500.0 ? (float)std::min ({ 0.62 * W, 1000.0, 0.9 * half }) : 0.0f;
+			const double from = mid - half, to = mid + half;
+			double d = 0.0;
+			int mine = 0;
+			for (auto [k, back] : run) {
+				Edge &e = edges[k];
+				if (d < to && d + e.len > from && !e.span) {
+					onSpan.push_back ({ (uint16_t)spans.size (), back, (float)((back ? d + e.len : d) - from) });
+					e.span = (uint16_t)onSpan.size (), mine++;
+					for (int q = 0; q < 2; q++) { int n = (q != (int)back) ? e.b : e.a; H[n] = std::max (H[n], (float)S.High ((q ? d + e.len : d) - from)); }
+				}
+				d += e.len;
+			}
+			if (!mine) continue;
+			for (size_t k = 0; k < line.size (); k++) if (S.main > 0.0f || k + 1 == line.size () || !k) S.line.push_back (line[k]), S.at.push_back ((float)(at[k] - from));
+			struct V { double x, y; } u, m = Along (S, half, u);
+			S.cx = (float)m.x, S.cy = (float)m.y;
+			if (S.main > 0.0f) for (Span &o : spans) if (o.main > 0.0f && std::hypot (o.cx - S.cx, o.cy - S.cy) < 70.0) { // (the other carriageway: one pair of towers about both)
+				V v, c = Along (o, 0.5 * o.len, v);
+				const double q = fabs ((m.x - c.x) * v.y - (m.y - c.y) * v.x);
+				if (fabs (u.x * v.y - u.y * v.x) > 0.15) continue;
+				const double lo = std::min (-0.5 * o.wide, q - 0.5 * S.wide), hi = std::max (0.5 * o.wide, q + 0.5 * S.wide), mv = 0.5 * (lo + hi);
+				const double sg = ((m.x - c.x) * -v.y + (m.y - c.y) * v.x) < 0.0 ? -1.0 : 1.0;
+				for (size_t i = 0; i < o.line.size (); i++) o.line[i].x += (float)(-v.y * sg * mv), o.line[i].y += (float)(v.x * sg * mv);
+				o.wide = (float)(hi - lo);
+				S.main = -std::max (o.main, S.main); // (no piers there, no towers of its own)
+				break;
+			}
+			spans.push_back (std::move (S));
 		}
-		spans.push_back (std::move (S));
 	}
 }
 
