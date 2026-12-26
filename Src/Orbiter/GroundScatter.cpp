@@ -1096,10 +1096,12 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 	if (L.kind == TREE && L.cover == Layer::FOREST && cmap && cmap->Mapped (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph))) {
 		std::vector<std::pair<int,int>> cl;
 		cmap->CellsNear (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph) * R, 0.71 * std::max (wm, hm), cl);
+		const bool bases = planet->Clearing ().Any ();
 		int n = nx * ny;
 		for (auto &rc : cl) {
 			auto t = cmap->Trees (rc.first, rc.second, etile);
 			for (const cities::Prop &q : *t) {
+				if (bases && planet->Clearing ().Cleared (q.pos) < CLEAR_MARGIN) continue; // [basebuilder]
 				double la = asin (std::clamp (q.pos.y, -1.0, 1.0)), lo = atan2 (q.pos.z, q.pos.x);
 				if (la < lat0 || la >= lat0 + dth) continue;
 				double x = lo - lng0;

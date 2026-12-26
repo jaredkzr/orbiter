@@ -393,7 +393,7 @@ namespace cities {
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
-		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near);
+		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all);
 		void CutStreets (std::vector<Street> &s) const;  // [basebuilder] (ended at what a player's base clears)
 		void ClearProps (std::vector<Prop> &p) const;
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
@@ -401,7 +401,7 @@ namespace cities {
 		/// [basebuilder] the buildings within radius [m] of a point (planet
 		/// frame) made again (the clearings changed: GroundClearing): the cells
 		/// within it and a block's reach; recorded as a change (that far)
-		void Invalidate (const Vector &p, double radius);
+		void Invalidate (const Vector &p, double radius, bool layout = false); ///< layout: also what a block is laid out by (Clear)
 	private:
 		std::deque<Change> history;
 		void Trim ();

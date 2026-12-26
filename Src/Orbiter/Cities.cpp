@@ -676,7 +676,7 @@ double CityMap::Clearance (const Vector &dir) const
 	return f;
 }
 
-void CityMap::Invalidate (const Vector &p, double radius)
+void CityMap::Invalidate (const Vector &p, double radius, bool layout)
 {
 	if (!active) return;
 	// (a block belongs to the cell of its centre: the cells within a block's reach more)
@@ -695,7 +695,7 @@ void CityMap::Invalidate (const Vector &p, double radius)
 		makeWait--;
 		std::lock_guard<std::mutex> pk (prefMtx);
 		prefCells.clear (), prefStreets.clear ();
-		ForgetReal (p, radius, near);
+		ForgetReal (p, radius, near, layout);
 	}
 	auto forget = [this] (int what, uint64_t key) { std::lock_guard<std::mutex> pk (prefMtx); had[what].erase (key); };
 	for (auto i = cells.begin (); i != cells.end (); )
@@ -725,7 +725,7 @@ void CityMap::Clear (const Vector &p, double radius)
 		makeWait--;
 		clear.push_back ({ p.unit(), radius, radius * 1.2 + 20.0 });
 	}
-	Invalidate (p, radius * 1.2 + 20.0);
+	Invalidate (p, radius * 1.2 + 20.0, true);
 }
 
 bool CityMap::Water (double lat, double lng)
