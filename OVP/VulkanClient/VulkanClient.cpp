@@ -562,6 +562,11 @@ void VulkanClient::CameraExposure ()
 	const float ship = scene->subjectOnScreen;
 	postfx->sunShut = shut[2] + (shut[0] - shut[2]) * ship;
 	postfx->sunOpen = (shut[3] + (shut[1] - shut[3]) * ship) * outside * scene->nearGround;
+	// (with the exposure as the eye has adapted to it, so that nothing jumps;
+	// ORBITER_VK_SUN_HOLD=0: not held)
+	static const bool hold = !getenv ("ORBITER_VK_SUN_HOLD") || atoi (getenv ("ORBITER_VK_SUN_HOLD"));
+	const float past = hold && postfx->autoExposure && postfx->sunCap < postfx->maxExposure ? std::log2 (scene->displayExposure / (postfx->exposure * postfx->sunCap)) : 0.0f;
+	postfx->sunHold = std::exp2 (-std::max (past, 0.0f) * outside * scene->nearGround);
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)

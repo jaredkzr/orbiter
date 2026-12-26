@@ -102,6 +102,10 @@ public:
 	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
 	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
 	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
+	/// where the exposure goes past sunCap, the share of the Sun's light the lens
+	/// scatters (veil, glare, ghosts) that is shown: as bright as at sunCap. Opened
+	/// for a ship in the shadow, the camera had a grey film over the black sky
+	float sunHold = 1.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its
 	/// direction (view space), strength (its irradiance at the lens times
 	/// the share scattered, veilShare) and the projection's 1 / x, y factors
