@@ -50,8 +50,8 @@ void GroundStrikes::Grains (ParticleSystem::Emission &e, double vz, double g)
 	// fine grains, near one another as they leave, further apart as they
 	// go: in flight until the ground stops them (particle_update.glsl)
 	double T = 2.0 * vz / std::max (g, 0.1);
-	e.lifetime = std::clamp (2.2 * T, 1.5, 20.0);
-	e.size = 0.07 + 0.004 * e.v0, e.growth = 0.009 * e.v0, e.alpha = 0.3;
+	e.lifetime = std::clamp (1.8 * T, 1.5, 20.0);
+	e.size = 0.08 + 0.005 * e.v0, e.growth = 0.0045 * e.v0, e.alpha = 0.38;
 	e.slowdown = 0.001; // (over 0: not faded near the camera)
 	e.ballistic = e.tinted = e.cold = true;
 }

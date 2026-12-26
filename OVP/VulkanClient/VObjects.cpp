@@ -2136,7 +2136,8 @@ void VDebris::Effects ()
 			e.v0 = 0.5, e.spread = 0.4;
 			e.lifetime = burning ? 5.0 : 4.0, e.dt = dt;
 			// (about a spill's fire, whose column takes the smoke: gone soon, or it hung there in sheets)
-			if (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0)) e.lifetime = std::clamp (4.5 - (simt - info.created), 0.8, e.lifetime);
+			// (and low over the ground: pieces come off a step or two before the spill is known, and those trails hung there longest)
+			if (alt < 80.0 || (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) e.lifetime = std::clamp (3.0 - (simt - info.created), 0.6, e.lifetime);
 			e.size = burning ? puff : 0.6 * puff, e.growth = 1.5 * s * sz;
 			e.alpha = burning ? 0.35 * std::max (flameF, 0.3) : 0.12 * hot, e.slowdown = std::max (drag, 0.3);
 			e.alpha = 1.0 - std::pow (1.0 - e.alpha, std::min (std::pow (q, -0.5), 3.0));
@@ -2163,7 +2164,8 @@ void VDebris::Effects ()
 	if (burning) burnEndT = simt;
 	double colStr = burning ? std::clamp (flameF, 0.5, 1.0) : (burnEndT > -1e29 ? exp (-(simt - burnEndT) / 25.0) : 0.0);
 	colStr = std::max (colStr, 0.8 * lateF);
-	if (atRest && !sunk && colStr > 0.08 && burnOn > 0.02 && !(scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) WreckSmoke (dt, colStr, up, groundVel, onWater);
+	// (not at once: the spill it lies in is known a moment later)
+	if (atRest && !sunk && simt - info.created > 3.0 && colStr > 0.08 && burnOn > 0.02 && !(scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) WreckSmoke (dt, colStr, up, groundVel, onWater);
 
 	// sliding on the ground: sparks (and a gouge); hitting it: dust
 	VECTOR3 contact = gpos - up * std::min (alt, 0.7 * size);
