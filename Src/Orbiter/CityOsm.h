@@ -48,7 +48,11 @@ namespace cities {
 	inline bool LandOpen (uint8_t k) { return LandGreen (k) || LandWet (k) || k == L_PARKING || k == L_SQUARE || k == L_SAND || k == L_RAILWAY || k == L_AIRPORT; } ///< (no buildings)
 
 	/// how wide the ways are, what crosses over what (a style's)
-	struct WayRules { bool us = false; };
+	struct WayRules {
+		bool us = false;
+		struct Hole { double lat0, lng0, lat1, lng1, r; }; ///< within r [m] of a line [rad]: a base's ground, nothing of the map there
+		std::vector<Hole> holes;
+	};
 
 	class OsmCity {
 	public:
@@ -102,11 +106,26 @@ namespace cities {
 		/// pieces of the banks of rivers within a box: fn (a, b) with the land on the left
 		void Banks (double x0, double x1, double y0, double y1, const std::function<void(PF, PF, uint32_t area)> &fn) const;
 
+		/// in one of the rules' holes
+		bool Hole (double x, double y) const
+		{
+			for (const Gap &g : gaps) {
+				double dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, px = x - g.a.x, py = y - g.a.y, l2 = dx * dx + dy * dy;
+				double t = l2 > 1.0 ? (px * dx + py * dy) / l2 : 0.0;
+				t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+				px -= t * dx, py -= t * dy;
+				if (px * px + py * py < (double)g.r * g.r) return true;
+			}
+			return false;
+		}
 		size_t Bytes () const;
 		void ToLatLng (double x, double y, double &lat, double &lng) const { lat = lat0 + y / R, lng = lng0 + x / kx; }
 		void ToPlane (double lat, double lng, double &x, double &y) const { x = (lng - lng0) * kx, y = (lat - lat0) * R; }
 
 	private:
+		struct Gap { PF a, b; float r; };
+		std::vector<Gap> gaps;
+		void Cut ();
 		void Graph (const WayRules &rules);
 		void Lift (const WayRules &rules);
 		void Junctions (const WayRules &rules);

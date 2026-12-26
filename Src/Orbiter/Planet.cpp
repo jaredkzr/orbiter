@@ -1074,6 +1074,7 @@ void Planet::Update (bool force)
 	for (DWORD i = 0; i < nbase; i++)
 		baselist[i]->Update (force);
 
+	if (cities::CityMap *cm = citiesMade; cm && g_camera) cm->Age (tmul (GRot(), g_camera->GPos() - GPos()));
 }
 
 void Planet::AddObserverSite (double lng, double lat, double alt, char *site, char *addr)
@@ -1518,7 +1519,7 @@ cities::CityMap *Planet::Cities () const
 {
 	std::call_once (citiesOnce, [this]() {
 		auto cm = std::make_unique<cities::CityMap> (this);
-		if (cm->Active ()) cities_ = std::move (cm);
+		if (cm->Active ()) cities_ = std::move (cm), citiesMade = cities_.get ();
 	});
 	return cities_.get();
 }

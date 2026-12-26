@@ -99,6 +99,15 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 		}
 		C->areas.push_back (a);
 	}
+	for (const WayRules::Hole &g : rules.holes) {
+		Gap q;
+		double x, y;
+		C->ToPlane (g.lat0, g.lng0, x, y), q.a = { (float)x, (float)y };
+		C->ToPlane (g.lat1, g.lng1, x, y), q.b = { (float)x, (float)y };
+		q.r = (float)g.r;
+		C->gaps.push_back (q);
+	}
+	if (!C->gaps.empty ()) C->Cut ();
 	C->Graph (rules);
 	C->Index ();
 	C->Lift (rules);
@@ -106,6 +115,45 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 	C->Walks ();
 	err.clear ();
 	return C;
+}
+
+// the ways end at the holes
+void OsmCity::Cut ()
+{
+	std::vector<Way> to;
+	std::vector<PF> out;
+	for (const Way &w : ways) {
+		Way v = w;
+		v.p0 = (uint32_t)out.size ();
+		auto end = [&]() {
+			v.n = (uint32_t)out.size () - v.p0;
+			if (v.n < 2) out.resize (v.p0); else to.push_back (v);
+			v.p0 = (uint32_t)out.size ();
+		};
+		for (uint32_t k = 0; k < w.n; k++) {
+			PF b = pts[w.p0 + k];
+			const bool in = Hole (b.x, b.y);
+			if (k) {
+				PF a = pts[w.p0 + k - 1];
+				auto at = [&](double t) { return PF{ (float)(a.x + (b.x - a.x) * t), (float)(a.y + (b.y - a.y) * t) }; };
+				const int m = std::max (1, (int)ceil (Dist (a, b) / 50.0));
+				bool was = Hole (a.x, a.y);
+				for (int i = 1; i <= m; i++) {
+					PF q = at ((double)i / m);
+					const bool now = i == m ? in : Hole (q.x, q.y);
+					if (now != was) {
+						double lo = (double)(i - 1) / m, hi = (double)i / m;
+						for (int n = 0; n < 12; n++) { double t = 0.5 * (lo + hi); PF c = at (t); (Hole (c.x, c.y) == was ? lo : hi) = t; }
+						if (now) { out.push_back (at (lo)); end (); } else v.p0 = (uint32_t)out.size (), out.push_back (at (hi));
+					}
+					was = now;
+				}
+			}
+			if (!in) out.push_back (b);
+		}
+		end ();
+	}
+	ways.swap (to), pts.swap (out);
 }
 
 // widths; the ways cut where they meet
@@ -448,6 +496,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 			wet |= w, river |= a.kind == L_RIVER;
 			paint (a, 0.5 * st, LN, st, [&](int i) { k[i] = a.kind; });
 		}
+	if (!gaps.empty ()) for (int j = 0; j < LN; j++) for (int i = 0; i < LN; i++) if (Hole (ox + (i + 0.5) * st, oy + (j + 0.5) * st)) k[j * LN + i] = L_NONE;
 	if (std::all_of (k.begin (), k.end (), [&](uint8_t v) { return v == k[0]; })) k.resize (1);
 	T->kind = std::move (k);
 	for (int rv = 0; rv < 2; rv++) {
@@ -477,6 +526,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 		}
 		std::vector<int8_t> &o = rv ? T->rd : T->sd;
 		o.resize (M * M);
+		if (!gaps.empty ()) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
 		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
 	}
 	std::lock_guard<std::mutex> lk (tileMtx);
@@ -596,7 +646,7 @@ void OsmCity::Banks (double x0, double x1, double y0, double y1, const std::func
 				PF s = p, e = apts[g.p0 + i];
 				p = e;
 				double mx = 0.5 * (s.x + e.x), my = 0.5 * (s.y + e.y);
-				if (mx < x0 || mx >= x1 || my < y0 || my >= y1) continue;
+				if (mx < x0 || mx >= x1 || my < y0 || my >= y1 || Hole (mx, my)) continue;
 				fn (s, e, k);
 			}
 		}

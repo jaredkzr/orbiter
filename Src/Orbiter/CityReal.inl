@@ -116,6 +116,16 @@ void CityMap::LoadReal (const std::string &dir)
 		f->path = p, f->lat *= RAD, f->lng *= RAD, f->hlat *= RAD, f->hlng *= RAD;
 		f->style = StyleAt (f->lat, f->lng);
 		f->id = (int)real.size ();
+		static std::atomic<uint64_t> uids{ 1 };
+		f->uid = uids++;
+		for (DWORD i = 0; i < planet->nBase (); i++) {
+			const Base *b = planet->GetBase (i);
+			double lng, lat;
+			b->EquPos (lng, lat);
+			if (!b->Stock () || fabs (lat - f->lat) > f->hlat || fabs (std::remainder (lng - f->lng, Pi2)) > f->hlng) continue;
+			f->holes.push_back ({ lat, lng, lat, lng, b->FootprintRadius (false) + 400.0 });
+			for (DWORD k = 0; k < b->nRwy (); k++) { const RwySpec *q = b->RwyStatus (k); f->holes.push_back ({ q->lat1, q->lng1, q->lat2, q->lng2, 700.0 }); }
+		}
 		real.push_back (std::move (f));
 	}
 }
@@ -126,29 +136,87 @@ CityMap::RealCity *CityMap::RealAt (double lat, double lng) const
 	return nullptr;
 }
 
-const OsmCity *CityMap::Real (RealCity *f) const
+static std::atomic<unsigned> mapsLeft{ 0 }; // (maps given up so far: the threads let go of theirs)
+
+const std::shared_ptr<const OsmCity> &CityMap::Real (RealCity *f) const
 {
-	if (!f) return nullptr;
-	const OsmCity *c = f->ready.load (std::memory_order_acquire);
-	if (c || f->bad) return c;
+	static const std::shared_ptr<const OsmCity> none;
+	struct Held { uint64_t uid = 0; std::shared_ptr<const OsmCity> c; };
+	thread_local Held held[4];
+	thread_local unsigned at = 0;
+	const unsigned now = mapsLeft.load (std::memory_order_acquire);
+	if (at != now) { at = now; for (Held &h : held) h.uid = 0, h.c.reset (); }
+	if (!f || f->bad) return none;
+	const uint32_t t = tick.load (std::memory_order_relaxed);
+	if (f->used.load (std::memory_order_relaxed) != t) f->used.store (t, std::memory_order_relaxed);
+	Held &h = held[f->id & 3];
+	if (h.uid == f->uid) return h.c;
 	std::lock_guard<std::mutex> lk (f->mtx);
 	if (!f->city && !f->bad) {
 		auto t0 = std::chrono::steady_clock::now ();
 		WayRules r;
-		r.us = styles[f->style].american;
+		r.us = styles[f->style].american, r.holes = f->holes;
+		if (f->left) f->keep = t - f->left < 120 ? std::min (f->keep * 4, 3600u) : 45u; // (given up too soon: something there still asks)
 		std::string err;
 		f->city = OsmCity::Load (f->path, r, err);
-		if (!f->city) { f->bad = true; LOGOUT_WARN ("Cities of %s: %s: %s", planet->Name (), f->path.c_str (), err.c_str ()); return nullptr; }
+		if (!f->city) { f->bad = true; LOGOUT_WARN ("Cities of %s: %s: %s", planet->Name (), f->path.c_str (), err.c_str ()); return none; }
 		LOGOUT ("Cities of %s: map %s (%s): %.0f MB, %.2f s", planet->Name (), f->path.c_str (), "(c) OpenStreetMap contributors", f->city->Bytes () * 1e-6, std::chrono::duration<double> (std::chrono::steady_clock::now () - t0).count ());
-		f->ready.store (f->city.get (), std::memory_order_release);
 	}
-	return f->city.get ();
+	if (!f->city) return none;
+	h.uid = f->uid, h.c = f->city;
+	return h.c;
+}
+
+void CityMap::Age (const Vector &cam)
+{
+	if (real.empty ()) return;
+	auto now = std::chrono::steady_clock::now ();
+	if (now - tick0 < std::chrono::seconds (1)) return;
+	tick0 = now;
+	const uint32_t t = ++tick;
+	if (away.valid ()) {
+		if (away.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+		away.get ();
+	}
+	const double h = cam.length ();
+	double la, lo;
+	LatLng (cam.unit (), la, lo);
+	for (auto &fp : real) {
+		RealCity *f = fp.get ();
+		std::unique_lock<std::mutex> lk (f->mtx, std::try_to_lock); // (being read: not now)
+		if (!lk || !f->city || t - f->used.load (std::memory_order_relaxed) < f->keep) continue;
+		if (h < R + 60e3 && fabs (la - f->lat) < f->hlat + 60e3 / R && fabs (std::remainder (lo - f->lng, Pi2)) < f->hlng + 60e3 / (R * cos (f->lat))) continue;
+		std::shared_ptr<const OsmCity> c = std::move (f->city);
+		f->city.reset (), f->left = t;
+		lk.unlock ();
+		LOGOUT ("Cities of %s: map %s given up", planet->Name (), f->path.c_str ());
+		mapsLeft++;
+		Real (nullptr); // (this thread's hold)
+		{ // (its blocks)
+			std::lock_guard<std::mutex> nk (netMtx);
+			for (auto i = realBlocks.begin (); i != realBlocks.end (); )
+				if ((int)(i->first >> 40) == f->id) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
+		}
+		// (freed on a thread, after the last of the others has let go: a second or so)
+		away = std::async (std::launch::async, [c = std::move (c)]() mutable {
+			for (int i = 0; i < 200 && c.use_count () > 1; i++) std::this_thread::sleep_for (std::chrono::milliseconds (50));
+			c.reset ();
+		});
+		return;
+	}
+}
+
+int CityMap::Maps () const
+{
+	int n = 0;
+	for (auto &f : real) { std::lock_guard<std::mutex> lk (f->mtx); n += f->city != nullptr; }
+	return n;
 }
 
 double CityMap::Carve (double lat, double lng) const
 {
 	RealCity *f = active ? RealAt (lat, lng) : nullptr;
-	const OsmCity *C = Real (f);
+	const OsmCity *C = Real (f).get ();
 	if (!C) return 0.0;
 	double x, y;
 	C->ToPlane (lat, lng, x, y);
@@ -168,7 +236,8 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 {
 	double la, lo;
 	LatLng (c.unit (), la, lo);
-	const OsmCity *C = active ? Real (RealAt (la, lo)) : nullptr;
+	const RealCity *f = active ? RealAt (la, lo) : nullptr;
+	const std::shared_ptr<const OsmCity> C = Real (const_cast<RealCity*> (f));
 	if (!C) return false;
 	const double k = R / step;
 	C->LandMap (n, step, [&](double ln, double lt, double &u, double &v) {
@@ -184,13 +253,13 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 		C->ToPlane (a, o, cx[i], cy[i]);
 	}
 	const double ex = C->hlng * C->kx, ey = C->hlat * C->R;
-	bool in = true;
+	bool in = f->holes.empty ();
 	for (int i = 0; i < 4; i++) in = in && fabs (cx[i]) < ex && fabs (cy[i]) < ey;
 	for (int y = 0; y < n && !in; y++)
 		for (int x = 0; x < n; x++) {
 			double f = (x + 0.0) / n, g = (y + 0.0) / n;
 			double px = (cx[0] * (1 - f) + cx[1] * f) * (1 - g) + (cx[2] * (1 - f) + cx[3] * f) * g, py = (cy[0] * (1 - f) + cy[1] * f) * (1 - g) + (cy[2] * (1 - f) + cy[3] * f) * g;
-			if (fabs (px) > ex || fabs (py) > ey) kind[(size_t)y * n + x] = 255;
+			if (fabs (px) > ex || fabs (py) > ey || C->Hole (px, py)) kind[(size_t)y * n + x] = 255, sd[(size_t)y * n + x] = (float)reach;
 		}
 	return true;
 }
@@ -201,9 +270,9 @@ bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
 	double la, lo;
 	LatLng (dir, la, lo);
 	RealCity *f = RealAt (la, lo);
-	if (!f || f->bad) return false;
+	if (!f || f->bad || f->Hole (la, lo)) return false;
 	if (kind) {
-		const OsmCity *C = Real (f);
+		const OsmCity *C = Real (f).get ();
 		if (!C) return false;
 		double x, y;
 		C->ToPlane (la, lo, x, y);
@@ -215,7 +284,9 @@ bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
 /// a block's buildings (what & 1) or its dressing (2: trees, 4: the rest)
 void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile)
 {
-	const OsmCity &C = *f->city;
+	const std::shared_ptr<const OsmCity> hold = Real (f);
+	if (!hold) return;
+	const OsmCity &C = *hold;
 	const OsmCity::Face &F = C.faces[face];
 	const Style &st = styles[f->style];
 	const bool us = st.american;
@@ -975,14 +1046,14 @@ std::shared_ptr<const CityMap::RealBlock> CityMap::RealBlockOf (RealCity *f, uin
 }
 
 /// a cell's box in a city's plane; false: outside
-bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4]) const
+bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4], std::shared_ptr<const OsmCity> &C) const
 {
 	int nr = Rows (), nc = Cols (row);
 	double la = -Pi05 + row * Pi / nr, lo = -Pi + col * Pi2 / nc;
 	if (la > f->lat + f->hlat || la + Pi / nr < f->lat - f->hlat) return false;
 	double d = std::remainder (lo - f->lng, Pi2);
 	if (d > f->hlng || d + Pi2 / nc < -f->hlng) return false;
-	const OsmCity *C = Real (const_cast<RealCity*> (f));
+	C = Real (const_cast<RealCity*> (f));
 	if (!C) return false;
 	box[0] = d * C->kx, box[1] = (d + Pi2 / nc) * C->kx, box[2] = (la - f->lat) * C->R, box[3] = (la + Pi / nr - f->lat) * C->R;
 	return true;
@@ -994,8 +1065,9 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		double bx[4];
-		if (!RealBox (f, row, col, bx)) continue;
-		const OsmCity &C = *f->city;
+		std::shared_ptr<const OsmCity> hold;
+		if (!RealBox (f, row, col, bx, hold)) continue;
+		const OsmCity &C = *hold;
 		const P2 mid{ 0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]) };
 		double la, lo, core, hMax, dt;
 		C.ToLatLng (mid.x, mid.y, la, lo);
@@ -1125,8 +1197,9 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		double bx[4];
-		if (!RealBox (f, row, col, bx)) continue;
-		const OsmCity &C = *f->city;
+		std::shared_ptr<const OsmCity> hold;
+		if (!RealBox (f, row, col, bx, hold)) continue;
+		const OsmCity &C = *hold;
 		std::vector<uint32_t> seen;
 		C.SegsNear (0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]), 0.5 * std::max (bx[1] - bx[0], bx[3] - bx[2]) + 40.0, [&](const OsmCity::Seg &, uint32_t i) { seen.push_back (i); return true; });
 		std::sort (seen.begin (), seen.end ());
@@ -1183,8 +1256,9 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		double bx[4];
-		if (!RealBox (f, row, col, bx)) continue;
-		const OsmCity &C = *f->city;
+		std::shared_ptr<const OsmCity> hold;
+		if (!RealBox (f, row, col, bx, hold)) continue;
+		const OsmCity &C = *hold;
 		std::vector<uint32_t> fs;
 		C.FacesNear (bx[0], bx[1], bx[2], bx[3], fs);
 		for (uint32_t k : fs) {

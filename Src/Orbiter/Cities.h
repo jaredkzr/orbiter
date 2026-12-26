@@ -55,6 +55,9 @@
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
 #include "CityOsm.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -256,6 +259,11 @@ namespace cities {
 		/// the areas changed after generation `since` (oldest first); false: the
 		/// history (CHANGE_HISTORY) no longer reaches back to it
 		bool Changes (unsigned since, std::vector<Change> &out) const;
+		/// Once a frame (main thread) with the camera's place (planet frame): the
+		/// maps of cities left behind are given up, read again when needed
+		void Age (const Vector &cam);
+		/// (test hook) maps held now
+		int Maps () const;
 		/// (test hook) cells made and kept
 		int CachedCells () const { return (int)cells.size (); }
 
@@ -302,14 +310,29 @@ namespace cities {
 			double lat, lng, hlat, hlng; // [rad]
 			int id = 0, style = 0;
 			std::mutex mtx;
-			std::shared_ptr<const OsmCity> city;
-			std::atomic<const OsmCity*> ready{ nullptr };
+			uint64_t uid = 0;                    // (for the threads' holds)
+			std::vector<WayRules::Hole> holes;   // the bases in it
+			std::shared_ptr<const OsmCity> city; // (null: not read yet, or left behind)
+			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
+			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			bool Hole (double la, double lo) const // (a base's ground)
+			{
+				for (const WayRules::Hole &h : holes) {
+					const double kx = 6.371e6 * cos (lat), ky = 6.371e6;
+					double dx = (h.lng1 - h.lng0) * kx, dy = (h.lat1 - h.lat0) * ky, px = std::remainder (lo - h.lng0, 6.283185307179586) * kx, py = (la - h.lat0) * ky, l2 = dx * dx + dy * dy;
+					double t = l2 > 1.0 ? std::clamp ((px * dx + py * dy) / l2, 0.0, 1.0) : 0.0;
+					if (std::hypot (px - t * dx, py - t * dy) < h.r) return true;
+				}
+				return false;
+			}
 		};
 		void LoadReal (const std::string &dir);
 		RealCity *RealAt (double lat, double lng) const;
-		const OsmCity *Real (RealCity *f) const; // (read on first use)
-		bool RealBox (const RealCity *f, int row, int col, double box[4]) const;
+		/// The map, read on first use. The thread holds it until it asks for the
+		/// next one: who keeps it longer copies the pointer
+		const std::shared_ptr<const OsmCity> &Real (RealCity *f) const;
+		bool RealBox (const RealCity *f, int row, int col, double box[4], std::shared_ptr<const OsmCity> &C) const;
 		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
 		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
 		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
@@ -320,6 +343,9 @@ namespace cities {
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
 		std::future<void> gone; // (what the caches dropped, being freed)
+		std::future<void> away; // (a map given up)
+		std::atomic<uint32_t> tick{ 1 }; // [s] (Age)
+		std::chrono::steady_clock::time_point tick0;
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
 		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);

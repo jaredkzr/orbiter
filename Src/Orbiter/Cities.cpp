@@ -631,6 +631,14 @@ double CityMap::Clearance (const Vector &dir) const
 			if (!b->Stock ()) continue; // ([basebuilder] a player's base: its pieces' footprints, in emit)
 			double lng, lat;
 			b->EquPos (lng, lat);
+			if (RealCity *f = RealAt (lat, lng)) { // (in a real city: about its parts, not all between a far runway and them)
+				for (const WayRules::Hole &h : f->holes) {
+					Vector a (Dir (h.lat0, h.lng0)), e (Dir (h.lat1, h.lng1));
+					const int n = (int)ceil ((e - a).length () * R / 300.0);
+					for (int k = 0; k <= n; k++) self->clear.push_back ({ (a + (e - a) * (n ? (double)k / n : 0.0)).unit (), h.r, h.r + 200.0 });
+				}
+				continue;
+			}
 			double r = b->FootprintRadius () + 300.0;
 			self->clear.push_back ({ Dir (lat, lng), r, r + 500.0 });
 		}
@@ -701,7 +709,7 @@ bool CityMap::Water (double lat, double lng)
 {
 	Vector rgb;
 	double water = 0.0, park, tone;
-	if (const OsmCity *C = Real (RealAt (lat, lng))) {
+	if (const OsmCity *C = Real (RealAt (lat, lng)).get ()) {
 		double x, y; float sd;
 		C->ToPlane (lat, lng, x, y);
 		C->Land (x, y, &sd);
