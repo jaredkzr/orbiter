@@ -134,11 +134,12 @@ float CityMiddle (vec2 uf, float hw, float c0, out float same)
 	same = max(max(abs(a.b - b.b), abs(a.b - c.b)), abs(a.b - d.b)) < 0.002 ? 1.0 : 0.0;
 	if (same < 0.5) return c0;
 	vec4 v = hw - (vec4(a.r, b.r, c.r, d.r) * 16.0 - 4.0);
-	float best = 0.4, m = c0;
+	vec2 v2 = hw - (vec2(texelFetch(cityMap[0], i + ivec2(2, 0), 0).r, texelFetch(cityMap[0], i + ivec2(0, 2), 0).r) * 16.0 - 4.0); // (the next ones: which way it runs)
+	float best = 0.7, m = c0;
 	for (int k = 0; k < 8; k++) {
 		vec4 w = v * vec4(1.0, (k & 1) != 0 ? -1.0 : 1.0, (k & 2) != 0 ? -1.0 : 1.0, (k & 4) != 0 ? -1.0 : 1.0);
 		vec2 g = 0.5 * vec2(w.y - w.x + w.w - w.z, w.z - w.x + w.w - w.y);
-		float r = abs(w.x + w.w - w.y - w.z) + abs(length(g) - 1.0);
+		float r = abs(w.x + w.w - w.y - w.z) + abs(length(g) - 1.0) + 0.5 * (abs(abs(2.0 * w.y - w.x) - v2.x) + abs(abs(2.0 * w.z - w.x) - v2.y));
 		if (r < best) best = r, m = abs(mix(mix(w.x, w.y, q.x), mix(w.z, w.w, q.x), q.y));
 	}
 	return m;
