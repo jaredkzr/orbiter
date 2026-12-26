@@ -25,13 +25,20 @@ float FlameOcc (vec3 p, float owner)
 // light goes, in an octahedron of directions in the global frame, with an edge
 // of ROOM_EDGE texels more, folded over it. Each map is four, their texels a
 // part of one apart (the edges of openings are found between the texels), and
-// in the last layer a table of the nearest and the farthest of each 8 x 8
-// texels of them, 4 more all round: most places are plainly lit or plainly
-// dark by it.
+// in the last layers a table of the nearest and the farthest that a lookup
+// from each 4 x 4 texels of them can meet: most places are plainly lit or
+// plainly dark by it. And how far below the lamp the highest of it lies:
+// nothing above a place, seen from a lamp higher still, and it is lit. (The
+// ground is nearer beside the place than there, for a lamp low over it, and
+// by the distances alone nothing on it would be plainly lit.) The same for
+// the lowest: all of it above a level place, and that is dark.
 const vec2 ROOM_AT[4] = vec2[4] (vec2 (-0.125, -0.375), vec2 (0.375, -0.125), vec2 (-0.375, 0.125), vec2 (0.125, 0.375));
 const float ROOM_SIZE = 256.0, ROOM_EDGE = 8.0; // (RoomLight::SIZE)
-const int ROOM_LAMPS = 32, ROOM_CELL = 8;       // (RoomLight::LAMPS; the table: 32 x 32 a lamp)
+const int ROOM_LAMPS = 32, ROOM_CELL = 4;       // (RoomLight::LAMPS; the table: 64 x 64 a lamp, two layers each: the nearest, the farthest, the highest, the lowest; RoomLight::LAYERS)
 const float ROOM_LENS = 0.05, ROOM_SOFT = 0.06;  // a lamp's radius [m]: the soft edges; the widest of them [rad]
+const float ROOM_REACH = 1.1 * ROOM_SOFT;        // how far about a direction the map is read [rad]
+ivec3 RoomCell (int slot) { return ivec3 ((slot & 3) * 64, (slot >> 2 & 3) * 64, ROOM_LAMPS * 4 + (slot >> 4)); }
+float RoomBelow (vec3 g) { return dot (g, mat3 (frame.viewToGlobal) * frame.down.xyz) * frame.down.w; } // how steeply down
 vec3 RoomDir (vec2 u)
 {
 	if (u.x < 0.0 || u.x > 1.0) u = vec2 (u.x < 0.0 ? -u.x : 2.0 - u.x, 1.0 - u.y); // (over the edge)
@@ -42,16 +49,16 @@ vec3 RoomDir (vec2 u)
 	n.xy += vec2 (n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
 	return normalize (n);
 }
-layout(set = FRAME_SET, binding = 15) uniform sampler2DArray roomMap;
-#ifndef ROOM_MAP_WRITTEN
 vec2 RoomTexel (vec3 g) // where the map has the direction g
 {
 	g /= abs (g.x) + abs (g.y) + abs (g.z);
 	vec2 u = g.z >= 0.0 ? g.xy : (1.0 - abs (g.yx)) * vec2 (g.x >= 0.0 ? 1.0 : -1.0, g.y >= 0.0 ? 1.0 : -1.0);
 	return (u * 0.5 + 0.5) * (ROOM_SIZE - 2.0 * ROOM_EDGE) + ROOM_EDGE;
 }
-// N: the surface's normal (0: none)
-float RoomVis (LocalLight l, vec3 p, vec3 N)
+layout(set = FRAME_SET, binding = 15) uniform sampler2DArray roomMap;
+#ifndef ROOM_MAP_WRITTEN
+// N: the surface's normal (0: none); a0: how much of the lamp's light gets there if nothing is in its way
+float RoomVis (LocalLight l, vec3 p, vec3 N, float a0)
 {
 	if (l.spot.z > -0.5) return 1.0;
 	vec3 v = p - l.pos.xyz;
@@ -59,9 +66,10 @@ float RoomVis (LocalLight l, vec3 p, vec3 N)
 	float d = max (length (v), 1e-3), q = d * 0.99 - 0.02;
 	vec3 g = mat3 (frame.viewToGlobal) * (v / d);
 	int slot = int (-l.spot.z - 0.5);
-	vec2 c = clamp (RoomTexel (g) / float (ROOM_CELL), 1.0, 31.0) + vec2 (slot & 7, slot >> 3) * 32.0;
-	vec4 m = textureGather (roomMap, vec3 (c / ROOM_SIZE, float (ROOM_LAMPS * 4)));
-	if (q < min (min (m.x, m.y), min (m.z, m.w))) return 1.0;
+	ivec3 c = RoomCell (slot) + ivec3 (RoomTexel (g) / float (ROOM_CELL), 0);
+	if (q < texelFetch (roomMap, c, 0).r) return 1.0;
+	float below = q * RoomBelow (g);
+	if (below > 0.1 && below < texelFetch (roomMap, c + ivec3 (0, 0, 4), 0).r) return 1.0;
 
 	// The places about it (across: S, towards the surface's normal: T) are
 	// compared with where the surface goes on there, not with its distance
@@ -76,8 +84,8 @@ float RoomVis (LocalLight l, vec3 p, vec3 N)
 	float slope = nd < -0.02 ? dot (T, Ng) / nd : 0.0;
 	slope *= clamp (2.0 + 0.2 * slope, 0.0, 1.0);
 	float rim = 1.0 + 0.012 * abs (slope); // (a texel)
-	m = textureGather (roomMap, vec3 ((c + vec2 (0.0, 128.0)) / ROOM_SIZE, float (ROOM_LAMPS * 4)));
-	if (q >= max (max (m.x, m.y), max (m.z, m.w)) * (rim + 1.1 * ROOM_SOFT * abs (slope))) return 0.0;
+	if (q >= texelFetch (roomMap, c + ivec3 (0, 0, 2), 0).r * (rim + ROOM_REACH * abs (slope))) return 0.0;
+	if (dot (Ng, mat3 (frame.viewToGlobal) * frame.down.xyz) < -0.98 && below * 0.97 - 0.03 > texelFetch (roomMap, c + ivec3 (0, 0, 6), 0).r) return 0.0;
 
 	// An edge near.
 	float map = float (slot * 4);
@@ -100,7 +108,8 @@ float RoomVis (LocalLight l, vec3 p, vec3 N)
 	float r = clamp (ROOM_LENS * (sum.x / sum.y - 1.0 / d), 0.015, ROOM_SOFT);
 	// (a disc of places, a quarter of them in each map; those at its rim count
 	// next to nothing, or each would show against the dark)
-	int n = r > 0.5 * ROOM_SOFT && shut < 63.5 ? 64 : 32; // (all shut: still not dark, light may come between them)
+	int n = r > 0.5 * ROOM_SOFT && shut < 63.5 ? 48 : 24; // (all shut: still not dark, light may come between them)
+	if (a0 * max (l.col.r, max (l.col.g, l.col.b)) * frame.camera.y < 0.02) n = 16; // (a few hundredths of white at most: no step of it to be seen)
 	const mat2 TURN = mat2 (-0.737369, 0.675490, -0.675490, -0.737369); // (the golden angle)
 	vec2 a = vec2 (1.0, 0.0);
 	float vis = 0.0;
@@ -115,7 +124,7 @@ float RoomVis (LocalLight l, vec3 p, vec3 N)
 	return vis * (2.0 / float (n));
 }
 #else
-float RoomVis (LocalLight l, vec3 p, vec3 N) { return 1.0; }
+float RoomVis (LocalLight l, vec3 p, vec3 N, float a0) { return 1.0; }
 #endif
 
 // the share of a local light (not a star) reaching a point p (view space),
@@ -133,7 +142,7 @@ float LightReach (LocalLight l, vec3 p, float ext2)
 	a *= x * x;
 	if (l.dir.w > 1.5) a *= smoothstep (l.spot.x, l.att.w, dot (normalize (p - l.pos.xyz), l.dir.xyz));
 	else if (l.spot.w > 0.5) a *= FlameOcc (p, l.spot.y); // (a flame)
-	if (a > 0.0) a *= RoomVis (l, p, vec3 (0.0));
+	if (a > 0.0) a *= RoomVis (l, p, vec3 (0.0), a);
 	return a;
 }
 
@@ -206,7 +215,7 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 		if (i < 4) a *= vis[i];
 		if (l.dir.w < 1.5 && l.spot.w > 0.5) a *= FlameOcc (posView, l.spot.y); // (a flame)
 		a *= SphereLightCos (dot (N, L), l.dir.w < 1.5 ? l.att.w / d : 0.0);
-		if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis (l, posView, N); // (last: not for faces turned away)
+		if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis (l, posView, N, a); // (last: not for faces turned away)
 		sum += l.col.rgb * a;
 	}
 	if (!cabin) sum += LampLight (posView, N);

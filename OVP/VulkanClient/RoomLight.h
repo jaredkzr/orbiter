@@ -23,7 +23,7 @@ public:
 	static constexpr int LAMPS = 32;
 	static constexpr uint32_t SIZE = 256; // texels each way: 0.7 degrees
 	static constexpr uint32_t PARTS = 4;  // a map is four, a part of a texel apart (lights.glsl ROOM_AT), each traced every fourth frame (a lamp's first at once)
-	static constexpr uint32_t LAYERS = LAMPS * PARTS + 1; // the last: how near and how far each part of each map goes, 32 x 32 a lamp
+	static constexpr uint32_t LAYERS = LAMPS * PARTS + 16; // the last: how near (two) and how far (two) each part of each map goes, how high (two) and how low (two) it ends, 64 x 64 a lamp; and eight for the making of them
 
 	/// The maps exist without ray tracing too (the frame set names them).
 	void Init (vkc::Context *ctx);

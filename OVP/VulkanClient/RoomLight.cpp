@@ -155,11 +155,14 @@ void RoomLight::Trace (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDescri
 	b.srcStageMask = CS, b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
 	b.dstStageMask = CS, b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 	vkCmdPipelineBarrier2 (cmd, &dep);
-	for (uint32_t i = 0; i < (uint32_t)LAMPS; i++) {
-		if (!(used & (1u << i))) continue;
-		const int32_t pc[2] = { (int32_t)i, -1 };
-		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
-		vkCmdDispatch (cmd, SIZE / 64, SIZE / 64, 1);
+	for (int32_t step = -1; step >= -2; step--) {
+		for (uint32_t i = 0; i < (uint32_t)LAMPS; i++) {
+			if (!(used & (1u << i))) continue;
+			const int32_t pc[2] = { (int32_t)i, step };
+			vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+			vkCmdDispatch (cmd, SIZE / 32, SIZE / 32, 1);
+		}
+		if (step == -1) vkCmdPipelineBarrier2 (cmd, &dep);
 	}
 	b.dstStageMask = ALL, b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
 	vkCmdPipelineBarrier2 (cmd, &dep);
