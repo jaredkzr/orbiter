@@ -54,6 +54,22 @@ float SphereLightCos (float c, float s)
 	return (c + s) * (c + s) / (4.0 * s);
 }
 
+// The light of the many lamps of the base nearby (LampMap.h): the ground's,
+// read from its map; what stands on it is lit up to a lamp's height, its
+// walls less than what lies flat
+layout(set = FRAME_SET, binding = 14) uniform sampler2D lampMap;
+vec3 LampLight (vec3 posView, vec3 N)
+{
+	if (frame.lampMap[0].w <= 0.0) return vec3 (0.0);
+	vec3 r = posView - frame.lampMap[0].xyz, ax = frame.lampMap[1].xyz, az = frame.lampMap[2].xyz;
+	vec2 u = vec2 (dot (r, ax), dot (r, az)) * frame.lampMap[0].w + 0.5;
+	if (any (greaterThan (abs (u - 0.5), vec2 (0.5)))) return vec3 (0.0);
+	vec3 up = cross (az, ax);
+	vec4 t = textureLod (lampMap, u, 0.0);
+	float h = dot (r, up) - t.a; // (above the ground)
+	return t.rgb * (frame.lampMap[1].w / 1024.0 * (1.0 - smoothstep (7.0, 18.0, h)) * max (0.4 + 0.6 * dot (N, up), 0.0));
+}
+
 // vis: visibility of the first four lights (ray traced shadows)
 // cabin: the surface is a cabin's inside: lit by cabin lamps (spot.w < 0) only,
 // and these light nothing else (no ray from a lamp can tell: many have none)
@@ -92,6 +108,7 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 		if (l.dir.w < 1.5 && l.spot.w > 0.5) a *= FlameOcc (posView, l.spot.y); // (a flame)
 		sum += l.col.rgb * a * SphereLightCos (dot (N, L), l.dir.w < 1.5 ? l.att.w / d : 0.0);
 	}
+	if (!cabin) sum += LampLight (posView, N);
 	return sum;
 }
 

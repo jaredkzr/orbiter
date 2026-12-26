@@ -61,6 +61,7 @@ layout(set = ATM_SET, binding = 0) uniform Atmosphere {
 	vec4 nearHaze;      // C4 (T4): haze near the ground: scattering at the surface [1/m] (rgb; extinction: about the largest, grey), scale height [m] (w; 0: none)
 	vec4 saltFlat[24];  // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them (Config/VK/Playa.cfg)
 	vec4 polarAlb;      // the ground's colour in place of the photographs' shadows about an airless body's poles (rgb), w: 1 the north, 2 the south, 3 both (0: none)
+	vec4 lampGlow[4];   // the light a lit base's lamps throw into the air (LampMap.h): each group's place from the camera (planet frame) [m], w: strength [scene units x m] (0: none)
 } atm;
 
 // planet surface (western and eastern hemisphere), for reflections

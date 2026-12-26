@@ -112,7 +112,9 @@ public:
 	struct Flash { VECTOR3 gpos; double brightness; };
 	const std::vector<Flash> &Flashes () const { return flashes; }
 	/// Composite over the scene (in the scene's rendering scope)
-	void Composite (float preExp = 1.0f); // (the camera's pre-exposure: the clouds' image is in scene units, M3)
+	/// prm: the camera's pre-exposure (the clouds' image is in scene units, M3), 1 / the projection's factors, 0,
+	/// and the light of a base's lamps in the air before them (Scene::LampGlow, view space)
+	void Composite (const float prm[20]);
 
 	bool enabled = true;
 	float extinction = 0.03f; // [1/m] at full density

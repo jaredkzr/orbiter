@@ -7,11 +7,17 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "preexp.glsl"
+#include "lampglow.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D cloudTex;
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
-layout(push_constant) uniform Params { float preExp; } pc; // the camera's pre-exposure (M3; 1: none)
+layout(push_constant) uniform Params {
+	float preExp;       // the camera's pre-exposure (M3; 1: none)
+	float ipx, ipy;     // 1 / the projection's x and y factors
+	float pad;
+	vec4 lampGlow[4];   // the light of a base's lamps in the air before the clouds (view space; w 0: none)
+} pc;
 
 // the clouds (rendered at a lower resolution) upsampled by a Catmull-Rom
 // filter: sharper than the bilinear one (which blurred their detail over
@@ -40,5 +46,11 @@ void main()
 	vec4 a = texelFetch(cloudTex, clamp(i, ivec2(0), m), 0), b = texelFetch(cloudTex, clamp(i + ivec2(1, 0), ivec2(0), m), 0);
 	vec4 d = texelFetch(cloudTex, clamp(i + ivec2(0, 1), ivec2(0), m), 0), e = texelFetch(cloudTex, clamp(i + ivec2(1, 1), ivec2(0), m), 0);
 	outColor = clamp(col, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
+	// (the clouds hide the sky's, sky.frag. Here, not in their image: the
+	// steps of its half floats showed at so little light)
+	if (pc.lampGlow[0].w > 0.0) {
+		vec3 d = normalize(vec3((2.0 * vUV.x - 1.0) * pc.ipx, (1.0 - 2.0 * vUV.y) * pc.ipy, 1.0));
+		for (int i = 0; i < 4; i++) outColor.rgb += (1.0 - outColor.a) * LampGlow(d, pc.lampGlow[i]);
+	}
 	if (pc.preExp != 1.0) outColor.rgb = PreExpCap(outColor.rgb * pc.preExp);
 }
