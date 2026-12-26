@@ -187,7 +187,8 @@ DLLEXPORT bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info)
 	strncpy (info->source, d->Source().c_str(), sizeof(info->source) - 1);
 	info->mass = d->Mass();
 	info->size = d->Size();
-	info->flags = (d->AtRest() ? DEBRIS_ATREST : 0) | (d->Hidden() ? DEBRIS_HIDDEN : 0);
+	info->flags = (d->AtRest() ? DEBRIS_ATREST : 0) | (d->Hidden() ? DEBRIS_HIDDEN : 0) |
+		(d->bare && !PlanetarySystem::InSight (d, g_camera, g_focusobj) ? DEBRIS_FAR : 0); // (asked now: the camera may have jumped)
 	info->serial = d->Serial();
 	info->ngroup = (DWORD)d->nGroup();
 	info->created = d->CreatedT();

@@ -1251,7 +1251,7 @@ void Scene::Update ()
 		VDebris *vd = it != visuals.end() ? dynamic_cast<VDebris*>(it->second.get()) : nullptr;
 		if (vd && vd->Serial() != info.serial) visuals.erase (it), vd = nullptr;
 		double d = length (p - camPos);
-		bool want = vd ? d < range * 1.2 : d < range;
+		bool want = (vd ? d < range * 1.2 : d < range) && !(info.flags & DEBRIS_FAR);
 		if (want && !vd) {
 			auto nd = std::make_unique<VDebris> (h, this, info.serial, true);
 			made.push_back (nd.get ());

@@ -876,7 +876,9 @@ HWND Orbiter::CreateRenderWindow (Config *pCfg, const char *scenario)
 		pDlgMgr = new DialogManager(this, m_pConsole->WindowHandle());
 	}
 	if (pConfig->CfgRecPlayPrm.ReplayFrames > 1 && !bBackdrop) {
-		replay = new Replay ((size_t)pConfig->CfgRecPlayPrm.ReplayFrames); TRACENEW
+		size_t frames = (size_t)pConfig->CfgRecPlayPrm.ReplayFrames;
+		if (const char *e = getenv ("ORBITER_REPLAY_FRAMES")) frames = (size_t)std::max (atoi (e), 2); // (for tests)
+		replay = new Replay (frames); TRACENEW
 		pDlgMgr->AddEntry(replay);
 	}
 
@@ -2424,6 +2426,7 @@ void Orbiter::EndTimeStep (bool running)
 	// Update panels
 	corestats::Clock clk;
 	if (g_camera) g_camera->Update ();                           // camera
+	if (g_psys) g_psys->ClearWrecks (g_camera, g_focusobj);
 	if (g_pane) g_pane->Update (td.SimT1, td.UiT1);   // (the session's clock: repeatable in fixed-step runs)
 	clk.End (corestats::PANELS);
 
