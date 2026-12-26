@@ -1015,6 +1015,10 @@ double PlanetSurface::SurfaceElev (const Node *src, double lat, double lng, doub
 }
 
 namespace {
+	// whether a tile's mesh and its parent's (twice the shortest wavelength) have the rivers of a
+	// city's map to different depths (the core: none at 400 m, whole at 200 m)
+	bool RiverFades (double lmin, bool sea) { return sea && lmin < 400.0 && 2.0 * lmin > 200.0; }
+
 	// (the same elevation data: the same grid, or both none)
 	bool SameSrc (const void *a, const void *b, const std::shared_ptr<const ElevGrid> *ga, const std::shared_ptr<const ElevGrid> *gb)
 	{
@@ -1094,14 +1098,14 @@ template <class S, class T> double PlanetSurface::BorderElevT (const S *src, con
 	return h (edge - out * step) + 2.0 * step * slope - h (edge + out * step);
 }
 
-template <class S> double PlanetSurface::SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const
+template <class S> double PlanetSurface::SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa, double lmesh) const
 {
 	if (amp) *amp = 0.0;
 	if (fade) *fade = 0.0;
 	if (playa) *playa = 0.0;
 	if (!src) { // (no elevation data: flat, with the detail as the core has it)
 		if (clouds || !detail || layers->elev) return 0.0;
-		return oapiSurfaceDetail (hPlanet, lng, lat, 0.0, detailPrm.flatSpacing, 0.0, lmin, amp, fade, playa);
+		return oapiSurfaceDetail (hPlanet, lng, lat, 0.0, detailPrm.flatSpacing, 0.0, lmin, amp, fade, playa, lmesh);
 	}
 	double h = SampleElevT (src, lat, lng);
 	if (clouds || !detail) return h;
@@ -1121,7 +1125,7 @@ template <class S> double PlanetSurface::SurfaceElevT (const S *src, double lat,
 	double r1 = node (e + N) * (1.0 - wx) + node (e + N + 1) * wx;
 	double relief = r0 * (1.0 - wy) + r1 * wy;
 	double spacing = radius * (src->latmax - src->latmin) / (N - 3);
-	return h + oapiSurfaceDetail (hPlanet, lng, lat, h, spacing, relief, lmin, amp, fade, playa);
+	return h + oapiSurfaceDetail (hPlanet, lng, lat, h, spacing, relief, lmin, amp, fade, playa, lmesh);
 }
 
 void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const ElevSrc *psrc, bool detailed, MeshData &md) const
@@ -1175,7 +1179,7 @@ void PlanetSurface::ComputeMesh (const TileGeo *n, const ElevSrc *src, const Ele
 		// (from the same data, and no detail in the mesh at either's spacing:
 		// the tile's own nodes, the same values)
 		double sp = src ? radius * (src->latmax - src->latmin) / (ElevGrid::N - 3) : detailPrm.flatSpacing;
-		bool same = SameSrc (psrc, src, psrc ? &psrc->elev : nullptr, src ? &src->elev : nullptr) && std::max (lmin, detailPrm.lambdaMin) >= sp;
+		bool same = SameSrc (psrc, src, psrc ? &psrc->elev : nullptr, src ? &src->elev : nullptr) && std::max (lmin, detailPrm.lambdaMin) >= sp && !RiverFades (lmin, detailPrm.sea);
 		for (int i = 0; i <= G; i += 2)
 			for (int j = 0; j <= G; j += 2) {
 				double lat = std::clamp (n->latmax - i * dlat, -PI05, PI05), lng = n->lngmin + j * dlng;
@@ -1446,20 +1450,20 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 	pts.resize ((size_t)(W * W + M * M) * 4);
 	// (elevations relative to the tile's reference elevation href, so that
 	// their single precision rounding is far below the node spacing)
-	const float href = (float)SurfaceElevT (src, 0.5 * (n->latmin + n->latmax), 0.5 * (n->lngmin + n->lngmax), lsplit, nullptr, nullptr, nullptr);
+	const float href = (float)SurfaceElevT (src, 0.5 * (n->latmin + n->latmax), 0.5 * (n->lngmin + n->lngmax), lsplit, nullptr, nullptr, nullptr, lmin);
 	for (int i = 0; i < W; i++) {
 		double lat = std::clamp (n->latmax - (i - 1) * dlat, -PI05, PI05);
 		for (int j = 0; j < W; j++) {
 			double lng = n->lngmin + (j - 1) * dlng;
 			double a = 0.0, f = 0.0, pl = 0.0;
 			float *p = &pts[4 * (i * W + j)];
-			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl) + BorderElevT (src, n, i - 1, j - 1) - (double)href);
+			p[0] = (float)(SurfaceElevT (src, lat, lng, lsplit, &a, &f, &pl, lmin) + BorderElevT (src, n, i - 1, j - 1) - (double)href);
 			p[1] = (float)a, p[2] = (float)f, p[3] = (float)pl;
 		}
 	}
 	// (from the same data, the parent's nodes are every other one of the
 	// tile's, the same values: copied, a fifth of the core's evaluations)
-	if (n->parent && SameSrc (psrc, src, psrc ? &psrc->elev : nullptr, src ? &src->elev : nullptr))
+	if (n->parent && SameSrc (psrc, src, psrc ? &psrc->elev : nullptr, src ? &src->elev : nullptr) && !RiverFades (lmin, detailPrm.sea))
 		for (int i = 0; i < M; i++)
 			for (int j = 0; j < M; j++)
 				memcpy (&pts[4 * (W * W + i * M + j)], &pts[4 * ((2 * i + 1) * W + 2 * j + 1)], 4 * sizeof(float));
@@ -1469,7 +1473,7 @@ void PlanetSurface::PrepareGpuMesh (const TileGeo *n, const ElevSrc *src, const 
 			for (int j = 0; j < M; j++) {
 				double a = 0.0, f = 0.0, pl = 0.0;
 				float *p = &pts[4 * (W * W + i * M + j)];
-				p[0] = (float)(SurfaceElevT (psrc, lat, n->lngmin + 2 * j * dlng, lsplit, &a, &f, &pl) - (double)href);
+				p[0] = (float)(SurfaceElevT (psrc, lat, n->lngmin + 2 * j * dlng, lsplit, &a, &f, &pl, 2.0 * lmin) - (double)href);
 				p[1] = (float)a, p[2] = (float)f, p[3] = (float)pl;
 			}
 		}

@@ -16,6 +16,7 @@ const float CITY_LAMP_IRR = 0.3;
 vec3 cityEmis = vec3(0.0); // (CityGround: the roof carpet's lit windows)
 float cityCarpet = 0.0;     // (CityGround: the roof carpet's share)
 float cityFlat = 0.0;       // (CityGround: paved: without the terrain detail's ripples)
+float cityBank = 0.0; // (CityWater: the steep bank inside a water's edge: stone, no water)
 float cityWaterSd = 128.0, cityWaterW = -1.0; // (CityWater's distance and share, read once; -1: not yet)
 float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond its maps)
 // The hand-off to the night light texture by the camera's altitude above
@@ -69,6 +70,11 @@ float CityWater (vec3 posView, out float sd)
 		float n = (textureLod(cityMap[3], uf, 0.0).g - 0.5) * 32.0;
 		if (abs(n) > 15.0) n = sign(n) * max(abs(sd), 15.0);
 		sd = mix(sd, n, smoothstep(0.5, 0.47, ef));
+	}
+	// (the ground falls to the water just inside its edge: water is level)
+	if (sd < 0.0 && sd > -12.0) {
+		cityBank = 1.0 - smoothstep(0.93, 0.98, abs(dot(normalize(vNormalView), normalize(cross(frame.city[1].xyz, frame.city[2].xyz)))));
+		sd = mix(sd, 1.0, cityBank);
 	}
 	cityWaterSd = sd;
 	cityWaterW = w.a * smoothstep(0.5, 0.47, ed) * cityP;
@@ -389,6 +395,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 			vec3 pv = mix(vec3(0.115, 0.113, 0.110), vec3(0.22, 0.215, 0.205), CityNoise(p, 48.0, 53.0)) * (0.8 + 0.25 * (px < 6.0 ? CityNoise(p, 6.0, 54.0) : 0.5) + 0.15 * g2 * fn);
 			base = mix(base, pv, 0.9 * hard * k);
 		}
+		if (cityBank > 0.0) base = mix(base, vec3(0.27, 0.25, 0.20) * (0.8 + 0.4 * (px < 3.0 ? CityNoise(p, 3.0, 55.0) : 0.5)), 0.85 * cityBank * k);
 		cityFlat = max(cityFlat, hard * k);
 	}
 	if (wc > 0.0) {

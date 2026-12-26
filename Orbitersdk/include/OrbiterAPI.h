@@ -5472,10 +5472,17 @@ OAPIFUNC double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat);
  *   ground is levelled to a smoothed reference by this share and the client
  *   cracks it (TerrainDetailPlaya); 0 where there is no playa, the rule is off,
  *   or the point is on a landing pad
+ * \param lambdaMesh shortest wavelength the client's mesh can show [m] (4 node spacings), for a client
+ *   that asks for lambdaMin above it and adds the finer detail itself; negative: lambdaMin. The
+ *   rivers and lakes of the cities' maps lie lower than their banks in meshes below 400 m, whole
+ *   below 200 m.
  * \return Elevation [m] to add to the interpolated elevation data
  * \note Returns 0 if the planet has no terrain detail (configuration:
  *   TerrainDetail in Orbiter.cfg and the planet's file).
  */
+OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade, double *playa, double lambdaMesh);
+/// The same with lambdaMesh = lambdaMin (kept for modules built against it)
 OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
 	double lambdaMin, double *amplitude, double *fade, double *playa);
 /// The same without the playa weight (the first signature: kept for modules built against it)

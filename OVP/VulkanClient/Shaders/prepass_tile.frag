@@ -63,8 +63,13 @@ void main()
 		}
 		if (a < 0.5) {
 			refl = ofMap; // (a city's: ssr.glsl CityWater)
-			if (ofMap < 1.0) n = normalize(cross(frame.city[1].xyz, frame.city[2].xyz)), n *= dot(n, vPosView) > 0.0 ? -1.0 : 1.0; // (level)
+			if (ofMap < 1.0) {
+				vec3 up = normalize(cross(frame.city[1].xyz, frame.city[2].xyz));
+				if (abs(dot(n, up)) < 0.955) refl = 0.0; // (the bank inside its edge)
+				else n = up * (dot(up, vPosView) > 0.0 ? -1.0 : 1.0); // (level)
+			}
 			rough = mix(0.05, 0.3, smoothstep(2e3, 3e5, dist));
+			if (refl == 0.0) rough = 1.0;
 		}
 	}
 	outMaterial = vec4(OctEncode(n), -rough, refl); // (negative roughness: terrain)
