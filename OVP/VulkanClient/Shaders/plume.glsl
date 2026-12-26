@@ -425,12 +425,22 @@ PlumeLight MarchPlume (PlumeParams P, vec3 lo, vec3 ld, float t0, float t1, int 
 				// times it. An attitude thruster's: PlumeClip's cone)
 				float Re = att ? (max (P.shape.z, 1.0) + (x + 0.15) * (P.shape.w + P.diamond.w)) * (1.0 + 0.12 * P.shape2.y) * (1.0 + 0.45 * P.misc.w)
 					: (R + max (0.0, x - 0.5 * P.shape.y) * P.diamond.w) * 1.6;
-				float freeJet = length (pc.xy) - abs (PlumeBend (P, x)) - 3.0 * Re;
+				// (in vacuum, without afterburning and smoke, nothing past the
+				// profile's edge, 1.5 times it; nor behind the nozzle or past
+				// 1.6 lengths: three hover jets at full thrust some metres over
+				// the Moon's ground, 8.5 ms)
+				float wide = !att && P.outer.r + P.outer.g + P.outer.b + P.misc.z <= 0.0 ? 1.5 : 3.0;
+				float freeJet = length (pc.xy) - abs (PlumeBend (P, x)) - wide * Re;
+				if (!att) freeJet = max (freeJet, max (pc.z - 1.6 * P.shape.y, -0.15 - pc.z));
 				float free = freeJet;
 				if (P.hit.w > 0.0) {
 					vec3 rel = pc - P.hit.xyz;
 					float h = dot (rel, P.hitN.xyz), rw = length (rel - h * P.hitN.xyz);
-					free = min (free, max (h - 5.0 * (0.3 * P.hitN.w + 0.12 * rw), rw - 2.5 * P.hit2.x));
+					// (the layer up to where a thousandth of its light is left, by
+					// its height and, cooling, by how far out: thin at its rim, not
+					// the whole box)
+					float g = rw / P.hit2.x, up = min (5.0, 7.0 - g * (g + 1.0 + 3.0 * P.hit2.z));
+					free = min (free, max (h - up * (0.3 * P.hitN.w + 0.12 * rw), rw - 2.5 * P.hit2.x));
 					// (an attitude thruster's: within the gas over the surface,
 					// outside the jet, steps of half the finer of the layer's
 					// thickness and its puffs' length - not the jet's own, fine
