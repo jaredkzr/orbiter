@@ -246,8 +246,8 @@ The user, of the Cape at night: "looks better but buildings still seem overexpos
 
 - [x] *Causes, measured.* (1) The meter's window ends at 95 % of the lit samples; a floodlit building is 1 to 5 % of a night view: not metered. (2) A base floodlight gave 100 times the light its own glow is drawn with: grass and aprons at 200 to 500 cd/m², the Assembly Building beside them at 0.1 to 0.26. (3) The print's contrast 1.4 doubles what is near white (without it the burnt share is about half); the glare and the highlights' glow add nothing.
 - [x] *Lamps:* FLOOD_IRRADIANCE 0.01 -> 1e-4 of sunlight (76 lux at 80 m for a brightness of 6); the Assembly Building's lamps at 6 like all others (its walls about 6 cd/m²).
-- [x] *Rule:* adapt.comp LitSurfaces, Look::litWhite; by area, by degrees, less for what is a small part of all that is lit (windows, shops). Sunlit ground in mostly dark pictures (the Moon's poles, the terminator) under the same rule.
-- [ ] *Strength:* moderate (0.5 of white, set) or strong (0.3): the user's choice; then expected.csv for 07 and 15 at 2 s.
+- [x] *Rule:* adapt.comp LitSurfaces, Look::litWhite; by area, by degrees, less for what is a small part of all that lamps light, over 0.06 cd/m² (windows, shops). Sunlit ground in mostly dark pictures (the Moon's poles, the terminator) under the same rule.
+- [ ] *Strength:* moderate (0.5 of white, set) or strong (0.3): the user's choice; then expected.csv for 07 (3.20 or 3.93) and 15 at 2 s (-0.28 or 0.45).
 
 ## Risks
 
