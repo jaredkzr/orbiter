@@ -711,6 +711,7 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		if (gridAlloc && now - gridIdleSince > 120.0) FreeGrids (), FreeHalf ();
 		return;
 	}
+	ctx->EndTarget (); // (no compute work and no barriers inside a rendering scope: with columns alone too)
 	gridIdleSince = now;
 	if (!gridAlloc) AllocGrids ();
 	if (!prepassView || !halfAlloc) return;
