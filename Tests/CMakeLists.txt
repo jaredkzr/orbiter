@@ -234,6 +234,15 @@ set_target_properties(Relativity.Kinematics PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_test(NAME Relativity.Kinematics COMMAND $<TARGET_FILE:Relativity.Kinematics>)
 set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 
+# The cities' maps load, their pavements are drawn whole (CityKerbs.h)
+add_executable(Cities.Kerbs Cities.Kerbs.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/CityOsm.cpp)
+target_include_directories(Cities.Kerbs PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+target_compile_definitions(Cities.Kerbs PRIVATE CITY_MAPS="${CMAKE_SOURCE_DIR}/Config/Cities/OpenStreetMap")
+target_link_libraries(Cities.Kerbs Catch2::Catch2WithMain zlib)
+set_target_properties(Cities.Kerbs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Cities.Kerbs COMMAND $<TARGET_FILE:Cities.Kerbs>)
+set_tests_properties(Cities.Kerbs PROPERTIES TIMEOUT 120)
+
 # The sea's swell (shared by the physics and the client)
 add_executable(Water.Swell Water.Swell.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/SeaSwell.cpp
@@ -623,6 +632,8 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.BasePadsTest PROPERTIES TIMEOUT 600)
 	# [basebuilder] a base keeps its text; the planet removes a base (and its VOR)
 	set_tests_properties(Scenario.BaseTextTest PROPERTIES ENVIRONMENT "ORBITER_TEST_REMOVE_BASE=Moon/Brighton Beach")
+	# (a city's map is given up a few seconds after it was left, not 45)
+	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 120)
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
 	set_tests_properties(Scenario.TransferMarsFlightTest PROPERTIES TIMEOUT 400)

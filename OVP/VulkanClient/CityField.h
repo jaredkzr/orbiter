@@ -125,7 +125,7 @@ namespace vkcity {
 			VECTOR3 centre{}, X{}, Y{};
 			Plane fine;                  // the streets' geometry near the camera (StartRoads)
 			Plane coarse;                // asphalt, pavement, the lamps' light, its LED share; below them (2nd half): the roofs' colour and cover
-			Plane far;                   // the built-up share, the roofs' mean colour
+			Plane far;                   // the built-up share, the glow of the towns about, the roofs' mean brightness, how large the town is
 			Plane ground;                // a city's map near: the streets' kinds, water, green, paving (GroundMaps)
 			Plane wide;                  // the same far: water, green, paving; whether there is a map
 			std::vector<BInst> posts; // the posts of the lamps near, the cars, the fences and hedges
@@ -158,9 +158,9 @@ namespace vkcity {
 		VECTOR3 lampCentre{}, mapCentre{};
 		std::vector<CellPtr> roadCells;     // its cells (the roofs)
 		void StartRoads (const VECTOR3 &anchor);
-		static void FineMap (RoadMap &rm, const std::vector<Seg> &segs);
-		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props);
-		static void LotMap (RoadMap &rm, const std::vector<CITYPROP> &props);
+		static void FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vector<uint8_t> &core);
+		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props, std::vector<uint8_t> &core); // (core: ROAD_N^2, 1 where all is paved; empty: nowhere)
+		static void LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core);
 		void FinishRoads ();
 		void Fetch (uint64_t key, Cell &c);
 		VECTOR3 CellCentre (int row, int col) const;
