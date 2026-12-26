@@ -565,7 +565,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 
 		// the kerb: parked cars, trees along the avenues
 		if ((what & 6) && built > 0.2 && q.cls >= W_PRIMARY && q.cls <= W_LIVING && L > 26.0) {
-			const double pc = us ? (z.core > 0.1 ? 0.35 : arterial ? 0.0 : 0.13) : q.cls <= W_PRIMARY ? 0.35 : 0.74;
+			const double pc = st.paved ? 0.05 : us ? (z.core > 0.1 ? 0.35 : arterial ? 0.0 : 0.13) : q.cls <= W_PRIMARY ? 0.35 : 0.74;
 			const bool trees = !us && ((q.half >= 5.0 && q.cls <= W_TERTIARY) || (q.half + q.walk > 6.5 && rc () < 0.4)) && (z.lit > 0.3 || z.noise > 0.1);
 			const double tstep = rc (8.5, 11.5), th = rc (9.0, 13.0);
 			if (what & 4) for (double s = 11.0; s < L - 11.0; s += 5.8) {
@@ -688,6 +688,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				if (r () > pLot * 1.2 + 0.2) { nth += 2; break; }
 				double x = r ();
 				int s = std::max (2, base + (x < (old ? 0.3 : 0.13) ? -1 : x > (old ? 0.75 : 0.93) ? 1 : 0));
+				if (st.uneven > 0.0 && r () < st.uneven) { const double *q = high ? high : st.rowStoreys; s = std::max (2, (int)floor (q[0] + (q[1] - q[0] + 0.99) * pow (r (), 1.4))); }
 				if (!place (o, depth, 0.8, false)) { o.w *= 0.6; if (!place (o, 0.8 * depth, 0.8, false)) { nth += 2; break; } }
 				put (o);
 				emit (o, s * st.storey + r (0.9, 1.7), MIDRISE, s, st.storey);
@@ -764,13 +765,16 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			case HOUSES: {
 				if (r () >= pLot + 0.1) { nth += 2; break; }
 				int s = r () < st.houseStoreys - 1.0 ? 2 : 1;
-				double hw = std::min (st.houseW * r (0.8, 1.2), 0.84 * w), hd = st.houseD * r (0.8, 1.2), sl_ = r (-0.5, 0.5) * (0.9 * w - hw), back = r (0.0, 2.5);
+				double hw = std::min (st.houseW * r (0.8, 1.2), (st.fronts == Style::HOUSES ? 0.91 : 0.84) * w), hd = st.houseD * r (0.8, 1.2), sl_ = r (-0.5, 0.5) * (0.9 * w - hw), back = r (0.0, 2.5);
 				double x = r (-0.035, 0.035);
 				P2 g{ u.x - x * u.y, u.y + x * u.x }, h{ -g.y, g.x };
 				o = { m + u * sl_ + t * (back + 0.5 * hd), g, hw, hd };
 				if (0.5 * avail < hd + back - 1.0 || !onLand (o) || !clearWays (o, true, 0.0) || !clearOf (o, -1.2, INT_MAX, 0)) { nth += 2; break; }
 				put (o);
-				emit (o, s * 2.8 + r (1.8, 3.2), HOUSE, s, 2.8);
+				if (st.fronts == Style::HOUSES && r () < 0.2) { // (a small block of flats among them)
+					const int fl = r () < 0.6 ? 3 : 4;
+					emit (o, fl * st.storey + 0.9, LOWRISE, fl, st.storey);
+				} else emit (o, s * 2.8 + r (1.8, 3.2), HOUSE, s, 2.8);
 				double side = r () < 0.5 ? -1.0 : 1.0; // (the garage's)
 				if (r () < st.houseWing) {
 					double ww = std::min (6.4, 0.5 * hw), wd = r (5.0, 7.5), fr = r () < 0.65 ? -0.5 : 0.5;
@@ -865,8 +869,9 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		const bool court = !us && F.area < 160000.0;
 		yard = court;
 		const Style &st = styles[styleMid];
-		const bool small = court && st.fronts == Style::HOUSES; // (houses behind houses, down alleys: Tokyo)
-		const double step = small ? st.houseLot * 1.12 : court ? 19.0 : us ? 84.0 : 62.0, loose = us ? 0.05 : 0.25; // (US: in rows, car parks between)
+		const bool small = court && st.fronts == Style::HOUSES && houses; // (houses behind houses, down alleys: Tokyo)
+		const bool infill = court && st.fronts == Style::HOUSES && !houses; // (... among offices: smaller ones)
+		const double step = small ? st.houseLot * 1.12 : infill ? 17.0 : court ? 19.0 : us ? 84.0 : 62.0, loose = us ? 0.05 : 0.25; // (US: in rows, car parks between)
 		const int m = (int)(ext / step) + 1;
 		if (m < 100) for (int j = -m; j <= m; j++) for (int i = -m; i <= m; i++) {
 			Rnd r (Hash (Hash (bseed, 0x1157), (uint64_t)((j + 100) * 256 + i + 100)));
@@ -881,14 +886,17 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				o.w = st.houseW * r (0.85, 1.2), o.d = st.houseD * r (0.8, 1.15);
 				if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -0.7, INT_MAX, 0)) { o.w *= 0.8, o.d *= 0.8; if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -0.7, INT_MAX, 0)) continue; }
 				const int s = r () < st.houseStoreys - 1.0 ? 2 : r () < 0.5 ? 1 : 3;
-				put (o), emit (o, s * 2.8 + r (1.6, 2.8), HOUSE, s, 2.8);
+				put (o);
+				if (r () < 0.22) { const int fl = r () < 0.6 ? 3 : 4; emit (o, fl * st.storey + 0.9, LOWRISE, fl, st.storey); }
+				else emit (o, s * 2.8 + r (1.6, 2.8), HOUSE, s, 2.8);
 			} else if (court) {
 				if (z.dt < 0.4 && z.lit < 0.6) continue;
-				if (r () > st.courts) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
+				if (r () > (infill ? 0.85 : st.courts)) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
 				o.w = r (12.0, 26.0), o.d = r (8.0, 11.0);
-				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, -2.5, INT_MAX, 0); };
+				if (infill) o.w = r (9.0, 18.0), o.d = r (8.0, 13.0);
+				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, infill ? -1.0 : -2.5, INT_MAX, 0); };
 				if (!fits ()) { o.w *= 0.6; if (!fits ()) { o.u = P2{ -o.u.y, o.u.x }; if (!fits ()) continue; } }
-				int s = (int)floor (r (2.0, 5.99));
+				int s = (int)floor (infill ? r (3.0, 8.99) : r (2.0, 5.99));
 				put (o), emit (o, s * st.storey + 1.0, s < 3 ? LOWRISE : MIDRISE, s, st.storey);
 			} else {
 				if (k != L_INDUSTRY && k != L_RETAIL && k != L_COMMERCE && k != L_SCHOOL) continue;
@@ -1335,7 +1343,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double g = C.Height (e, s.s + l * t); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? exact (x, y) + Carve (la, lo) : elev (x, y))); };
 				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
 				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
-				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0));
+				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0) | (styles[f->style].paved ? STREET_PAVED : 0));
 				q.lanes = w.lanes;
 				const double s0 = s.s + l * t0, s1 = s.s + l * t1;
 				q.ja = e.ja >= 0.0f ? (float)(s0 - e.ja) : 1e4f, q.jb = e.jb >= 0.0f ? (float)(e.len - s1 - e.jb) : 1e4f; // (from its ends to the crossings)

@@ -533,7 +533,14 @@ namespace {
 				L.roof = M_ROOF_METAL, L.roofCol = pick ({ 1, 1, 1, 1 }) == 0 ? RC_DARKGREEN : r () < 0.5f ? RC_GREY : RC_DARKRED;
 				L.pitch = 0.6f, L.shape = S_GABLE;
 				break;
-			case R_EASTASIA: case R_JAPAN:
+			case R_JAPAN: { // (siding and render in white, cream, grey, tan; low roofs of slate, some flat)
+				static const Col HOMES[] = { { 0.92f, 0.91f, 0.88f }, { 0.80f, 0.77f, 0.70f }, { 0.66f, 0.65f, 0.63f }, { 0.74f, 0.66f, 0.55f }, { 0.56f, 0.48f, 0.41f }, { 0.84f, 0.83f, 0.80f }, { 0.44f, 0.44f, 0.46f }, { 0.88f, 0.82f, 0.71f } };
+				static const int TOPS[] = { RC_BLUEGREY, RC_GREY, RC_MIDGREY, RC_BROWN, RC_GREY, RC_BLACK };
+				L.wall = r () < 0.55f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, HOMES), L.win = W_ASIA, L.pitch = 0.42f;
+				L.roof = M_ROOF_SLATE, L.roofCol = TOPS[std::min (5, (int)(r () * 6.0f))];
+				if (r () < 0.16f) L.shape = S_FLAT, L.roof = M_ROOF_FLAT, L.roofCol = RC_NONE;
+				break; }
+			case R_EASTASIA:
 				L.wall = r () < 0.6f ? M_PLASTER : M_SIDING;
 				L.tint = PickCol (r, NEUTRAL);
 				L.roof = M_ROOF_SLATE, L.roofCol = r () < 0.5f ? RC_BLUEGREY : RC_BLACK;
@@ -628,7 +635,7 @@ namespace {
 				L.shape = S_FLAT;
 				break;
 			case R_JAPAN: { // (tiles in white, grey, beige and brown, strips of balconies)
-				int k = pick ({ 0.4f, 0.4f, 0.2f });
+				int k = pick ({ 0.46f, 0.46f, 0.08f });
 				L.wall = k == 0 ? M_CONCRETE : k == 1 ? M_PLASTER : M_BRICK_BUFF;
 				L.tint = PickCol (r, TILES), L.win = k == 2 ? W_APART : W_ASIA;
 				L.shape = mid ? S_PLANT : r () < 0.5f ? S_ROW : S_FLAT;
@@ -659,7 +666,7 @@ namespace {
 			else if (k == 1) L.wall = r () < 0.6f ? M_CONCRETE : M_STONE, L.tint = PickCol (r, NEUTRAL);
 			else L.wall = M_METAL, L.tint = PickCol (r, METALC);
 			float s = r ();
-			L.shape = s < 0.4f ? S_PLANT : s < 0.65f ? S_SETBACK : s < 0.8f && h > 120.0 ? S_SETBACK2 : s < 0.9f ? S_PYRAMID : S_PLANT;
+			L.shape = s < 0.4f ? S_PLANT : s < 0.65f ? S_SETBACK : s < 0.8f && h > 120.0 ? S_SETBACK2 : s < 0.9f && region != R_JAPAN ? S_PYRAMID : S_PLANT;
 			if (L.shape == S_PYRAMID) L.roof = M_ROOF_METAL, L.roofCol = r () < 0.5f ? RC_PATINA : RC_MIDGREY;
 			L.shop = r () < 0.5f;
 			break; }

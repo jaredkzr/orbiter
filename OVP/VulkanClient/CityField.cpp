@@ -715,17 +715,18 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	// where people live: the share of the streets about that are residential (cells of 96 m, 3 x 3)
 	const int M = 256;
 	const double pm = ROAD_FAR / M;
-	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f), town (M * M, 0.0f); // (town: streets without the residential ones and the motorways)
+	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f), town (M * M, 0.0f), paved (M * M, 0.0f), rails (M * M, 0.0f); // (town: streets without the residential ones and the motorways)
 	bool us = false;
 	for (const Seg &s : segs) {
-		if (s.cls < 0 || s.cls > 6) continue;
+		const bool rail = s.cls == 12 && !(s.flags & 128);
+		if (s.cls < 0 || (s.cls > 6 && !rail)) continue;
 		us = us || (s.flags & 32);
 		VECTOR3 d = (s.a + s.b) * 0.5 - rm.centre;
 		int x = (int)floor (dotp (d, rm.X) / pm + 0.5 * M), y = (int)floor (dotp (d, rm.Y) / pm + 0.5 * M);
 		if (x < 0 || y < 0 || x >= M || y >= M) continue;
 		float l = (float)length (s.b - s.a);
 		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
-			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l;
+			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) if (rail) rails[j*M+i] += l; else all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l, paved[j*M+i] += s.flags & 64 ? l : 0.0f;
 	}
 	auto lives = [&](double x, double y, double *streets_ = nullptr) { // (x, y: from the centre [m]; interpolated)
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
@@ -742,6 +743,8 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	auto share = [&](int k, double x, double y, float &green, float &hard, bool near) {
 		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
+		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
+		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
 		if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);
@@ -751,6 +754,8 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			hard = near ? k == 8 ? 0.2f : 0.0f : k == 7 ? 0.55f : k == 11 ? 0.2f : 0.45f;
 			green = near ? k == 8 ? 0.55f : 0.85f : k == 11 ? 0.6f : 0.38f;
 		} else if (k == 0 || k == 5) {
+			const float pv = paved[cell]; // (Tokyo: concrete and gravel between the houses)
+			if (pv > 300.0f) { green = 0.08f, hard = (float)(0.5 * Smooth (300.0, 900.0, pv)); return; }
 			green = (float)(k == 5 ? 0.35 * Smooth (0.3, 0.8, lives (x, y)) : 0.15), hard = 0.0f;
 		} else green = G[std::min (k, 20)], hard = H[std::min (k, 20)];
 	};

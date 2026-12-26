@@ -115,6 +115,7 @@ namespace cities {
 	};
 	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
+	const uint8_t STREET_PAVED = 64;   ///< little green about the houses
 
 	/// The dressing of a city with a map file: small things about the lots, no obstacles
 	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5,
@@ -160,6 +161,8 @@ namespace cities {
 		double rowLot[2] = { 0, 0 }, terraceLot[2] = { 0, 0 }; ///< widths of the houses in a row [m] (0: the usual)
 		double setback[2] = { 0, 0 }; ///< the front gardens of houses [m] (0: the usual)
 		bool even = false;      ///< the houses of a row alike
+		double uneven = 0.0;    ///< share of a closed row's houses with storeys of their own
+		bool paved = false;     ///< little green about the houses
 		bool left = false;      ///< traffic on the left
 		double lane = 0.0, walk = 0.0; ///< width of side streets, of their pavements [m] (0: the usual)
 		double spans = 0.0;     ///< how high big bridges rise over the water [m] (0: level with the banks)
