@@ -448,6 +448,7 @@ private:
 	double fbConf = 1.0, fbCloudW = 0.0, fbThin = 1.0, fbCloudR = 0.0, fbCloudGround = -1e9;
 	double fbAirRho = 1.0;     // the air's density where it formed, as sea level's (its heat shimmer)
 	VECTOR3 fbCloudPos{}, fbCloudVel{};
+	double SootEndU () const; // (u) until when the marched fireball's smoke is seen
 	void Fireball (double dt, double airDrag, const VECTOR3 &up, const VECTOR3 &airVel, bool onWater); // (airDrag: 1 at sea level - VObjects.cpp Air::Drag)
 	void VacuumFlash (double dt, double R, const VECTOR3 &vel);
 	// a burning wreck at rest on the ground: a rising column of smoke, and
@@ -467,6 +468,7 @@ private:
 	bool sunk = false;       // under the water (no flames or smoke from it)
 	bool quenched = false;   // its quench burst (a burning or hot piece going under)
 	Ring quench;
+	double elev = 0.0, elevT = -1e30; // the ground below it: how high, when that was looked up
 	double flameF = 0.0;     // its flames now (0..1)
 	double dustT = -1e30, dustImpact = 0.0; // the last puff of dust: when, its impact [m/s]
 	void Effects ();

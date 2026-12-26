@@ -195,6 +195,12 @@ void main ()
 	vec3 light = UnpackRGB9E5 (pt.light);
 	vSun = light * (0.75 + 0.5 * phase) * 0.9;
 	float ambScale = 1.0;
+	// (a sheet of grains thrown with no air: never brighter than the sunlit
+	// ground they are from)
+	if ((flags & (PF_SOFT | PF_BALLISTIC)) == (PF_SOFT | PF_BALLISTIC)) {
+		vec3 upV = transpose (mat3 (frame.viewToGlobal)) * normalize (posAge.xyz - pc.bodyPos.xyz);
+		vSun = light * (0.85 * clamp (dot (frame.sunDir.xyz, upV), 0.04, 1.0));
+	}
 	if ((flags & (PF_SPECK | PF_EMISSIVE)) == PF_SPECK) {
 		// a tumbling fragment: its lit face and its dark side turning
 		// towards the camera in turn (seen against any background), and
