@@ -71,6 +71,7 @@
 #include <atomic>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <deque>
 #include <vector>
 
@@ -114,6 +115,7 @@ namespace cities {
 		float s = 0.0f;         ///< along its way at a [m]
 	};
 	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
+	const uint8_t STREET_DARK = 16;    ///< no lamps: out of the town, dark on the night lights
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
 	const uint8_t STREET_PAVED = 64;   ///< little green about the houses
 
@@ -230,6 +232,8 @@ namespace cities {
 		/// for Cell and Streets (on the main thread) to take: the same ones.
 		/// PrepareThreads first (on the main thread: what they set up on first use)
 		void Prefetch (int row, int col, double minHeight, bool streets);
+		/// the buildings and streets about a point made ahead (any thread)
+		void PrefetchNear (const Vector &p, double radius);
 		void PrepareThreads () const;
 		/// The obstacles within radius [m] of a point (planet frame)
 		void Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out);
@@ -435,6 +439,9 @@ namespace cities {
 		// for those being made and drops them)
 		std::map<uint64_t, std::vector<Building>> prefCells;
 		std::map<uint64_t, std::vector<Street>> prefStreets;
+		std::unordered_set<uint64_t> had[2];  // (keys in cells, streetCells: not made ahead again)
+		std::set<uint64_t> prefMaking[2];     // (being made ahead: others that want them wait)
+		std::condition_variable prefDone;
 		std::mutex prefMtx;
 		mutable std::shared_mutex makeMtx;
 		mutable std::atomic<int> makeWait{ 0 }; // (writers waiting: the threads let them go first, the mutex alone would not)

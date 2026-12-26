@@ -698,10 +698,11 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	std::set<uint64_t> near;
 	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
 	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
+	auto forget = [this] (int what, uint64_t key) { std::lock_guard<std::mutex> pk (prefMtx); had[what].erase (key); };
 	for (auto i = cells.begin (); i != cells.end (); )
-		if (near.count (i->first & RC)) cellAge.things -= std::min (cellAge.things, i->second.b.size ()), i = cells.erase (i); else ++i;
+		if (near.count (i->first & RC)) cellAge.things -= std::min (cellAge.things, i->second.b.size ()), forget (0, i->first), i = cells.erase (i); else ++i;
 	for (auto i = streetCells.begin (); i != streetCells.end (); )
-		if (near.count (i->first & RC)) streetAge.things -= std::min (streetAge.things, i->second.s.size ()), i = streetCells.erase (i); else ++i;
+		if (near.count (i->first & RC)) streetAge.things -= std::min (streetAge.things, i->second.s.size ()), forget (1, i->first), i = streetCells.erase (i); else ++i;
 	generation++;
 	history.push_back ({ generation, p, radius });
 	if (history.size () > CHANGE_HISTORY) history.pop_front ();
@@ -904,27 +905,41 @@ std::vector<ElevationTile> *CityMap::ThreadTiles () const
 void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 {
 	if (!active || !threadsReady) return;
-	uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
+	const uint64_t key = CellKey (row, col, doStreets ? 0.0 : minHeight);
+	const int what = doStreets ? 1 : 0;
 	{
-		std::lock_guard<std::mutex> pk (prefMtx);
-		if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
+		// (one thread makes a cell, the others that want it wait for it)
+		std::unique_lock<std::mutex> pk (prefMtx);
+		for (;;) {
+			if (had[what].count (key) || (doStreets ? prefStreets.count (key) : prefCells.count (key))) return;
+			if (prefMaking[what].insert (key).second) break;
+			prefDone.wait (pk);
+		}
 	}
 	std::vector<ElevationTile> *tl = ThreadTiles ();
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
+	std::vector<Street> s;
+	std::vector<Building> b;
+	if (doStreets) MakeStreets (row, col, s, tl); else Make (row, col, minHeight, b, tl);
+	std::lock_guard<std::mutex> pk (prefMtx);
 	if (doStreets) {
-		std::vector<Street> s;
-		MakeStreets (row, col, s, tl);
-		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefStreets.size() >= PREFETCH_MAX) prefStreets.clear();
 		prefStreets[key] = std::move (s);
 	} else {
-		std::vector<Building> b;
-		Make (row, col, minHeight, b, tl);
-		std::lock_guard<std::mutex> pk (prefMtx);
 		if (prefCells.size() >= PREFETCH_MAX) prefCells.clear();
 		prefCells[key] = std::move (b);
 	}
+	prefMaking[what].erase (key);
+	prefDone.notify_all ();
+}
+
+void CityMap::PrefetchNear (const Vector &p, double radius)
+{
+	if (!active || !threadsReady) return;
+	std::vector<std::pair<int,int>> rc;
+	CellsNear (p, radius, rc);
+	for (auto &c : rc) Prefetch (c.first, c.second, 0.0, true), Prefetch (c.first, c.second, 0.0, false);
 }
 
 void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
@@ -1121,7 +1136,7 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 /// than `most` things in them: down to half. A few cells looked at with every new
 /// one, no frame for all: first how old they are and what is in them, then those
 /// older than the limit found go, and are freed on a thread
-template<class Map, class Ageing, class Count> static void DropOld (Map &m, size_t most, Ageing &g, uint64_t clock, std::future<void> &gone, Count count)
+template<class Map, class Ageing, class Count, class Forget> static void DropOld (Map &m, size_t most, Ageing &g, uint64_t clock, std::future<void> &gone, Count count, Forget forget)
 {
 	if (!g.pass) {
 		if (m.size () <= MAX_CELLS && g.things <= most) return;
@@ -1150,7 +1165,7 @@ template<class Map, class Ageing, class Count> static void DropOld (Map &m, size
 		return;
 	}
 	while (i != m.end () && n++ < 128)
-		if (i->second.used <= g.limit) g.things -= std::min (g.things, count (i->second)), g.old.push_back (std::move (i->second)), i = m.erase (i); else ++i;
+		if (i->second.used <= g.limit) g.things -= std::min (g.things, count (i->second)), g.old.push_back (std::move (i->second)), forget (i->first), i = m.erase (i); else ++i;
 	if (i != m.end ()) { g.at = i->first; return; }
 	g.pass = 0, g.at = 0;
 	gone = std::async (std::launch::async, [o = std::move (g.old)]() mutable { o.clear (); });
@@ -1169,11 +1184,13 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		it->second.used = ++clock;
 		return it->second.s;
 	}
-	DropOld (streetCells, MAX_STREETS, streetAge, clock, gone, [](const StreetCell &c) { return c.s.size (); });
+	DropOld (streetCells, MAX_STREETS, streetAge, clock, gone, [](const StreetCell &c) { return c.s.size (); },
+		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); had[1].erase (k); });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
 		std::lock_guard<std::mutex> pk (prefMtx);
+		had[1].insert (key);
 		auto pi = prefStreets.find (key);
 		if (pi != prefStreets.end()) {
 			sc.s = std::move (pi->second);
@@ -1230,7 +1247,8 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 
 void CityMap::Trim ()
 {
-	DropOld (cells, MAX_BUILDINGS, cellAge, clock, gone, [](const CellData &c) { return c.b.size (); });
+	DropOld (cells, MAX_BUILDINGS, cellAge, clock, gone, [](const CellData &c) { return c.b.size (); },
+		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); had[0].erase (k); });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
@@ -1245,6 +1263,7 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 		bool ahead = false; // (made by Prefetch)
 		{
 			std::lock_guard<std::mutex> pk (prefMtx);
+			had[0].insert (key);
 			auto pi = prefCells.find (key);
 			if (pi != prefCells.end()) it->second.b = std::move (pi->second), prefCells.erase (pi), ahead = true;
 		}

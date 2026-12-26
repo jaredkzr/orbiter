@@ -848,9 +848,22 @@ void GroundScatter::Prefetch (int layer, int row, int col)
 	Prefetched pf;
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	MakeObjects (layer, row, col, pf.inst, pf.occ, tl->t.get());
-	std::lock_guard<std::mutex> pk (prefMtx);
-	if (prefetched.size() >= PREFETCH_MAX) prefetched.clear();
-	prefetched[key] = std::move (pf);
+	Vector mid;
+	double rad = -1.0;
+	if (std::any_of (pf.occ.begin(), pf.occ.end(), [](double o) { return o >= 0.0; })) {
+		for (const Instance &in : pf.inst) mid += in.pos;
+		mid /= (double)pf.inst.size ();
+		for (const Instance &in : pf.inst) rad = std::max (rad, (in.pos - mid).length ());
+	}
+	{
+		std::lock_guard<std::mutex> pk (prefMtx);
+		if (prefetched.size() >= PREFETCH_MAX) prefetched.clear();
+		prefetched[key] = std::move (pf);
+	}
+	lk.unlock ();
+	// (the buildings and streets Finish asks for: a dense city's cell took it 60 ms)
+	if (rad >= 0.0)
+		if (cities::CityMap *cm = planet->Cities ()) cm->PrefetchNear (mid, rad + 200.0);
 }
 
 void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instance> &inst, std::vector<double> &occ,
