@@ -110,6 +110,11 @@ namespace cities {
 		std::vector<Ring> rings;
 		std::vector<PF> apts;          // the areas' points
 		std::vector<uint8_t> inner;    // (a point: the line that ends in it lies between two waters: no shore)
+		/// a river, a lake: areas that touch or overlap are one water; the sea is none of them (0)
+		struct Water { bool river; };
+		std::vector<Water> waters;     // (from 1)
+		std::vector<uint16_t> waterOf; // (an area's)
+		mutable std::once_flag levelsOnce; mutable std::shared_ptr<const void> levels; // (CityMap::Levels)
 		std::vector<uint32_t> walk;    // the faces' half edges
 		std::vector<Face> faces;
 		std::vector<uint32_t> decks;   // the edges that are bridges or raised
@@ -130,7 +135,7 @@ namespace cities {
 		double Slope (const Edge &e) const { return ways[e.way].cls <= W_TRUNK || ways[e.way].cls == W_RAMP ? 0.045 : 0.065; }
 
 		/// kind of ground at a point; sd: the signed distance to the water [m], > 0 on land, within +-LAND_FAR
-		uint8_t Land (double x, double y, float *sd = nullptr, float *river = nullptr) const; ///< river: to rivers and canals only
+		uint8_t Land (double x, double y, float *sd = nullptr, float *river = nullptr, uint16_t *water = nullptr) const; ///< river: to rivers and canals only; water: which is there or nearest within LAND_FAR (0: the sea, none)
 		static constexpr float LAND_FAR = 31.0f;
 		/// The kind of ground and the distance to the water on n x n points step
 		/// [m] apart, (0, 0) at a place given by (lng, lat) -> (column, row) at;
@@ -138,6 +143,9 @@ namespace cities {
 		void LandMap (int n, double step, const std::function<void(double, double, double&, double&)> &at, double reach, uint8_t *kind, float *sd) const;
 		/// pieces of the banks of rivers within a box: fn (a, b) with the land on the left
 		void Banks (double x0, double x1, double y0, double y1, const std::function<void(PF, PF, uint32_t area)> &fn) const;
+
+		/// the shores of the waters but the sea: not where two waters meet, at the map's edge or in a hole
+		void Shores (const std::function<void(PF, PF, uint16_t water)> &fn) const;
 
 		/// in one of the rules' holes
 		bool Hole (double x, double y) const
@@ -165,6 +173,7 @@ namespace cities {
 		void Junctions (const WayRules &rules);
 		void Walks ();
 		void Index ();
+		void Waters ();
 		int CellX (double x) const { int i = (int)((x - gx0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= nx ? nx - 1 : i; }
 		int CellY (double y) const { int i = (int)((y - gy0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= ny ? ny - 1 : i; }
 		static constexpr double GCELL = 64.0, LTILE = 256.0;
@@ -176,7 +185,7 @@ namespace cities {
 		// areas by the tiles they touch
 		int lx, ly; std::vector<uint32_t> tileStart, tileArea;
 		std::vector<uint32_t> rowStart; std::vector<std::pair<uint32_t, uint32_t>> rowEdge; // (points of apts)
-		struct LandTile { std::vector<uint8_t> kind; std::vector<int8_t> sd, rd; }; // (kind: 1 or LN^2; sd, rd (rivers): none or (LN+1)^2, 1/4 m)
+		struct LandTile { std::vector<uint8_t> kind; std::vector<int8_t> sd, rd; std::vector<uint16_t> water; }; // (kind: 1 or LN^2; sd, rd (rivers), water: none or (LN+1)^2, 1/4 m)
 		std::shared_ptr<const LandTile> Tile (int i, int j) const;
 		mutable std::mutex tileMtx;
 		mutable std::unordered_map<int, std::shared_ptr<const LandTile>> tiles;

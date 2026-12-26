@@ -966,7 +966,8 @@ double TerrainDetail::Height (double lat, double lng, double elev, double spacin
 	// the rivers and ponds of a city's map lie lower than their banks (where the mesh can show them)
 	if (cities && spacing < LEVEL_SPACING) {
 		double wc = SmoothStep (110.0, 50.0, lmin);
-		if (wc > 0.0) lev -= wc * cities->Carve (ll[0], ll[1]);
+		double level;
+		if (wc > 0.0 && (wc *= cities->WaterLevel (ll[0], ll[1], level)) > 0.0) lev = lev * (1.0 - wc) + wc * (level - elev), f *= 1.0 - wc;
 	}
 	// landing pads: level
 	double gp, wp = PadLevel (dir, gp);

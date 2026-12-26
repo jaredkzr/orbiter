@@ -244,28 +244,6 @@ int CityMap::Maps () const
 	return n;
 }
 
-double CityMap::Carve (double lat, double lng) const
-{
-	RealCity *f = active ? RealAt (lat, lng) : nullptr;
-	const OsmCity *C = Real (f).get ();
-	if (!C) return 0.0;
-	double x, y;
-	C->ToPlane (lat, lng, x, y);
-	float sd, rd;
-	const uint8_t kind = C->Land (x, y, &sd, &rd);
-	if (sd > 0.5f) return 0.0;
-	// (a river between quays; natural banks slope)
-	const bool quay = !styles[f->style].american;
-	double r = quay ? RIVER_DEPTH * SmoothStep (0.3, -1.5, rd) : 3.2 * SmoothStep (0.5, -9.0, rd);
-	r = std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
-	if (r <= 0.0) return 0.0;
-	const double g = ground->Ground (lat, lng); // (not under the sea's surface, that would show in it)
-	if (std::isnan (g)) return r;
-	// (the sea, and waters about its level: flat, wherever the elevations put their own shore)
-	if (g < (kind == L_SEA ? 25.0 : 4.0)) r = std::max (r, g * SmoothStep (0.3, kind == L_SEA && g > 4.0 ? -25.0 : -9.0, sd));
-	return std::min (r, std::max (0.0, g - 0.5));
-}
-
 bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const
 {
 	double la, lo;
@@ -1273,7 +1251,7 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 						Obb o{ c, { -u.y, u.x }, 0.72 * wd, water ? 3.0 : 1.6 };
 						C.SegsNear (c.x, c.y, 0.5 * wd + 2.0, [&](const OsmCity::Seg &g, uint32_t) { if (C.edges[g.edge].way != e.way && !(C.ways[C.edges[g.edge].way].flags & WF_BRIDGE) && BoxSeg (o, { g.a.x, g.a.y }, { g.b.x, g.b.y }) < g.half + 0.4) ok = false; return ok; });
 						if (ok) {
-							double t = 0.5 * (t0 + t1) - 1.1, z = ground - (water ? RIVER_DEPTH + 2.0 : 1.0);
+							double t = 0.5 * (t0 + t1) - 1.1, z = ground - (water ? RIVER_DEPTH + 11.0 : 1.0);
 							beam (c - P2{ -u.y, u.x } * (0.36 * wd), c + P2{ -u.y, u.x } * (0.36 * wd), t, t, o.d, t - z, BRIDGE, 1, sd ^ 0x91e5);
 						}
 					}
@@ -1336,7 +1314,7 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				P2 off = in * -0.55;
 				P2 la{ p.x + in.x * 2.0, p.y + in.y * 2.0 }, lb{ q.x + in.x * 2.0, q.y + in.y * 2.0 };
 				double up = road ? -0.04 : 0.95;
-				beam (p + off - u * 0.3, q + off + u * 0.3, elevAt (la.x, la.y) + up, elevAt (lb.x, lb.y) + up, 1.9, RIVER_DEPTH + 2.2, BRIDGE, 2, 0x90a1);
+				beam (p + off - u * 0.3, q + off + u * 0.3, elevAt (la.x, la.y) + up, elevAt (lb.x, lb.y) + up, 1.9, RIVER_DEPTH + 5.5, BRIDGE, 2, 0x90a1);
 			}
 		});
 	}

@@ -253,6 +253,13 @@ namespace cities {
 		/// How much lower the ground is at a point than the banks about it [m]:
 		/// in the rivers and ponds of a city's map (any thread)
 		double Carve (double lat, double lng) const;
+		/// how far the ground at a point [rad] is lowered to the level of a map's water (0 its banks: 1 the water itself);
+		/// level: its height over the datum [m]; depth: of the water there; over: how far that is below Ground
+		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr) const;
+		/// the water of a city's map at a point [rad]: its level, its bed's height (Sea::At); false: none
+		bool MapWater (double lat, double lng, double &level, double &bed) const;
+		/// within a city's map? (quick; also in the holes for its bases)
+		bool OverMap (double lat, double lng) const { return !real.empty () && RealAt (lat, lng); }
 		/// The map's ground on n x n points step [m] apart about c (planet
 		/// frame), columns along X, rows along Y (unit vectors): its kind
 		/// (LandKind), the signed distance to the water (known within reach
@@ -359,6 +366,8 @@ namespace cities {
 				return false;
 			}
 		};
+		struct WaterLevels;
+		const WaterLevels &Levels (const OsmCity &C, bool quay) const;
 		void LoadReal (const std::string &dir);
 		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;
