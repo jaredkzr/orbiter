@@ -52,9 +52,8 @@ const double KERB_PAST = 1.5; ///< [m] a pavement's distances go on this far pas
 /// The streets on N x N texels, size [m] wide, (0, 0) in the middle: fine (4 bytes a texel, cleared): r the
 /// distance into the asphalt from its edge (-4 to 12 m; 0: no street), g along the street from the next
 /// junction (0 to 32 m), b half the width (0 to 16 m in the lower half, avenues in the upper), a along the
-/// street, up and down with a period of 12 m; code: every fourth byte the street's code.
-/// core (one byte a texel or none): 1 where the pavements reach the houses
-inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint8_t *fine, uint8_t *code, const uint8_t *core)
+/// street, up and down with a period of 12 m; code: every fourth byte the street's code
+inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint8_t *fine, uint8_t *code)
 {
 	const size_t NN = (size_t)N * N;
 	const double px = size / N, H = 0.5 * size;
@@ -64,11 +63,13 @@ inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint
 	// (a street's distances as far as its own pavement: beside a wide one a narrow one's. Then on past it where
 	// there is nothing: the map read between a texel with a street and one without gave little triangles of
 	// pavement, and a steep, ragged edge)
-	for (int pass = 0; pass < 2; pass++) for (const Kerb &e : near) {
+	// (passes: 0 the streets, 1 those for walking, up to the others' pavements and not into their asphalt, 2 on past them)
+	for (int pass = 0; pass < 3; pass++) for (const Kerb &e : near) {
 		double ux = e.bx - e.ax, uy = e.by - e.ay, l2 = ux * ux + uy * uy, len = std::sqrt (l2);
 		const bool tram = (e.code & 15) == 7;
 		if (pass && tram) continue;
-		const double walk = e.code & 15 ? std::min (4.0, e.walk + 0.7 + (pass ? KERB_PAST : 0.0)) : 4.0;
+		if (pass < 2 && pass != ((e.code & 15) == 8)) continue;
+		const double walk = e.code & 15 ? std::min (4.0, e.walk + 0.7 + (pass == 2 ? KERB_PAST : 0.0)) : 4.0;
 		double ext = e.hw + walk + px;
 		int x0 = std::max (0, (int)std::floor ((std::min (e.ax, e.bx) - ext + H) / px)), x1 = std::min (N - 1, (int)std::ceil ((std::max (e.ax, e.bx) + ext + H) / px));
 		int y0 = std::max (0, (int)std::floor ((std::min (e.ay, e.by) - ext + H) / px)), y1 = std::min (N - 1, (int)std::ceil ((std::max (e.ay, e.by) + ext + H) / px));
@@ -85,9 +86,9 @@ inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint
 					k = (uint8_t)((k & 0xf0) | 7);
 					continue;
 				}
-				if (d <= in[i] || d < -walk || (pass && own[i])) continue;
+				if (d <= in[i] || d < -walk || (pass == 1 && own[i] == 1) || (pass == 2 && own[i])) continue;
 				in[i] = (float)d;
-				if (!pass) own[i] = 1;
+				if (pass < 2) own[i] = (uint8_t)(pass + 1);
 				double al = std::clamp (std::min (e.ja + t * len, e.jb + (1.0 - t) * len), 0.0, 32.0);
 				double w = e.s + t * len;
 				if (!(e.code & 15)) w = std::min (e.ja + t * len, e.jb + (1.0 - t) * len);
@@ -97,7 +98,6 @@ inline void RasterKerbs (const std::vector<Kerb> &near, int N, double size, uint
 				p[2] = b8 ((e.kind ? 0.5 : 0.0) + std::min (e.hw, 15.9) / 32.0);
 				p[3] = b8 (w < 6.0 ? w / 6.0 : 2.0 - w / 6.0);
 				k = (uint8_t)(tram ? (e.code & 0xf0) | 6 : e.code);
-				if (core && core[i] && (e.code & 0x70)) k |= 0x70;
 			}
 	}
 }

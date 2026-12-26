@@ -47,7 +47,7 @@ namespace {
 	Result Check (const std::vector<city::Kerb> &near)
 	{
 		std::vector<uint8_t> fine ((size_t)N * N * 4, 0), code ((size_t)N * N * 4, 0);
-		city::RasterKerbs (near, N, N, fine.data (), code.data (), nullptr);
+		city::RasterKerbs (near, N, N, fine.data (), code.data ());
 		std::vector<uint8_t> what ((size_t)M * M, 0); // 0 ground, 1 pavement, 2 street
 		for (int y = 0; y < M; y++) for (int x = 0; x < M; x++) {
 			const double u = (x + 0.5) / SUB - 0.5, v = (y + 0.5) / SUB - 0.5;

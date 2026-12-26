@@ -159,6 +159,18 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	vec4 f = texture(cityMap[0], uf);
 	if (f.r <= 0.0) {
 		int c = int(texelFetch(cityMap[3], ivec2(uf * vec2(textureSize(cityMap[3], 0))), 0).r * 255.0 + 0.5);
+		if (px < 0.5) { // (where two kinds of ground meet: by what most of the texels about are, their steps cut off)
+			vec2 sz = vec2(textureSize(cityMap[3], 0)), q = fract(uf * sz - 0.5);
+			ivec4 g = ivec4(textureGather(cityMap[3], (floor(uf * sz - 0.5) + 1.0) / sz, 0) * 255.0 + 0.5); // (01, 11, 10, 00)
+			if (g.x != g.y || g.y != g.z || g.z != g.w) {
+				vec4 k4 = vec4((1.0 - q.x) * q.y, q.x * q.y, q.x * (1.0 - q.y), (1.0 - q.x) * (1.0 - q.y));
+				float best = 0.0;
+				for (int i = 0; i < 4; i++) {
+					float w = dot(k4, vec4(equal(g, ivec4(g[i]))));
+					if (w > best && (g[i] == 0 || (g[i] >= 10 && g[i] < 16))) best = w, c = g[i];
+				}
+			}
+		}
 		if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
 		return;
 	}

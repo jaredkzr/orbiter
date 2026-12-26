@@ -589,7 +589,7 @@ Field::Set Field::Assemble (std::vector<CellPtr> cells, VECTOR3 anchor, BInst *d
 /// The fine level of the road map: the streets' geometry (ROAD_FINE's
 /// comment), and their kinds in the ground map's first channel: bits 0-3
 /// MarkCode, 4-6 the pavement's width [0.6 m; 7: up to the houses], 7 American rules
-void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vector<uint8_t> &core)
+void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs)
 {
 	// (the ends of the generator's streets near: nodes, shared by those that meet there)
 	struct Node { double x, y; int n = 0; double hw = 0.0, d = 1e9; bool junction = false; };
@@ -636,7 +636,7 @@ void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs, const std::vecto
 	// (a tram's rails last: over the street they run in)
 	std::stable_partition (near.begin (), near.end (), [](const Near &e) { return (e.code & 15) != 7; });
 	rm.fine.assign ((size_t)ROAD_N * ROAD_N * 4, 0);
-	city::RasterKerbs (near, ROAD_N, ROAD_FINE, rm.fine.data (), rm.ground.data (), core.empty () ? nullptr : core.data ());
+	city::RasterKerbs (near, ROAD_N, ROAD_FINE, rm.fine.data (), rm.ground.data ());
 }
 
 /// The ground of a city's map (OpenStreetMap), near (GROUND: 1 m texels, as
@@ -657,7 +657,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	std::vector<float> sd (NN);
 	const double pw = ROAD_FAR / N;
 	const VECTOR3 up = unit (rm.centre);
-	if (!oapiCityLandMap (hPlanet, rm.centre + (rm.X + rm.Y) * (0.5 * pw), rm.X, rm.Y, N, pw, 128.0, kind.data (), sd.data ())) return;
+	if (!oapiCityLandMap (hPlanet, rm.centre + (rm.X + rm.Y) * (0.5 * pw), rm.X, rm.Y, N, pw, 128.0, kind.data (), sd.data ())) { FineMap (rm, segs); return; }
 	// where people live: the share of the streets about that are residential (cells of 96 m, 3 x 3)
 	const int M = 256;
 	const double pm = ROAD_FAR / M;
@@ -693,6 +693,14 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		cored[i] = us ? paved[i] > 0.5f * all[i] ? 1.0f : (float)Smooth (900.0, 1700.0, town[i]) : paved[i] > 300.0f ? (float)Smooth (600.0, 1800.0, town[i]) : 0.0f;
 		any = any || cored[i] > 0.4f;
 	}
+	if (us && any) { // (a gap within it - a square, wide streets - belongs to it)
+		std::vector<float> s (cored);
+		for (int y = 2; y < M - 2; y++) for (int x = 2; x < M - 2; x++) {
+			float t = 0.0f;
+			for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) t += s[(size_t)(y + j) * M + x + i];
+			cored[(size_t)y * M + x] = std::max (s[(size_t)y * M + x], std::min (1.0f, t * (1.5f / 25.0f)));
+		}
+	}
 	auto coreAt = [&](double x, double y) {
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
 		int i = (int)u, j = (int)v;
@@ -700,18 +708,19 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		const float *q = &cored[(size_t)j * M + i];
 		return (q[0] * (1.0 - f) + q[1] * f) * (1.0 - g) + (q[M] * (1.0 - f) + q[M+1] * f) * g > 0.4;
 	};
-	auto inCore = [&](int k, double x, double y) { return any && (k == 0 || (k >= 5 && k <= 8) || k == 13) && coreAt (x, y); };
+	auto coreKind = [](int k) { return k == 0 || (k >= 5 && k <= 8) || k == 13; };
+	auto inCore = [&](int k, double x, double y) { return any && coreKind (k) && coreAt (x, y); };
 	auto share = [&](int k, double x, double y, float &green, float &hard, bool near) {
 		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
 		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
 		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
-		if (inCore (k, x, y)) green = 0.0f, hard = near ? 1.0f : 0.85f; // (slabs, LotMap)
+		if (!near && inCore (k, x, y)) green = 0.0f, hard = 0.85f; // (slabs; near: block by block, below)
 		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);
-			hard = k ? 0.0f : (float)(0.9 * Smooth (900.0, 1700.0, t));
-			green = 0.9f - hard;
+			hard = k ? 0.0f : (float)(0.36 * Smooth (900.0, 1700.0, t)); // (worn ground; more would be a car park, LotMap)
+			green = 0.9f - 2.2f * hard;
 		} else if (us && (k == 6 || k == 7 || k == 8 || k == 11)) { // (near: the grass between the lots, LotMap; far: both)
 			hard = near ? k == 8 ? 0.2f : 0.0f : k == 7 ? 0.55f : k == 11 ? 0.2f : 0.45f;
 			green = near ? k == 8 ? 0.55f : 0.85f : k == 11 ? 0.6f : 0.38f;
@@ -736,6 +745,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		}
 	const double pn = ROAD_FINE / N, H = 0.5 * ROAD_FINE;
 	if (any) core.assign (NN, 0);
+	FineMap (rm, segs);
 	if (!oapiCityLandMap (hPlanet, rm.centre + (rm.X + rm.Y) * (0.5 * pn), rm.X, rm.Y, N, pn, 16.0, kind.data (), sd.data ())) return;
 	for (int y = 0; y < N; y++)
 		for (int x = 0; x < N; x++) {
@@ -744,10 +754,38 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			float g = 0.0f, h = 0.0f; // (254: cleared for a player's base: the plain ground)
 			if (kind[i] == 254) { if (bare.empty ()) bare.assign (NN, 0); bare[i] = 1; }
 			else share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h, true);
-			if (any && !core.empty ()) core[i] = inCore (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H);
+			if (any && coreKind (kind[i])) core[i] = coreAt ((x + 0.5) * pn - H, (y + 0.5) * pn - H) ? 3 : 1; // (1: may be paved, 2: by the streets about)
 			uint8_t *p = &rm.ground[i*4];
 			p[1] = b8 (0.5 + sd[i] / 32.0), p[2] = b8 (g), p[3] = b8 (h);
 		}
+	if (any) { // (block by block, all of one or nothing of it: its edge is always a street)
+		std::vector<uint32_t> at, block;
+		auto in = [&](size_t i) { return core[i] && core[i] < 4 && rm.fine[i*4] < 66; }; // (66: the kerb)
+		for (size_t i0 = 0; i0 < NN; i0++) {
+			if (!in (i0)) continue;
+			size_t n = 0;
+			at.assign (1, (uint32_t)i0), block.clear ();
+			auto take = [&](size_t i) { n += core[i] >> 1, core[i] = 4, block.push_back ((uint32_t)i), at.push_back ((uint32_t)i); };
+			at.clear (), take (i0);
+			while (!at.empty ()) {
+				const size_t i = at.back ();
+				at.pop_back ();
+				const int x = (int)(i % N), y = (int)(i / N);
+				if (x > 0 && in (i - 1)) take (i - 1);
+				if (x < N - 1 && in (i + 1)) take (i + 1);
+				if (y > 0 && in (i - N)) take (i - N);
+				if (y < N - 1 && in (i + N)) take (i + N);
+			}
+			if (2 * n > block.size ()) for (uint32_t i : block) core[i] = 5;
+		}
+		for (size_t i = 0; i < NN; i++) {
+			core[i] = core[i] == 5;
+			if (!core[i]) continue;
+			uint8_t *p = &rm.ground[i*4];
+			p[2] = 0, p[3] = 255;
+			if (rm.fine[i*4] && p[0] & 15 && p[0] & 0x70) p[0] |= 0x70; // (the pavement: on to the houses)
+		}
+	}
 	{ // (the areas' edges, a texel's steps: smooth)
 		std::vector<uint8_t> t (NN * 2);
 		for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
@@ -894,7 +932,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 	int np = oapiCityCells (hPlanet, anchor, PROP_CELLS, nullptr, 0);
 	std::vector<int> pc (2 * np);
 	if (np) oapiCityCells (hPlanet, anchor, PROP_CELLS, pc.data (), np);
-	roadJob = std::async (std::launch::async, [rm, sv = std::move (sv), cl_ = std::move (cl), old = std::move (old), pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
+	roadJob = std::async (std::launch::async, [rm, about = set.whole ? 10.0 : std::floor (NEAR_RANGE / 512.0) - 1.0, sv = std::move (sv), cl_ = std::move (cl), old = std::move (old), pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
 		auto tj = std::chrono::steady_clock::now ();
 		{ auto o = std::move (old); } // (freed here, not in a frame)
 		const std::vector<CellPtr> cl = std::move (cl_);
@@ -918,7 +956,6 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		// pole, towards the road
 		std::vector<uint8_t> core, bare;
 		GroundMaps (rm, segs, hp, props, core, bare);
-		FineMap (rm, segs, core);
 		if (!rm.wide.empty ()) LotMap (rm, props, core, bare);
 		core = std::vector<uint8_t> (), bare = std::vector<uint8_t> ();
 		auto onStreet = [&](const VECTOR3 &p) { // (a street of a city's map near)
@@ -944,7 +981,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		bool warm = false, us = false; // (a mapped city's own lamps)
 		for (const Seg &s : segs) if (s.cls >= 0) (s.flags & 32 ? us : warm) = true;
 		if (us) warm = false;
-		// (how large the town about a place is: the streets with lamps within 5 km of it, cells of 512 m, summed up
+		// (how large the town about a place is: the streets with lamps within 5 km of it (2.5 before the whole set is there), cells of 512 m, summed up
 		// from the corner. Small towns have few lamps, and weak ones)
 		const int TN = (int)(ROAD_FAR / 512.0);
 		std::vector<double> town ((size_t)(TN + 1) * (TN + 1), 0.0);
@@ -956,7 +993,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 		for (int y = 1; y <= TN; y++) for (int x = 1; x <= TN; x++) town[(size_t)y * (TN + 1) + x] += town[(size_t)y * (TN + 1) + x - 1] + town[(size_t)(y - 1) * (TN + 1) + x] - town[(size_t)(y - 1) * (TN + 1) + x - 1];
 		auto townSize = [&](const VECTOR3 &p) { // (0: a small town, up to 1)
 			const double x = dotp (p - rm.centre, rm.X) / 512.0 + 0.5 * TN, y = dotp (p - rm.centre, rm.Y) / 512.0 + 0.5 * TN;
-			const double x0 = std::clamp (x - 10.0, 0.0, TN - 1.0), x1 = std::clamp (x + 10.0, 1.0, (double)TN), y0 = std::clamp (y - 10.0, 0.0, TN - 1.0), y1 = std::clamp (y + 10.0, 1.0, (double)TN);
+			const double x0 = std::clamp (x - about, 0.0, TN - 1.0), x1 = std::clamp (x + about, 1.0, (double)TN), y0 = std::clamp (y - about, 0.0, TN - 1.0), y1 = std::clamp (y + about, 1.0, (double)TN);
 			auto at = [&](double u, double v) {
 				const int i = std::min ((int)u, TN - 1), j = std::min ((int)v, TN - 1);
 				const double f = u - i, g = v - j, *q = &town[(size_t)j * (TN + 1) + i];
