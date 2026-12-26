@@ -40,23 +40,34 @@ local function survey(p)
 		end
 		rows[j] = row
 	end
-	local big = 0
+	local big, where = 0, ""
 	for j = -n, n - 1 do for i = -n, n - 1 do
 		local a = rows[j][i]
 		for _, b in ipairs{ rows[j][i + 1], rows[j + 1][i] } do
 			if a[1] and b[1] then
-				local s = math.abs(a[1] - b[1])
-				big = math.max(big, s)
-				if s > 0.25 then steps = steps + 1 end
+				-- (of one water: wet all the way between them)
+				local s, one = math.abs(a[1] - b[1]), true
+				if s > 0.25 then
+					local dj, di = b == rows[j + 1][i] and 1 or 0, b == rows[j][i + 1] and 1 or 0
+					for k = 1, 9 do one = one and (oapi.is_water(earth, lng + (i + di * k / 10) * dlo, lat + (j + dj * k / 10) * dla)) end
+				end
+				if one then
+					if s > big then big, where = s, string.format("%.5f %.5f", (lng + i * dlo) / RAD, (lat + j * dla) / RAD) end
+					if s > 0.6 then steps = steps + 1 end -- (a canal down a hill, whose locks are not there)
+				end
 			elseif a[2] and b[2] and (a[1] or b[1]) then
 				local h = a[1] and b[2] - a[1] or a[2] - b[1]
 				nb = nb + 1; bank = math.min(bank, h)
-				if h < -0.1 then high = high + 1 end
+				-- (lowlands at the sea's level: the water is held 0.5 m over it)
+				if h < -0.1 and (a[1] or b[1]) > 0.51 then
+					high = high + 1
+					if high <= 3 then log(string.format("  bank %.2f m under water at %.2f m: %.5f %.5f", -h, a[1] or b[1], (lng + i * dlo) / RAD, (lat + j * dla) / RAD)) end
+				end
 			end
 		end
 	end end
-	log(string.format("%s: %d points of %g m wet (%d the sea's); levels %.1f to %.1f m; %d not at the ground's level (by %.2f m at most); steps over 25 cm: %d (largest %.2f m); depth %.1f to %.1f m; banks: %d looked at, %d lower than the water (lowest %.2f m)",
-		name, wet, STEP, sea, lo, hi, off, worst, steps, big, shallow, deep, nb, high, bank))
+	log(string.format("%s: %d points of %g m wet (%d the sea's); levels %.1f to %.1f m; %d not at the ground's level (by %.2f m at most)", name, wet, STEP, sea, lo, hi, off, worst))
+	log(string.format("%s: steps over 60 cm: %d (largest %.2f m: %s); depth %.1f to %.1f m; banks: %d looked at, %d lower than the water (lowest %.2f m)", name, steps, big, where, shallow, deep, nb, high, bank))
 	check(name, wet > 0, "has waters")
 	check(name, off <= wet * 0.002, "the ground drawn is at the water's level")
 	check(name, steps <= wet * 0.002, "no steps in a water")
