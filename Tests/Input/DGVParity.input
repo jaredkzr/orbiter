@@ -368,7 +368,7 @@ wait 1
 lua got ("sys_page", 1045, "GuardCabVent", 1045)
 lua all ("sys_page", 46)
 
-# dock, the page: 25 controls
+# dock, the page: 26 controls
 lua oapi.set_panel (2)
 wait 70
 click @vc.100
@@ -446,7 +446,10 @@ lua got ("dock_page", 2023, "TogNoseOuter", 2024)
 click @vc.124
 wait 1
 lua got ("dock_page", 2024, "GuardNoseOuter", 2024)
-lua all ("dock_page", 25)
+click @vc.125
+wait 1
+lua got ("dock_page", 2025, "KeyArea", 2025)
+lua all ("dock_page", 26)
 
 # rx, the page: 32 controls
 lua oapi.set_panel (3)
@@ -1157,7 +1160,7 @@ wait 1
 lua got ("sys_seat", 1045, "GuardCabVent", 1045)
 lua all ("sys_seat", 46)
 
-# dock, from the seat: 25 controls
+# dock, from the seat: 26 controls
 lua oapi.set_panel (5)
 wait 70
 lua at (-0.9524, 0.5692, 5.7161)
@@ -1285,7 +1288,12 @@ wait 2
 click @vc.524
 wait 1
 lua got ("dock_seat", 2024, "GuardNoseOuter", 2024)
-lua all ("dock_seat", 25)
+lua at (-0.9174, 0.5658, 5.8346)
+wait 2
+click @vc.525
+wait 1
+lua got ("dock_seat", 2025, "KeyArea", 2025)
+lua all ("dock_seat", 26)
 
 # rx, from the seat: 32 controls
 lua oapi.set_panel (5)
