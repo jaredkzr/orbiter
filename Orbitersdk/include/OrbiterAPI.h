@@ -832,6 +832,18 @@ public:
 	 */
 	void SetVisibility (VISIBILITY vis) { visibility = vis; }
 
+	/**
+	 * \brief Declare the light source to be in a room, a bay or a well of its vessel.
+	 * \param enc if \e true, its light ends at the first surface it meets, and
+	 *   leaves the vessel through openings and windows only. Otherwise (the
+	 *   default) it may pass out through the hull around it, so that emitters
+	 *   placed a little inside a mesh light what is outside.
+	 * \note For graphics clients that trace the light of local sources; others
+	 *   ignore it.
+	 */
+	void SetEnclosed (bool enc) { enclosed = enc; }
+	bool IsEnclosed () const { return enclosed; }
+
 	const COLOUR4 &GetDiffuseColour() const { return col_diff; }
 	const COLOUR4 &GetSpecularColour() const { return col_spec; }
 	const COLOUR4 &GetAmbientColour() const { return col_ambi; }
@@ -983,6 +995,7 @@ protected:
 	VISIBILITY visibility;
 	OBJHANDLE hRef;
 	bool active;
+	bool enclosed; // (in the padding after active: the layout is that of older modules)
 	COLOUR4 col_diff;
 	COLOUR4 col_spec;
 	COLOUR4 col_ambi;

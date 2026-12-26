@@ -437,3 +437,72 @@ vec3 NightPoints(vec2 gm, vec2 jx, vec2 jy, vec2 muv, vec2 mx, vec2 my, float ce
 		}
 	return pl;
 }
+
+// The same for a town far off seen flat from the ground, where a pixel covers
+// tens of metres across the line of sight and kilometres along it (the grid
+// above has cells as wide as they are long: next to no points). Here the
+// points stand in rows on the ground, each row searched where the pixel's line
+// of sight crosses it. The points have fixed places, one in each cell of a
+// fine grid; farther off fewer are drawn, one of each two, four .. cells - of
+// those drawn nearer, so that none moves - and each fades in at a distance of
+// its own (new ones at every step had the whole town flash as one flew to it).
+int FarChild(int n, int l, int row, int seed) { return Hash(ivec3(n, 8 * l + seed, row)) < 0.5 ? 0 : 1; }
+int FarCell(int n, int level, int row, int seed) // the fine cell that stands for cell n of a level
+{
+	for (int l = level; l > 0; l--) n = 2 * n + FarChild(n, l, row, seed);
+	return n;
+}
+float FarFade(float f, float u) { return smoothstep(0.0, 0.25, (1.0 - f) * 1.25 - u); }
+
+// along: the line of sight in gm's coordinates; jx, jy: the ground a pixel;
+// share: the light of the texture at 1
+vec3 FarRows(vec2 gm, vec2 along, vec2 jx, vec2 jy, vec2 muv, vec2 mx, vec2 my, float cell, float lod, vec2 hm, int seed, float share)
+{
+	float detJ = jx.x * jy.y - jy.x * jx.y;
+	if (abs(detJ) < 1e-6) return vec3(0.0);
+	mat2 toPx = inverse(mat2(jx, jy)), pxToM = mat2(mx, my);
+	float s = along.x / along.y;
+	// (cells 3 to 6 pixels wide, rows 2 to 4 apart)
+	vec2 lv = clamp(log2(vec2(6.0 * length(vec2(jx.x - s * jx.y, jy.x - s * jy.y)), 4.0 * length(vec2(jx.y, jy.y))) / cell), 0.0, 14.0);
+	ivec2 L = ivec2(floor(lv));
+	vec2 f = lv - vec2(L), cs = cell * exp2(vec2(L));
+	float room = clamp(cell * cell / abs(detJ), 24.0, 60.0) / 2.24; // (the pixels a point stands for, over its own)
+	int r0 = int(floor(gm.y / cs.y));
+	vec3 pl = vec3(0.0);
+	for (int j = -1; j <= 1; j++) {
+		int r = r0 + j, iy = FarCell(r, L.y, 0, seed);
+		bool stayY = FarChild(r >> 1, L.y + 1, 0, seed) == (r & 1); // (drawn from the next level on too)
+		float y = (float(iy) + 0.15 + 0.7 * Hash(ivec3(iy, 7, seed + 2))) * cell;
+		int i0 = int(floor((gm.x + s * (y - gm.y)) / cs.x));
+		for (int i = -1; i <= 1; i++) {
+			int c = i0 + i, ix = FarCell(c, L.x, iy, seed + 1);
+			vec2 o = vec2((float(ix) + 0.15 + 0.7 * Hash(ivec3(ix, iy, seed + 3))) * cell, y);
+			vec2 dp = toPx * (o - gm);
+			float d2 = dot(dp, dp);
+			if (d2 > 5.0) continue;
+			float w = stayY ? 1.0 : FarFade(f.y, Hash(ivec3(ix, iy, seed + 4)));
+			if (FarChild(c >> 1, L.x + 1, iy, seed + 1) != (c & 1)) w *= FarFade(f.x, Hash(ivec3(ix, iy, seed + 5)));
+			if (w <= 0.0) continue;
+			vec3 dn = textureLod(maskTex, clamp(muv + pxToM * dp, hm, 1.0 - hm), lod).rgb;
+			float dl = max(dn.r, max(dn.g, dn.b));
+			float prob = 0.85 * smoothstep(0.02, 0.45, dl);
+			w *= clamp((prob - Hash(ivec3(ix, iy, seed + 6))) * 8.0, 0.0, 1.0); // (dark between, at the centre too)
+			float k = Hash(ivec3(ix, iy, seed + 7)), b = Hash(ivec3(ix, iy, seed + 8));
+			vec3 tint = k < 0.5 ? vec3(1.0, 0.62, 0.3) : k < 0.8 ? vec3(1.0, 0.86, 0.66) : vec3(0.86, 0.9, 1.0);
+			float L = share * 3.0 * dl * dl * smoothstep(0.04, 0.25, dl) * room / max(prob, 0.1); // (as the texture, tile_main.glsl)
+			b = 0.35 + 0.9 * b * b; // (0.65 on the mean)
+			pl += tint * (w * L * b / 0.65 * FarShare(L * b / 0.65, 2.5 * b, 1.0) * exp(-d2 * 1.4));
+		}
+	}
+	return pl;
+}
+
+vec3 NightFar(vec2 gm, vec2 along, vec2 jx, vec2 jy, vec2 muv, vec2 mx, vec2 my, float cell, float avg, float texL, vec2 hm, float share)
+{
+	// (rows across the longer way; where both are as long, some of both)
+	float lod = log2(max(avg / max(texL, 1e-3), 1.0)), ax = abs(along.x), ay = abs(along.y), k = smoothstep(-0.1, 0.1, (ax - ay) / max(ax + ay, 1e-6));
+	vec3 c = vec3(0.0);
+	if (k < 1.0) c += (1.0 - k) * FarRows(gm, along, jx, jy, muv, mx, my, cell, lod, hm, 200, share);
+	if (k > 0.0) c += k * FarRows(gm.yx, along.yx, jx.yx, jy.yx, muv, mx, my, cell, lod, hm, 600, share);
+	return c;
+}

@@ -11,6 +11,7 @@
 #include "SSR.h"
 #include "RayTracing.h"
 #include "RTLighting.h"
+#include "RoomLight.h"
 #include "TAA.h"
 #include "Fsr.h"
 #include "Clouds.h"
@@ -64,6 +65,7 @@
 #include "building.frag.h"
 #include "prepass_building.vert.h"
 #include "lamp.vert.h"
+#include "lamp.frag.h"
 #include "prepass.frag.h"
 #include "particle.vert.h"
 #include "particle.frag.h"
@@ -185,7 +187,7 @@ bool Scene::Init ()
 	tracks->Init (ctx);
 	waterFx = std::make_unique<WaterFx>();
 	crashFires = std::make_unique<CrashFires>();
-	VkDescriptorSetLayoutBinding b[14]{};
+	VkDescriptorSetLayoutBinding b[15]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
@@ -226,14 +228,16 @@ bool Scene::Init ()
 	b[12].binding = 13; // how sheltered the water is (shelter.glsl)
 	b[13] = b[10];
 	b[13].binding = 14; // the light of a base's lamps on the ground (lights.glsl LampLight)
+	b[14] = b[10];
+	b[14].binding = 15; // how far the light of lamps in rooms, bays and wells goes (lights.glsl RoomVis)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 14;
+	lci.bindingCount = 15;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &frameLayout));
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 13) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 14) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -247,6 +251,9 @@ bool Scene::Init ()
 	viewCam->Init (ctx);
 	if (const char *e = getenv ("ORBITER_VK_PROBE")) probeEnabled = atoi (e) != 0;
 	if (ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT) probeEnabled = false; // (pipelines are multisampled)
+
+	rooms = std::make_unique<RoomLight>();
+	rooms->Init (ctx);
 
 	// frame sets of the main view and of the environment probe
 	for (uint32_t j = 0; j < 2 * vkc::FRAMES_IN_FLIGHT; j++) {
@@ -273,7 +280,8 @@ bool Scene::Init ()
 		if (!lightTileBuf[i].buffer)
 			lightTileBuf[i] = ctx->CreateBuffer (LIGHT_TILES_MAX * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
 		VkDescriptorBufferInfo lbi{ lightTileBuf[i].buffer, 0, LIGHT_TILES_MAX * 16 };
-		VkWriteDescriptorSet wr[6]{};
+		VkDescriptorImageInfo rii{ rooms->Sampler(), rooms->View(), VK_IMAGE_LAYOUT_GENERAL };
+		VkWriteDescriptorSet wr[7]{};
 		for (auto &w : wr) w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w.dstSet = set;
 		wr[3].dstBinding = 8;
 		wr[3].descriptorCount = 1;
@@ -299,7 +307,11 @@ bool Scene::Init ()
 		wr[5].descriptorCount = 1;
 		wr[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		wr[5].pBufferInfo = &lbi;
-		vkUpdateDescriptorSets (ctx->device, 6, wr, 0, nullptr);
+		wr[6].dstBinding = 15;
+		wr[6].descriptorCount = 1;
+		wr[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		wr[6].pImageInfo = &rii;
+		vkUpdateDescriptorSets (ctx->device, 7, wr, 0, nullptr);
 	}
 	// the light tiles' pass: the frame set, and set 1 with the prepass
 	{
@@ -388,6 +400,7 @@ bool Scene::Init ()
 	// ray traced shadows, ambient occlusion and planet light
 	rtl = std::make_unique<RTLighting>();
 	if (rt->Enabled ()) rtl->Init (ctx, frameLayout, rt->SetLayout(), rt->TextureLayout());
+	if (rtl->Enabled ()) rooms->InitRT (frameLayout, rt->SetLayout(), rt->TextureLayout());
 	rtl->EnsureSize (ao->PrepassView (), ao->VelocityView (), ao->MaterialView ());
 	WriteRTLightDescriptors ();
 	CreatePipelines ();
@@ -588,6 +601,8 @@ void Scene::Shutdown ()
 	ao.reset();
 	if (rtl) rtl->Shutdown ();
 	rtl.reset();
+	if (rooms) rooms->Shutdown ();
+	rooms.reset();
 	if (gc->TexMgr()) gc->TexMgr()->onDestroy = nullptr;
 	if (rt) rt->Shutdown ();
 	rt.reset();
@@ -844,7 +859,8 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 {
 	VkShaderModule vs = lamps ? ctx->CreateShaderModule (spv_lamp_vert, spv_lamp_vert_size)
 	                          : ctx->CreateShaderModule (spv_particle_vert, spv_particle_vert_size);
-	VkShaderModule fs = ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
+	VkShaderModule fs = lamps ? ctx->CreateShaderModule (spv_lamp_frag, spv_lamp_frag_size)
+	                          : ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
 	VkPipelineShaderStageCreateInfo stages[2] = {
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main" },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main" }
@@ -886,10 +902,10 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
 	cba.blendEnable = VK_TRUE;
-	cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+	cba.srcColorBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
 	cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 	cba.colorBlendOp = VK_BLEND_OP_ADD;
-	cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+	cba.srcAlphaBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO; // (lamp.frag: for the meter)
 	cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 	cba.alphaBlendOp = VK_BLEND_OP_ADD;
 	VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -940,6 +956,17 @@ void Scene::DrawBillboards (VkTexture *tex, bool additive, const PVtx *v, size_t
 	vkCmdDraw (cmd, (uint32_t)n, 1, 0, 0);
 }
 
+// How much the lights of a town far off, seen flat, are held back (frame.glsl
+// FarFlat): all of it near the ground, up to 40 m, whatever the exposure;
+// from 250 m up only with the camera open, from EV100 1.5 down, all at -2
+float Scene::FarHold (double height) const
+{
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	double low = 1.0 - ramp (std::log (std::max (height, 1.0) / 40.0) / std::log (250.0 / 40.0));
+	double open = ramp ((1.5 - std::log2 (8333.0 / std::max ((double)OutP (), 1e-9))) / 3.5);
+	return (float)(1.0 - (1.0 - low) * (1.0 - open));
+}
+
 void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
 	float fadeFrom, float range, float halfSize, float bright)
 {
@@ -959,7 +986,8 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
 	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
-	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
+	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
+	pc[47] = farHold; // (frame.glsl FarFlat)
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 6, count, 0, 0);
 }
@@ -2942,7 +2970,6 @@ void Scene::FillFrameUniforms (void *pfu)
 	// planetshine below are relative to the light at 1 AU: scaled by its
 	// flux)
 	const double lightFlux = light.flux * light.flare;
-	fu.camera[0] = 1.0f;
 	groundFill = (float)GroundFill (camPos);
 	fu.camera[3] = fillLight; // (the picture style's fill light, a share of the sunlight: PostFX::Look)
 	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
@@ -2958,6 +2985,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
 	if (!inProbe) nearGround = 0.0f;
+	double height = 1e9; // (of the camera over the ground)
 	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
 		VECTOR3 gp;
 		MATRIX3 R;
@@ -2969,8 +2997,11 @@ void Scene::FillFrameUniforms (void *pfu)
 			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
 			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
 			nearGround = (float)(g * g * (3.0 - 2.0 * g));
+			height = alt;
 		}
 	}
+	if (!inProbe) farHold = FarHold (height);
+	fu.camera[0] = inProbe ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];
@@ -3200,6 +3231,10 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
+	// (those with maps of their own after the others: the rays per pixel are for the first four)
+	std::stable_partition (ls.begin(), ls.begin() + nl, [](const LightSource &l) { return !l.room; });
+	const bool roomView = !inProbe && !inView;
+	if (roomView) rooms->Begin ();
 	if (!inProbe && !inView) nLights = ls.size () + ne;
 	if (rtl && !inProbe && !inView) rtl->outside = false, rtl->lightPeak = ne ? 1e30f : 0.0f;
 	for (int i = 0; i < nl; i++) {
@@ -3213,9 +3248,10 @@ void Scene::FillFrameUniforms (void *pfu)
 		u.att[3] = l.spot ? (float)cos (0.5 * l.umbra) : (float)l.radius; // (a point light: its source's radius)
 		u.spot[0] = (float)cos (0.5 * l.penumbra);
 		u.spot[1] = (float)l.owner;
-		u.spot[2] = (float)l.shadowOfs;
+		const int slot = l.room && !relOn ? rooms->Slot (l.room, roomView ? ne + i : -1) : -1;
+		u.spot[2] = slot >= 0 ? -1.0f - slot : (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
-		if (rtl && !inProbe && !inView && ne + i < RTLighting::SHADOWED_LIGHTS) {
+		if (rtl && !inProbe && !inView && slot < 0 && ne + i < RTLighting::SHADOWED_LIGHTS) { // (slot: a map of its own, no rays)
 			if (!l.cabin) rtl->outside = true;
 			// (as rtlight_trace.comp's shadowCut has it, at the light; the points of a vessel's flames count together)
 			float peak = (0.2126f * u.col[0] + 0.7152f * u.col[1] + 0.0722f * u.col[2]) / std::max (u.att[0], 1.0f);
@@ -3394,6 +3430,8 @@ void Scene::RenderPrepass ()
 			if (hSun || !light.sun) // (the light's disc)
 				sunRadius = asin (std::min (1.0, light.radius / std::max (length (light.pos - camPos), 1.0)));
 			if (softSunRadius > sunRadius) sunRadius = softSunRadius; // (under an overcast: the light's apparent source, soft shadows)
+			rooms->Trace (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet ());
+			ctx->GpuMark ("room lamps");
 			rtl->exposure = plumes->exposure; // (the last frame's display exposure: VulkanClient)
 			rtl->inCabin = cabinDrawn && oapiCameraInternal (), cabinDrawn = false;
 			rtl->Compute (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), proj[0], -proj[5], jitter, (float)sunRadius, cameraCut);
