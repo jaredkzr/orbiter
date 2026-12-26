@@ -417,7 +417,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 			: use == 2 ? vec3(1.0, 0.88, 0.7)
 			: c < 0.62 ? vec3(1.0, 0.62, 0.30) : c < 0.90 ? vec3(1.0, 0.84, 0.64) : c < 0.97 ? vec3(0.86, 0.92, 1.0) : vec3(0.45, 0.58, 1.0);
 		float b = Rnd(shop && !base ? sid : rid, fseed, 14u);
-		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? (base ? 0.6 + 0.8 * b : 0.15 + 1.25 * b * b) : base ? 0.25 + 2.2 * b * b : 0.09 * exp(2.4 * b)); // (some rooms bright, most dim: over a factor of 11)
+		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? (base ? 0.6 + 0.8 * b : 0.15 + 1.25 * b * b) : base ? 0.25 + 2.2 * b * b : 0.18 * exp(2.4 * b)); // (some rooms bright, most dim: over a factor of 11)
 		if (ws == WS_PORTHOLE) lum = 2.0 * LUM_OFFICE;
 		if (glassMetal > 0.0) lum *= 0.6; // (the coating)
 		lc = mix(lc, vec3(0.95, 0.84, 0.66), far); // (the average)
@@ -477,7 +477,7 @@ vec3 StreetLight (vec3 N, float y)
 	float side = 0.4 + 0.6 * clamp(1.0 - dot(N, vUpView), 0.0, 1.0);
 	vec2 ud = p * frame.city[3].z + 0.5;
 	float town = max(abs(ud.x - 0.5), abs(ud.y - 0.5)) < 0.49 ? textureLod(cityMap[2], ud, 0.0).a : 1.0; // (how large)
-	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * mix(0.35, 1.0, town) * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
+	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 0.9e-5 * mix(0.62, 1.0, town) * exp(-y / 90.0)); // (some 16 lx at the foot, 1.1 lx of glow)
 }
 
 // A bridge's road (CITY_DECK: along x): asphalt between pavements, the lines
