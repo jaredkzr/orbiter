@@ -16,6 +16,7 @@ const float CITY_LAMP_IRR = 0.3;
 vec3 cityEmis = vec3(0.0); // (CityGround: the roof carpet's lit windows)
 float cityCarpet = 0.0;     // (CityGround: the roof carpet's share)
 float cityFlat = 0.0;       // (CityGround: paved: without the terrain detail's ripples)
+float cityWaterSd = 128.0, cityWaterW = -1.0; // (CityWater's distance and share, read once; -1: not yet)
 float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond its maps)
 // The hand-off to the night light texture by the camera's altitude above
 // the ground (frame.city[3].w, CityField): the procedural city (roof carpet,
@@ -47,7 +48,9 @@ float CityHash (vec2 q, float cell, int z) // (q: p / cell)
 // (0: none, or the camera so high that the masks take over)
 float CityWater (vec3 posView, out float sd)
 {
-	sd = 128.0;
+	sd = cityWaterSd;
+	if (cityWaterW >= 0.0) return cityWaterW;
+	cityWaterW = 0.0;
 	if (frame.city[0].w < 0.5) return 0.0;
 	float cityP = CityMapStay();
 	if (cityP <= 0.0) return 0.0;
@@ -65,7 +68,9 @@ float CityWater (vec3 posView, out float sd)
 		if (abs(n) > 15.0) n = sign(n) * max(abs(sd), 15.0);
 		sd = mix(sd, n, smoothstep(0.5, 0.47, ef));
 	}
-	return w.a * smoothstep(0.5, 0.47, ed) * cityP;
+	cityWaterSd = sd;
+	cityWaterW = w.a * smoothstep(0.5, 0.47, ed) * cityP;
+	return cityWaterW;
 }
 
 // The streets near the camera (CityField's fine map: r the distance into the
@@ -213,9 +218,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 			vec4 g1 = texture(cityMap[3], uf);
 			green = mix(green, g1.b, near), hard = mix(hard, g1.a, near);
 		}
-		float sd;
-		CityWater(posView, sd);
-		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, sd), mapped);
+		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, cityWaterSd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
 		lit0 = max(lit0, mapped * max(hard, smoothstep(0.05, 0.25, far.r))) * dry * (1.0 - 0.7 * green * mapped); // (courts are lit as the yards)
 	}
@@ -242,12 +245,16 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	if (mapped > 0.0) {
 		float close = 1.0 - smoothstep(1800.0, 5000.0, dist), k = mapped * dry * close;
 		// lawns, a mown tint over the photograph, near with blades and clover
-		float g1 = CityNoise(p, 8.0, 51.0), g2 = CityNoise(p, 0.6, 52.0), fn = 1.0 - smoothstep(0.05, 0.4, px);
-		vec3 lawn = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), g1) * mix(1.0, 0.65 + 0.7 * g2, fn);
-		base = mix(base, lawn, 0.72 * green * k);
+		float fn = 1.0 - smoothstep(0.05, 0.4, px), g2 = fn > 0.0 && k > 0.0 ? CityNoise(p, 0.6, 52.0) : 0.5;
+		if (green * k > 0.01) {
+			vec3 lawn = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), px < 8.0 ? CityNoise(p, 8.0, 51.0) : 0.5) * mix(1.0, 0.65 + 0.7 * g2, fn);
+			base = mix(base, lawn, 0.72 * green * k);
+		}
 		// paving: worn asphalt and concrete, stains
-		vec3 pv = mix(vec3(0.115, 0.113, 0.110), vec3(0.22, 0.215, 0.205), CityNoise(p, 48.0, 53.0)) * (0.8 + 0.25 * CityNoise(p, 6.0, 54.0) + 0.15 * g2 * fn);
-		base = mix(base, pv, 0.9 * hard * k);
+		if (hard * k > 0.01) {
+			vec3 pv = mix(vec3(0.115, 0.113, 0.110), vec3(0.22, 0.215, 0.205), CityNoise(p, 48.0, 53.0)) * (0.8 + 0.25 * (px < 6.0 ? CityNoise(p, 6.0, 54.0) : 0.5) + 0.15 * g2 * fn);
+			base = mix(base, pv, 0.9 * hard * k);
+		}
 		cityFlat = max(cityFlat, hard * k);
 	}
 	if (wc > 0.0) {
@@ -259,9 +266,11 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		r.rgb = mix(r.rgb, dot(r.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.10, 1.0, 0.88), 0.55);
 		if (mapped > 0.0) { // (roof by roof, street by street, where a pixel still shows them)
 			float sp = mapped * (1.0 - smoothstep(9.0, 26.0, px)) * (1.0 - fade * m.g);
-			float t1 = CityHash(p / 16.0, 16.0, 61), t2 = CityHash(p / 24.0 + 0.4, 24.0, 62);
-			r.rgb *= 1.0 + sp * (1.1 * (t1 * t2 * 2.0) - 0.5);
-			r.a = mix(r.a, 1.0, 0.25 * sp);
+			if (sp > 0.01) {
+				float t1 = CityHash(p / 16.0, 16.0, 61), t2 = CityHash(p / 24.0 + 0.4, 24.0, 62);
+				r.rgb *= 1.0 + sp * (1.1 * (t1 * t2 * 2.0) - 0.5);
+				r.a = mix(r.a, 1.0, 0.25 * sp);
+			}
 		}
 		float far_ = wc * mix(1.0, mix(0.25, 0.6, mapped), smoothstep(mix(5000.0, 9000.0, mapped), mix(11000.0, 18000.0, mapped), dist));
 		base = base * (1.0 - r.a * far_) * (1.0 - 0.15 * far_ * built) + r.rgb * far_;
