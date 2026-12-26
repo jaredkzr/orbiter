@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "VkMesh.h" // (VDebris::built: VkMesh::Part)
+#include "LampMap.h"
 #include "BaseLamps.h" // (VBase::lampSeen)
 #include "Contrail.h"
 namespace vkscatter { class Gallery; class Field; }
@@ -47,6 +48,8 @@ public:
 	virtual void PrepareFrame () {}
 	virtual void RenderShadow (ShadowMap &sm) {}
 	virtual void CollectLights (std::vector<LightSource> &lights) {}
+	/// the ground light of the lamps of its base nearest to the camera, at night (nearest: the least distance yet)
+	virtual void CollectLampMap (LampMapRef &ref, double &nearest) {}
 	/// runways and landing pads with markings of its bases near the camera (frame runways[], pads[])
 	virtual void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) {}
 	/// engine plumes of this frame (before the prepass)
@@ -507,6 +510,8 @@ public:
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n);
 	/// floodlights of the base, at night
 	void CollectLights (std::vector<LightSource> &lights);
+	/// what its lamps light of the ground (LampMap.h), if it is nearer than the nearest yet
+	void CollectLampMap (LampMapRef &ref, double &nearest);
 	/// its runways and landing pads with markings (from the core:
 	/// oapiGetBaseRunways, oapiGetBasePadSpec), their place in the frame's
 	/// lists kept for Render
@@ -515,7 +520,7 @@ public:
 private:
 	/// lights of the base (base frame): runway edge lights and beacon arrays
 	/// from the base's configuration, floodlights from Config/VK/Bases
-	struct Light { VECTOR3 pos; float col[3]; float size; int kind = 0; /* vklamps::Kind */ float pull = 0.0f; /* [m] its glow before its glass */ float low = 0.0f; /* [m] over the ground (0: not a low one) */ };
+	struct Light { VECTOR3 pos; float col[3]; float size; int kind = 0; /* vklamps::Kind */ float pull = 0.0f; /* [m] its glow before its glass */ float low = 0.0f; /* [m] over the ground (0: not a low one) */ float lux = 0.0f; /* what it gives the ground below it (0: by its glow) */ };
 	struct Flood { VECTOR3 pos, dir; float col[3]; double range, umbra, penumbra; int kind = 0; };
 	std::vector<Light> lights;
 	std::vector<Flood> floods;
@@ -525,6 +530,14 @@ private:
 	std::vector<vklamps::Extent> lampSeen; // (of each group)
 	bool LampsShown (std::vector<uint8_t> &groups) const;
 	void MakeLamps ();
+	/// lamps along its roads that have none (its file's: LAMPROW), and the ground its masts light evenly
+	void RoadLamps ();
+	std::vector<vklamps::GroundArea> areas;
+	/// their light on the ground, summed (made when first near at night)
+	void MakeLampMap ();
+	bool lampMapMade = false;
+	class VkTexture *lampTex = nullptr;
+	LampMapRef lampRef;
 	bool Night () const;
 	/// how dark it is at the base (0 day .. 1 night: the sun below the horizon)
 	float NightFactor () const;
@@ -594,6 +607,7 @@ public:
 	bool WarmUp (bool report = false);
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
 	void CollectLights (std::vector<LightSource> &lights) override;
+	void CollectLampMap (LampMapRef &ref, double &nearest) override;
 	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) override;
 	Atmosphere *GetAtmosphere () override { return atmosphere.get(); }
 	/// sunlight scattered by its rings onto a point (global frame): the

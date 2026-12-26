@@ -98,7 +98,7 @@ CFG_VISUALPRM CfgVisualPrm_default = {
 	true,		// bSpecular (enable specular reflections from objects)
 	true,		// bReentryFlames (enable reentry flame effects)
 	true,		// bParticleStreams (enable particle streams)
-	false,		// bLocalLight (disable local light sources)
+	true,		// bLocalLight (local light sources: on, as the Vulkan client drew them whatever the setting)
 	32,			// MaxLight (max number of light sources, 0=max supported by device)
 	0x02,		// AmbientLevel (default ambient light level)
 	SURF_MAX_PATCHLEVEL2, // PlanetMaxLevel (max surface resolution level)

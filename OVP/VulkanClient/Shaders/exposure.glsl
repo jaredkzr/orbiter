@@ -31,6 +31,11 @@ layout(push_constant) uniform Params {
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
 	float sunU, sunV;          // the Sun on the screen (texture coordinates; sunU < -1: not in front of the camera)
+	float litWhite;            // lit surfaces in a dark picture are shown at most at this share of white (log2)
+	float litNight;            // how far that rule holds: outside, by night, near the ground (0: not at all)
+	float litSun;              // ... and outside in the sunlight, where most of the picture is dark
+	float litLamps;            // the brightest share of the picture taken for lamps, windows and glints, not surfaces
+	float litPart;             // the share of all that lamps light below which a surface counts less
 } pc;
 
 struct ExposureState {
@@ -38,4 +43,5 @@ struct ExposureState {
 	float avgLogLum;   // metered scene luminance (log2), for diagnostics
 	float sunSeen;     // how much of the Sun's light the picture shows where it stands (0: something in front of it, 1: free, or off the screen)
 	float sunPeak;     // the brightest pixel there (scene units), for the lens's ghosts
+	float darkLift;    // a lit surface in a dark picture sets the exposure: the print keeps the dark readable (0..1, tonemap.frag)
 };

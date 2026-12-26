@@ -9,6 +9,7 @@
 #include "preexp.glsl"
 #include "relativity.glsl"
 #include "doppler.glsl"
+#include "lampglow.glsl"
 
 // 1: the air's veil over a body beyond it (the Moon in the daytime sky), drawn
 // where one was drawn after the sky: its light dimmed by the air, the air's
@@ -48,6 +49,8 @@ void main ()
 		T = textureLod (skyLutT, uv, 0.0).rgb;
 	} else
 		L = AtmTonemap (Inscatter (d, tMax, T));
+	if (VEIL == 0 && !ground)
+		for (int i = 0; i < 4; i++) L += LampGlow (d, atm.lampGlow[i]);
 	if (ground)
 		outColor = vec4 (DopplerShiftRGB (AtmGround (normalize (atm.camPos.xyz + d * tg.x)) * T + L, D), 1.0);
 	else {

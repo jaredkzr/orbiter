@@ -851,13 +851,13 @@ def vk_name (title):
 
 def update_vk (path, L, title):
 	"""the base's floodlights (Config/VK/Bases). Their colour r g b is the
-	lamp's brightness: its glow's, and as a light r g b x 0.01 of sunlight
+	lamp's brightness: its glow's, and as a light r g b x 1e-4 of sunlight
 	(the Vulkan client's FLOOD_IRRADIANCE, VObjects.cpp) out to a fifth of the
-	range (80 m), the inverse square beyond: 6 lights the pad 100 m away with
-	~2 % of sunlight, a floodlit stadium"""
+	range (80 m), the inverse square beyond: 6 gives 76 lux at
+	80 m, four of them light a pad with 100 to 300"""
 	lines = ["; Lights of %s for the Vulkan client (base frame [m]: x south, y up, z east)" % title,
 		"; FLOODLIGHT x y z  dx dy dz  range[m]  r g b  umbra penumbra [deg] (FLOODLIGHTH: y above the ground)",
-		"; r g b: the lamp's brightness (its glow; about 6 for a xenon flood). As a light it gives r g b x 0.01",
+		"; r g b: the lamp's brightness (its glow; about 6 for a xenon flood). As a light it gives r g b x 1e-4",
 		"; of sunlight (VObjects.cpp FLOOD_IRRADIANCE) out to a fifth of the range, the inverse square beyond",
 		"; (made by Utils/BaseKit/basekit.py: floodlights about the pad)"]
 	for f in L.floods:

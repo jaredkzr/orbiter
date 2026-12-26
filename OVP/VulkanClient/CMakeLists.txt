@@ -267,6 +267,7 @@ add_library(VulkanClient SHARED
 	WaterFx.cpp
 	CrashFire.cpp
 	BaseLamps.cpp
+	LampMap.cpp
 	CrashBlast.cpp
 	GroundStrike.cpp
 	Fireball.cpp
