@@ -6,7 +6,7 @@
 --   air     torn apart in the air: 1200 m up, 650 m/s, thrown 50 deg across the flow after 2 s
 --   parts   one part broken off every 1.5 s, in orbit-free level flight (no destruction)
 -- CRASH_VIEW: ext (default, a free camera behind and aside, following it as a player's) or
--- cockpit. Fixed or real steps; the run goes on to BENCH_AFTER [s] (default 14) after the first
+-- cockpit (ext: CRASH_PHI [deg] about it, CRASH_DIST [radii] away). Fixed or real steps; the run goes on to BENCH_AFTER [s] (default 14) after the first
 -- part lost. Log lines: "bench: measure at", "bench: break at" (each step with new debris),
 -- "bench: crash at" (three pieces or more), and the pieces' states 1, 4 and 10 s after the
 -- first break ("state:": the same before and after a change that is not to change the physics).
@@ -44,7 +44,7 @@ proc.wait_frames(1)
 A:set_rotationmatrix(R)
 if view == "cockpit" then oapi.set_cameramode({mode='cockpit'})
 else
-	oapi.set_cameramode({mode='track', trackmode='free', reldist=3.5, phi=math.rad(tonumber(os.getenv("CRASH_PHI") or "215")), tht=math.rad(14)})
+	oapi.set_cameramode({mode='track', trackmode='free', reldist=tonumber(os.getenv("CRASH_DIST") or "3.5"), phi=math.rad(tonumber(os.getenv("CRASH_PHI") or "215")), tht=math.rad(14)})
 	oapi.set_cameraaperture(math.rad(50) / 2)
 end
 local t0 = oapi.get_simtime()

@@ -83,6 +83,8 @@ namespace sea {
 		/// the surface at lat, lng [rad]: water or not, the datum, the seabed
 		/// (seabed: also look up the seabed, else seabed = datum - floorDepth)
 		Point At (double lat, double lng, bool seabed = true);
+		/// whether At is known to find no water there (quick: for thousands of points in a step)
+		bool KnownDry (double lat, double lng) const;
 		/// open water at lat, lng
 		bool Water (double lat, double lng) { return At (lat, lng, false).water; }
 
@@ -114,6 +116,8 @@ namespace sea {
 		// (results by ~10 m cell: vessels stay where they are)
 		struct Cached { bool water; bool hasSeabed; double datum, seabed; };
 		std::unordered_map<uint64_t, Cached> cache;
+		static const uint64_t NO_KEY = 1ull << 63; // (no cell's)
+		mutable uint64_t dryKey = NO_KEY; // (KnownDry's last)
 		Stats stats;
 	};
 

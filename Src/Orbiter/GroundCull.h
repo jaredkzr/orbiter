@@ -35,6 +35,7 @@ public:
 	/// what is known is thrown away (a base was edited)
 	void Clear () { cells.clear (), nodes.clear (); }
 private:
+	Cell Ground (double lat, double lng, int reslvl) const;
 	const Cell &Node (int32_t ilat, int32_t ilng, int reslvl);
 	const Planet *planet;
 	std::unordered_map<uint64_t, Cell> cells, nodes;

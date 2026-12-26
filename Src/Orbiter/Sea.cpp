@@ -162,6 +162,24 @@ double Sea::ShoreDistance (double lat, double lng, double maxDist)
 	}
 }
 
+namespace {
+	const double CELL = 1.5e-6; // [rad] ~10 m on Earth
+	uint64_t CellKey (double lat, double lng)
+	{
+		return ((uint64_t)(uint32_t)(int32_t)floor (lat / CELL) << 32) | (uint32_t)(int32_t)floor (lng / CELL);
+	}
+}
+
+bool Sea::KnownDry (double lat, double lng) const
+{
+	const uint64_t key = CellKey (lat, lng);
+	if (key == dryKey) return true;
+	auto it = cache.find (key);
+	if (it == cache.end() || it->second.water) return false;
+	dryKey = key;
+	return true;
+}
+
 Point Sea::At (double lat, double lng, bool wantSeabed)
 {
 	Point pt;
@@ -170,15 +188,14 @@ Point Sea::At (double lat, double lng, bool wantSeabed)
 	ElevationManager *emgr = planet->ElevMgr();
 	// (a deck over the water is ground; so is a base's landing pad on a coast)
 	if (emgr && (emgr->DeckElevation (lat, lng) > -1e9 || emgr->DryLand (lat, lng))) return pt;
-	const double q = 1.5e-6; // [rad] ~10 m on Earth
-	uint64_t key = ((uint64_t)(uint32_t)(int32_t)floor (lat / q) << 32) | (uint32_t)(int32_t)floor (lng / q);
+	uint64_t key = CellKey (lat, lng);
 	auto it = cache.find (key);
 	if (it != cache.end() && (!wantSeabed || it->second.hasSeabed || !it->second.water)) {
 		stats.cacheHits++;
 		pt.water = it->second.water, pt.datum = it->second.datum, pt.seabed = it->second.seabed;
 		return pt;
 	}
-	if (cache.size() > CACHE_MAX) cache.clear();
+	if (cache.size() > CACHE_MAX) cache.clear(), dryKey = NO_KEY;
 	Cached c { false, false, 0.0, 0.0 };
 	if (const ProcTerrain *proc = planet->ProcSurface()) {
 		double slat = sin (lat), clat = cos (lat);

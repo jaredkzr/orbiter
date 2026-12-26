@@ -83,22 +83,59 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, MESHHANDLE h)
 	}
 }
 
+VkMesh::Upload::Upload (vkc::Context *c, std::vector<Part> &&parts)
+	: look(std::move (parts)), ctx(c)
+{
+	size_t nv = 0, ni = 0;
+	for (const Part &p : look) nv += p.vtx.size(), ni += p.idx.size();
+	vtx.reserve (nv), idx.reserve (ni + 1);
+	for (Part &p : look) {
+		Group g;
+		g.firstIndex = (uint32_t)idx.size();
+		g.nIndex = (uint32_t)p.idx.size();
+		g.vertexOffset = (int32_t)vtx.size();
+		groups.push_back (g);
+		vtx.insert (vtx.end(), p.vtx.begin(), p.vtx.end());
+		idx.insert (idx.end(), p.idx.begin(), p.idx.end());
+		p.vtx = {}, p.idx = {};
+	}
+	const bool odd = idx.size() & 1; // (padded to whole 32-bit words: the shaders read pairs of indices)
+	if (odd) idx.push_back (0);
+	const void *data[2] = { vtx.data(), idx.data() };
+	bytes[0] = vtx.size() * sizeof(NTVERTEX), bytes[1] = idx.size() * sizeof(uint16_t);
+	const VkBufferUsageFlags rt = VK_BUFFER_USAGE_TRANSFER_DST_BIT | (ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0);
+	for (int i = 0; i < 2; i++) {
+		if (!bytes[i]) continue;
+		from[i] = ctx->CreateBuffer (bytes[i], VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+		memcpy (from[i].mapped, data[i], bytes[i]);
+		to[i] = ctx->CreateBuffer (bytes[i], rt | (i ? VK_BUFFER_USAGE_INDEX_BUFFER_BIT : VK_BUFFER_USAGE_VERTEX_BUFFER_BIT), false);
+	}
+	if (odd) idx.pop_back ();
+}
+
+VkMesh::Upload::~Upload ()
+{
+	for (vkc::Buffer *b : { &from[0], &from[1], &to[0], &to[1] }) // (not taken: no frame ever used them)
+		if (b->buffer) ctx->DestroyBuffer (*b);
+}
+
 VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &parts)
-	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ())
+	: VkMesh(c, tm, Upload (c, std::vector<Part> (parts)))
+{
+}
+
+VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, Upload &&up)
+	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ()), groups(std::move (up.groups)), vtx(std::move (up.vtx)), idx(std::move (up.idx))
 {
 	MATERIAL def{};
 	def.diffuse = { 1, 1, 1, 1 };
 	def.ambient = { 1, 1, 1, 1 };
 	materials.push_back (def);
 	pbr.push_back (PBRParams::FromMaterial (def));
-	size_t nv = 0, ni = 0;
-	for (const Part &p : parts) nv += p.vtx.size(), ni += p.idx.size();
-	vtx.reserve (nv), idx.reserve (ni);
-	for (const Part &p : parts) {
-		Group g;
-		g.firstIndex = (uint32_t)idx.size();
-		g.nIndex = (uint32_t)p.idx.size();
-		g.vertexOffset = (int32_t)vtx.size();
+	for (size_t i = 0; i < groups.size(); i++) {
+		Group &g = groups[i];
+		const Part &p = up.look[i];
 		g.material = (uint32_t)materials.size();
 		materials.push_back (p.mat);
 		pbr.push_back (p.pbr);
@@ -111,20 +148,17 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &pa
 		g.tex = p.tex;
 		g.alphaTest = p.alphaTest;
 		g.transparent = IsTransparent (p.mat, g);
-		vtx.insert (vtx.end(), p.vtx.begin(), p.vtx.end());
-		idx.insert (idx.end(), p.idx.begin(), p.idx.end());
-		groups.push_back (g);
 	}
 	nTemplateMtrl = materials.size();
-	VkBufferUsageFlags rt = ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0;
 	// (made in the midst of a flight - a crash's pieces -: no wait for the queue)
-	if (!vtx.empty())
-		vbuf = ctx->CreateFrameBuffer (vtx.data(), vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rt);
-	if (!idx.empty()) {
-		std::vector<uint16_t> pad (idx.begin(), idx.end());
-		if (pad.size() & 1) pad.push_back (0);
-		ibuf = ctx->CreateFrameBuffer (pad.data(), pad.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rt);
+	for (int i = 0; i < 2; i++) {
+		if (!up.bytes[i]) continue;
+		ctx->CopyInFrame (up.from[i].buffer, 0, up.to[i].buffer, 0, up.bytes[i]);
+		vkc::Context *cx = ctx;
+		vkc::Buffer b = up.from[i];
+		ctx->DeferDestroy ([cx, b] () mutable { cx->DestroyBuffer (b); });
+		(i ? ibuf : vbuf) = up.to[i];
+		up.from[i] = up.to[i] = vkc::Buffer ();
 	}
 }
 

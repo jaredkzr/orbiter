@@ -22,6 +22,7 @@
 #define __VESSEL_H
 
 #include "../Controls/Flight.h"
+#include <future>
 #include <array>
 #include <vector>
 #include <map>
@@ -1933,6 +1934,13 @@ private:
 		Vector refV, refH;                       // shift of their lift points
 	} dmg;
 	void UpdateDamageEffects ();
+	/// The skin left without some parts: its area, first and second moments
+	/// about the origin; for parts to break off one after another now: made
+	/// together, on several threads
+	struct SkinLeft { double A = 0.0, S[3] = { 0, 0, 0 }; Vector M; };
+	SkinLeft SkinWithout (const std::vector<char> &gone) const;
+	void BreaksAhead (const std::vector<int> &order);
+	std::map<std::vector<char>, SkinLeft> skin_left; // (by the parts lost)
 	mutable std::map<const void*, std::pair<Vector,int>> element_part; // (ElementPart cache)
 	mutable std::map<const void*, std::pair<std::vector<std::string>, int>> element_pin; // [m0] (PinElementPart: names, the part found; -2 not yet)
 	// the water (VesselWater.cpp)
@@ -1941,6 +1949,23 @@ private:
 	int WaterParts () const override;
 	void WaterLoads (const hydro::Result &r, double h) override;
 	mutable std::unique_ptr<hydro::Model> water_model;
+	/// The next one, made beside the step from the hulls as they are (the first
+	/// one, after a break, for a pose that holds): taken if they are the same
+	/// when it is needed
+	struct WaterAhead {
+		std::vector<convex::Polytope> hulls;
+		std::shared_ptr<const structure::PartMap> parts;
+		std::unique_ptr<hydro::Model> model;
+		std::future<void> done;
+	};
+	mutable std::unique_ptr<WaterAhead> water_ahead;
+	mutable std::vector<std::unique_ptr<WaterAhead>> water_ahead_old; // (not needed any more, still being made)
+	mutable uint64_t water_ahead_pose = 0;                        // (asked for it: the pose, the damage)
+	mutable DWORD water_ahead_dmg = 0;
+	mutable bool water_first = false;                                   // (it is the first: water_model from when it was asked for)
+	bool WaterModelAhead () override;
+	std::vector<convex::Polytope> WaterHulls (int &moved) const;
+	void StartWaterAhead (std::vector<convex::Polytope> &&hs) const;
 	mutable unsigned water_model_gen = (unsigned)-1;  // (hull_gen it was made for)
 	mutable DWORD water_model_dmg = (DWORD)-1;        // (DamageVersion it was made for)
 	uint64_t WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const; // (the animations' pose: a key; each hull's transform)

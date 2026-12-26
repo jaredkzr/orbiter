@@ -19,6 +19,17 @@ namespace parallel {
 	/// thread alone. Not to be called from within fn, and from one thread
 	/// (others run the loop by themselves).
 	void For (size_t n, size_t grain, const std::function<void (size_t, size_t)> &fn);
+	/// While it lives, the loops of the thread it was made on run on n threads
+	/// of their own: for work beside the step that will soon be needed
+	class Team {
+	public:
+		explicit Team (unsigned n);
+		~Team ();
+		Team (const Team &) = delete;
+		Team &operator= (const Team &) = delete;
+	private:
+		void *before;
+	};
 	/// This thread works ahead, in no hurry: it runs its loops by itself and
 	/// leaves the others to the step
 	void Alone ();

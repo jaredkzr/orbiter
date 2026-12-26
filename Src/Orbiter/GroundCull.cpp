@@ -25,14 +25,25 @@ double GroundCeiling::LngScale (int32_t ilat) const
 	return R * cos (((ilat >> 12) * 4096.0 + 2048.0) / R); // (the same for 4 km of rows)
 }
 
+GroundCeiling::Cell GroundCeiling::Ground (double lat, double lng, int reslvl) const
+{
+	Vector nh (0, 1, 0);
+	// (the ground from above: decks count)
+	double e = planet->ElevMgr ()->ElevationUnder (lat, lng, 1e30, reslvl, nullptr, &nh);
+	// (under water the seabed, as Look has it: at the sea's surface all of a
+	// wreck in the water was near the ground)
+	if (sea::Sea *sea = fabs (e) < 1.0 ? planet->GetSea () : nullptr) {
+		const sea::Point w = sea->At (lat, lng);
+		if (w.water) return Cell { (float)w.seabed, 1.0f };
+	}
+	return Cell { (float)e, (float)nh.y };
+}
+
 const GroundCeiling::Cell &GroundCeiling::Node (int32_t ilat, int32_t ilng, int reslvl)
 {
 	auto it = nodes.find (Key (ilat, ilng));
 	if (it != nodes.end ()) return it->second;
-	Vector nh (0, 1, 0);
-	// (the ground from above: decks count, water is taken as its surface)
-	double e = planet->ElevMgr ()->ElevationUnder (ilat / planet->Size (), ilng / LngScale (ilat), 1e30, reslvl, nullptr, &nh);
-	return nodes.emplace (Key (ilat, ilng), Cell { (float)e, (float)nh.y }).first->second;
+	return nodes.emplace (Key (ilat, ilng), Ground (ilat / planet->Size (), ilng / LngScale (ilat), reslvl)).first->second;
 }
 
 const GroundCeiling::Cell &GroundCeiling::At (int32_t ilat, int32_t ilng, int reslvl)
@@ -47,11 +58,8 @@ const GroundCeiling::Cell &GroundCeiling::At (int32_t ilat, int32_t ilng, int re
 	const bool band = ((ilat + 1) >> 12) != (ilat >> 12);
 	for (int k = 0; k < 4; k++) {
 		Cell c;
-		if (band && k >= 2) {
-			Vector nh (0, 1, 0);
-			c.top = (float)planet->ElevMgr ()->ElevationUnder ((ilat + 1) / planet->Size (), (ilng + (k & 1)) / LngScale (ilat), 1e30, reslvl, nullptr, &nh);
-			c.cosn = (float)nh.y;
-		} else c = Node (ilat + (k >> 1), ilng + (k & 1), reslvl);
+		if (band && k >= 2) c = Ground ((ilat + 1) / planet->Size (), (ilng + (k & 1)) / LngScale (ilat), reslvl);
+		else c = Node (ilat + (k >> 1), ilng + (k & 1), reslvl);
 		lo = std::min (lo, (double)c.top), hi = std::max (hi, (double)c.top), cn = std::min (cn, (double)c.cosn);
 	}
 	return cells.emplace (Key (ilat, ilng), Cell { (float)(hi + (hi - lo) + SLACK), (float)std::max (1.5 * cn - 0.5, 0.0) }).first->second;
@@ -133,7 +141,7 @@ void GroundCull::Look (const CelestialBody *body, double rmax, double alt0, cons
 	ElevationManager *emgr = planet ? planet->ElevMgr () : nullptr;
 	if (sea::Sea *sea = emgr ? planet->GetSea () : nullptr)
 		for (Point &p : pts) {
-			if (p.rad > rmax) continue;
+			if (p.rad > rmax || sea->KnownDry (p.lat, p.lng)) continue;
 			sea::Point w = sea->At (p.lat, p.lng);
 			if (w.water) p.water = true, p.elev = w.seabed; // (under water: the seabed)
 		}
