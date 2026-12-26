@@ -838,6 +838,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 /// 11 a yard's slabs, 12 gravel, 13 a plaza, 14 two rows of bays head to head, 15 one; in the fine map's
 /// others (all linear in the place, but for folds away from the lines):
 ///   10-13  b, a: across and along the lot, up and down with a period of 12 m
+///          (+16: on a core's slabs, g its cover of them)
 ///   14, 15 g the row's cover, b 0.5 + the distance from its middle / 16 m, a along it, up and down with
 ///          a period of four bays, a bay's middle at the ends of the range
 void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::vector<uint8_t> &core, const std::vector<uint8_t> &bare)
@@ -854,7 +855,7 @@ void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::
 		rm.ground[i*4] = 13, rm.fine[i*4+1] = 0, rm.fine[i*4+2] = b8 (fold (x * pn, 12.0)), rm.fine[i*4+3] = b8 (fold (y * pn, 12.0));
 	}
 	{ // (car parks of the map, drives: plain asphalt; two texels past their edges, which the cover draws)
-		auto plain = [&](int x, int y) { const uint8_t *p = &rm.ground[((size_t)y * N + x) * 4]; return p[3] > 100 && p[2] < 40 && p[1] > 128; };
+		auto plain = [&](int x, int y) { const size_t i = (size_t)y * N + x; const uint8_t *p = &rm.ground[i * 4]; return (core.empty () || !core[i]) && p[3] > 100 && p[2] < 40 && p[1] > 128; };
 		std::vector<uint8_t> row (N), wide ((size_t)N * N);
 		for (int y = 0; y < N; y++) {
 			for (int x = 0; x < N; x++) row[x] = plain (x, y);
@@ -862,7 +863,12 @@ void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::
 		}
 		for (int y = 2; y < N - 2; y++) for (int x = 0; x < N; x++) {
 			const size_t i = (size_t)y * N + x;
-			if (!rm.fine[i*4] && !rm.ground[i*4] && (wide[i-2*N] | wide[i-N] | wide[i] | wide[i+N] | wide[i+2*N])) rm.ground[i*4] = 10;
+			if (rm.fine[i*4] || (rm.ground[i*4] && rm.ground[i*4] != 13) || !(wide[i-2*N] | wide[i-N] | wide[i] | wide[i+N] | wide[i+2*N])) continue;
+			const bool on = !core.empty () && core[i];
+			if (rm.ground[i*4] && !on) continue;
+			int n = 0;
+			for (int k = 0; k < 9; k++) n += plain (std::clamp (x + k % 3 - 1, 0, N - 1), y + k / 3 - 1);
+			rm.ground[i*4] = on ? 26 : 10, rm.fine[i*4+1] = (uint8_t)(n * 255 / 9);
 		}
 	}
 	for (int pass = 0; pass < 2; pass++) for (const CITYPROP &q : props) {
@@ -878,11 +884,13 @@ void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props, const std::
 				if (fabs (u) > hl + more || fabs (v) > hw + more) continue;
 				const size_t i = ((size_t)y * N + x) * 4;
 				if (rm.fine[i]) continue;
-				if (bays && rm.ground[i] >= 14 && (fabs (u) > hl || fabs (v) > hw)) continue; // (another row's)
-				rm.ground[i] = (uint8_t)code;
+				if (bays && (rm.ground[i] == 14 || rm.ground[i] == 15) && (fabs (u) > hl || fabs (v) > hw)) continue; // (another row's)
+				const bool on = !bays && !core.empty () && core[i / 4]; // (on a core's slabs: its cover of them)
+				const uint8_t had = on && rm.ground[i] >= 26 && rm.ground[i] < 32 ? rm.fine[i+1] : 0;
+				rm.ground[i] = (uint8_t)(on ? code + 16 : code);
 				// (the row's cover: none where two rows meet)
 				if (bays) rm.fine[i+1] = b8 (std::clamp (std::min (hl - fabs (u), hw - fabs (v)) / pn + 0.25, 0.0, 1.0)), rm.fine[i+2] = b8 (0.5 + v / 16.0), rm.fine[i+3] = b8 (fold (u + hl - 0.5 * CITYPARK_BAY, 4.0 * CITYPARK_BAY));
-				else rm.fine[i+1] = 0, rm.fine[i+2] = b8 (fold (v, 12.0)), rm.fine[i+3] = b8 (fold (u, 12.0));
+				else rm.fine[i+1] = on ? std::max (had, b8 (std::clamp (std::min (hl - fabs (u), hw - fabs (v)) / pn + 0.5, 0.0, 1.0))) : 0, rm.fine[i+2] = b8 (fold (v, 12.0)), rm.fine[i+3] = b8 (fold (u, 12.0));
 			}
 	}
 	if (!bare.empty ()) for (size_t i = 0; i < bare.size (); i++)

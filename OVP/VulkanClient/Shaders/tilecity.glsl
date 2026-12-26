@@ -150,6 +150,7 @@ float CityMiddle (vec2 uf, float hw, float c0, out float same)
 // a street's pavement's width [m] by its code (0: none; the lots' codes have none)
 float CityWalk (int code)
 {
+	if ((code & 15) >= 10) return 0.0;
 	int w = (code >> 4) & 7;
 	return w == 7 ? (code >= 128 ? 3.3 : 2.1) : float(w) * 0.6; // (7: paved on to the houses)
 }
@@ -167,11 +168,15 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 				float best = 0.0;
 				for (int i = 0; i < 4; i++) {
 					float w = dot(k4, vec4(equal(g, ivec4(g[i]))));
-					if (w > best && (g[i] == 0 || (g[i] >= 10 && g[i] < 16))) best = w, c = g[i];
+					if (w > best && (g[i] == 0 || (g[i] & 15) >= 10)) best = w, c = g[i];
 				}
 			}
 		}
-		if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
+		if (c >= 26) { // (on a city's core: its slabs, the lot over them)
+			vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0;
+			CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), 13, 1.0, px, share, base);
+			CityLot(p, f, c & 15, f.g, px, share, base);
+		} else if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
 		return;
 	}
 	cityFlat = max(cityFlat, share * smoothstep(0.0, 0.15, f.r));
@@ -180,10 +185,10 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	int code = int(texelFetch(cityMap[3], it, 0).r * 255.0 + 0.5), kind = code & 15;
 	bool avenue = b >= 0.5, us = code >= 128;
 	float hw = fract(b * 2.0) * 16.0, walk = kind == 0 ? (b == 0.0 ? 0.0 : avenue ? 4.0 : 2.5) : CityWalk(code);
-	bool lot = kind >= 10 && code < 16;
+	bool lot = kind >= 10;
 	if (lot || (((code >> 4) & 7) == 7 && f.r < 0.25)) { // (a lot's texel beside a street's, or a city's core: slabs on from the pavement's edge)
 		vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0; // (its pattern: the maps between the texels are a street's half way)
-		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), lot ? (code >= 14 ? 10 : code) : 13, 1.0, px, share, base);
+		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), lot ? (kind >= 14 ? 10 : kind) : 13, 1.0, px, share, base);
 		if (lot) return;
 	}
 	float d = f.r * 16.0 - 4.0, along = f.g * 32.0, tri = f.a * 6.0, e = 0.5 * px + 0.01;
