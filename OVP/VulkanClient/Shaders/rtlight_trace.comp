@@ -379,6 +379,9 @@ void main ()
 			lv[i] = Occluded (o, InCone (l.dir.xyz, sin (l.att.w), rs.xy), 1e6, MASK_OBJECTS) ? 0.0 : 1.0;
 			continue;
 		}
+		// (before what needs no ray: of a vessel's flames those that do not reach
+		// here would be counted twice as often as those that do, all lit)
+		if (l.dir.w < 1.5 && l.att.w > 0.0 && l.spot.w > 0.5 && ((had >> (12 + 4 * i)) & 15u) >= SETTLED) { lv[i] = NO_SAMPLE_L; continue; }
 		vec3 Lv = l.pos.xyz - o;
 		float dist = length (Lv);
 		// (a point light's source radius: an extended source (a flame), lit
@@ -441,7 +444,6 @@ void main ()
 			// the ground all the way, 7 ms at 1440p: near them the objects alone,
 			// stones among them, no small rise of the ground)
 			bool flame = l.spot.w > 0.5;
-			if (flame && ((had >> (12 + 4 * i)) & 15u) >= SETTLED) { lv[i] = NO_SAMPLE_L; continue; }
 			if (flame) mask = MASK_ALL & ~(MASK_TERRAIN | MASK_SEA);
 			if (far > near && Occluded (o, to / far, far - near, dist * (0.7 + 0.6 * r.w) < FLAME_TERRAIN ? mask : MASK_ALL)) { lv[i] = 0.0; continue; }
 			if (!flame) { lv[i] = 1.0; continue; } // (what lies in a crash's fire hides none of it)
