@@ -86,6 +86,7 @@ namespace {
 		return (uint8_t)(1 + i * TONE_D + j);
 	}
 
+	const double FIRST_BUDGET = 0.008; // [s] (the frame the camera comes to a new place: the nearest)
 	const double FETCH_BUDGET = 0.003; // [s] reading cells per frame (more while nothing is there yet)
 
 	inline uint64_t Key (int layer, int row, int col)
@@ -325,7 +326,17 @@ void Field::Prepare ()
 		for (Listing &ls : listing) ls = Listing();
 	};
 	if (alt > maxRange + 10e3) { // (far above: nothing to draw; cells kept a while)
-		if (!cells.empty() && alt > maxRange + 100e3) clear ();
+		// (and those about the ship flown, while its pilot looks at the world
+		// map: there at once on stepping back in)
+		auto atShip = [&] {
+			OBJHANDLE hv = oapiGetFocusObject ();
+			if (!hv || listing.empty () || !listing[0].valid) return false;
+			VECTOR3 g, p;
+			oapiGetGlobalPos (hv, &g);
+			oapiGlobalToLocal (hPlanet, &g, &p);
+			return length (p - listing[0].P) < maxRange;
+		};
+		if (!cells.empty() && alt > maxRange + 100e3 && !atShip ()) clear ();
 		return;
 	}
 	unsigned gen = oapiScatterGeneration (hPlanet);
@@ -429,11 +440,11 @@ void Field::Prepare ()
 	}
 	// the cells to read: made by the core on the prefetch threads, nearest
 	// first, then read here in that order as they are done (at once: made
-	// already). While none are there yet, up to 50 ms waiting for them
+	// already)
 	auto t0 = std::chrono::steady_clock::now();
-	// (while empty, and in the loading's hold: up to 50 ms, waiting for them)
+	// (while empty up to 8 ms, waiting for them; in the loading's hold, and at a fixed frame time, 50)
 	const bool first = cells.empty() || scene->warmingUp;
-	double budget = first ? 0.05 : FETCH_BUDGET;
+	double budget = !first ? FETCH_BUDGET : scene->warmingUp || fixedFrames ? 0.05 : std::clamp (0.024 - scene->Elapsed (), 0.001, FIRST_BUDGET); // (less in a frame long already)
 	if (!jobs) jobs = std::make_shared<PrefetchJobs> ();
 	auto send = [&] () {
 		while (inflight.size() < MAX_INFLIGHT) {

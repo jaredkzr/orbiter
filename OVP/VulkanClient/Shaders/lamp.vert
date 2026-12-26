@@ -34,6 +34,16 @@ void main()
 	vec4 v = pc.frameToView * vec4(inLamp.xyz, 1.0);
 	bool red = inLamp.w > 1.5;
 	float fade = on * (1.0 - smoothstep(pc.range.x, pc.range.y, length(v.xyz) * (red ? 0.6 : 1.0)));
+	// (beyond the houses drawn, building.glsl BuildingReach, nothing would hide a
+	// lamp any more, and those far off, seen flat over the roofs, added up to a
+	// white band: as many of them hidden as among the houses, all but the
+	// lowest lines of sight along the streets)
+	if (!red) {
+		vec3 eye = -(transpose(mat3(pc.frameToView)) * v.xyz);
+		float d = length(v.xyz), steep = dot(eye, up) / max(d, 1.0), cut = fract(sin(dot(inLamp.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		float seen = 0.22 + 0.78 * smoothstep(0.12, 0.75, steep);
+		fade *= mix(1.0, smoothstep(0.0, 0.15, seen - cut * 0.85), smoothstep(2600.0, 4500.0, d));
+	}
 	if (fade <= 0.0 || v.z <= 1.0) { // (none: degenerate)
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		vUV = vec2(0.0), vColor = vec4(0.0);

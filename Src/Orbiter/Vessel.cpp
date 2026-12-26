@@ -5082,31 +5082,80 @@ void Vessel::ExternalGroups (std::vector<ExtGroup> &eg) const
 	}
 }
 
+/// What the structure is made from, as it was when it was asked for
+struct Vessel::StructureJob {
+	unsigned gen;                          // (hull_gen)
+	std::vector<collision::Hull> hulls;
+	std::vector<ExtGroup> eg;
+	std::string classname;
+	double emass, M, size;
+	uint64_t seed;
+	std::vector<ThrustSpec> thruster;      // (all, and those of the main, retro and hover groups)
+	std::vector<ThrustSpec> group[3];
+	std::vector<Vector> gear;              // (the first three touchdown points; none: fewer)
+	std::future<structure::Model> model;   // (made on a thread; not valid: to be made at once)
+
+	std::vector<structure::Triangle> Triangles () const;
+	structure::Model Make () const;
+};
+
+std::vector<structure::Triangle> Vessel::StructureJob::Triangles () const
+{
+	// the triangles of the external meshes (vessel frame)
+	std::vector<structure::Triangle> tris;
+	size_t n = 0;
+	for (const ExtGroup &e : eg) n += ((const GroupSpec*)e.grp)->nIdx / 3;
+	tris.reserve (n);
+	for (const ExtGroup &e : eg) {
+		const GroupSpec *grp = (const GroupSpec*)e.grp;
+		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
+			const NTVERTEX *v[3] = { grp->Vtx + grp->Idx[k], grp->Vtx + grp->Idx[k+1], grp->Vtx + grp->Idx[k+2] };
+			tris.push_back ({ e.P (Vector (v[0]->x, v[0]->y, v[0]->z)), e.P (Vector (v[1]->x, v[1]->y, v[1]->z)),
+				e.P (Vector (v[2]->x, v[2]->y, v[2]->z)), (int)e.mesh, (int)e.group });
+		}
+	}
+	return tris;
+}
+
+structure::Model Vessel::StructureJob::Make () const
+{
+	structure::Model m;
+	m.Build (hulls, Triangles (), emass, size, structure::ReadClassConfig (classname.c_str ()), seed);
+	return m;
+}
+
 void Vessel::DesignEngineLoads (bool always) const
+{
+	bool risen = always || structure_thrust.size() != m_thruster.size() || module_force_risen;
+	if (!risen)
+		for (size_t i = 0; i < m_thruster.size(); i++)
+			if (m_thruster[i]->maxth0 > structure_thrust[i] * 1.001 + 1.0) { risen = true; break; }
+	if (!risen || structure_.Parts().size() <= 1) return;
+	std::vector<ThrustSpec> ts;
+	for (const ThrustSpec *t : m_thruster) ts.push_back (*t);
+	DesignEngineLoads (ts, std::max (mass, emass), emass);
+}
+
+void Vessel::DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double M, double Me) const
 {
 	const std::vector<structure::Part> &parts = structure_.Parts();
 	size_t np = parts.size();
 	if (np <= 1) return;
-	bool risen = always || structure_thrust.size() != m_thruster.size() || module_force_risen;
 	const_cast<Vessel*>(this)->module_force_risen = false;
-	if (!risen)
-		for (size_t i = 0; i < m_thruster.size(); i++)
-			if (m_thruster[i]->maxth0 > structure_thrust[i] * 1.001 + 1.0) { risen = true; break; }
-	if (!risen) return;
-	structure_thrust.resize (m_thruster.size());
-	for (size_t i = 0; i < m_thruster.size(); i++)
-		structure_thrust[i] = std::max (structure_thrust[i], m_thruster[i]->maxth0);
+	structure_thrust.resize (thruster.size());
+	for (size_t i = 0; i < thruster.size(); i++)
+		structure_thrust[i] = std::max (structure_thrust[i], thruster[i].maxth0);
 	// (each way along the vessel's axes: every thruster pushing within 45 deg
 	// of it, at the most thrust it has had)
-	double M = std::max (mass, emass), extra = M - emass;
+	double extra = M - Me;
 	for (int k = 0; k < 6; k++) {
 		Vector ax;
 		ax.data[k/2] = k % 2 ? -1.0 : 1.0;
 		std::vector<Vector> F (np);
 		Vector Ft;
 		int n = 0;
-		for (size_t i = 0; i < m_thruster.size(); i++) {
-			const ThrustSpec *ts = m_thruster[i];
+		for (size_t i = 0; i < thruster.size(); i++) {
+			const ThrustSpec *ts = &thruster[i];
 			Vector d (MakeVector (ts->dir));
 			if (dotp (d, ax) < 0.7071 || structure_thrust[i] <= 0.0) continue;
 			int part = structure_.PartAt (MakeVector (ts->ref));
@@ -5121,36 +5170,77 @@ void Vessel::DesignEngineLoads (bool always) const
 	}
 }
 
+bool Vessel::StructureCurrent (double Me, unsigned gen) const
+{
+	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
+	// whose stores are used up changes its empty mass a little every step)
+	return gen == hull_gen && fabs (Me - emass) <= 0.01 * Me;
+}
+
+std::unique_ptr<Vessel::StructureJob> Vessel::NewStructureJob () const
+{
+	auto j = std::make_unique<StructureJob> ();
+	j->hulls = Hulls ();
+	j->gen = hull_gen;
+	ExternalGroups (j->eg);
+	j->classname = classname;
+	j->emass = emass, j->M = std::max (mass, emass), j->size = size;
+	j->seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
+	for (char c : name) j->seed = (j->seed ^ (unsigned char)c) * 1099511628211ull;
+	for (const ThrustSpec *t : m_thruster) j->thruster.push_back (*t);
+	const THGROUP_TYPE type[3] = { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER };
+	for (int g = 0; g < 3; g++)
+		for (const ThrustSpec *t : m_thrusterGroupDef[type[g]].ts) j->group[g].push_back (*t);
+	if (ntouchdown_vtx >= 3)
+		for (int i = 0; i < 3; i++) j->gear.push_back (touchdown_vtx[i].pos);
+	return j;
+}
+
+bool Vessel::PrepareStructure () const
+{
+	if (!part_lost.empty () || structure_explicit) return false;
+	Hulls ();
+	if (StructureCurrent (structure_emass, structure_gen)) return true;
+	if (structure_job && StructureCurrent (structure_job->emass, structure_job->gen)) return true;
+	auto j = NewStructureJob ();
+	for (const ExtGroup &e : j->eg) // (a vessel's own mesh may go, or change, while it is read)
+		if (!e.meshp->GetName () || !e.meshp->GetName ()[0]) return false;
+	structure_job = std::move (j);
+	structure_job->model = std::async (std::launch::async, [p = structure_job.get ()] { return p->Make (); });
+	return true;
+}
+
+bool Vessel::StructureReady () const
+{
+	return !structure_job || structure_job->model.wait_for (std::chrono::seconds (0)) == std::future_status::ready;
+}
+
 const structure::Model &Vessel::Structure () const
 {
 	const std::vector<collision::Hull> &h = Hulls();
-	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
-	// whose stores are used up changes its empty mass a little every step)
-	if (!part_lost.empty() || (structure_gen == hull_gen && fabs (structure_emass - emass) <= 0.01 * structure_emass)) return structure_;
-	structure_gen = hull_gen;
-	structure_serial++;
-	structure_emass = emass;
+	if (!part_lost.empty()) return structure_;
+	if (structure_job) FinishStructure (std::move (structure_job)); // (made ahead: waited for)
+	if (StructureCurrent (structure_emass, structure_gen)) return structure_;
+	FinishStructure (NewStructureJob ());
+	return structure_;
+}
 
-	// the triangles of the external meshes (vessel frame)
-	std::vector<structure::Triangle> tris;
-	std::vector<ExtGroup> eg;
-	ExternalGroups (eg);
+void Vessel::FinishStructure (std::unique_ptr<StructureJob> job) const
+{
+	const StructureJob &q = *job;
+	structure_gen = q.gen;
+	structure_serial++;
+	structure_emass = q.emass;
 	group_tri.clear();
-	for (const ExtGroup &e : eg) {
-		const GroupSpec *grp = (const GroupSpec*)e.grp;
-		group_tri[{e.mesh, e.group}] = tris.size();
-		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
-			const NTVERTEX *v[3] = { grp->Vtx + grp->Idx[k], grp->Vtx + grp->Idx[k+1], grp->Vtx + grp->Idx[k+2] };
-			tris.push_back ({ e.P (Vector (v[0]->x, v[0]->y, v[0]->z)), e.P (Vector (v[1]->x, v[1]->y, v[1]->z)),
-				e.P (Vector (v[2]->x, v[2]->y, v[2]->z)), (int)e.mesh, (int)e.group });
-		}
+	size_t nt = 0;
+	for (const ExtGroup &e : q.eg) {
+		group_tri[{e.mesh, e.group}] = nt;
+		nt += ((const GroupSpec*)e.grp)->nIdx / 3;
 	}
-	uint64_t seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
-	for (char c : name) seed = (seed ^ (unsigned char)c) * 1099511628211ull;
-	if (structure_explicit) // [parts] the definition's parts and joints
-		structure_.BuildExplicit (h, hull_mesh, tris, emass, size, structure::ReadClassConfig (classname), seed, *structure_explicit);
-	else
-		structure_.Build (h, tris, emass, size, structure::ReadClassConfig (classname), seed);
+	if (job->model.valid ()) structure_ = job->model.get ();
+	else if (structure_explicit) // [parts] the definition's parts and joints
+		structure_.BuildExplicit (q.hulls, hull_mesh, q.Triangles (), q.emass, q.size, structure::ReadClassConfig (classname), q.seed, *structure_explicit);
+	else structure_ = q.Make ();
 
 	// design load cases of the vessel's own forces: the joints carry them
 	// at the design load factor (aerodynamic forces along each axis, shared
@@ -5160,7 +5250,7 @@ const structure::Model &Vessel::Structure () const
 	size_t np = parts.size();
 	if (np > 1) {
 		const double LANDING_LF = structure_.LandingLoad();
-		double M = std::max (mass, emass), extra = M - emass;
+		double M = q.M, extra = M - q.emass;
 		double n = structure_.LoadFactor() * structure::G0;
 		Vector A;
 		for (const structure::Part &p : parts) A += p.proj;
@@ -5173,21 +5263,21 @@ const structure::Model &Vessel::Structure () const
 			structure_.DesignCase (F, a, extra);
 		}
 		structure_thrust.clear ();
-		DesignEngineLoads (true);
-		for (THGROUP_TYPE g : { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER }) {
+		DesignEngineLoads (q.thruster, M, q.emass);
+		for (const std::vector<ThrustSpec> &g : q.group) {
 			std::vector<Vector> F (np);
 			Vector Ft;
-			for (ThrustSpec *ts : m_thrusterGroupDef[g].ts) {
-				Vector f (MakeVector (ts->dir) * ts->maxth0);
-				int part = structure_.PartAt (MakeVector (ts->ref));
+			for (const ThrustSpec &ts : g) {
+				Vector f (MakeVector (ts.dir) * ts.maxth0);
+				int part = structure_.PartAt (MakeVector (ts.ref));
 				if (part < 0) continue;
 				F[part] += f, Ft += f;
 			}
 			if (Ft.length2() > 0.0) structure_.DesignCase (F, Ft / M, extra);
 		}
-		if (ntouchdown_vtx >= 3 && LANDING_LF > 0.0) {
+		if (q.gear.size () == 3 && LANDING_LF > 0.0) {
 			// static reactions of the gear (three points, centre of gravity at the origin)
-			const Vector *t[3] = { &touchdown_vtx[0].pos, &touchdown_vtx[1].pos, &touchdown_vtx[2].pos };
+			const Vector *t[3] = { &q.gear[0], &q.gear[1], &q.gear[2] };
 			double det = t[0]->x*(t[1]->z - t[2]->z) - t[1]->x*(t[0]->z - t[2]->z) + t[2]->x*(t[0]->z - t[1]->z);
 			double f[3] = { 1.0/3.0, 1.0/3.0, 1.0/3.0 };
 			if (fabs (det) > 1e-6) { // (shares: sum 1, no moment about the origin)
@@ -5204,17 +5294,16 @@ const structure::Model &Vessel::Structure () const
 			structure_.DesignCase (F, Vector (0, LANDING_LF * structure::G0, 0), extra);
 		}
 	}
-	LOGOUT ("Structure of %s: %d parts from %d hulls", name.c_str(), (int)structure_.Parts().size(), (int)h.size());
+	LOGOUT ("Structure of %s: %d parts from %d hulls", name.c_str(), (int)structure_.Parts().size(), (int)q.hulls.size());
 
 	// the pieces it can break into
 	if (piece_prep) piece_prep->Stop (), piece_prep_old.push_back (std::move (piece_prep));
 	piece_prep_old.erase (std::remove_if (piece_prep_old.begin(), piece_prep_old.end(),
 		[] (const std::unique_ptr<PiecePrep> &p) { return p->Stopped (); }), piece_prep_old.end());
 	std::vector<PiecePrep::Source> src;
-	for (const ExtGroup &e : eg) src.push_back ({ e.mesh, e.meshp, e.group, e.ofs, e.lin, e.xf });
+	for (const ExtGroup &e : q.eg) src.push_back ({ e.mesh, e.meshp, e.group, e.ofs, e.lin, e.xf });
 	piece_prep = std::make_unique<PiecePrep> (std::move (src), structure_);
 	if (np > 1 && structure::DamageEnabled ()) PreparePieces ();
-	return structure_;
 }
 
 std::vector<std::vector<int>> Vessel::WreckPieces () const
@@ -9409,6 +9498,11 @@ void VESSEL::ResetCollisionHulls () const
 DWORD VESSEL::GetCollisionHullCount () const
 {
 	return (DWORD)vessel->Hulls().size();
+}
+
+bool VESSEL::PrepareParts () const
+{
+	return vessel->PrepareStructure ();
 }
 
 DWORD VESSEL::GetPartCount () const

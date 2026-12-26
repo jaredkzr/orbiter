@@ -276,6 +276,12 @@ VkTexture *TextureManager::CreateRGBADeferred (uint32_t w, uint32_t h, const uin
 	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, rgba, ofs, (size_t)w * h * 4, true, nullptr, true);
 }
 
+VkTexture *TextureManager::CreateRGBAStaged (uint32_t w, uint32_t h, const vkc::Buffer &pixels)
+{
+	std::vector<size_t> ofs = { 0 };
+	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, nullptr, ofs, (size_t)w * h * 4, true, nullptr, true, 1, false, &pixels);
+}
+
 VkTexture *TextureManager::CreateArrayLinear (uint32_t w, uint32_t h, uint32_t layers, const uint8_t *rgba)
 {
 	std::vector<size_t> ofs = { 0 };
@@ -671,7 +677,7 @@ VkTexture *TextureManager::CreateFromDDS (const uint8_t *file, size_t size, bool
 
 VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, uint32_t nMip,
 	const uint8_t *data, const std::vector<size_t> &mipOffsets, size_t dataSize, bool genMips,
-	const VkComponentMapping *swizzle, bool deferred, uint32_t layers, bool clampEdges)
+	const VkComponentMapping *swizzle, bool deferred, uint32_t layers, bool clampEdges, const vkc::Buffer *ready)
 {
 	if (genMips && nMip == 1) {
 		uint32_t m = std::max (w, h);
@@ -707,7 +713,8 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 	vkc::Context::Transient tr{};
 	VkBuffer stagingBuf;
 	VkDeviceSize stagingOfs = 0;
-	if (deferred) {
+	if (ready) stagingBuf = ready->buffer;
+	else if (deferred) {
 		tr = ctx->AllocTransient (dataSize);
 		memcpy (tr.ptr, data, dataSize);
 		stagingBuf = tr.buffer;

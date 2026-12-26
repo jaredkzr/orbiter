@@ -698,6 +698,16 @@ if (ORBITER_TEST_EXE)
 	# saving and loading damage: the save test writes the scenario the load
 	# test runs (in the build tree)
 	set_tests_properties(Scenario.DamageSaveTest PROPERTIES FIXTURES_SETUP DamageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	# old wreckage taken away when there is a lot of it, far and out of view: five
+	# crashes, some minutes of flight; the wreckage saved is there again
+	set_tests_properties(Scenario.WreckageTest PROPERTIES TIMEOUT 300 FIXTURES_SETUP WreckageRoundtrip
+		ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_REPLAY_FRAMES=500;ORBITER_NO_SCATTER=1")
+	add_test(
+		NAME "Scenario.WreckageLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/WreckageRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.WreckageLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WreckageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# ([basebuilder] M6: the last ship destroyed in a crash)
 	set_tests_properties(Scenario.LaunchLastShipTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	add_test(

@@ -57,6 +57,7 @@ public:
 	bool Valid () const { return valid; }
 
 	bool enabled = true;
+	bool cityWater = false;  // a city's map with its water is near (Scene)
 	bool debug = false;      // scene shaders show the reflections alone
 	float maxRough = 0.7f;   // reflections fade out up to this roughness
 	float thickness = 0.03f; // assumed thickness of surfaces (relative to their depth)

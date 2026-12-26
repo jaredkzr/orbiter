@@ -146,7 +146,7 @@ private:
 	int cameraMode = -1;
 	void DefineAnimations ();
 	void DefineThrusters ();
-	void PartsLost ();                                          // the systems see the parts broken off
+	void PartsLost (bool any = true);                           // the systems see the parts broken off (any: false if none is)
 	void PlumeLook ();                                          // the engines' plume after the air around
 	void SetTouchdown (bool gearDown);
 	void MoveDoors (double simdt, bool hydraulics);

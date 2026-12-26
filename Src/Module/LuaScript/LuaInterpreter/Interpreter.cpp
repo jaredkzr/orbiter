@@ -6397,6 +6397,7 @@ int Interpreter::oapi_get_debrisinfo (lua_State *L)
 	lua_pushnumber (L, info.size);    lua_setfield (L, -2, "size");
 	lua_pushboolean (L, (info.flags & DEBRIS_ATREST) != 0); lua_setfield (L, -2, "atrest");
 	lua_pushboolean (L, (info.flags & DEBRIS_HIDDEN) != 0); lua_setfield (L, -2, "hidden");
+	lua_pushboolean (L, (info.flags & DEBRIS_FAR) != 0);    lua_setfield (L, -2, "far");
 	return 1;
 }
 

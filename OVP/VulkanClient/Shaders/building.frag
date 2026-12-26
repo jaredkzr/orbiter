@@ -446,6 +446,12 @@ void Deck (inout Surf sf, vec3 Ng, uint bits, uint seed)
 		if (lanes) line = c < (0.5 * m - 0.5) * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
 		else if (cls <= 5) line = c < 0.5 * lane ? (m > 1.5 || us ? smoothstep(w + e, w - e, abs(c - 0.15)) : smoothstep(w + e, w - e, c) * dash) : d > 0.5 * lane ? smoothstep(w + e, w - e, lb) * dash : 0.0;
 		if (cls == 0 || cls == 9) line = max(line, smoothstep(w + e, w - e, abs(d - 0.45)));
+		// (worn as the street's: tilecity.glsl; the slabs' joints)
+		float mid_ = 1.0 - smoothstep(0.15, 0.8, px), lc = abs(fract(ph) - 0.5) * lane;
+		asph *= 1.0 + mid_ * (0.20 * exp(-(lc - 0.8) * (lc - 0.8) * 9.0) - 0.22 * exp(-lc * lc * 5.0));
+		asph *= 0.88 + 0.24 * Rnd(ivec2(floor(vObj.x / 4.6), floor(vObj.z / lane)), seed, 97u);
+		asph *= 1.0 - 0.5 * mid_ * smoothstep(0.03 + e, 0.03 - e, abs(fract(vObj.x / 4.6) - 0.5) * 4.6) * (us ? 1.0 : 0.0);
+		asph *= 1.0 - 0.4 * exp(-max(d, 0.0) * 1.6);
 		asph = mix(asph, us && !lanes && c < 0.5 ? vec3(0.58, 0.40, 0.07) : vec3(0.62, 0.61, 0.58), 0.75 * line * min(1.0, 2.0 * w / px));
 	}
 	slab = mix(slab, vec3(0.38, 0.37, 0.355), smoothstep(-0.30 - e, -0.30 + e, d));
@@ -467,7 +473,41 @@ void Paint (inout Surf sf, vec3 Ng, vec3 col, int kind, float s, float y, uint s
 		sf.rough = 0.9;
 		float b = floor(s / 0.14), fine = 1.0 - smoothstep(0.03, 0.12, px);
 		sf.base *= 1.0 + fine * (0.35 * Rnd(ivec2(int(b), 0), seed, 91u) - 0.17 - 0.6 * smoothstep(0.42, 0.48, abs(fract(s / 0.14) - 0.5)));
-	} else {
+	} else if (kind == 12) { // containers, one on another
+		float lv = floor(y / 2.59), in_ = y - lv * 2.59, h = Rnd(ivec2(int(lv), 3), seed, 93u);
+		sf.base = h < 0.22 ? vec3(0.30, 0.055, 0.03) : h < 0.42 ? vec3(0.03, 0.09, 0.22) : h < 0.56 ? vec3(0.33, 0.32, 0.30) : h < 0.70 ? vec3(0.42, 0.13, 0.02) : h < 0.82 ? vec3(0.04, 0.15, 0.08) : vec3(0.13, 0.12, 0.115);
+		sf.rough = 0.6;
+		bool end = 0.5 * vDim.x - abs(vObj.x) < 0.02, top = y > vDim.z - 0.01;
+		float fine = 1.0 - smoothstep(0.04, 0.16, px);
+		if (end) { // (its doors: bars, the gap between)
+			float b = min(min(abs(abs(vObj.z) - 0.35), abs(abs(vObj.z) - 0.85)), abs(vObj.z));
+			sf.base *= 1.0 - 0.45 * fine * smoothstep(0.05, 0.02, b);
+		} else sf.base *= 1.0 - fine * 0.35 * smoothstep(0.35, 0.65, abs(fract(vObj.x / 0.28) - 0.5) * 2.0);
+		if (!top) sf.base *= 1.0 - 0.55 * smoothstep(0.07 + px, 0.05, min(in_, 2.59 - in_));
+		sf.base *= 0.8 + 0.35 * Rnd(ivec2(floor(vObj.xz * 0.8)), seed, 94u);
+	} else if (kind == 13) { // a lorry: the box in its paint, the cab in another
+		sf.rough = 0.4;
+		if (vObj.x > 0.29 * vDim.x) {
+			float h = Rnd(ivec2(0, 5), seed, 95u);
+			sf.base = h < 0.3 ? vec3(0.5) : h < 0.5 ? vec3(0.32, 0.03, 0.025) : h < 0.7 ? vec3(0.03, 0.07, 0.22) : h < 0.85 ? vec3(0.05) : vec3(0.36, 0.22, 0.03);
+			sf.refl = 0.2;
+			if (0.472 * vDim.x - vObj.x < 0.04 && y < 0.36 * vDim.z) sf.base = vec3(0.10);
+		} else {
+			float fine = 1.0 - smoothstep(0.03, 0.12, px);
+			sf.base *= 1.0 - 0.25 * fine * smoothstep(0.46, 0.49, abs(fract(vObj.x / 1.2) - 0.5));
+			if (y < 0.33 * vDim.z) sf.base *= 0.4;
+		}
+	} else if (kind == 14) { // a sign: its frame, bars that stand for a name
+		sf.rough = 0.4;
+		float t = (y - 0.66 * vDim.z) / max(0.34 * vDim.z, 0.1), x = vObj.x / max(vDim.x, 0.1) + 0.5;
+		if (abs(vObj.z) > 0.5 * vDim.y - 0.01) {
+			vec3 ink = dot(col, vec3(0.33)) > 0.4 ? vec3(0.35, 0.03, 0.03) : vec3(0.62);
+			float w = floor(x * 9.0), row = t > 0.45 ? step(abs(t - 0.66), 0.13) : step(abs(t - 0.27), 0.05);
+			if (x > 0.12 && x < 0.88 && Rnd(ivec2(int(w), t > 0.45 ? 1 : 2), seed, 96u) < 0.8) sf.base = mix(col, ink, row * step(0.12, fract(x * 9.0)));
+			if (min(min(x, 1.0 - x) * vDim.x, min(t, 1.0 - t) * 0.34 * vDim.z) < 0.07) sf.base = vec3(0.4);
+		}
+	} else if (kind == 15) sf.rough = 0.95; // (a wooden post)
+	else {
 		sf.rough = 0.95;
 		vec3 q = floor(vObj / 0.11);
 		float fine = 1.0 - smoothstep(0.04, 0.2, px);

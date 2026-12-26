@@ -125,7 +125,7 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 	// (the octaves' phase functions)
 	vec3 ph = vec3 (mix (HG (mu, 0.8), HG (mu, -0.25), 0.3), 0.5 * mix (HG (mu, 0.4), HG (mu, -0.125), 0.3), 0.25 * mix (HG (mu, 0.2), HG (mu, -0.0625), 0.3));
 	vec3 L = vec3 (0.0), src = vec3 (0.0);
-	float T = 1.0, tWeighted = 0.0, wSum = 0.0;
+	float T = 1.0, tWeighted = 0.0, wSum = 0.0, tLit = -1e9;
 	float t = t0 + jitter * min (70.0 + 0.016 * t0, 25.0 + 0.07 * t0), g = 1.0;
 	for (int i = 0; i < N && t < t1 && T > 0.02; i++) {
 		float dt = min (70.0 + 0.016 * t, 25.0 + 0.07 * t), st = dt * g;
@@ -141,8 +141,11 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 			if (g >= 1.0 && i > 0) { t -= 0.875 * dt, g = 0.125; continue; }
 			// energy-conserving integration over the step
 			float Ts = exp (-sigma * dens * st), we = T * (1.0 - Ts);
-			// (behind three quarters of the light taken: as at the last step)
-			if (T > 0.25 || i == 0 || wSum <= 0.0) {
+			// (behind three quarters of the light taken: as at the last step; in
+			// the wisps about a summit, long ways through thin cloud: every
+			// third full step)
+			if ((T > 0.25 && (w.a <= 0.0 || t - tLit > 2.5 * dt)) || i == 0 || wSum <= 0.0) {
+				tLit = t;
 				// sunlight reaching p through the cloud (towards the sun, growing steps)
 				float od = 0.0, ds = 50.0, s = 0.0;
 				for (int k = 0; k < 5; k++) {
