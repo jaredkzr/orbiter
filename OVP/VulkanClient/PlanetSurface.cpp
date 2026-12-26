@@ -461,7 +461,7 @@ bool TileRenderer::Init (vkc::Context *c, TextureManager *texmgr, VkDescriptorSe
 	// 8 grit, 16 playa cracks, 32 far mottling, 64 surface detail, 128 city
 	// ground, 256 tracks, 512 night light points, 1024 water, 2048 local
 	// lights, 4096 aerial perspective, 8192 all of the terrain detail, 16384
-	// the ground materials)
+	// the ground materials, 32768 far towns held back)
 	// (a look trade, ORBITER_VK_FAR_DETAIL=<m>: the terrain detail faded out
 	// where a pixel spans more than that much ground, gone at twice; 0, the
 	// default: everywhere)

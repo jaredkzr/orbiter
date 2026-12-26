@@ -1,0 +1,43 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The lamps of rooms, bays and wells (RoomLight.h): how far the light of each
+// goes in each direction of its map. The first thing met ends it, whichever
+// way it faces; glass is not in the ray tracing scene.
+
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+#define FRAME_SET 1
+#define ROOM_MAP_WRITTEN
+#include "frame.glsl"
+#include "lights.glsl"
+#include "rtsolid.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, r32f) uniform writeonly image2DArray roomOut;
+layout(push_constant) uniform Params { int layer, light; } pc;
+
+const uint MASK_OBJECTS = 0x01u; // (vessels and bases, no terrain: what is lit there is nearer than nothing)
+const float HOUSING = 0.08;      // the lamp's own lens and frame [m]
+
+void main ()
+{
+	ivec2 at = ivec2 (gl_GlobalInvocationID.xy);
+	LocalLight l = frame.lights[pc.light];
+	vec3 d = transpose (mat3 (frame.viewToGlobal)) * RoomDir ((vec2 (at) + 0.5 + ROOM_AT[pc.layer & 3]) / vec2 (imageSize (roomOut).xy));
+	float far = 1e6; // (nothing in its range)
+	if (all (lessThan (abs (l.pos.xyz), vec3 (1e30))) && l.pos.w > HOUSING && l.pos.w < 1e30) {
+		rayQueryEXT q;
+		rayQueryInitializeEXT (q, tlas, gl_RayFlagsNoneEXT, MASK_OBJECTS, l.pos.xyz, HOUSING, d, l.pos.w);
+		while (rayQueryProceedEXT (q))
+			if (rayQueryGetIntersectionTypeEXT (q, false) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateSolid (q))
+				rayQueryConfirmIntersectionEXT (q);
+		if (rayQueryGetIntersectionTypeEXT (q, true) != gl_RayQueryCommittedIntersectionNoneEXT) far = rayQueryGetIntersectionTEXT (q, true);
+	}
+	imageStore (roomOut, ivec3 (at, pc.layer), vec4 (far));
+}

@@ -20,6 +20,48 @@ float FlameOcc (vec3 p, float owner)
 	return mix (texture (flameOccTex, u + 0.5).r, 1.0, smoothstep (0.42, 0.5, e));
 }
 
+// A lamp in a room, a bay or a well (RoomLight.h: spot.z -1 - its map): the
+// share of its light that gets to p past the walls. The map holds how far the
+// light goes, in an octahedron of directions in the global frame. N: the
+// surface's normal (0: none): it is looked up a little off the surface, by
+// about a texel there, or the surface would shade itself.
+// Each map is four, their texels a part of one apart: the edges of openings
+// are found between the texels (one map's were saw-toothed on the ground).
+const vec2 ROOM_AT[4] = vec2[4] (vec2 (-0.125, -0.375), vec2 (0.375, -0.125), vec2 (-0.375, 0.125), vec2 (0.125, 0.375));
+vec3 RoomDir (vec2 u)
+{
+	vec2 e = u * 2.0 - 1.0;
+	vec3 n = vec3 (e, 1.0 - abs (e.x) - abs (e.y));
+	float t = max (-n.z, 0.0);
+	n.xy += vec2 (n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+	return normalize (n);
+}
+#ifndef ROOM_MAP_WRITTEN
+layout(set = FRAME_SET, binding = 15) uniform sampler2DArray roomMap;
+float RoomVis (LocalLight l, vec3 p, vec3 N)
+{
+	if (l.spot.z > -0.5) return 1.0;
+	vec3 v = p - l.pos.xyz;
+	v += N * (0.02 + 0.025 * length (v));
+	float d = length (v);
+	vec3 g = mat3 (frame.viewToGlobal) * v;
+	g /= max (abs (g.x) + abs (g.y) + abs (g.z), 1e-6);
+	vec2 u = (g.z >= 0.0 ? g.xy : (1.0 - abs (g.yx)) * vec2 (g.x >= 0.0 ? 1.0 : -1.0, g.y >= 0.0 ? 1.0 : -1.0)) * 0.5 + 0.5;
+	float size = float (textureSize (roomMap, 0).x);
+	float vis = 0.0;
+	for (int k = 0; k < 8; k++) { // (eight places about it, near and far: the soft edge of a lamp's width)
+		float t = float (k) * 2.3562; // (135 degrees on: each map one near and one opposite, far)
+		vec2 at = u + (vec2 (cos (t), sin (t)) * (k < 4 ? 0.9 : 2.2) - ROOM_AT[k & 3]) / size;
+		vec4 lit = vec4 (greaterThan (textureGather (roomMap, vec3 (at, (-l.spot.z - 1.0) * 4.0 + float (k & 3))), vec4 (d * 0.99 - 0.02)));
+		vec2 f = fract (at * size - 0.5);
+		vis += 0.125 * mix (mix (lit.w, lit.z, f.x), mix (lit.x, lit.y, f.x), f.y);
+	}
+	return vis;
+}
+#else
+float RoomVis (LocalLight l, vec3 p, vec3 N) { return 1.0; }
+#endif
+
 // the share of a local light (not a star) reaching a point p (view space),
 // without its direction: the attenuation (at most 1: Orbiter's coefficients
 // make it far larger near the light), faded to nothing at the range, a
@@ -35,6 +77,7 @@ float LightReach (LocalLight l, vec3 p, float ext2)
 	a *= x * x;
 	if (l.dir.w > 1.5) a *= smoothstep (l.spot.x, l.att.w, dot (normalize (p - l.pos.xyz), l.dir.xyz));
 	else if (l.spot.w > 0.5) a *= FlameOcc (p, l.spot.y); // (a flame)
+	if (a > 0.0) a *= RoomVis (l, p, vec3 (0.0));
 	return a;
 }
 
@@ -106,6 +149,7 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 			a *= smoothstep(l.spot.x, l.att.w, dot(-L, l.dir.xyz));
 		if (i < 4) a *= vis[i];
 		if (l.dir.w < 1.5 && l.spot.w > 0.5) a *= FlameOcc (posView, l.spot.y); // (a flame)
+		if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis (l, posView, N);
 		sum += l.col.rgb * a * SphereLightCos (dot (N, L), l.dir.w < 1.5 ? l.att.w / d : 0.0);
 	}
 	if (!cabin) sum += LampLight (posView, N);

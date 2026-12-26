@@ -87,6 +87,21 @@ float LitSurfaces (float all, out float share)
 	return best;
 }
 
+// The exposure's upper limit with the Sun in the view (want: what the picture
+// asks for). Held to sunCap whatever was asked for, a ship against a low Sun
+// over dark ground was black: a photographer exposes for the ship and lets
+// the Sun burn out. The Sun closes the exposure by sunShut stops at most, and
+// leaves it no more than sunOpen over sunCap, where its glare would fog all.
+// Both without a kink: the exposure moves steadily as the Sun sets
+float SunLimit (float want)
+{
+	if (pc.sunCap >= pc.maxLogExp) return pc.maxLogExp;
+	float over = max (want - pc.sunCap, 0.0);
+	if (pc.sunOpen <= 0.0 || over <= 0.0) return pc.sunCap;
+	float open = over - pc.sunShut * (1.0 - exp (-over / max (pc.sunShut, 1e-3)));
+	return min (pc.sunCap + open * pow (1.0 + pow (open / pc.sunOpen, 4.0), -0.25), pc.maxLogExp);
+}
+
 void main ()
 {
 	SunSeen ();
@@ -168,6 +183,8 @@ void main ()
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
 	float bias = -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0);
 	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
+	float maxLog = SunLimit (target);
+	target = min (target, maxLog);
 
 	// (lit surfaces in a dark picture - floodlit walls and pads by night, the
 	// sunlit slopes along the Moon's terminator - are a few percent of it,
@@ -180,7 +197,7 @@ void main ()
 	if (max (pc.litNight, pc.litSun) > 0.0) {
 		float share, l = LitSurfaces (all, share);
 		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
-		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun - l), w), pc.minLogExp, pc.maxLogExp);
+		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun - l), w), pc.minLogExp, maxLog);
 		lit = clamp (target - held, 0.0, 1.0);
 		target = held;
 		// (and what is dark in such a picture - moonlit ground beside a
@@ -194,7 +211,7 @@ void main ()
 			s += m * (pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange);
 			n += m;
 		}
-		float ask = min (log2 (pc.key) - s / max (n, 1.0), pc.maxLogExp) - target;
+		float ask = min (log2 (pc.key) - s / max (n, 1.0), maxLog) - target;
 		lift = smoothstep (1.0, 4.0, ask) * w * (1.0 - smoothstep (0.4, 0.65, share)) * smoothstep (3.5, 5.5, target);
 	}
 

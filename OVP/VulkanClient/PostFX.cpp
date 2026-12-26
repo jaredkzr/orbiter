@@ -34,6 +34,7 @@ namespace {
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
+		float sunCap, sunShut, sunOpen;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -101,7 +102,7 @@ bool PostFX::Init (vkc::Context *c)
 	lci.pBindings = &b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &setLayout));
 
-	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAX_STORAGE } };
+	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAX_STORAGE } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = MAX_SETS;
 	pci.poolSizeCount = 2;
@@ -110,11 +111,12 @@ bool PostFX::Init (vkc::Context *c)
 
 	// auto-exposure: scene image, histogram and state for the compute passes;
 	// the state alone for tone mapping
-	VkDescriptorSetLayoutBinding mb[3]{};
+	VkDescriptorSetLayoutBinding mb[4]{};
 	mb[0] = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[1] = { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[2] = { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
-	lci.bindingCount = 3;
+	mb[3] = { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+	lci.bindingCount = 4;
 	lci.pBindings = mb;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &meterSetLayout));
 	VkDescriptorSetLayoutBinding sb = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
@@ -359,25 +361,26 @@ void PostFX::SessionEnd ()
 void PostFX::SelectInput (VkImageView view)
 {
 	for (auto &in : inputs)
-		if (in.view == view) {
+		if (in.view == view && in.raw == rawView) {
 			sceneSet = in.scene, meterSet = in.meter;
 			return;
 		}
-	InputSets in{ view, AllocSet (view), VK_NULL_HANDLE };
+	InputSets in{ view, AllocSet (view), VK_NULL_HANDLE, rawView };
 	VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 	dai.descriptorPool = pool;
 	dai.descriptorSetCount = 1;
 	dai.pSetLayouts = &meterSetLayout;
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &in.meter));
 	setsMade++;
-	VkDescriptorImageInfo dii{ sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	VkDescriptorImageInfo dii{ sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, rii{ sampler, rawView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	VkDescriptorBufferInfo hbi{ histBuf.buffer, 0, VK_WHOLE_SIZE }, sbi{ stateBuf.buffer, 0, VK_WHOLE_SIZE };
-	VkWriteDescriptorSet wr[3]{};
+	VkWriteDescriptorSet wr[4]{};
 	for (auto &w : wr) w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w.descriptorCount = 1, w.dstSet = in.meter;
+	wr[3].dstBinding = 3, wr[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, wr[3].pImageInfo = &rii;
 	wr[0].dstBinding = 0, wr[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, wr[0].pImageInfo = &dii;
 	wr[1].dstBinding = 1, wr[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wr[1].pBufferInfo = &hbi;
 	wr[2].dstBinding = 2, wr[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wr[2].pBufferInfo = &sbi;
-	vkUpdateDescriptorSets (ctx->device, 3, wr, 0, nullptr);
+	vkUpdateDescriptorSets (ctx->device, 4, wr, 0, nullptr);
 	inputs.push_back (in);
 	sceneSet = in.scene, meterSet = in.meter;
 }
@@ -391,7 +394,7 @@ void PostFX::Pass (VkPipeline pipe, VkPipelineLayout pl, VkDescriptorSet src, co
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
 
-void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
+void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 {
 	if (!ctx->InFrame()) return;
 	// (made again for a new swapchain; and before the pool runs out: each new
@@ -402,6 +405,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize)
 		DestroyTargets ();
 		CreateTargets ();
 	}
+	rawView = raw;
 	VkExtent2D e = ctx->Extent();
 	if (rel.on && rel.prepass) Doppler (input, inputSize); // (relativistic view: shifted before the exposure)
 	SelectInput (input);
@@ -549,6 +553,7 @@ void PostFX::Meter ()
 	ap.nightBias = look.nightBias;
 	ap.litWhite = std::log2 (std::max (look.litWhite, 1e-3f)), ap.litLamps = litLamps, ap.litPart = litPart;
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
+	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);

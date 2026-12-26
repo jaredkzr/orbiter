@@ -19,7 +19,8 @@ public:
 
 	/// Tone-map an HDR image of the scene (the scene image, or the temporal
 	/// anti-aliasing output) into the backbuffer (within a frame)
-	void Apply (VkImageView input, VkExtent2D inputSize);
+	/// raw: the scene as drawn (its alpha is read by the meter)
+	void Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw);
 	/// the session's images are gone (the scene closed): the sets made for
 	/// them go too; made again for the next session's at its first Apply
 	void SessionEnd ();
@@ -99,6 +100,9 @@ public:
 	float litPart = 0.2f;
 	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
+	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
+	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its
 	/// direction (view space), strength (its irradiance at the lens times
 	/// the share scattered, veilShare) and the projection's 1 / x, y factors
@@ -144,8 +148,9 @@ private:
 	void Doppler (VkImageView &input, VkExtent2D &inputSize);
 	VkDescriptorSet sceneSet = VK_NULL_HANDLE;
 	// descriptor sets of input images (scene image, temporal history)
-	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; };
+	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; };
 	std::vector<InputSets> inputs;
+	VkImageView rawView = VK_NULL_HANDLE; // the scene as drawn
 	void SelectInput (VkImageView view);
 
 	// auto-exposure
