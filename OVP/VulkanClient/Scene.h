@@ -20,6 +20,7 @@
 #include "SkyAmbient.h"
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <map>
 #include <memory>
 #include <vector>
@@ -484,6 +485,7 @@ public:
 	OBJHANDLE hillBody = nullptr;
 	double hillTime = -1.0, hillTarget = 1.0, hillSeen = 1.0;
 	std::vector<ElevationTile> *hillTiles = nullptr;
+	std::future<double> hillJob; // (the next answer, using hillTiles)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a

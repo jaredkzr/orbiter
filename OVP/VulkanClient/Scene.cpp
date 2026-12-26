@@ -560,6 +560,7 @@ void Scene::Shutdown ()
 {
 	if (!ctx) return;
 	ctx->WaitIdle ();
+	if (hillJob.valid ()) hillJob.wait ();
 	if (hillTiles) ReleaseTileCache (hillTiles), hillTiles = nullptr, hillBody = nullptr;
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
 	visuals.clear();
@@ -3559,7 +3560,9 @@ double Scene::TerrainSunVisibility ()
 	// (the ground's elevation along the line from the camera to the star, at
 	// distances growing by a fifth, at a resolution falling with them - few
 	// tiles, kept; at most ten times a second, the answer eased over 0.1 s:
-	// the lens's stray light had shone through hills)
+	// the lens's stray light had shone through hills. On a thread: a tile not
+	// yet read took 4-7 ms of the frame; the first answer about a body, and
+	// all with a fixed frame time, waited for)
 	OBJHANDLE hp = oapiCameraProxyGbody ();
 	const double now = oapiGetSysTime ();
 	double seen = 1.0;
@@ -3572,26 +3575,31 @@ double Scene::TerrainSunVisibility ()
 		const VECTOR3 rel = camPos - pp, d = unit (light.pos - camPos);
 		const double r0 = length (rel), mu = dotp (rel, d) / r0;
 		if (top > 0.0 && r0 - R < top && mu < 0.8) {
-			if (hp == hillBody && now >= hillTime && now - hillTime < 0.1) seen = hillTarget;
-			else {
+			const bool known = hp == hillBody;
+			if (hillJob.valid () && (!known || hillJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) hillTarget = hillJob.get ();
+			if (!hillJob.valid () && !(known && now >= hillTime && now - hillTime < 0.1)) {
 				if (hillTiles && hp != hillBody) ReleaseTileCache (hillTiles), hillTiles = nullptr;
 				if (!hillTiles) hillTiles = InitTileCache (8);
 				MATRIX3 rot;
 				oapiGetRotationMatrix (hp, &rot);
 				const VECTOR3 o = tmul (rot, rel), dl = tmul (rot, d);
-				double clear = 1.0; // (the least angle over the ground)
-				for (double t = 30.0; t < 3e5; t *= 1.2) {
-					VECTOR3 p = o + dl * t;
-					double r = length (p);
-					if (r - R > top && dotp (p, dl) > 0.0) break;
-					int lvl = std::clamp ((int)std::log2 (PI * R / (0.1 * t * 256.0)) + 1, 1, 15); // (samples a tenth of the distance apart)
-					double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, hillTiles);
-					clear = std::min (clear, (r - R - e) / t);
-				}
-				double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - camPos))), 1e-4);
-				seen = std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
-				hillBody = hp, hillTime = now, hillTarget = seen;
+				const double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - camPos))), 1e-4);
+				hillJob = std::async (std::launch::async, [hp, R, top, o, dl, rs, tiles = hillTiles] {
+					double clear = 1.0; // (the least angle over the ground)
+					for (double t = 30.0; t < 3e5; t *= 1.2) {
+						VECTOR3 p = o + dl * t;
+						double r = length (p);
+						if (r - R > top && dotp (p, dl) > 0.0) break;
+						int lvl = std::clamp ((int)std::log2 (PI * R / (0.1 * t * 256.0)) + 1, 1, 15); // (samples a tenth of the distance apart)
+						double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, tiles);
+						clear = std::min (clear, (r - R - e) / t);
+					}
+					return std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
+				});
+				if (!known || vkc::FrameDt (-1.0) >= 0.0) hillTarget = hillJob.get ();
+				hillBody = hp, hillTime = now;
 			}
+			seen = hillTarget;
 		}
 	}
 	hillSeen += (seen - hillSeen) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.1);
