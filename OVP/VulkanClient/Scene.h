@@ -30,6 +30,7 @@
 
 class VulkanClient;
 class VObject;
+class VVessel;
 class VkMesh;
 namespace vkcity { class Kit; }
 class StarSphere;
@@ -863,6 +864,11 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	/// a vessel's visual being made over a few frames while the time stands
+	/// (a ship put down on the world map): its meshes took 18 ms in one
+	std::unique_ptr<VVessel> making;
+	OBJHANDLE makingOf = nullptr;
+	std::unique_ptr<VVessel> MakeVessel (OBJHANDLE h); // (null: not yet)
 	double lensSun = 1.0;    // how much of the Sun the camera in a cockpit sees past its vessel's walls (eased over a few frames)
 	OBJHANDLE lensShip = nullptr;
 	// ... iterated in the order of Orbiter's object list (vessels by creation,

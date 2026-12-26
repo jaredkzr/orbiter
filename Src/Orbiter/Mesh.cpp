@@ -1175,12 +1175,13 @@ struct MeshManager::PrefetchJob {
 			}
 			texLater = nullptr;
 			std::vector<std::vector<convex::Triangle>> hull;
+			const Mesh *of = mesh.get ();
 			if (it.hull) hull = collision::MeshTriangles (*mesh); // (before the mesh is handed over)
 			lk.lock ();
 			it.mesh = std::move (mesh), it.tex = std::move (tex);
 			it.state = Item::READ;
 			cv.notify_all ();
-			if (!hull.empty ()) hulls.push_back (std::move (hull));
+			if (!hull.empty ()) hulls.emplace_back (std::move (hull), of);
 		}
 		lk.unlock ();
 		// (the textures' files: found in memory when they are loaded)
@@ -1193,11 +1194,11 @@ struct MeshManager::PrefetchJob {
 		}
 		for (const auto &h : hulls) {
 			if (Stopped ()) return;
-			collision::PrepareHulls (h);
+			collision::PrepareHulls (h.first, h.second);
 		}
 	}
 	bool Stopped () { std::lock_guard<std::mutex> lk (m); return stop; }
-	std::vector<std::vector<std::vector<convex::Triangle>>> hulls;
+	std::vector<std::pair<std::vector<std::vector<convex::Triangle>>, const Mesh*>> hulls;
 };
 
 void MeshManager::Prefetch (const std::vector<std::string> &names, const std::vector<std::string> &hull, const std::string &texDir)
@@ -1265,6 +1266,7 @@ void MeshManager::StopPrefetch ()
 void MeshManager::Flush()
 {
 	StopPrefetch ();
+	collision::ForgetMeshes ();
 	for (int i = 0; i < nmlist; i++)
 		delete mlist[i].mesh;
 	if (nmlistbuf) {
