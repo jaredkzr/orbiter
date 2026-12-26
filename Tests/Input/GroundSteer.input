@@ -1,5 +1,6 @@
 # Turning on the ground with the keys a player starts with (the Kerbal layout): Q and E, the rudder's keys, turn the nose
-# wheel, also with the control surfaces and the RCS off; A and D (roll) do not steer. DG-V, DG and Atlantis at 6 m/s.
+# wheel, also with the control surfaces and the RCS off; A and D (roll) do not steer. DG-V, DG and Atlantis at 6 m/s;
+# and at 20 m/s a key held down turns them without breaking them.
 
 lua function take (n) oapi.set_focusobject (oapi.get_objhandle (n)); name = n; v = vessel.get_interface (n); v:set_wheelbrakelevel (0, 0, true); pcall (function () v:set_channel ("sys:ctrl:park_brk", 0) end); push = v:create_thruster ({pos={x=0,y=0,z=0}, dir={x=0,y=0,z=1}, maxth0=v:get_mass ()*20, hprop=v:create_propellantresource (1e4), isp0=1e7, ispr=1e7}) end
 lua function go (adc, rcs) mode = string.format ("%s surfaces %d rcs %d", name, adc, rcs); v:set_adcmode (adc); v:set_rcsmode (rcs); v:set_thrusterlevel (push, math.max (0, math.min (1, (1.2 + (7 - v:get_groundspeed ()) / 1.2) * v:get_mass () / v:get_thrustermax (push)))) end
@@ -67,7 +68,15 @@ wait 60
 lua straight ("A")
 keyup A
 wait 30
+lua v:set_adcmode (7); v:set_rcsmode (0); v:set_thrusterlevel (push, math.min (1, 11 * v:get_mass () / v:get_thrustermax (push)))
+wait 100
+lua coast (); m0 = v:get_mass ()
+keydown E
+wait 100
+lua d = turned (); check (name .. " fast", d > 4 and d < 40 and math.abs (v:get_mass () - m0) < 5, string.format ("%+.1f deg, %.1f m/s, %.0f of %.0f kg", d, v:get_groundspeed (), v:get_mass (), m0))
+keyup E
 lua v:set_wheelbrakelevel (1, 0, true)
+wait 150
 
 lua take ("GL")
 wait 10
@@ -127,7 +136,15 @@ wait 60
 lua straight ("A")
 keyup A
 wait 30
+lua v:set_adcmode (7); v:set_rcsmode (0); v:set_thrusterlevel (push, math.min (1, 11 * v:get_mass () / v:get_thrustermax (push)))
+wait 100
+lua coast (); m0 = v:get_mass ()
+keydown E
+wait 100
+lua d = turned (); check (name .. " fast", d > 4 and d < 40 and math.abs (v:get_mass () - m0) < 5, string.format ("%+.1f deg, %.1f m/s, %.0f of %.0f kg", d, v:get_groundspeed (), v:get_mass (), m0))
+keyup E
 lua v:set_wheelbrakelevel (1, 0, true)
+wait 150
 
 lua take ("OV")
 wait 10
@@ -187,5 +204,13 @@ wait 60
 lua straight ("A")
 keyup A
 wait 30
+lua v:set_adcmode (7); v:set_rcsmode (0); v:set_thrusterlevel (push, math.min (1, 11 * v:get_mass () / v:get_thrustermax (push)))
+wait 100
+lua coast (); m0 = v:get_mass ()
+keydown E
+wait 100
+lua d = turned (); check (name .. " fast", d > 4 and d < 40 and math.abs (v:get_mass () - m0) < 5, string.format ("%+.1f deg, %.1f m/s, %.0f of %.0f kg", d, v:get_groundspeed (), v:get_mass (), m0))
+keyup E
 lua v:set_wheelbrakelevel (1, 0, true)
+wait 150
 exit

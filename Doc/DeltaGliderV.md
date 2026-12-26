@@ -76,8 +76,8 @@ engines run; the autopilots still use it.
   ground at about 107 m/s. Pull early and hold: it rotates when it can.
 - With the gear down the stick has 8° instead of 15°, up to 16° in all, rising at
   5°/s and between 0.3 and 1.6 g, and half the roll. Let go, it holds its climb.
-- The pedals turn the nose wheel and the rudders together. Steered hard at speed
-  the nose tyre skids (0.35 g) long before the ship would tip over (0.9 g).
+- The rudder keys (Q, E) turn the nose wheel and the rudders together, the wheel
+  up to 20°, at speed as far as it turns the ship with 0.25 g. A and D do not steer.
 
 `Scenario.DGVTakeoffTest` flies this with the RCS off.
 

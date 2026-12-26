@@ -4845,10 +4845,13 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	// rolling direction of the gear (vessel frame)
 	Vector d1 (touchdown_vtx[0].pos - (touchdown_vtx[1].pos+touchdown_vtx[2].pos)*0.5);
 	// [m2a] nose-wheel steering: the first point (the nose wheel) rolls turned by the rudder's level
-	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows
+	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows, and no further
+	// than turns the ship with 0.25 g: a key held down is full rudder, and that broke the airframe from 15 m/s on
 	Vector dnose (d1);
 	if (nosesteering) {
 		double nwd = max (-1.0, min (1.0, ctrlsurf_level[AIRCTRL_RUDDER].curr + nosewheeldir)) * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
+		double nwmax = atan (2.5 * d1.length() / max (sp.groundspd*sp.groundspd, 1.0));
+		nwd = max (-nwmax, min (nwmax, nwd));
 		if (nwd) {
 			double c = cos (nwd), sn = sin (nwd);
 			dnose = Vector (d1.x*c + d1.z*sn, d1.y, d1.z*c - d1.x*sn);
