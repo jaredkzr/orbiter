@@ -515,6 +515,7 @@ void VulkanClient::CameraExposure ()
 	postfx->litNight = outside * (float)(night * (1.0 - big)) * scene->nearGround;
 	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
 	// (more in the sunlight, for glints; a ship's own lit windows, near; and flames, which meterFlames leaves out by night only)
+	postfx->litPart = (float)(0.2 - 0.14 * scene->AtLampLight ());
 	postfx->litLamps = (float)(0.0025 + 0.005 * scene->subjectOnScreen + (0.0005 + fl) * (1.0 - night));
 	// G1 (the user: the focused object properly exposed): the focused
 	// vessel metered by the light falling on it, in place of the frame's

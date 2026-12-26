@@ -15,7 +15,7 @@
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
-layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak; } autoExp; // (adapt.comp)
+layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak, darkLift; } autoExp; // (adapt.comp)
 layout(set = 3, binding = 0) uniform sampler2D surround; // the light about each place (PostFX::eyeLevel)
 
 layout(push_constant) uniform Params {
@@ -49,6 +49,7 @@ layout(location = 0) out vec4 outColor;
 
 const float SHOULDER = 0.6;
 const float EYE_MAX_STOPS = 8.0;
+const float LIFT_STOPS = 2.0; // (the dark beside a lit surface: at most so much lighter)
 
 vec3 Curve (vec3 c)
 {
@@ -162,7 +163,7 @@ void main ()
 	float veil = seen * SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
 	glare += vec3 (veil);
 	vec3 glow = vec3 (0.0);
-	float local = 0.0;
+	float local = 0.0, base = 0.0;
 	if (pc.glow > 0.0 || pc.eyeStrength > 0.0) glow = Neighbourhood (c, exposure, local);
 	// the eye, unlike a camera, adapts to the light about each place: where
 	// that would be shown brighter than the threshold, the place is shown
@@ -190,6 +191,7 @@ void main ()
 		// had drawn a dark ring about the light)
 		glare *= EyeGain (L);
 		float k = EyeGain (min (L, local));
+		base = exp2 (local) * k + dot (glare, LUM) * exposure;
 		c *= k;
 		glow *= k; // (what the eye has adapted to does not glow over itself: floodlit walls had burnt out flat)
 	}
@@ -203,7 +205,15 @@ void main ()
 		float floorFade = smoothstep (0.0, 2.0, pc.floorLogExp - (pc.autoExposure > 0.5 ? autoExp.logExposure : pc.floorLogExp - 2.0));
 		float k = mix (1.0, pc.contrast, floorFade);
 		float l = dot (c, vec3 (0.2126, 0.7152, 0.0722));
+		// (a lit surface in a dark picture, adapt.comp darkLift: no extra
+		// contrast below mid-grey, and what is more than 1.5 stops below it
+		// up to LIFT_STOPS lighter - by the light of the place, the mean of
+		// what is about as bright round the pixel: its detail is kept, and
+		// nothing bleeds over an edge)
+		float lift = pc.autoExposure > 0.5 && pc.eyeStrength > 0.0 ? autoExp.darkLift : 0.0;
+		if (l < 0.18) k = mix (k, 1.0, lift);
 		float g = pow (clamp (l / 0.18, 1e-4, 4.0), k - 1.0);
+		if (lift > 0.0) g *= exp2 (LIFT_STOPS * lift * smoothstep (1.5, 7.0, -log2 (max (base, 1e-9) / 0.18)));
 		c = max (mix (vec3 (l), c, pc.saturation) * g, vec3 (0.0));
 	}
 	outColor = vec4 (Curve (c), 1.0);
