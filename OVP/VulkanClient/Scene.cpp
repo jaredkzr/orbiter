@@ -958,7 +958,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
-	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = 0.0f;
+	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
