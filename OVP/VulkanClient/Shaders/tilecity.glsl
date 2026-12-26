@@ -308,7 +308,12 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, cityWaterSd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
 		lit0 = max(lit0, mapped * max(hard, smoothstep(0.05, 0.25, far.r))) * dry * (1.0 - 0.7 * green * mapped); // (courts are lit as the yards)
-		lit0 = max(lit0, 0.3 * mapped * dry * smoothstep(0.02, 0.15, max(far.r, green))); // (parks: some of the glow about them)
+		float about = far.r; // (parks: some of the glow of a town about them)
+		if (dark && green > 0.02) {
+			vec2 o = vec2(400.0, 0.0) * frame.city[3].z;
+			about = max(about, 0.5 * (textureLod(cityMap[2], ud + o, 0.0).r + textureLod(cityMap[2], ud - o, 0.0).r + textureLod(cityMap[2], ud + o.yx, 0.0).r + textureLod(cityMap[2], ud - o.yx, 0.0).r));
+		}
+		lit0 = max(lit0, 0.3 * mapped * dry * smoothstep(0.02, 0.15, about));
 	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
@@ -357,7 +362,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 			if (sp > 0.01) {
 				float t1 = CityHash(p / 16.0, 16.0, 61), t2 = CityHash(p / 24.0 + 0.4, 24.0, 62);
 				r.rgb *= 1.0 + sp * (1.1 * (t1 * t2 * 2.0) - 0.5);
-				r.a = mix(r.a, 1.0, 0.25 * sp);
+				r.a = min(1.0, r.a * (1.0 + 0.35 * sp)); // (nothing where nothing is built)
 			}
 		}
 		float far_ = wc * mix(1.0, mix(0.25, 0.6, mapped), smoothstep(mix(5000.0, 9000.0, mapped), mix(11000.0, 18000.0, mapped), dist));

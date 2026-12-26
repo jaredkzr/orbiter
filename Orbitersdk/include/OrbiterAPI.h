@@ -5851,7 +5851,7 @@ struct CITYSTREET {
 	int kind;           ///< 0 street, 1 avenue
 	// in cities with a map (Config/Cities/OpenStreetMap):
 	int cls;            ///< 0 motorway, 1 trunk road, 2-4 primary to tertiary, 5 street, 6 living street, 7 pedestrian, 8 service, 9, 10 their links, 12-14 rails; -1: no map there (the following unused)
-	int flags;          ///< 1 one-way, 4 roundabout, 8 residential, 32 American rules (yellow lines), 64 little green about the houses, 128 on a bridge or its ramp (CITY_DECK), not on the ground
+	int flags;          ///< 1 one-way, 4 roundabout, 8 residential, 16 without lamps (out of the town), 32 American rules (yellow lines), 64 little green about the houses, 128 on a bridge or its ramp (CITY_DECK), not on the ground
 	int lanes;          ///< 0: not known
 	double walk;        ///< the pavement's width [m]
 	double ja, jb;      ///< from the ends on to the edge of the asphalt the street meets [m] (< 0: within it)

@@ -973,6 +973,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			double len = length (ab);
 			if (len < (s.cls < 0 ? 1.0 : 0.05) || length (s.a - rm.centre) > LAMP_SEG_RANGE) continue;
 			if (s.cls == 8 || s.cls >= 12) continue; // (service roads, rails)
+			if (s.cls >= 0 && (s.flags & 16)) continue; // (out of the town)
 			double sp = s.kind ? LAMP_AVENUE : LAMP_STREET;
 			int n = std::max (1, (int)(len / sp)), k0 = 0;
 			if (s.cls >= 0) k0 = (int)ceil (s.s / sp), n = (int)ceil ((s.s + len) / sp); // (a city's map: every so far along the way, over all its pieces)
@@ -1132,7 +1133,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			double px = ROAD_FAR / N;
 			std::vector<float> cov ((size_t)N * N, 0.0f);
 			for (const Seg &s : segs) {
-				if (s.cls >= 7) continue; // (not service roads, rails)
+				if (s.cls >= 7 || (s.cls >= 0 && (s.flags & 16))) continue; // (not service roads, rails, roads out of the town)
 				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
 				double ax = dotp (da, rm.X) / px + 0.5 * N, ay = dotp (da, rm.Y) / px + 0.5 * N;
 				double bx = dotp (db, rm.X) / px + 0.5 * N, by = dotp (db, rm.Y) / px + 0.5 * N;
