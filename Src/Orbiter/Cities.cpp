@@ -418,6 +418,7 @@ void CityMap::Load ()
 				else if (k == "even") s.even = x > 0.0;
 				else if (k == "paved") s.paved = x > 0.0;
 				else if (k == "uneven") s.uneven = x;
+				else if (k == "trees") s.trees = x;
 				else if (k == "traffic") s.left = v == "left";
 				else if (k == "lane") s.lane = x;
 				else if (k == "walk") s.walk = x;

@@ -746,7 +746,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
 		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
 		const bool closed = us && paved[cell] > 0.5f * all[cell]; // (closed fronts: no grass between the kerb and the walk)
-		if (closed && (k == 0 || (k >= 5 && k <= 8) || k == 11)) green = 0.0f, hard = 0.85f;
+		if (closed && (k == 0 || (k >= 5 && k <= 8) || k == 11)) green = 0.0f, hard = 0.35f; // (the yards' slabs between, tilecity.glsl)
 		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);
@@ -757,7 +757,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			green = near ? k == 8 ? 0.55f : 0.85f : k == 11 ? 0.6f : 0.38f;
 		} else if (k == 0 || k == 5) {
 			const float pv = paved[cell]; // (Tokyo: concrete and gravel between the houses)
-			if (pv > 300.0f) { green = 0.08f, hard = (float)(0.5 * Smooth (300.0, 900.0, pv)); return; }
+			if (pv > 300.0f) { green = 0.08f, hard = (float)(0.36 * Smooth (300.0, 900.0, pv)); return; }
 			green = (float)(k == 5 ? 0.35 * Smooth (0.3, 0.8, lives (x, y)) : 0.15), hard = 0.0f;
 		} else green = G[std::min (k, 20)], hard = H[std::min (k, 20)];
 	};

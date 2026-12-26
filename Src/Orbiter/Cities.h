@@ -162,6 +162,7 @@ namespace cities {
 		double setback[2] = { 0, 0 }; ///< the front gardens of houses [m] (0: the usual)
 		bool even = false;      ///< the houses of a row alike
 		double uneven = 0.0;    ///< share of a closed row's houses with storeys of their own
+		double trees = 1.0;     ///< how many trees about the houses
 		bool paved = false;     ///< little green about the houses
 		bool left = false;      ///< traffic on the left
 		double lane = 0.0, walk = 0.0; ///< width of side streets, of their pavements [m] (0: the usual)

@@ -800,7 +800,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 					if (0.5 * avail < 55.0 && clearWays ({ m + t * (lot - 0.1), u, w, 0.3 }, true)) prop (fk, m + t * (lot - 0.1), u, w, 0.08, fh, r.s + 1);
 				}
 				if (!us) prop (r () < 0.5 ? PROP_HEDGE : PROP_FENCE, m - t * (set - 0.4) - u * (side * 2.0), u, std::max (2.0, w - 5.0), 0.08, r (0.9, 1.4), r.s + 2);
-				int nt = (int)r (0.0, us ? 3.9 : 2.9);
+				int nt = (int)(r (0.0, us ? 3.9 : 2.9) * st.trees);
 				for (int i = 0; i < nt; i++) {
 					P2 p = i == 0 ? m - t * r (0.25, 0.6) * set - u * (side * r (0.1, 0.42) * w) : m + u * (r (-0.45, 0.45) * w) + t * (back + hd + r (3.0, 12.0));
 					if (i && Dot (p - m, t) > lot) continue;
