@@ -933,7 +933,7 @@ void VVessel::Render (RenderPass pass)
 		const double g = scene->GroundFill (gpos);
 		scene->SetObjectFill (g < 1.0 ? std::max (g, scene->TerrainSunVisibility (gpos, hills)) : 1.0);
 	}
-	scene->SetObjectGlassGlow (glassGlow);
+	scene->SetObjectGlassGlow (glassGlow[scene->InView ()]);
 	if (pass == RenderPass::Depth) SetMotion ();
 	SetHeating ();
 
@@ -3268,7 +3268,8 @@ double VVessel::LightExit (const LightEmitter *le)
 
 void VVessel::CollectLights (std::vector<LightSource> &lights)
 {
-	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
+	float (&glow)[3] = glassGlow[scene->InView ()];
+	glow[0] = glow[1] = glow[2] = 0.0f;
 	bool internal = scene->CockpitOf (hObj);
 	VECTOR3 cam = scene->CameraPos();
 	bool cabin = false;
@@ -3285,6 +3286,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		const double shed = in; // (not held: the same from the main view and the probe, which both set the glow)
 		// (a cabin seen through its windows: its lamps held as its walls, a metre
 		// away and 0.3 bright, would be shown - DeltaGlider V's light the cockpit
 		// and the outside; engines' lights and floodlights the outside only)
@@ -3336,7 +3338,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		const COLOUR4 &c = le->GetDiffuseColour();
 		l.col[0] = (float)(c.r * in), l.col[1] = (float)(c.g * in), l.col[2] = (float)(c.b * in);
 		if (spill)
-			for (int k = 0; k < 3; k++) glassGlow[k] += l.col[k] * INTERIOR_GLASS_GLOW;
+			for (int k = 0; k < 3; k++) glow[k] += (float)((&c.r)[k] * shed) * INTERIOR_GLASS_GLOW;
 		lights.push_back (l);
 	}
 
