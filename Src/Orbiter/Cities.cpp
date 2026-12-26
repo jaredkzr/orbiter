@@ -353,7 +353,7 @@ void CityMap::Load ()
 	std::string cfgName = std::string ("Cities/") + planet->Name() + ".cfg";
 	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigPathNoext (cfgName.c_str()));
 	if (!ifs.good()) return; // (a planet without cities)
-	std::string line, centresFile, downtownsFile, mapsDir;
+	std::string line, centresFile, downtownsFile, mapsDir, quartersFile;
 	while (std::getline (ifs, line)) {
 		size_t c = line.find (';');
 		if (c != std::string::npos) line.erase (c);
@@ -363,6 +363,15 @@ void CityMap::Load ()
 		if (tok == "CENTRES") ss >> centresFile;
 		else if (tok == "DOWNTOWNS") ss >> downtownsFile;
 		else if (tok == "MAPS") ss >> mapsDir;
+		else if (tok == "QUARTERS") ss >> quartersFile;
+		else if (tok == "MAPSTYLE") {
+			std::string m, n;
+			ss >> m >> n;
+			int st = -1;
+			for (size_t i = 0; i < styles.size(); i++) if (styles[i].name == n) st = (int)i;
+			if (st < 0) LOGOUT_WARN ("Cities of %s: map %s of unknown style %s", planet->Name(), m.c_str(), n.c_str());
+			else mapStyles.push_back ({ m, st });
+		}
 		else if (tok == "GROUND") {
 			std::string f;
 			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + f).c_str()))) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
@@ -401,6 +410,16 @@ void CityMap::Load ()
 				else if (k == "rules") s.american = v == "american";
 				else if (k == "rows") range (s.rowStoreys);
 				else if (k == "courts") s.courts = x;
+				else if (k == "fronts") s.fronts = v == "rows" ? Style::ROWS : v == "terraces" ? Style::TERRACES : v == "houses" ? Style::HOUSES : Style::MIXED;
+				else if (k == "avenue") range (s.avenue);
+				else if (k == "rowlot") range (s.rowLot);
+				else if (k == "terracelot") range (s.terraceLot);
+				else if (k == "setback") range (s.setback);
+				else if (k == "even") s.even = x > 0.0;
+				else if (k == "traffic") s.left = v == "left";
+				else if (k == "lane") s.lane = x;
+				else if (k == "walk") s.walk = x;
+				else if (k == "spans") s.spans = x;
 			}
 			styles.push_back (s);
 		} else if (tok == "REGION") {
@@ -414,6 +433,7 @@ void CityMap::Load ()
 		}
 	}
 	if (styles.empty()) styles.push_back (Style ());
+	if (!quartersFile.empty ()) LoadQuarters (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + quartersFile).c_str()));
 	if (!mapsDir.empty ()) LoadReal (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + mapsDir).c_str()));
 	for (const Style &st : styles) if (st.net != Style::NONE) netReach = std::max (netReach, 1.6 * st.netSize);
 	if (centresFile.empty()) return;

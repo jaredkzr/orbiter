@@ -171,13 +171,14 @@ void OsmCity::Graph (const WayRules &rules)
 		case W_SECONDARY: x = us ? (l ? l : one ? 2 : 4) * 3.4 + 1.0 : (l ? l : one ? 2 : 2) * 3.2 + 2.8, walk = us ? 3.6 : 4.0; break;
 		case W_TERTIARY: x = us ? std::max ((l ? l : one ? 2 : 3) * 3.4, 8.5) : (l ? l : one ? 1 : 2) * 3.1 + 3.0, walk = us ? 3.0 : 3.2; break;
 		case W_LINK: x = (l ? l : 1) * 3.5 + 1.5, walk = 1.5; break;
-		case W_STREET: x = us ? (w.flags & WF_RESIDENTIAL ? 8.4 : 8.0) : (one ? 6.0 : l >= 2 ? 7.6 : 6.6); break;
+		case W_STREET: x = rules.lane > 0.0 ? (one && !us ? 0.85 : 1.0) * rules.lane : us ? (w.flags & WF_RESIDENTIAL ? 8.4 : 8.0) : (one ? 6.0 : l >= 2 ? 7.6 : 6.6); break;
 		case W_LIVING: x = 5.0, walk = 1.4; break;
 		case W_PEDESTRIAN: x = 6.0, walk = 0.8; break;
 		case W_SERVICE: x = us ? 5.4 : 3.8, walk = 0.5; break;
 		case W_RAIL: x = 4.4, walk = 1.2; break;
 		case W_LIGHTRAIL: case W_TRAM: x = 3.4, walk = 0.4; break;
 		}
+		if (rules.walk > 0.0 && w.cls >= W_SECONDARY && w.cls <= W_STREET) walk = rules.walk;
 		if (w.w > 0.0f && w.cls < W_RAIL) x = w.w;
 		w.w = (float)std::clamp (x, 2.5, 31.0), w.walk = (float)walk;
 	}
@@ -275,11 +276,90 @@ void OsmCity::Index ()
 
 double OsmCity::Height (const Edge &e, double s) const
 {
-	if (e.ha <= 0.0f && e.hb <= 0.0f) return 0.0;
+	if (e.ha <= 0.0f && e.hb <= 0.0f && !e.span) return 0.0;
 	const double k = Slope (e), L = std::max (0.1f, e.len);
-	double h = std::max ({ e.ha - k * s, e.hb - k * (L - s), 0.0 });
+	double hs = 0.0;
+	if (e.span) { const OnSpan &o = onSpan[e.span - 1]; hs = spans[o.span].High (o.back ? o.d0 - s : o.d0 + s); }
+	double h = std::max ({ e.ha - k * s, e.hb - k * (L - s), hs });
 	if (ways[e.way].flags & WF_BRIDGE) h = std::max (h, e.ha + (e.hb - e.ha) * s / L);
 	return h;
+}
+
+// The big bridges: runs of bridge pieces with water under them. They climb to
+// the middle, as high as they are long (rules.spans at most); the longest have
+// a main span between two towers. H: the nodes' heights
+void OsmCity::Spans (const WayRules &rules, const std::vector<float> &wet, std::vector<float> &H)
+{
+	std::vector<uint8_t> used (edges.size (), 0);
+	auto dir = [&](const Edge &e, bool end) { // (at an end, away from it)
+		PF a = end ? pts[e.p0 + e.n - 1] : pts[e.p0], b = end ? pts[e.p0 + e.n - 2] : pts[e.p0 + 1];
+		return atan2 (b.y - a.y, b.x - a.x);
+	};
+	for (uint32_t i0 = 0; i0 < edges.size (); i0++) {
+		if (used[i0] || wet[i0] < 20.0f || ways[edges[i0].way].cls > W_TRAM || ways[edges[i0].way].cls == W_SERVICE) continue;
+		const bool rail = ways[edges[i0].way].cls >= W_RAIL;
+		std::vector<std::pair<uint32_t, bool>> run{ { i0, false } }; // (edge, walked backwards)
+		used[i0] = 1;
+		for (int side = 0; side < 2; side++) {
+			for (int n = 0; n < 200; n++) {
+				auto [k, back] = side ? run.front () : run.back ();
+				const Edge &e = edges[k];
+				const bool atEnd = side ? back : !back; // (which end of the piece the run goes on from)
+				const int nd = atEnd ? e.b : e.a;
+				const double a = dir (e, atEnd);
+				double best = 0.5; int64_t next = -1;
+				for (uint32_t h : node[nd]) {
+					const Edge &f = edges[h >> 1];
+					const Way &w = ways[f.way];
+					if (used[h >> 1] || !(w.flags & WF_BRIDGE) || (w.cls >= W_RAIL) != rail || w.cls == W_SERVICE) continue;
+					double t = PI_ - fabs (std::remainder (dir (f, h & 1) - a, 2.0 * PI_)) + (ways[e.way].cls == w.cls ? 0.0 : 0.15);
+					if (t < best) best = t, next = h;
+				}
+				if (next < 0) break;
+				used[next >> 1] = 1;
+				if (side) run.insert (run.begin (), { (uint32_t)(next >> 1), !(next & 1) }); else run.push_back ({ (uint32_t)(next >> 1), (bool)(next & 1) });
+			}
+		}
+		double L = 0.0, W = 0.0, w0 = 1e30, w1 = 0.0;
+		for (auto [k, back] : run) { if (wet[k] > 0.0f) w0 = std::min (w0, L), w1 = std::max (w1, L + edges[k].len); L += edges[k].len, W += wet[k]; }
+		if (W < 40.0 || spans.size () > 60000 || onSpan.size () + run.size () > 65000) continue;
+		Span S;
+		S.len = (float)L;
+		S.high = (float)std::min (rules.spans, std::max (3.0, 0.062 * W - 4.0));
+		if (W > 3500.0) S.high = (float)std::min<double> (S.high, 20.0); // (a causeway)
+		S.high = (float)std::min<double> (S.high, 0.028 * 0.5 * L);
+		S.rise = (float)std::min (0.5 * L, std::max (30.0, S.high / 0.028));
+		const uint8_t cls = ways[edges[i0].way].cls;
+		S.wide = ways[edges[i0].way].w + 2.0f * std::max (0.8f, ways[edges[i0].way].walk);
+		S.main = !rail && cls <= W_PRIMARY && S.high >= 26.0f && W > 330.0 && W <= 3500.0 ? (float)std::min (0.62 * W, 1000.0) : 0.0f;
+		double d = 0.0;
+		for (auto [k, back] : run) {
+			Edge &e = edges[k];
+			onSpan.push_back ({ (uint16_t)spans.size (), back, (float)(back ? d + e.len : d) });
+			e.span = (uint16_t)onSpan.size ();
+			for (uint32_t i = 0; i < e.n; i++) {
+				PF p = pts[back ? e.p0 + e.n - 1 - i : e.p0 + i];
+				if (!S.line.empty ()) { if (!i) continue; S.at.push_back (S.at.back () + (float)Dist (S.line.back (), p)); } else S.at.push_back (0.0f);
+				S.line.push_back (p);
+			}
+			for (int s = 0; s < 2; s++) { int n = (s != (int)back) ? e.b : e.a; H[n] = std::max (H[n], (float)S.High (s ? d + e.len : d)); }
+			d += e.len;
+		}
+		struct V { double x, y; } u, m = Along (S, 0.5 * L, u);
+		S.cx = (float)m.x, S.cy = (float)m.y;
+		if (S.main > 0.0f) for (Span &o : spans) if (o.main > 0.0f && std::hypot (o.cx - S.cx, o.cy - S.cy) < 60.0) { // (the other carriageway: one pair of towers about both)
+			V v, c = Along (o, 0.5 * o.len, v);
+			double q = fabs ((m.x - c.x) * v.y - (m.y - c.y) * v.x);
+			if (fabs (u.x * v.y - u.y * v.x) > 0.15) continue;
+			const double lo = std::min (-0.5 * o.wide, q - 0.5 * S.wide), hi = std::max (0.5 * o.wide, q + 0.5 * S.wide), mv = 0.5 * (lo + hi);
+			const double sg = ((m.x - c.x) * -v.y + (m.y - c.y) * v.x) < 0.0 ? -1.0 : 1.0;
+			for (size_t i = 0; i < o.line.size (); i++) o.line[i].x += (float)(-v.y * sg * mv), o.line[i].y += (float)(v.x * sg * mv);
+			o.wide = (float)(hi - lo);
+			S.main = -std::max (o.main, S.main); // (no piers there, no towers of its own)
+			break;
+		}
+		spans.push_back (std::move (S));
+	}
 }
 
 // Which bridges are raised, and the ramps to them. A bridge over water lies
@@ -290,6 +370,7 @@ void OsmCity::Lift (const WayRules &rules)
 {
 	std::vector<float> H (node.size (), 0.0f);
 	std::vector<uint8_t> up (edges.size (), 0);
+	std::vector<float> wet (rules.spans > 0.0 ? edges.size () : 0, 0.0f); // [m] over water
 	for (uint32_t i = 0; i < edges.size (); i++) {
 		const Edge &e = edges[i];
 		Way &w = ways[e.way];
@@ -300,10 +381,11 @@ void OsmCity::Lift (const WayRules &rules)
 		for (uint32_t k = 0; k + 1 < e.n; k++) {
 			PF a = pts[e.p0 + k], b = pts[e.p0 + k + 1];
 			double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot (dx, dy);
-			for (double t = 0.0; t < l && !(w.flags & WF_WATER); t += 5.0) {
+			for (double t = 0.0; t < l && (!(w.flags & WF_WATER) || !wet.empty ()); t += 5.0) {
 				float sd;
 				Land (a.x + dx * t / l, a.y + dy * t / l, &sd);
 				if (sd < -1.0f) w.flags |= WF_WATER;
+				if (sd < -1.0f && !wet.empty ()) wet[i] += 5.0f;
 			}
 			if (high) SegsNear (0.5 * (a.x + b.x), 0.5 * (a.y + b.y), 0.5 * l, [&](const Seg &o, uint32_t) {
 				const Edge &f = edges[o.edge];
@@ -321,6 +403,7 @@ void OsmCity::Lift (const WayRules &rules)
 			s += l;
 		}
 	}
+	if (!wet.empty ()) Spans (rules, wet, H);
 	// (a viaduct between its raised pieces stays up)
 	for (int pass = 0; pass < 6; pass++)
 		for (uint32_t i = 0; i < edges.size (); i++) {
@@ -347,7 +430,7 @@ void OsmCity::Lift (const WayRules &rules)
 			if (v > 0.3f && v > H[m]) H[m] = v, q.push ({ v, m });
 		}
 	}
-	for (Edge &e : edges) e.ha = H[e.a] > 0.3f ? H[e.a] : 0.0f, e.hb = H[e.b] > 0.3f ? H[e.b] : 0.0f, e.raised = e.ha > 0.0f || e.hb > 0.0f;
+	for (Edge &e : edges) e.ha = H[e.a] > 0.3f ? H[e.a] : 0.0f, e.hb = H[e.b] > 0.3f ? H[e.b] : 0.0f, e.raised = e.ha > 0.0f || e.hb > 0.0f || e.span;
 }
 
 // Where a street's markings end at a crossing: a street that runs on across a

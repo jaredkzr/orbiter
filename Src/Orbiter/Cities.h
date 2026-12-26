@@ -155,6 +155,14 @@ namespace cities {
 		bool american = false;  ///< wide streets with verges and yellow lines, towers and shops on lots of their own, car parks
 		double rowStoreys[2] = { 0, 0 }; ///< storeys of the closed fronts (0: as mid-rise)
 		double courts = 0.4;    ///< share of the blocks' courts with buildings in them
+		enum Fronts { MIXED, ROWS, TERRACES, HOUSES } fronts = MIXED; ///< what the side streets of dense places are lined with
+		double avenue[2] = { 0, 0 };  ///< storeys of the closed fronts along main streets (0: as the others)
+		double rowLot[2] = { 0, 0 }, terraceLot[2] = { 0, 0 }; ///< widths of the houses in a row [m] (0: the usual)
+		double setback[2] = { 0, 0 }; ///< the front gardens of houses [m] (0: the usual)
+		bool even = false;      ///< the houses of a row alike
+		bool left = false;      ///< traffic on the left
+		double lane = 0.0, walk = 0.0; ///< width of side streets, of their pavements [m] (0: the usual)
+		double spans = 0.0;     ///< how high big bridges rise over the water [m] (0: level with the banks)
 	};
 
 	/// A city centre (catalogue)
@@ -305,7 +313,22 @@ namespace cities {
 		void MakeNetStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		// cities with a map file (CityReal.inl)
 		struct RealBlock;
+		struct Quarter { double lat, lng, r; int kind; double s[2]; int style; }; ///< a part of a city by hand: about (lat, lng) [rad], radius [m], storeys (0: the style's)
+		enum QuarterKind { Q_ROWS = 1, Q_TERRACES, Q_BLOCKS, Q_HOUSES, Q_OFFICES };
+		std::vector<Quarter> quarters;
+		std::vector<std::pair<std::string, int>> mapStyles; ///< map (its file's stem), style
 		struct RealCity {
+			std::vector<Quarter> quarters;
+			const Quarter *At (double la, double lo) const ///< (the nearest by its radius; null: none)
+			{
+				const Quarter *q = nullptr;
+				double best = 1.0;
+				for (const Quarter &x : quarters) {
+					double d = std::hypot ((la - x.lat) * 6.371e6, std::remainder (lo - x.lng, 6.283185307179586) * 6.371e6 * cos (x.lat)) / x.r;
+					if (d < best) best = d, q = &x;
+				}
+				return q;
+			}
 			std::string path;
 			double lat, lng, hlat, hlng; // [rad]
 			int id = 0, style = 0;
@@ -328,6 +351,7 @@ namespace cities {
 			}
 		};
 		void LoadReal (const std::string &dir);
+		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;
 		/// The map, read on first use. The thread holds it until it asks for the
 		/// next one: who keeps it longer copies the pointer

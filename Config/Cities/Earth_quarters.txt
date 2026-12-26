@@ -1,0 +1,143 @@
+; Parts of the cities with a map (Src/Orbiter/CityReal.inl): written by hand from what these places are
+; known to look like; no map data. A place belongs to the nearest by its radius. Where none reaches the
+; style's own rules hold (Earth.cfg fronts=), and the towers of Earth_downtowns.txt go before all
+; lat lng [deg]  radius [m]  rows|terraces|blocks|houses|offices  storeys <a>:<b> or *  style or *  name
+;
+; New York
+40.787  -73.975  1700 rows      5:8  newyork    Upper West Side
+40.774  -73.957  1700 rows      5:9  newyork    Upper East Side
+40.797  -73.941  1100 rows      5:6  newyork    East Harlem
+40.812  -73.950  1500 rows      4:6  newyork    Harlem
+40.835  -73.945  1300 rows      5:6  newyork    Washington Heights
+40.853  -73.935  1300 rows      5:6  newyork    Washington Heights N
+40.868  -73.922   900 rows      5:6  newyork    Inwood
+40.746  -74.001  1000 rows      5:9  newyork    Chelsea
+40.738  -73.985   900 rows      6:12 newyork    Gramercy
+40.733  -74.003   900 rows      4:6  newyork    Greenwich Village
+40.722  -74.000   700 rows      5:7  newyork    SoHo
+40.723  -73.982  1100 rows      5:6  newyork    East Village
+40.714  -73.990   700 rows      5:6  newyork    Lower East Side
+40.763  -73.992   900 rows      5:7  newyork    Hell's Kitchen
+40.826  -73.920  1900 rows      5:6  newyork    South Bronx
+40.850  -73.905  1700 rows      5:6  newyork    Fordham
+40.838  -73.880  1700 terraces  2:4  newyork    West Farms
+40.875  -73.885  1500 rows      5:6  newyork    Norwood
+40.852  -73.855  2600 terraces  2:3  newyork    East Bronx
+40.696  -73.995   800 terraces  3:4  brownstone Brooklyn Heights
+40.684  -73.997  1000 terraces  3:4  brownstone Carroll Gardens
+40.671  -73.978  1500 terraces  3:4  brownstone Park Slope
+40.688  -73.972   900 terraces  3:4  brownstone Fort Greene
+40.683  -73.942  1900 terraces  3:4  brownstone Bedford-Stuyvesant
+40.670  -73.948  1100 rows      4:6  newyork    Crown Heights
+40.712  -73.954  1400 rows      3:5  newyork    Williamsburg
+40.729  -73.952  1000 terraces  3:3  newyork    Greenpoint
+40.695  -73.920  1600 terraces  3:3  newyork    Bushwick
+40.704  -73.899  1400 terraces  2:3  newyork    Ridgewood
+40.650  -73.958  1900 rows      4:6  newyork    Flatbush
+40.646  -74.008  1500 terraces  2:3  brownstone Sunset Park
+40.625  -74.025  1500 terraces  2:3  newyork    Bay Ridge
+40.608  -73.995  2300 terraces  2:3  newyork    Bensonhurst
+40.665  -73.905  1700 terraces  2:3  newyork    East New York
+40.578  -73.965  1300 blocks    6:16 newyork    Brighton Beach
+40.768  -73.922  1800 terraces  2:4  newyork    Astoria
+40.746  -73.921  1100 rows      4:6  newyork    Sunnyside
+40.753  -73.885  1500 rows      4:6  newyork    Jackson Heights
+40.738  -73.875  1100 rows      4:6  newyork    Elmhurst
+40.723  -73.850  1300 blocks    6:14 newyork    Forest Hills
+40.762  -73.828  1100 blocks    5:12 newyork    Flushing
+40.744  -74.030  1000 rows      4:5  brownstone Hoboken
+40.728  -74.050  1500 terraces  2:4  brownstone Jersey City
+40.750  -74.047  1100 terraces  3:3  newyork    Jersey City Heights
+40.778  -74.024  1700 terraces  2:4  newyork    Union City
+40.736  -74.172  1200 offices   3:9  newyork    Newark
+40.670  -74.110  1700 terraces  2:3  newyork    Bayonne
+40.767  -73.950   500 blocks   14:26 newyork    Yorkville river front
+;
+; San Francisco Bay
+37.753 -122.492  2700 terraces  2:2  sanfrancisco Sunset
+37.779 -122.485  1900 terraces  2:3  sanfrancisco Richmond
+37.781 -122.462  1100 terraces  2:3  sanfrancisco Inner Richmond
+37.762 -122.465  1100 terraces  2:3  sanfrancisco Inner Sunset
+37.758 -122.418  1500 terraces  3:4  sanfrancisco Mission
+37.760 -122.436  1100 terraces  3:3  sanfrancisco Castro
+37.749 -122.432  1200 terraces  2:3  sanfrancisco Noe Valley
+37.771 -122.447  1000 terraces  3:4  sanfrancisco Haight
+37.777 -122.433   900 terraces  3:4  sanfrancisco Western Addition
+37.793 -122.435  1100 terraces  3:4  sanfrancisco Pacific Heights
+37.801 -122.437  1000 terraces  3:4  sanfrancisco Marina
+37.801 -122.411   900 terraces  3:4  sanfrancisco North Beach
+37.796 -122.420   700 terraces  3:5  sanfrancisco Russian Hill
+37.791 -122.414   700 rows      4:8  sanfrancisco Nob Hill
+37.783 -122.415   700 rows      5:8  sanfrancisco Tenderloin
+37.775 -122.405  1100 rows      2:6  sanfrancisco South of Market
+37.739 -122.415  1200 terraces  2:2  sanfrancisco Bernal Heights
+37.722 -122.435  2000 terraces  2:2  sanfrancisco Excelsior
+37.732 -122.393  1500 terraces  2:2  sanfrancisco Bayview
+37.735 -122.470  1600 houses    *    sanfrancisco West of Twin Peaks
+37.690 -122.468  2200 terraces  2:2  sanfrancisco Daly City
+37.805 -122.268   900 offices   3:12 sanfrancisco Oakland Downtown
+37.810 -122.258   900 rows      3:5  sanfrancisco Oakland Lake Merritt
+37.870 -122.268   900 rows      2:5  sanfrancisco Berkeley Downtown
+;
+; London
+51.496   -0.155  1100 terraces  4:5  stucco     Belgravia
+51.498   -0.180  1100 terraces  4:5  stucco     Kensington
+51.489   -0.170   900 terraces  3:5  stucco     Chelsea
+51.487   -0.140   700 terraces  4:5  stucco     Pimlico
+51.513   -0.180  1000 terraces  4:5  stucco     Paddington, Bayswater
+51.511   -0.203   900 terraces  4:5  stucco     Notting Hill
+51.517   -0.147   900 rows      4:6  london     Marylebone
+51.511   -0.150   700 rows      4:6  london     Mayfair
+51.512   -0.133   600 rows      4:6  london     Soho
+51.506   -0.137   500 rows      5:7  stucco     St James's
+51.500   -0.130   600 rows      6:8  stucco     Westminster
+51.520   -0.125   900 rows      4:6  london     Bloomsbury
+51.515   -0.110   800 rows      5:7  london     Holborn
+51.514   -0.088   900 rows      5:9  stucco     City
+51.524   -0.100  1000 rows      4:6  london     Clerkenwell
+51.535   -0.105  1100 terraces  3:4  london     Islington
+51.540   -0.142  1000 terraces  3:4  london     Camden
+51.503   -0.098   900 rows      4:7  london     Southwark
+51.495   -0.110  1000 terraces  3:4  london     Lambeth
+51.520   -0.065  1200 terraces  3:4  london     Whitechapel
+51.530   -0.040  1500 terraces  2:4  london     Bow
+51.545   -0.055  1500 terraces  3:4  london     Hackney
+51.480   -0.095  1300 blocks    4:9  london     Walworth
+51.500   -0.055  1200 blocks    3:6  london     Bermondsey
+51.505   -0.020   900 blocks    6:16 london     Isle of Dogs
+51.465   -0.115  1500 terraces  3:3  london     Brixton
+51.460   -0.165  1700 terraces  2:3  london     Battersea, Clapham
+51.475   -0.205  1300 terraces  2:3  london     Fulham
+51.495   -0.225  1400 terraces  2:4  london     Hammersmith
+;
+; Tokyo
+35.690  139.770  1100 rows      5:10 tokyo      Kanda
+35.673  139.766   900 rows      6:10 tokyo      Ginza
+35.671  139.778  1000 rows      5:10 tokyo      Hatchobori
+35.701  139.773   900 rows      6:11 tokyo      Akihabara
+35.710  139.780  1000 rows      4:9  tokyo      Ueno
+35.712  139.796  1100 rows      4:8  tokyo      Asakusa
+35.697  139.790  1100 rows      5:9  tokyo      Asakusabashi
+35.698  139.812  1500 rows      3:7  tokyo      Sumida
+35.678  139.800  1500 rows      4:9  tokyo      Koto
+35.693  139.703   900 rows      6:10 tokyo      Shinjuku
+35.659  139.700   900 rows      5:9  tokyo      Shibuya
+35.665  139.733  1100 rows      4:9  tokyo      Roppongi
+35.650  139.750  1000 rows      5:10 tokyo      Shiba
+35.730  139.712   900 rows      5:10 tokyo      Ikebukuro
+35.627  139.727   900 rows      4:9  tokyo      Gotanda
+35.690  139.735  1100 rows      4:9  tokyo      Kojimachi
+35.655  139.792  1300 blocks    9:18 tokyo      Harumi, Toyosu
+35.630  139.780  1300 blocks    8:16 tokyo      Odaiba
+35.627  139.742   700 blocks   12:30 tokyo      Shinagawa
+;
+; Orlando
+28.541  -81.379   900 offices   2:8  florida    Downtown
+28.555  -81.370  1200 houses    *    namerica   Lake Eola Heights
+28.425  -81.470  2200 offices   3:9  florida    International Drive
+; Titusville, Cocoa
+28.612  -80.808   500 rows      1:2  florida    Titusville
+28.354  -80.726   450 rows      1:2  florida    Cocoa Village
+28.400  -80.603  1200 blocks    3:7  florida    Cape Canaveral
+28.350  -80.606   900 blocks    3:7  florida    Cocoa Beach N
+28.320  -80.608   900 blocks    2:6  florida    Cocoa Beach

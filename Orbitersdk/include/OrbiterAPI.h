@@ -5806,7 +5806,7 @@ struct CITYBUILDING {
 	double height;      ///< height above pos [m]
 	double sunk;        ///< part of the height below the ground at pos [m]
 	double storeyHeight;///< [m]
-	int storeys;        ///< storeys above the ground; the height above them is the roof's (pitched roof, parapet)
+	int storeys;        ///< storeys above the ground (+ 0x4000: in a court, no shops); the height above them is the roof's (pitched roof, parapet)
 	int kind;           ///< CITYKIND
 	int style;          ///< its region's style (oapiCityStyle)
 	unsigned seed;      ///< for its looks
