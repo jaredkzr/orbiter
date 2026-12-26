@@ -148,6 +148,7 @@ void CityMap::LoadReal (const std::string &dir)
 		f->id = (int)real.size ();
 		static std::atomic<uint64_t> uids{ 1 };
 		f->uid = uids++;
+		if (const char *e = getenv ("ORBITER_CITYMAP_KEEP")) f->keep = (uint32_t)std::max (1, atoi (e)); // [s] (tests)
 		for (DWORD i = 0; i < planet->nBase (); i++) {
 			const Base *b = planet->GetBase (i);
 			double lng, lat;
@@ -286,6 +287,16 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 		C->ToPlane (a, o, cx[i], cy[i]);
 	}
 	const double ex = C->hlng * C->kx, ey = C->hlat * C->R;
+	if (const GroundClearing &g = planet->Clearing (); g.Any ()) { // ([basebuilder] a player's base: 254, but for water. By tiles: most lie far from one)
+		const int T = 32;
+		const Vector o (c - (X + Y) * (0.5 * n * step));
+		for (int ty = 0; ty < n; ty += T) for (int tx = 0; tx < n; tx += T) {
+			const double h = 0.5 * T * step;
+			if (g.Distance ((o + X * (tx * step + h) + Y * (ty * step + h)).unit ()) > 1.5 * h + CLEAR_GAP) continue;
+			for (int y = ty; y < std::min (n, ty + T); y++) for (int x = tx; x < std::min (n, tx + T); x++)
+				if (uint8_t &q = kind[(size_t)y * n + x]; !LandWet (q) && g.Cleared ((o + X * (x * step) + Y * (y * step)).unit ()) < CLEAR_MARGIN) q = 254;
+		}
+	}
 	bool in = f->holes.empty ();
 	for (int i = 0; i < 4; i++) in = in && fabs (cx[i]) < ex && fabs (cy[i]) < ey;
 	for (int y = 0; y < n && !in; y++)
@@ -315,10 +326,11 @@ bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
 }
 
 /// what was made of mapped cities within radius [m] of p let go (Invalidate; near: the keys of its cells)
-void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near)
+void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all)
 {
 	const uint64_t RC = (uint64_t(1) << 40) - 1;
-	// (of a mapped city the blocks within reach, and the trees of the cells: the others stay)
+	// (of a mapped city the houses within reach: the ground under them may have changed; all: also the
+	// dressing and the trees of the cells, for ground cleared where a block is laid out)
 	struct Reach { std::shared_ptr<const OsmCity> c; double x, y; };
 	std::vector<Reach> rs (real.size ());
 	double la, lo;
@@ -333,13 +345,13 @@ void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_
 		const Reach &r = rs[i->first >> 40];
 		const uint32_t k = (uint32_t)(i->first >> 3);
 		bool drop = !r.c || k >= r.c->faces.size ();
-		if (!drop) {
+		if (!drop && (all || (i->first & 7) == 1)) {
 			const OsmCity::Face &F = r.c->faces[k];
 			drop = std::hypot (std::max ({ F.x0 - r.x, r.x - F.x1, 0.0 }), std::max ({ F.y0 - r.y, r.y - F.y1, 0.0 })) < 1.01 * radius;
 		}
 		if (drop) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
 	}
-	for (auto i = realTrees.begin (); i != realTrees.end (); )
+	if (all) for (auto i = realTrees.begin (); i != realTrees.end (); )
 		if (near.count (i->first & RC)) realTreeCount -= i->second->size (), i = realTrees.erase (i); else ++i;
 }
 
@@ -427,7 +439,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		if (!(what & 1) || o.w < 2.5 || o.d < 2.5) return;
 		double la, lo;
 		Vector up (dirOf (o.c, la, lo));
-		if (Clearance (up) < 0.5 || planet->Clearing ().Distance (up) < CLEAR_MARGIN + 0.5 * std::hypot (o.w, o.d)) return;
+		if (Clearance (up) < 0.5) return; // (a player's base: Make, ClearProps; the block is the same with it and without)
 		Vector fx (East (lo) * o.u.x + North (la, lo) * o.u.y);
 		fx = (fx - up * dotp (fx, up)).unit ();
 		Vector fz (crossp (fx, up)), nh (0, 1, 0);
@@ -1037,7 +1049,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			double la, lo;
 			Vector up (dirOf (c, la, lo));
 			const Dist z = district (c);
-			if (z.clr < 0.5 || planet->Clearing ().Distance (up) < CLEAR_MARGIN + 0.5 * std::hypot (lw, ld)) continue;
+			if (z.clr < 0.5) continue;
 			const bool town = z.core > 0.10 || z.dt > 0.4, lived = z.lit > 0.12 || town;
 			enum { LAWN, PARK, YARD, GRAVEL, PLAZA } use = LAWN;
 			const double x = r ();
@@ -1186,7 +1198,9 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			const OsmCity::Face &F = C.faces[k];
 			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
 			auto B = RealBlockOf (f, k, 1, etile);
-			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ())) out.push_back (b);
+			const GroundClearing &g = planet->Clearing ();
+			const bool bases = g.Any (); // [basebuilder] (none on a player's base)
+			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ()) && !(bases && g.Cleared (b.pos.unit ()) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
 		}
 		if (minHeight >= 12.0) continue;
 
@@ -1206,6 +1220,8 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			g.storeys = (uint16_t)looks, g.kind = (uint8_t)kind, g.style = (uint8_t)f->style, g.seed = s;
 			out.push_back (g);
 		};
+		const bool bases = planet->Clearing ().Any (); // ([basebuilder] raised streets end at a player's base, as those on the ground: CutStreets)
+		auto gone = [&](P2 p, double half) { if (!bases) return false; double a, o; C.ToLatLng (p.x, p.y, a, o); return planet->Clearing ().Cleared (Dir (a, o)) < CLEAR_STREET + half; };
 		for (uint32_t ei : C.decks) {
 			const OsmCity::Edge &e = C.edges[ei];
 			const OsmCity::Way &w = C.ways[e.way];
@@ -1243,6 +1259,7 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 					double s0 = s + at[k], s1 = s + at[k + 1];
 					P2 p = a + (b - a) * (at[k] / std::max (l, 1e-6)), q = a + (b - a) * (at[k + 1] / std::max (l, 1e-6)), c = (p + q) * 0.5;
 					if (c.x < bx[0] || c.x >= bx[1] || c.y < bx[2] || c.y >= bx[3]) continue;
+					if (gone (c, 0.5 * wd)) continue;
 					auto [t0, h0] = top (s0, p);
 					auto [t1, h1] = top (s1, q);
 					if (!bridge && std::max (h0, h1) < 0.03) continue;
@@ -1363,18 +1380,19 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 		};
 		for (uint32_t i : seen) {
 			const OsmCity::Seg &s = C.segs[i];
-			double mx = 0.5 * (s.a.x + s.b.x), my = 0.5 * (s.a.y + s.b.y);
-			if (mx < bx[0] || mx >= bx[1] || my < bx[2] || my >= bx[3]) continue;
 			const OsmCity::Edge &e = C.edges[s.edge];
 			const OsmCity::Way &w = C.ways[e.way];
 			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
+			// (long pieces, raised ones: in parts, each of the cell its middle is in)
+			const int m = std::max (1, (int)ceil (l / (e.raised ? 22.0 : 150.0)));
+			for (int k = 0; k < m; k++) {
+			double mx = s.a.x + (s.b.x - s.a.x) * (k + 0.5) / m, my = s.a.y + (s.b.y - s.a.y) * (k + 0.5) / m;
+			if (mx < bx[0] || mx >= bx[1] || my < bx[2] || my >= bx[3]) continue;
 			bool paved = styles[f->style].paved; // (no grass beside the walks)
 			if (!paved && styles[f->style].american) { double la, lo; C.ToLatLng (mx, my, la, lo); const Quarter *Q = f->At (la, lo); paved = Q && (Q->kind == Q_ROWS || (Q->kind == Q_OFFICES && Q->s[0] >= 8.0)); }
 			bool unlit;
 			{ double la, lo; C.ToLatLng (mx, my, la, lo); const double v = lights->Sample (la, lo); unlit = v >= 0.0 && v < LIT_MIN; }
-			// (long pieces, raised ones: in parts)
-			const int m = e.raised ? std::max (1, (int)ceil (l / 22.0)) : 1;
-			for (int k = 0; k < m; k++) {
+			{
 				double t0 = (double)k / m, t1 = (double)(k + 1) / m, h = C.Height (e, s.s + l * 0.5 * (t0 + t1));
 				Street q;
 				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double g = C.Height (e, s.s + l * t); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? exact (x, y) + Carve (la, lo) : elev (x, y))); };
@@ -1387,8 +1405,23 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 				q.s = (float)(e.s0 + s0);
 				out.push_back (q);
 			}
+			}
 		}
 	}
+}
+
+/// [basebuilder] none where a player's base is built: things standing about, also at the kerb of a street that is
+/// gone; paved ground when nothing of it is left (LandMap clears the rest of it by the point)
+void CityMap::ClearProps (std::vector<Prop> &out) const
+{
+	const GroundClearing &g = planet->Clearing ();
+	if (!g.Any ()) return;
+	out.erase (std::remove_if (out.begin (), out.end (), [&](const Prop &p) {
+		const bool flat = (p.kind >= PROP_ASPHALT && p.kind <= PROP_ISLAND) || p.kind == PROP_DRIVE || p.kind == PROP_PATH;
+		const bool kerb = p.kind == PROP_CAR || p.kind == PROP_TRUCK || p.kind == PROP_POLE || p.kind == PROP_SIGN || p.kind == PROP_LAMP;
+		const double r = 0.5 * std::hypot (p.l, p.w), d = g.Cleared (p.pos.unit ());
+		return p.kind == PROP_TREE ? d < CLEAR_MARGIN : flat ? d < CLEAR_MARGIN - r : d < (kerb ? 2.0 * CLEAR_MARGIN : CLEAR_MARGIN + r);
+	}), out.end ());
 }
 
 /// the dressing of a cell: what: 2 trees, 4 the rest
@@ -1416,6 +1449,61 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 			out.push_back (q);
 		};
 		auto onWay = [&](P2 p, double m) { bool on = false; C.SegsNear (p.x, p.y, 12.0, [&](const OsmCity::Seg &s, uint32_t) { if (BoxSeg ({ p, { 1, 0 }, 0.1, 0.1 }, { s.a.x, s.a.y }, { s.b.x, s.b.y }) < s.half + m) on = true; return !on; }); return on; };
+		// (American towns: the trees of gardens, streets and wild ground, by the photograph where it shows them: dark
+		// green. Where it is too coarse for that, as many as its colour says)
+		const bool green = what & 2 && styles[f->style].american;
+		if (green) {
+			std::unordered_map<int64_t, std::vector<Obb>> taken; // (houses, car parks, drives)
+			const double cs = 32.0;
+			auto cellOf = [&](double x) { return (int64_t)floor (x / cs); };
+			auto take = [&](const Vector &up, const Vector &fx, double w, double d) {
+				double la, lo, x, y;
+				LatLng (up, la, lo);
+				C.ToPlane (la, lo, x, y);
+				const Obb o{ { x, y }, Unit (P2{ dotp (fx, East (lo)), dotp (fx, North (la, lo)) }), w, d };
+				const double r = 0.5 * std::hypot (w, d);
+				for (int64_t j = cellOf (y - r); j <= cellOf (y + r); j++) for (int64_t i = cellOf (x - r); i <= cellOf (x + r); i++) taken[i * 1000003 + j].push_back (o);
+			};
+			for (uint32_t k : fs) {
+				const OsmCity::Face &F = C.faces[k];
+				if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
+				auto near = [&](const Vector &up) { double la, lo, x, y; LatLng (up, la, lo); C.ToPlane (la, lo, x, y); return x > bx[0] - 90.0 && x < bx[1] + 90.0 && y > bx[2] - 90.0 && y < bx[3] + 90.0; };
+				auto H = RealBlockOf (f, k, 1, etile), B = RealBlockOf (f, k, 6, etile);
+				for (const Building &b : H->b) if (Vector up = b.pos.unit (); near (up)) take (up, Vector (b.rot.m11, b.rot.m21, b.rot.m31), b.w + 3.0, b.d + 3.0);
+				for (const Prop &p : B->p) if ((p.kind == PROP_ASPHALT || p.kind == PROP_YARD || p.kind == PROP_GRAVEL || p.kind == PROP_PLAZA || p.kind == PROP_DRIVE) && near (p.pos)) take (p.pos, p.fwd, p.l + 1.0, p.w + 1.0);
+			}
+			const double g = 7.0;
+			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
+				Rnd r (Hash (Hash (seed ^ 0x7a31, (uint64_t)i), (uint64_t)j));
+				P2 p{ (i + r ()) * g, (j + r ()) * g };
+				if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+				double la, lo;
+				C.ToLatLng (p.x, p.y, la, lo);
+				Vector c;
+				const double tx = R * cover->Colour (la, lo, 17, c);
+				if (tx <= 0.0) continue;
+				const double lum = 0.30 * c.x + 0.59 * c.y + 0.11 * c.z, dark = SmoothStep (0.40, 0.30, lum) * SmoothStep (0.012, 0.035, c.y - 0.5 * (c.x + c.z));
+				const bool fine = tx < 12.0;
+				if (r () > (fine ? 0.8 * dark : 0.10 + 0.32 * dark)) continue;
+				float sd;
+				const uint8_t k = C.Land (p.x, p.y, &sd);
+				if (sd < 2.5f || !(k == L_NONE || k == L_RESIDENTIAL || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS || k == L_SCHOOL || (fine && (k == L_GRASS || k == L_PARK || k == L_CEMETERY || k == L_RAILWAY)))) continue;
+				if (!fine) {
+					if (k == L_NONE && r () > 0.5) continue;
+					if (k == L_INDUSTRY || k == L_RETAIL || k == L_COMMERCE) { if (r () > 0.3) continue; }
+					double core, hMax, dt;
+					Core (Dir (la, lo), core, hMax, dt);
+					if (r () < 2.5 * core + dt) continue;
+					if (const Quarter *Q = f->At (la, lo); Q && Q->kind != Q_HOUSES && r () > 0.25) continue;
+				}
+				const Vector up (Dir (la, lo));
+				if (onWay (p, 1.6)) continue;
+				bool ok = true;
+				if (auto it = taken.find (cellOf (p.x) * 1000003 + cellOf (p.y)); it != taken.end ())
+					for (const Obb &o : it->second) { const P2 q = p - o.c; if (fabs (Dot (q, o.u)) < 0.5 * o.w && fabs (Cross (o.u, q)) < 0.5 * o.d) { ok = false; break; } }
+				if (ok) add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_NONE ? r (7.0, 15.0) : r (6.0, 13.0), r.s);
+			}
+		}
 		if (what & 2) { // (parks and woods: clumps, lawns between)
 			const double g = 8.0;
 			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
@@ -1426,6 +1514,7 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 				uint8_t k = C.Land (p.x, p.y, &sd);
 				double d = k == L_WOOD ? 0.62 : k == L_PARK ? 0.12 + 0.6 * SmoothStep (0.05, 0.45, Noise (seed ^ 0x7a2f, p.x / 60.0, p.y / 60.0)) : k == L_CEMETERY ? 0.25 : k == L_GRASS ? 0.05 : k == L_SCHOOL ? 0.03 : 0.0;
 				if (d <= 0.0 || sd < 2.0f || r () > d || onWay (p, 1.5)) continue;
+				if (green && k != L_WOOD) { double la, lo; Vector c; C.ToLatLng (p.x, p.y, la, lo); if (const double tx = R * cover->Colour (la, lo, 17, c); tx > 0.0 && tx < 12.0) continue; } // (the photograph's)
 				add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_WOOD ? r (9.0, 17.0) : r (7.0, 14.0), r.s);
 			}
 		}
@@ -1514,6 +1603,7 @@ void CityMap::Dressing (int row, int col, std::vector<Prop> &out)
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	Props (row, col, 4, out, tl);
+	ClearProps (out);
 	ElevationManager *emgr = planet->ElevMgr ();
 	for (Prop &p : out) {
 		double la, lo;
@@ -1536,7 +1626,7 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 	Props (row, col, 2, *t, etile);
 	t->shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
-	if (realTrees.size () > 3000 || realTreeCount > 300000) realTrees.clear (), realTreeCount = 0;
+	if (realTrees.size () > 3000 || realTreeCount > 700000) realTrees.clear (), realTreeCount = 0;
 	realTreeCount += t->size ();
 	return realTrees.emplace (key, t).first->second;
 }

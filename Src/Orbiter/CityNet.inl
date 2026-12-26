@@ -581,7 +581,7 @@ void CityMap::MakeNet (int row, int col, double minHeight, std::vector<Building>
 				double wa, pa, to;
 				if (GroundAt (la, lo, wa, pa, to) ? wa > 0.5 || pa > 0.6 : Water (la, lo)) return;
 			}
-			if (planet->Clearing ().Distance (up) < CLEAR_MARGIN + 0.5 * std::hypot (w, d)) return;
+			if (planet->Clearing ().Cleared (up) < CLEAR_MARGIN + 0.5 * std::hypot (w, d)) return;
 			Vector fx (g.X * f.x + g.Y * f.y);
 			fx = (fx - up * dotp (fx, up)).unit();
 			Vector fz (crossp (fx, up));

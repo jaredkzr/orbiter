@@ -147,12 +147,36 @@ float CityMiddle (vec2 uf, float hw, float c0, out float same)
 	return m;
 }
 
+// a street's pavement's width [m] by its code (0: none; the lots' codes have none)
+float CityWalk (int code)
+{
+	if ((code & 15) >= 10) return 0.0;
+	int w = (code >> 4) & 7;
+	return w == 7 ? (code >= 128 ? 3.3 : 2.1) : float(w) * 0.6; // (7: paved on to the houses)
+}
+
 void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 {
 	vec4 f = texture(cityMap[0], uf);
 	if (f.r <= 0.0) {
 		int c = int(texelFetch(cityMap[3], ivec2(uf * vec2(textureSize(cityMap[3], 0))), 0).r * 255.0 + 0.5);
-		if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
+		if (px < 0.5) { // (where two kinds of ground meet: by what most of the texels about are, their steps cut off)
+			vec2 sz = vec2(textureSize(cityMap[3], 0)), q = fract(uf * sz - 0.5);
+			ivec4 g = ivec4(textureGather(cityMap[3], (floor(uf * sz - 0.5) + 1.0) / sz, 0) * 255.0 + 0.5); // (01, 11, 10, 00)
+			if (g.x != g.y || g.y != g.z || g.z != g.w) {
+				vec4 k4 = vec4((1.0 - q.x) * q.y, q.x * q.y, q.x * (1.0 - q.y), (1.0 - q.x) * (1.0 - q.y));
+				float best = 0.0;
+				for (int i = 0; i < 4; i++) {
+					float w = dot(k4, vec4(equal(g, ivec4(g[i]))));
+					if (w > best && (g[i] == 0 || (g[i] & 15) >= 10)) best = w, c = g[i];
+				}
+			}
+		}
+		if (c >= 26) { // (on a city's core: its slabs, the lot over them)
+			vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0;
+			CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), 13, 1.0, px, share, base);
+			CityLot(p, f, c & 15, f.g, px, share, base);
+		} else if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
 		return;
 	}
 	cityFlat = max(cityFlat, share * smoothstep(0.0, 0.15, f.r));
@@ -160,7 +184,13 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	float b = texelFetch(cityMap[0], it, 0).b;
 	int code = int(texelFetch(cityMap[3], it, 0).r * 255.0 + 0.5), kind = code & 15;
 	bool avenue = b >= 0.5, us = code >= 128;
-	float hw = fract(b * 2.0) * 16.0, walk = kind == 0 ? (avenue ? 4.0 : 2.5) : float((code >> 4) & 7) * 0.6;
+	float hw = fract(b * 2.0) * 16.0, walk = kind == 0 ? (b == 0.0 ? 0.0 : avenue ? 4.0 : 2.5) : CityWalk(code);
+	bool lot = kind >= 10;
+	if (lot || (((code >> 4) & 7) == 7 && f.r < 0.25)) { // (a lot's texel beside a street's, or a city's core: slabs on from the pavement's edge)
+		vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0; // (its pattern: the maps between the texels are a street's half way)
+		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), lot ? (kind >= 14 ? 10 : kind) : 13, 1.0, px, share, base);
+		if (lot) return;
+	}
 	float d = f.r * 16.0 - 4.0, along = f.g * 32.0, tri = f.a * 6.0, e = 0.5 * px + 0.01;
 	float fine = 1.0 - smoothstep(0.02, 0.12, px), mid = 1.0 - smoothstep(0.15, 0.8, px);
 	float n1 = CityNoiseAt(p, 3.2, 1.0, px), n2 = CityNoiseAt(p, 16.0, 2.0, px), n3 = CityNoiseAt(p, 0.375, 3.0, px);
@@ -178,6 +208,14 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 		float c = 12.0 - d, w = 0.03;
 		tram = (smoothstep(w + e, w - e, abs(c - 0.72)) + 0.6 * smoothstep(w + e, w - e, abs(c - 0.66))) * min(1.0, 2.0 * w / px);
 		d = 4.0, road = 1.0;
+	}
+	if (d < 0.0 && walk > 0.0 && kind != 0 && px < 1.0) { // (between streets with walks of different widths: from one to the other, not texel by texel)
+		vec2 sz = vec2(textureSize(cityMap[3], 0)), q = fract(uf * sz - 0.5);
+		vec4 g = textureGather(cityMap[3], (floor(uf * sz - 0.5) + 1.0) / sz, 0) * 255.0 + 0.5; // (01, 11, 10, 00)
+		ivec4 cs = ivec4(g);
+		vec4 w4 = vec4(CityWalk(cs.x), CityWalk(cs.y), CityWalk(cs.z), CityWalk(cs.w)), has = vec4(notEqual(w4, vec4(0.0)));
+		vec4 k4 = vec4((1.0 - q.x) * q.y, q.x * q.y, q.x * (1.0 - q.y), (1.0 - q.x) * (1.0 - q.y)) * has;
+		walk = dot(k4, w4) / max(dot(k4, vec4(1.0)), 1e-3);
 	}
 	float pave = smoothstep(-e, e, d + walk) * (1.0 - road) * (walk > 0.0 ? 1.0 : 0.0);
 	vec3 turf = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), n2) * (0.7 + 0.35 * n1 + 0.25 * n3 * fine);
@@ -308,12 +346,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, cityWaterSd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
 		lit0 = max(lit0, mapped * max(hard, smoothstep(0.05, 0.25, far.r))) * dry * (1.0 - 0.7 * green * mapped); // (courts are lit as the yards)
-		float about = far.r; // (parks: some of the glow of a town about them)
-		if (dark && green > 0.02) {
-			vec2 o = vec2(400.0, 0.0) * frame.city[3].z;
-			about = max(about, 0.5 * (textureLod(cityMap[2], ud + o, 0.0).r + textureLod(cityMap[2], ud - o, 0.0).r + textureLod(cityMap[2], ud + o.yx, 0.0).r + textureLod(cityMap[2], ud - o.yx, 0.0).r));
-		}
-		lit0 = max(lit0, 0.3 * mapped * dry * smoothstep(0.02, 0.15, about));
+		lit0 = max(lit0, 0.3 * mapped * dry * smoothstep(0.02, 0.30, far.g)); // (parks, wild ground: some of the glow of a town about them; g: twice the mean)
 	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
@@ -352,7 +385,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	}
 	if (wc > 0.0) {
 		float block = 0.75 + 0.5 * CityNoise(p, 96.0, 5.0); // (block by block)
-		vec4 r = vec4(far.gba * block, 1.0) * (0.42 * built);
+		vec4 r = vec4(vec3(1.08, 1.0, 0.92) * (far.b * block), 1.0) * (0.42 * built);
 		if (fade > 0.0) r = mix(r, texture(cityMap[1], vec2(uc.x, 0.5 + max(uc.y * 0.5, 0.0002))), fade);
 		// (roofs and the walls among them: less colour than the roofs alone;
 		// farther out more and more of the photograph)
@@ -385,7 +418,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		}
 	}
 	cityEmis *= dry; // (no windows on the rivers)
-	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * lit0); // (the town's glow, 2 lx: building.frag's)
+	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * lit0 * mix(0.35, 1.0, far.a)); // (the town's glow, 2 lx, a small one's 0.7: building.frag's)
 	if (fade <= 0.0) return glow;
 	// (from afar the streets of the coarse road map, metres wider than they
 	// are, drew a black grid over the town: their contrast fades with

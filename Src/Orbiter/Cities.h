@@ -114,6 +114,7 @@ namespace cities {
 		float ja = 0.0f, jb = 0.0f; ///< from its ends on to the edge of the asphalt it meets [m] (< 0: within it)
 		float s = 0.0f;         ///< along its way at a [m]
 	};
+	const float STREET_CUT = 2e4f;     ///< ja, jb: a street that ends at a player's base
 	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
 	const uint8_t STREET_DARK = 16;    ///< no lamps: out of the town, dark on the night lights
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
@@ -383,13 +384,15 @@ namespace cities {
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
-		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near);
+		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all);
+		void CutStreets (std::vector<Street> &s) const;  // [basebuilder] (ended at what a player's base clears)
+		void ClearProps (std::vector<Prop> &p) const;
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
 	public:
 		/// [basebuilder] the buildings within radius [m] of a point (planet
 		/// frame) made again (the clearings changed: GroundClearing): the cells
 		/// within it and a block's reach; recorded as a change (that far)
-		void Invalidate (const Vector &p, double radius);
+		void Invalidate (const Vector &p, double radius, bool layout = false); ///< layout: also what a block is laid out by (Clear)
 	private:
 		std::deque<Change> history;
 		void Trim ();

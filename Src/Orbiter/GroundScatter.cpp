@@ -253,6 +253,18 @@ bool Cover::Sample (double lat, double lng, Vector &rgb, double &water, int leve
 	return true;
 }
 
+double Cover::Colour (double lat, double lng, int level, Vector &rgb)
+{
+	std::lock_guard<std::mutex> lk (mtx);
+	const Tile *t = Get (0, lat, lng, level);
+	if (!t) return 0.0;
+	const int nlat = 1 << (t->lvl - 4), nlng = 2 << (t->lvl - 4);
+	const int x = std::clamp ((int)(((lng + Pi) / Pi2 * nlng - t->ilng) * t->w), 0, t->w - 1), y = std::clamp ((int)(((Pi05 - lat) / Pi * nlat - t->ilat) * t->h), 0, t->h - 1);
+	const uint32_t c = t->px[(size_t)y * t->w + x];
+	rgb = Vector ((c & 255) / 255.0, ((c >> 8) & 255) / 255.0, ((c >> 16) & 255) / 255.0);
+	return Pi / nlat / t->h;
+}
+
 bool Cover::Land (int lvl, int ilat, int ilng, int n, uint8_t *land)
 {
 	for (int layer = 1; layer >= 0; layer--) {
@@ -682,7 +694,7 @@ double GroundScatter::Clearance (const Layer &L, const Vector &dir, double *gras
 		if (grass) *grass = std::min (*grass, 0.4 + 0.6 * SmoothStep (60.0, 150.0, std::min ({ d[BUILT_PAD] + 40.0, d[BUILT_RUNWAY], d[BUILT_LAWN] + 50.0 })));
 	}
 	// [basebuilder] the ground text-made bases' pieces clear
-	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, planet->Clearing ().Distance (dir));
+	return f * SmoothStep (CLEAR_MARGIN, CLEAR_MARGIN + CLEAR_FADE, L.kind == GRASS ? planet->Clearing ().Distance (dir) : planet->Clearing ().Cleared (dir));
 }
 
 void GroundScatter::Invalidate (const Vector &p, double radius)
@@ -1084,10 +1096,12 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 	if (L.kind == TREE && L.cover == Layer::FOREST && cmap && cmap->Mapped (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph))) {
 		std::vector<std::pair<int,int>> cl;
 		cmap->CellsNear (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph) * R, 0.71 * std::max (wm, hm), cl);
+		const bool bases = planet->Clearing ().Any ();
 		int n = nx * ny;
 		for (auto &rc : cl) {
 			auto t = cmap->Trees (rc.first, rc.second, etile);
 			for (const cities::Prop &q : *t) {
+				if (bases && planet->Clearing ().Cleared (q.pos) < CLEAR_MARGIN) continue; // [basebuilder]
 				double la = asin (std::clamp (q.pos.y, -1.0, 1.0)), lo = atan2 (q.pos.z, q.pos.x);
 				if (la < lat0 || la >= lat0 + dth) continue;
 				double x = lo - lng0;

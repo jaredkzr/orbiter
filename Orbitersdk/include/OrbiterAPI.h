@@ -5867,7 +5867,7 @@ struct CITYSTREET {
 	int flags;          ///< 1 one-way, 4 roundabout, 8 residential, 16 without lamps (out of the town), 32 American rules (yellow lines), 64 little green about the houses, 128 on a bridge or its ramp (CITY_DECK), not on the ground
 	int lanes;          ///< 0: not known
 	double walk;        ///< the pavement's width [m]
-	double ja, jb;      ///< from the ends on to the edge of the asphalt the street meets [m] (< 0: within it)
+	double ja, jb;      ///< from the ends on to the edge of the asphalt the street meets [m] (< 0: within it; 2e4: cut off, at a player's base)
 	double s;           ///< along its way at a [m]
 };
 
@@ -5899,7 +5899,8 @@ OAPIFUNC int oapiCityProps (OBJHANDLE hPlanet, int row, int col, CITYPROP *p, in
  * \param reach how far the distance to the water is known [m]
  * \param kind receives the kinds: 0 none, 1 water, 2 park, 3 wood, 4 grass, 5 residential, 6 commerce,
  *   7 retail, 8 industry, 9 railway, 10 car park, 11 farm, 12 school, 13 square, 14 sand, 15 works,
- *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 255 beyond the map
+ *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 254 cleared for a player's base,
+ *   255 beyond the map
  * \param sd receives the signed distance to the water [m] (< 0: in it)
  * \return false: no map there
  */
@@ -5939,6 +5940,8 @@ OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, d
 
 /// \brief [basebuilder] (test hook) city cells made and kept by the core
 OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
+/// \brief (test hook) maps of cities (Config/Cities/OpenStreetMap) in memory
+OAPIFUNC int oapiCityMaps (OBJHANDLE hPlanet);
 
 /**
  * \brief A graphics client that draws the cities calls this when it is

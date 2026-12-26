@@ -143,6 +143,31 @@ struct Surf {
 	vec3 emis;
 };
 
+// What a masonry front has besides its windows, by the building's seed: the ground floor in blocks with
+// deep joints, or in another tone; a ledge over it, one under the top storey; a cornice with its shadow.
+// y above the ground, H the walls' height, sh a storey's [m]
+void Front (inout Surf sf, float s, float y, float H, float sh, int storeys, uint seed, float px)
+{
+	float fine = 1.0 - smoothstep(0.12, 0.45, px), k = Rnd(ivec2(1, 0), seed, 101u), e = 0.5 * px;
+	if (fine <= 0.0 || storeys < 2) return;
+	float light = 0.0, shade = 0.0, y1 = sh - 0.10;
+	if (y < y1) { // the ground floor
+		if (k < 0.45) { // (courses of 0.55 m, blocks of 1.1 m)
+			float c = y / 0.55, jy = (0.5 - abs(fract(c) - 0.5)) * 0.55, jx = (0.5 - abs(fract(s / 1.1 + 0.5 * mod(floor(c), 2.0)) - 0.5)) * 1.1;
+			float j = 1.0 - smoothstep(0.018, 0.018 + px, k < 0.2 ? jy : min(jx, jy));
+			sf.base *= (0.94 + 0.12 * Rnd(ivec2(floor(s / 1.1 + 0.5 * mod(floor(c), 2.0)), int(c)), seed, 102u) * (1.0 - smoothstep(0.05, 0.2, px))) * (1.0 - 0.45 * j * min(1.0, 0.036 / max(px, 1e-3) + 0.3) * fine);
+		} else if (k < 0.75) sf.base *= mix(vec3(1.0), k < 0.55 ? vec3(0.62, 0.60, 0.58) : k < 0.65 ? vec3(0.80, 0.74, 0.66) : vec3(1.18), fine); // (painted, other stone)
+	}
+	float h[3] = float[](k < 0.85 ? y1 : -9.0, storeys > 3 && Rnd(ivec2(2, 0), seed, 103u) < 0.55 ? float(storeys - 1) * sh - 0.10 : -9.0, H - 0.42);
+	for (int i = 0; i < 3; i++) {
+		float t = i == 2 ? 0.42 : 0.20, u = y - h[i];
+		light = max(light, smoothstep(-e, e, u) * smoothstep(t + e, t - e, u));
+		shade = max(shade, smoothstep(-(i == 2 ? 0.40 : 0.16) - e, -0.02, u) * smoothstep(e, -e, u));
+	}
+	if (H - y < 0.62 && H - y > 0.44 && k > 0.35) shade = max(shade, 0.8 * step(0.5, fract(s / 0.36)) * (1.0 - smoothstep(0.05, 0.2, px))); // (brackets under the cornice)
+	sf.base *= (1.0 + 0.22 * light * fine) * (1.0 - 0.38 * shade * fine);
+}
+
 // Windows (and doors) on a facade: s along the side from its centre, y
 // above the ground [m]; curved: a cylinder's wall (s about it)
 void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint seed, bool curved)
@@ -180,7 +205,11 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		}
 		ws = WS_INDUSTRIAL;
 	}
-	float nb = max(1.0, floor(faceW / WS_BAY[ws] + 0.5));
+	bool base = draw.specular.x > 0.5; // (a base's building)
+	// masonry: each house its own bays, sizes of windows and trim
+	bool stone = !base && !curved && (ws <= 4 || ws == WS_GRID || (ws >= 9 && ws <= 11));
+	float hv = stone ? Rnd(ivec2(3, 0), seed, 104u) : 0.5, hw_ = stone ? Rnd(ivec2(4, 0), seed, 105u) : 0.5;
+	float nb = max(1.0, floor(faceW / (WS_BAY[ws] * (stone && faceW > 8.0 ? 0.86 + 0.36 * hv : 1.0)) + 0.5));
 	float bay = faceW / nb;
 	vec2 g = vec2((s / faceW + 0.5) * nb, y / sh);
 	ivec2 cell = ivec2(floor(g));
@@ -192,6 +221,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		float joint = 1.0 - smoothstep(0.015, 0.015 + px, min(jx, jy));
 		sf.base *= 1.0 - 0.45 * joint * (1.0 - smoothstep(0.02, 0.06, px));
 	}
+	if (stone && y > 0.0 && storeys > 1 && (bits & (1u << 25)) == 0u) Front(sf, s, y, max(vDim.z - vPrm.y, float(storeys) * sh), sh, storeys, seed, px);
 	if (y <= 0.0 || y >= float(storeys) * sh) return;
 	int face = curved ? 0 : sideX ? (nO.x > 0.0 ? 0 : 1) : (nO.z > 0.0 ? 2 : 3);
 	uint fseed = seed * 4u + uint(face);
@@ -199,7 +229,13 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	float ww = WS_W[ws], wh = WS_H[ws], sill = WS_SILL[ws];
 	vec3 frameCol = WS_FRAME[ws];
 	bool door = false;
-	bool base = draw.specular.x > 0.5; // (a base's building)
+	if (stone) {
+		ww *= 0.86 + 0.30 * hw_;
+		if (storeys > 2) { // (tall windows on the first floor, low ones under the roof; in pairs)
+			if (hv > 0.35) { if (cell.y == 1) wh = min(wh * 1.16, 0.95 - sill); else if (cell.y == storeys - 1) wh *= 0.80; }
+			if (hw_ > 0.62 && (int(nb) & 1) == 0 && cell.y > 0) f.x += ((cell.x & 1) == 0 ? -1.0 : 1.0) * min(0.13, 0.42 * (1.0 - ww));
+		}
+	}
 	bool shop = (bits & (1u << 24)) != 0u && cell.y == 0 && (base || curved || face != ((bits & (1u << 27)) != 0u ? 0 : 2)); // (none towards the court)
 	ivec2 sid = ivec2(int(floor(float(cell.x) / 3.0)), 0); // (a few bays to a shop)
 	if (shop) ww = 0.90, wh = 0.70, sill = 0.04, frameCol = vec3(0.2);
@@ -252,6 +288,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	bool office = ws == WS_BANDS || ws == WS_CURTAIN || ws == WS_GRID || ws == 15;
 	int use = shop ? 2 : ws == WS_INDUSTRIAL ? 3 : office ? 1 : 0;
 	float near = 1.0 - smoothstep(0.03, 0.10, px); // (the rooms, blinds and mullions drawn)
+	bool rail = false;
 
 	// a masonry wall's relief: the sill's ledge and its shadow, the foot of the wall dirtier
 	if (!base && near > 0.0 && ws != WS_CURTAIN && ws != WS_BANDS && !shop && !entry) {
@@ -260,6 +297,17 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		float ledge = in_ * (smoothstep(-0.5 * px, 0.5 * px, ly) - smoothstep(0.07 - 0.5 * px, 0.07 + 0.5 * px, ly));
 		float under = in_ * smoothstep(0.07, 0.08, ly) * (1.0 - smoothstep(0.08, 0.22, ly));
 		sf.base *= mix(1.0, 1.25, ledge * near) * (1.0 - 0.35 * under * near);
+		if (stone) { // (surrounds, a lintel, shutters or an iron rail: a house has one of them)
+			float kind = Rnd(ivec2(5, 0), seed, 106u), up = (f.y - sill - wh) * sh;
+			if (kind < 0.30) sf.base *= 1.0 + 0.22 * near * (1.0 - smoothstep(0.14 - 0.5 * px, 0.14 + 0.5 * px, d)) * (1.0 - opening);
+			else if (kind < 0.55) sf.base *= 1.0 + 0.28 * near * smoothstep(0.18, 0.10, led) * smoothstep(-0.5 * px, 0.5 * px, up) * smoothstep(0.26 + 0.5 * px, 0.26 - 0.5 * px, up);
+			else if (kind < 0.70 && ws <= 4 && ww < 0.42) {
+				float sx = (abs(f.x - 0.5) - 0.5 * ww) * bay, sw = 0.5 * ww * bay;
+				float leaf = smoothstep(-0.5 * px, 0.5 * px, sx - 0.03) * smoothstep(sw + 0.5 * px, sw - 0.5 * px, sx) * (1.0 - smoothstep(-0.5 * px, 0.5 * px, dy));
+				vec3 sc = kind < 0.60 ? vec3(0.10, 0.16, 0.12) : kind < 0.65 ? vec3(0.42, 0.42, 0.40) : vec3(0.20, 0.10, 0.07);
+				sf.base = mix(sf.base, sc * (1.0 - 0.3 * step(0.6, fract(f.y * sh / 0.07)) * (1.0 - smoothstep(0.01, 0.04, px))), leaf * near);
+			} else if (kind > 0.80 && cell.y > 0 && storeys > 2) rail = true;
+		}
 	}
 	if (!base) sf.base *= mix(0.72, 1.0, smoothstep(0.0, 1.2, y + 0.4 * Rnd(ivec2(int(floor(s * 1.5)), 0), fseed, 4u)));
 
@@ -326,6 +374,11 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		float mu = (1.0 - smoothstep(0.02, 0.02 + px, mx)) * glass * near;
 		frm += mu, glass -= mu;
 	}
+	if (rail) { // (an iron rail before the window's foot: bars, painted black)
+		float ry = (f.y - sill) * sh, bar = min(abs(fract(f.x * bay / 0.13) - 0.5) * 0.13, min(abs(ry - 0.85), abs(ry - 0.12)));
+		float r_ = (1.0 - smoothstep(0.009, 0.009 + px, bar)) * smoothstep(0.90 + px, 0.90, ry) * glass * near * min(1.0, 0.018 / px + 0.25);
+		frm += r_, glass -= r_, frameCol = mix(frameCol, vec3(0.15), r_);
+	}
 	// the reveal's shadow: glass and frame lie 0.15 m in from the wall
 	{
 		float ln = dot(Ng, frame.sunDir.xyz), lu = dot(vUpView, frame.sunDir.xyz), ls = dot(cross(Ng, vUpView), frame.sunDir.xyz);
@@ -360,15 +413,16 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		float lit = mix(Rnd(office && !shop ? rid : cell, fseed, 11u) < occR ? 1.0 : 0.0, litFar, far);
 		if (shop && !base) lit = mix(Rnd(sid, fseed, 11u) < Occupancy(2, t) ? 1.0 : 0.05, litFar, far); // (a shop as a whole; the closed ones a night light at the back)
 		float c = Rnd(rid, fseed, 12u);
-		vec3 lc = use == 1 ? (c < 0.55 ? vec3(0.95, 0.97, 0.92) : c < 0.8 ? vec3(0.80, 0.90, 1.0) : vec3(1.0, 0.82, 0.58))
+		vec3 lc = use == 1 ? (c < 0.55 ? vec3(1.0, 0.95, 0.82) : c < 0.8 ? vec3(0.80, 0.90, 1.0) : vec3(1.0, 0.78, 0.50))
 			: use == 2 ? vec3(1.0, 0.88, 0.7)
-			: c < 0.62 ? vec3(1.0, 0.68, 0.38) : c < 0.90 ? vec3(1.0, 0.84, 0.64) : c < 0.97 ? vec3(0.86, 0.92, 1.0) : vec3(0.45, 0.58, 1.0);
+			: c < 0.62 ? vec3(1.0, 0.62, 0.30) : c < 0.90 ? vec3(1.0, 0.84, 0.64) : c < 0.97 ? vec3(0.86, 0.92, 1.0) : vec3(0.45, 0.58, 1.0);
 		float b = Rnd(shop && !base ? sid : rid, fseed, 14u);
-		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? (base ? 0.6 + 0.8 * b : 0.15 + 1.25 * b * b) : 0.25 + 2.2 * b * b); // (some rooms bright, most dim)
+		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? (base ? 0.6 + 0.8 * b : 0.15 + 1.25 * b * b) : base ? 0.25 + 2.2 * b * b : 0.09 * exp(2.4 * b)); // (some rooms bright, most dim: over a factor of 11)
 		if (ws == WS_PORTHOLE) lum = 2.0 * LUM_OFFICE;
 		if (glassMetal > 0.0) lum *= 0.6; // (the coating)
 		lc = mix(lc, vec3(0.95, 0.84, 0.66), far); // (the average)
-		float seen = mix(lampAt * 2.0, 0.55, cover); // (blinds and curtains glow)
+		float hy = clamp((f.y - sill) / wh, 0.0, 1.0);
+		float seen = mix(lampAt * 2.0, base ? 0.55 : 0.30 + 0.45 * hy * hy + 0.25 * exp(-6.0 * (f.x - 0.3 - 0.4 * r) * (f.x - 0.3 - 0.4 * r)), cover); // (blinds and curtains glow, most by the lamp behind them)
 		sf.emis += lc * mix(vec3(1.0), coverCol * 1.6, cover * near) * (lum * lit * glass * dark * mix(1.0, seen, near));
 	}
 	// panes not quite in line: the skyline in them breaks up
@@ -421,7 +475,9 @@ vec3 StreetLight (vec3 N, float y)
 	if (ec < 0.499) m = textureLod(cityMap[1], vec2(uc.x, uc.y * 0.5), 0.0) * vec4(vec3(smoothstep(0.5, 0.45, ec)), 1.0);
 	vec3 c = mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.93, 0.82), m.a);
 	float side = 0.4 + 0.6 * clamp(1.0 - dot(N, vUpView), 0.0, 1.0);
-	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
+	vec2 ud = p * frame.city[3].z + 0.5;
+	float town = max(abs(ud.x - 0.5), abs(ud.y - 0.5)) < 0.49 ? textureLod(cityMap[2], ud, 0.0).a : 1.0; // (how large)
+	return dark * side * (c * (1.6e-4 * m.b * exp(-max(y - 6.0, 0.0) / 4.0)) + vec3(1.0, 0.80, 0.58) * 1.6e-5 * mix(0.35, 1.0, town) * exp(-y / 90.0)); // (some 16 lx at the foot, 2 lx of glow)
 }
 
 // A bridge's road (CITY_DECK: along x): asphalt between pavements, the lines
