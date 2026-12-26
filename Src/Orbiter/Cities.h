@@ -362,7 +362,15 @@ namespace cities {
 		struct StreetCell { std::vector<Street> s; uint64_t used = 0; };
 		std::map<uint64_t, StreetCell> streetCells;
 		uint64_t clock = 0;
-		unsigned cellInserts = 0, streetInserts = 0; // (DropOld)
+		template<class T> struct Ageing { ///< (DropOld)
+			size_t things = 0, sum = 0, nth = 0, step = 1;
+			int pass = 0; // 1: looked at, 2: dropped
+			uint64_t at = 0, limit = 0;
+			std::vector<std::pair<uint64_t, size_t>> seen; // (last use, things)
+			std::vector<T> old;
+		};
+		Ageing<CellData> cellAge;
+		Ageing<StreetCell> streetAge;
 		std::unique_ptr<std::vector<ElevationTile>> etile;
 		struct Clearing { Vector dir; double r0, r1; };
 		std::vector<Clearing> clear;

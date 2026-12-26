@@ -32,7 +32,7 @@ namespace {
 	const size_t RT_MAX = 3000;
 	// [s] reading cells per frame: while a set is drawn, none is, in the
 	// loading (the field's first set, or after all changed)
-	const double BUDGET = 0.002, BUDGET_NONE = 0.008, BUDGET_FIRST = 0.1;
+	const double BUDGET = 0.0007, BUDGET_NONE = 0.008, BUDGET_FIRST = 0.1;
 	// the set's groups, drawn if in view: rings about the anchor [m], each of so many sectors
 	const double RING[] = { 700.0, 2500.0, 5500.0, 9000.0, 1e30 };
 	const int SECTORS[] = { 1, 8, 12, 12, 12 };
@@ -144,7 +144,7 @@ namespace {
 		{
 			static const bool on = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
 			const double ms = 1e3 * std::chrono::duration<double> (std::chrono::steady_clock::now () - t0).count ();
-			if (on && ms > 2.0) oapiWriteLogV ("VulkanClient: city step %s: %.1f ms", name, ms);
+			if (on && ms > 0.5) oapiWriteLogV ("VulkanClient: city step %s: %.1f ms", name, ms);
 		}
 	};
 
@@ -260,6 +260,7 @@ void Field::Prepare ()
 			set.id = 0; // (rebuilt at once)
 			first = true;
 		} else {
+			Cancel ();
 			std::vector<VECTOR3> ap (na);
 			std::vector<double> ar (na);
 			if (na) oapiCityChanges (hPlanet, generation, ap.data (), ar.data (), na);
@@ -276,7 +277,6 @@ void Field::Prepare ()
 			for (auto it = cells.begin (); it != cells.end (); )
 				if (drop.count (it->first & RC)) it = cells.erase (it), nd++; else ++it;
 			for (uint64_t rk : drop) streets.erase (rk);
-			Cancel ();
 			changed = true;
 			oapiWriteLogV ("VulkanClient: city refreshed %zu of %zu cells", nd, m);
 		}
@@ -328,7 +328,18 @@ void Field::Release ()
 	set = Set{};
 	Cancel ();
 	roadSegs.clear(), roadCells.clear(), cells.clear(), streets.clear();
-	if (roadJob.valid()) roadStale = true; // (finishes on its own; FinishRoads discards it)
+	DropRoads ();
+	rtThis.clear();
+}
+
+/// the maps, the lamps and the dressing freed (nothing about, or far above)
+void Field::DropRoads ()
+{
+	roadSegs.clear (), roadWaiting = false;
+	if (roadJob.valid ()) roadStale = true; // (finishes on its own; FinishRoads discards it)
+	if (!roadTex[0] && !roadNew[0] && !roadUp && !lampBuf.buffer && !stageJob.valid () && !roadStage[0].buffer) return; // (none)
+	vkc::Context *ctx = scene->Client()->Ctx();
+	TextureManager *tm = scene->Client()->TexMgr();
 	VkTexture *const none[5] = {};
 	scene->SetCityMap (none, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
 	for (auto *m : { roadTex, roadNew })
@@ -345,7 +356,6 @@ void Field::Release ()
 		lampBuf = {};
 	}
 	lampCount = postCount = 0, dress.clear ();
-	rtThis.clear();
 }
 
 bool Field::Work::Running ()
@@ -356,6 +366,7 @@ bool Field::Work::Running ()
 
 void Field::Cancel ()
 {
+	if (build.plan.valid ()) build.work = build.plan.get (); // (it reads `cells`)
 	if (build.work) {
 		build.work->cancel = true;
 		oldWork.push_back (build.work);
@@ -375,49 +386,56 @@ void Field::Start (const VECTOR3 &P)
 	build.whole = set.id != 0 && length (P - set.anchor) < TIERS[NTIER - 1].range; // (none about: the near cells first)
 	build.id = std::max (set.id, build.id) + 1;
 	build.anchor = P;
-	build.keys.clear(), build.cells.clear();
+	build.keys.clear(), build.cells.clear(), build.kept.clear(), build.keptStreets.clear(), build.streets = false;
 	build.next = 0;
 	build.start = std::chrono::steady_clock::now();
 	roadSegs.clear(), roadWaiting = false;
-	double range = build.whole ? TIERS[NTIER - 1].range : NEAR_RANGE;
-	int n = oapiCityCells (hPlanet, P, range, nullptr, 0);
-	std::vector<int> cl (2 * n);
-	oapiCityCells (hPlanet, P, range, cl.data(), n);
-	std::vector<std::pair<double, uint64_t>> order;
-	for (int i = 0; i < n; i++) {
-		double d = length (CellCentre (cl[2*i], cl[2*i+1]) - P);
-		int t = 0;
-		while (t < NTIER && d > TIERS[t].range) t++;
-		if (t < NTIER) order.push_back ({ d, Key (t, cl[2*i], cl[2*i+1]) });
-	}
-	std::sort (order.begin(), order.end());
-	// the cells not read yet: made by the core on worker threads
-	auto w = std::make_shared<Work> ();
-	w->hPlanet = hPlanet;
-	size_t nNew = 0;
-	for (auto &o : order) {
-		int t = (int)(o.second >> 56), row = (int)((o.second >> 28) & 0xfffffff), col = (int)(o.second & 0xfffffff);
-		bool cell = !cells.count (o.second);
-		bool str = o.first < ROAD_RANGE && !streets.count (((uint64_t)(uint32_t)row << 28) | (uint64_t)(uint32_t)col);
-		build.keys.push_back (o.second);
-		w->items.push_back ({ row, col, TIERS[t].minHeight, cell, str });
-		if (cell || str) nNew++;
-	}
-	w->done.reset (new std::atomic<bool>[w->items.size()]);
-	for (size_t i = 0; i < w->items.size(); i++) w->done[i] = !w->items[i].cell && !w->items[i].streets;
-	for (unsigned k = 0; nNew && k < WORKERS; k++)
-		w->threads.push_back (std::async (std::launch::async, [wp = w.get()]() {
+	const double range = build.whole ? TIERS[NTIER - 1].range : NEAR_RANGE;
+	oapiCityCells (hPlanet, P, 0.0, nullptr, 0); // (the core made ready for threads)
+	// (some 10000 cells, whether anything stands in them or not: listed beside the
+	// frame. It reads `cells` and `streets`: they are left alone until it is done)
+	build.plan = std::async (std::launch::async, [this, P, range]() {
+		const int n = oapiCityCells (hPlanet, P, range, nullptr, 0);
+		std::vector<int> cl (2 * n);
+		oapiCityCells (hPlanet, P, range, cl.data(), n);
+		std::vector<std::pair<double, uint64_t>> order;
+		order.reserve (n);
+		for (int i = 0; i < n; i++) {
+			double d = length (CellCentre (cl[2*i], cl[2*i+1]) - P);
+			int t = 0;
+			while (t < NTIER && d > TIERS[t].range) t++;
+			if (t < NTIER) order.push_back ({ d, Key (t, cl[2*i], cl[2*i+1]) });
+		}
+		std::sort (order.begin(), order.end());
+		// the cells not read yet: made by the core on worker threads
+		auto w = std::make_shared<Work> ();
+		w->hPlanet = hPlanet;
+		size_t nNew = 0;
+		w->keys.reserve (order.size ()), w->items.reserve (order.size ());
+		for (auto &o : order) {
+			int t = (int)(o.second >> 56), row = (int)((o.second >> 28) & 0xfffffff), col = (int)(o.second & 0xfffffff);
+			bool cell = !cells.count (o.second), near = o.first < ROAD_RANGE;
+			bool str = near && !streets.count (((uint64_t)(uint32_t)row << 28) | (uint64_t)(uint32_t)col);
+			w->keys.push_back (o.second);
+			w->items.push_back ({ row, col, TIERS[t].minHeight, cell, str, near });
+			if (cell || str) nNew++;
+		}
+		w->done.reset (new std::atomic<bool>[w->items.size()]);
+		for (size_t i = 0; i < w->items.size(); i++) w->done[i] = !w->items[i].cell && !w->items[i].streets;
+		for (unsigned k = 0; nNew && k < WORKERS; k++)
+			w->threads.push_back (std::async (std::launch::async, [wp = w.get()]() {
 #ifdef __linux__
-			setpriority (PRIO_PROCESS, (id_t)syscall (SYS_gettid), 5); // (as the scatter's workers: behind the frame's threads)
+				setpriority (PRIO_PROCESS, (id_t)syscall (SYS_gettid), 5); // (as the scatter's workers: behind the frame's threads)
 #endif
-			for (size_t i; !wp->cancel && (i = wp->next++) < wp->items.size(); ) {
-				const Work::Item &it = wp->items[i];
-				if (it.cell) oapiCityPrefetchCell (wp->hPlanet, it.row, it.col, it.minHeight, false);
-				if (it.streets) oapiCityPrefetchCell (wp->hPlanet, it.row, it.col, 0.0, true);
-				wp->done[i] = true;
-			}
-		}));
-	build.work = w;
+				for (size_t i; !wp->cancel && (i = wp->next++) < wp->items.size(); ) {
+					const Work::Item &it = wp->items[i];
+					if (it.cell) oapiCityPrefetchCell (wp->hPlanet, it.row, it.col, it.minHeight, false);
+					if (it.streets) oapiCityPrefetchCell (wp->hPlanet, it.row, it.col, 0.0, true);
+					wp->done[i] = true;
+				}
+			}));
+		return w;
+	});
 }
 
 void Field::Continue ()
@@ -427,6 +445,14 @@ void Field::Continue ()
 	const bool hold = scene->warmingUp || (!set.id && first);
 	double budget = hold ? BUDGET_FIRST : set.id ? BUDGET : BUDGET_NONE;
 	auto spent = [&] { return std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(); };
+	if (build.plan.valid ()) {
+		if (build.plan.wait_for (std::chrono::duration<double> (hold ? budget : 0.0)) != std::future_status::ready) return;
+		{ Step step ("plan taken"); build.work = build.plan.get (); }
+		Step step ("plan's keys");
+		build.keys = std::move (build.work->keys);
+		build.kept.reserve (build.keys.size ());
+	}
+	auto loop = std::make_unique<Step> ("cells");
 	while (build.next < build.keys.size()) {
 		if (!build.work->done[build.next]) { // (not made yet: the next frame, in the loading at once)
 			if (!hold || spent () > budget) return;
@@ -440,11 +466,11 @@ void Field::Continue ()
 			c = std::make_shared<Cell> ();
 			Fetch (key, *c);
 		}
-		c->set = build.id;
 		if (!c->inst.empty()) build.cells.push_back (c);
+		build.kept.emplace (key, c);
 		// its streets (near enough for the road map)
-		int row = (int)((key >> 28) & 0xfffffff), col = (int)(key & 0xfffffff);
-		if (length (CellCentre (row, col) - build.anchor) < ROAD_RANGE) {
+		if (const Work::Item &it = build.work->items[build.next - 1]; it.near) {
+			const int row = it.row, col = it.col;
 			uint64_t rk = ((uint64_t)(uint32_t)row << 28) | (uint64_t)(uint32_t)col;
 			auto sit = streets.find (rk);
 			if (sit == streets.end()) {
@@ -457,11 +483,14 @@ void Field::Continue ()
 				for (const CITYSTREET &x : in) v.push_back ({ x.a, x.b, (float)x.width, x.kind, (int8_t)x.cls, (uint8_t)x.flags, (uint8_t)x.lanes, (float)x.walk, (float)x.ja, (float)x.jb, (float)x.s });
 				sit = streets.emplace (rk, sp).first;
 			}
-			roadSegs.push_back (sit->second);
+			if (!sit->second->empty ()) roadSegs.push_back (sit->second), build.streets = true;
+			build.keptStreets.emplace (rk, sit->second);
 		}
 		if (spent () > budget) return;
 	}
 
+	loop.reset ();
+	if (!hold && spent () > 0.0002) return; // (the rest in the next frame)
 	// all read: put together on a worker thread, into its buffer
 	Step step ("set");
 	vkc::Context *ctx = scene->Client()->Ctx();
@@ -490,14 +519,15 @@ void Field::Continue ()
 	double ms = std::chrono::duration<double> (std::chrono::steady_clock::now() - build.start).count() * 1e3;
 	size_t nk = build.keys.size();
 	unsigned id = build.id;
+	// (what is left behind goes as a whole, freed on a thread)
+	cells.swap (build.kept), streets.swap (build.keptStreets);
+	const bool any = build.streets || !roadCells.empty () || oapiCityLandMap (hPlanet, set.anchor, _V(1, 0, 0), _V(0, 0, 1), 1, 1.0, 1.0, &mapped_, &mapSd_);
+	auto left = std::make_shared<Build> (std::move (build));
 	build = Build{};
 	build.id = id;
-	for (auto it = cells.begin(); it != cells.end(); )
-		if (it->second->set != set.id) trash.push_back (std::move (it->second)), it = cells.erase (it); else ++it;
-	if (streets.size() > 12000) streets.clear(); // (read again as needed)
-	for (auto it = streets.begin(); it != streets.end(); ) // (a real city's are many: those left behind go)
-		if (!it->second->empty() && length (it->second->front().a - set.anchor) > ROAD_RANGE + 2000.0) trash.push_back (std::const_pointer_cast<std::vector<Seg>> (it->second)), it = streets.erase (it); else ++it;
-	StartRoads (set.anchor);
+	freed = std::async (std::launch::async, [l = std::move (left)]() mutable { l.reset (); });
+	if (any) StartRoads (set.anchor);
+	else DropRoads (); // (open country: no maps)
 
 	static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
 	if (profile) {
@@ -835,16 +865,24 @@ void Field::LotMap (RoadMap &rm, const std::vector<CITYPROP> &props)
 
 void Field::StartRoads (const VECTOR3 &anchor)
 {
+	if (stageJob.valid ()) {
+		if (stageJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) { roadWaiting = true; return; }
+		stageJob.get ();
+	}
 	roadWaiting = roadJob.valid() || roadUp || (roadStage[0].buffer && frame < roadUsed + 4);
 	if (roadWaiting) return; // (one at a time, and the maps before it copied: FinishRoads starts it)
+	if (!roadStage[0].buffer) { // (84 MB: made beside the frame)
+		if (!stageJob.valid ()) stageJob = std::async (std::launch::async, [this, ctx = scene->Client()->Ctx()]() {
+			const size_t RN = (size_t)ROAD_N * ROAD_N * 4, BYTES[5] = { RN, 2 * RN, (size_t)FAR_N * FAR_N * 4, RN, RN };
+			for (int i = 4; i >= 0; i--) roadStage[i] = ctx->CreateStagingBuffer (BYTES[i]);
+		});
+		roadWaiting = true;
+		return;
+	}
 	Step step ("road job's start");
 	RoadMap rm;
-	const size_t RN = (size_t)ROAD_N * ROAD_N * 4, BYTES[5] = { RN, 2 * RN, (size_t)FAR_N * FAR_N * 4, RN, RN };
 	Plane *const plane[5] = { &rm.fine, &rm.coarse, &rm.far, &rm.ground, &rm.wide };
-	for (int i = 0; i < 5; i++) {
-		if (!roadStage[i].buffer) roadStage[i] = scene->Client()->Ctx()->CreateStagingBuffer (BYTES[i]);
-		plane[i]->p = (uint8_t*)roadStage[i].mapped;
-	}
+	for (int i = 0; i < 5; i++) plane[i]->p = (uint8_t*)roadStage[i].mapped;
 	roadUsed = frame;
 	// (the centre: in steps of MAP_STEP from the last one's, so that the maps'
 	// texels and the shader's noise, of that period, stay where they were)
@@ -1143,6 +1181,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 
 void Field::DropStage ()
 {
+	if (stageJob.valid ()) stageJob.get ();
 	vkc::Context *ctx = scene->Client()->Ctx();
 	for (vkc::Buffer &b : roadStage) if (b.buffer) {
 		vkc::Buffer o = b;

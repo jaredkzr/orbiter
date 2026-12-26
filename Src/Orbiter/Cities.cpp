@@ -667,8 +667,10 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	std::set<uint64_t> near;
 	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
 	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
-	for (auto i = cells.begin (); i != cells.end (); ) if (near.count (i->first & RC)) i = cells.erase (i); else ++i;
-	for (auto i = streetCells.begin (); i != streetCells.end (); ) if (near.count (i->first & RC)) i = streetCells.erase (i); else ++i;
+	for (auto i = cells.begin (); i != cells.end (); )
+		if (near.count (i->first & RC)) cellAge.things -= std::min (cellAge.things, i->second.b.size ()), i = cells.erase (i); else ++i;
+	for (auto i = streetCells.begin (); i != streetCells.end (); )
+		if (near.count (i->first & RC)) streetAge.things -= std::min (streetAge.things, i->second.s.size ()), i = streetCells.erase (i); else ++i;
 	generation++;
 	history.push_back ({ generation, p, radius });
 	if (history.size () > CHANGE_HISTORY) history.pop_front ();
@@ -1084,24 +1086,44 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 	});
 }
 
-/// The cells used longest ago go when there are more than MAX_CELLS, or (looked
-/// at now and then) more than most things in them: down to half
-template<class Map, class Count> static void DropOld (Map &m, size_t most, unsigned &inserts, std::future<void> &gone, Count count)
+/// The cells used longest ago go when there are more than MAX_CELLS, or more
+/// than `most` things in them: down to half. A few cells looked at with every new
+/// one, no frame for all: first how old they are and what is in them, then those
+/// older than the limit found go, and are freed on a thread
+template<class Map, class Ageing, class Count> static void DropOld (Map &m, size_t most, Ageing &g, uint64_t clock, std::future<void> &gone, Count count)
 {
-	if (m.size () <= MAX_CELLS && ++inserts % 512) return;
-	std::vector<std::pair<uint64_t, size_t>> u; // (last use, things)
-	size_t sum = 0;
-	for (auto &c : m) { size_t n = count (c.second); sum += n; u.push_back ({ c.second.used, n }); }
-	if (m.size () <= MAX_CELLS && sum <= most) return;
-	std::sort (u.begin (), u.end (), std::greater<> ());
-	size_t k = 0, n = 0;
-	while (k < u.size () && k < MAX_CELLS / 2 && (k < 64 || n + u[k].second <= most / 2)) n += u[k++].second; // (the latest stay: they may be in use)
-	if (k == u.size ()) return;
-	const uint64_t limit = u[k].first;
-	std::vector<typename Map::mapped_type> old;
-	for (auto i = m.begin (); i != m.end (); )
-		if (i->second.used <= limit) old.push_back (std::move (i->second)), i = m.erase (i); else ++i;
-	gone = std::async (std::launch::async, [o = std::move (old)]() mutable { o.clear (); }); // (thousands of blocks freed: not in a frame)
+	if (!g.pass) {
+		if (m.size () <= MAX_CELLS && g.things <= most) return;
+		g.pass = 1, g.at = 0, g.nth = 0, g.sum = 0, g.seen.clear ();
+		g.step = m.size () / 1024 + 1;
+	}
+	int n = 0;
+	auto i = m.lower_bound (g.at);
+	if (g.pass == 1) {
+		for (; i != m.end () && n < 128; ++i, n++) {
+			const size_t k = count (i->second);
+			g.sum += k;
+			if (g.nth++ % g.step == 0) g.seen.push_back ({ i->second.used, k });
+		}
+		if (i != m.end ()) { g.at = i->first; return; }
+		g.things = g.sum;
+		std::sort (g.seen.begin (), g.seen.end (), std::greater<> ());
+		size_t k = 0, t = 0, all = 0;
+		for (auto &x : g.seen) all += x.second;
+		const double share = (double)g.sum / std::max<size_t> (all, 1); // (things seen to all)
+		while (k < g.seen.size () && k * g.step < MAX_CELLS / 2 && (t + g.seen[k].second) * share <= most / 2) t += g.seen[k++].second;
+		g.pass = 0, g.at = 0;
+		if (k == g.seen.size () || clock < 256) return;
+		g.limit = std::min (g.seen[k].first, clock - 256); // (the latest stay: they may be in use)
+		g.pass = 2;
+		return;
+	}
+	while (i != m.end () && n++ < 128)
+		if (i->second.used <= g.limit) g.things -= std::min (g.things, count (i->second)), g.old.push_back (std::move (i->second)), i = m.erase (i); else ++i;
+	if (i != m.end ()) { g.at = i->first; return; }
+	g.pass = 0, g.at = 0;
+	gone = std::async (std::launch::async, [o = std::move (g.old)]() mutable { o.clear (); });
+	g.old.clear ();
 }
 
 const std::vector<Street> &CityMap::Streets (int row, int col)
@@ -1116,7 +1138,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		it->second.used = ++clock;
 		return it->second.s;
 	}
-	DropOld (streetCells, MAX_STREETS, streetInserts, gone, [](const StreetCell &c) { return c.s.size (); });
+	DropOld (streetCells, MAX_STREETS, streetAge, clock, gone, [](const StreetCell &c) { return c.s.size (); });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
@@ -1124,6 +1146,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		auto pi = prefStreets.find (key);
 		if (pi != prefStreets.end()) {
 			sc.s = std::move (pi->second);
+			streetAge.things += sc.s.size ();
 			prefStreets.erase (pi);
 			return sc.s;
 		}
@@ -1131,6 +1154,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 	PrepareThreads ();
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	MakeStreets (row, col, sc.s, etile.get());
+	streetAge.things += sc.s.size ();
 	return sc.s;
 }
 
@@ -1175,7 +1199,7 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 
 void CityMap::Trim ()
 {
-	DropOld (cells, MAX_BUILDINGS, cellInserts, gone, [](const CellData &c) { return c.b.size (); });
+	DropOld (cells, MAX_BUILDINGS, cellAge, clock, gone, [](const CellData &c) { return c.b.size (); });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
@@ -1198,6 +1222,7 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 			std::shared_lock<std::shared_mutex> lk (makeMtx);
 			Make (row, col, minHeight, it->second.b, etile.get());
 		}
+		cellAge.things += it->second.b.size ();
 	} else { // (made ahead for nothing)
 		std::lock_guard<std::mutex> pk (prefMtx);
 		if (!prefCells.empty ()) prefCells.erase (key);
