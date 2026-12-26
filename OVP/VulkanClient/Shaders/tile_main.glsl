@@ -538,7 +538,8 @@ void main()
 			float fxVar, fxFoam, waveVar;
 			float fl;
 			waterShare = SeaShelter(vPosView);
-			vec3 Nw = WaterNormal(Ng, vPosView, dist, fxVar, fxFoam, waveVar, fl);
+			vec3 Nw = WaterNormal(cityMapS > 0.5 ? nPl * mat3(atm.viewToPlanet) : Ng, vPosView, // (a city's waters: level)
+				 dist, fxVar, fxFoam, waveVar, fl);
 			// whitecaps and shore foam join the jets' foam
 			float capVar = 0.0, g3 = 0.0, fxJet = fxFoam;
 			if (atm.seaPrm.w > 0.0 || atm.shorePrm.x > 0.0) {

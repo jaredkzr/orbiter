@@ -250,7 +250,7 @@ double CityMap::Carve (double lat, double lng) const
 	double x, y;
 	C->ToPlane (lat, lng, x, y);
 	float sd, rd;
-	C->Land (x, y, &sd, &rd);
+	const uint8_t kind = C->Land (x, y, &sd, &rd);
 	if (sd > 0.5f) return 0.0;
 	// (a river between quays; natural banks slope)
 	const bool quay = !styles[f->style].american;
@@ -258,7 +258,10 @@ double CityMap::Carve (double lat, double lng) const
 	r = std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
 	if (r <= 0.0) return 0.0;
 	const double g = ground->Ground (lat, lng); // (not under the sea's surface, that would show in it)
-	return std::isnan (g) ? r : std::min (r, std::max (0.0, g - 0.5));
+	if (std::isnan (g)) return r;
+	// (the sea, and waters about its level: flat, wherever the elevations put their own shore)
+	if (g < (kind == L_SEA ? 25.0 : 4.0)) r = std::max (r, g * SmoothStep (0.3, kind == L_SEA && g > 4.0 ? -25.0 : -9.0, sd));
+	return std::min (r, std::max (0.0, g - 0.5));
 }
 
 bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const
@@ -1336,7 +1339,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			const OsmCity::Way &w = C.ways[e.way];
 			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
 			bool paved = styles[f->style].paved; // (no grass beside the walks)
-			if (!paved && styles[f->style].american) { double la, lo; C.ToLatLng (mx, my, la, lo); const Quarter *Q = f->At (la, lo); paved = Q && (Q->kind == Q_ROWS || Q->kind == Q_OFFICES); }
+			if (!paved && styles[f->style].american) { double la, lo; C.ToLatLng (mx, my, la, lo); const Quarter *Q = f->At (la, lo); paved = Q && (Q->kind == Q_ROWS || (Q->kind == Q_OFFICES && Q->s[0] >= 8.0)); }
 			// (long pieces, raised ones: in parts)
 			const int m = e.raised ? std::max (1, (int)ceil (l / 22.0)) : 1;
 			for (int k = 0; k < m; k++) {

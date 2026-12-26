@@ -139,8 +139,8 @@
 28.555  -81.370  1200 houses    *    namerica   Lake Eola Heights
 28.425  -81.470  2200 offices   3:9  florida    International Drive
 ; Titusville, Cocoa
-28.612  -80.808   500 rows      1:2  florida    Titusville
-28.354  -80.726   450 rows      1:2  florida    Cocoa Village
+28.612  -80.808   230 rows      1:2  florida    Titusville
+28.354  -80.726   260 rows      1:2  florida    Cocoa Village
 28.400  -80.603  1200 blocks    3:7  florida    Cape Canaveral
 28.350  -80.606   900 blocks    3:7  florida    Cocoa Beach N
 28.320  -80.608   900 blocks    2:6  florida    Cocoa Beach

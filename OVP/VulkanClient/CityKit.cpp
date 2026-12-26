@@ -501,7 +501,7 @@ namespace {
 			case R_FLORIDA: { // (stucco, hipped roofs, light shingle, some tile)
 				L.wall = r () < 0.86f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, SUN), L.win = W_HOUSE_US, L.pitch = 0.42f;
 				L.shape = r () < 0.72f ? S_HIP : S_GABLE;
-				if (r () < 0.16f) L.roof = M_ROOF_TILE, L.roofCol = r () < 0.6f ? RC_TERRACOTTA : RC_SAND;
+				if (r () < 0.14f) L.roof = M_ROOF_TILE, L.roofCol = r () < 0.35f ? RC_NONE : r () < 0.5f ? RC_BROWN : RC_SAND;
 				else if (r () < 0.08f) L.roof = M_ROOF_METAL, L.roofCol = RC_LIGHTGREY;
 				else L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.45f ? RC_NONE : r () < 0.6f ? RC_LIGHTGREY : RC_BROWN;
 				break; }
@@ -603,7 +603,7 @@ namespace {
 			case R_FLORIDA:
 				L.wall = r () < 0.8f ? M_PLASTER : M_CONCRETE, L.tint = PickCol (r, SUN);
 				if (mid && r () < 0.3f) L.win = W_GRID;
-				if (!mid && r () < 0.35f) L.shape = S_HIP, L.pitch = 0.4f, L.roof = r () < 0.4f ? M_ROOF_TILE : M_ROOF_SHINGLE, L.roofCol = L.roof == M_ROOF_TILE ? RC_TERRACOTTA : RC_LIGHTGREY;
+				if (!mid && r () < 0.35f) L.shape = S_HIP, L.pitch = 0.4f, L.roof = r () < 0.25f ? M_ROOF_TILE : M_ROOF_SHINGLE, L.roofCol = L.roof == M_ROOF_TILE ? RC_BROWN : RC_LIGHTGREY;
 				break;
 			case R_NAMERICA: case R_OCEANIA: {
 				int k = pick ({ 0.5f, 0.3f, 0.2f });
