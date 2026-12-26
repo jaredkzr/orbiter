@@ -1785,6 +1785,17 @@ void VDebris::Effects ()
 	oapiGetGlobalPos (hp, &pp);
 	VECTOR3 up = unit (gpos - pp);
 	double alt = length (gpos - pp) - oapiGetSize (hp);
+	// (over the ground, not the mean radius: on high ground a wreck was never
+	// at rest - it trailed smoke lying there, and left no scorch mark)
+	if (alt < 12e3) {
+		if (std::fabs (simt - elevT) > 0.25 || (alt - elev < 300.0 && length (vel - GroundVelocity (hp, gpos)) > 1.0)) {
+			double lng, lat, rad;
+			oapiGlobalToEqu (hp, gpos, &lng, &lat, &rad);
+			vksurf::Point pt = vksurf::Query (scene, hp, lng, lat);
+			elev = pt.IsWater () ? 0.0 : pt.elev, elevT = simt;
+		}
+		alt -= elev;
+	}
 	ATMPARAM atm{};
 	const ATMCONST *ac = oapiGetPlanetAtmConstants (hp);
 	if (ac) oapiGetPlanetAtmParams (hp, length (gpos - pp), &atm); // (by radius)
@@ -1979,7 +1990,7 @@ void VDebris::Effects ()
 		}
 	}
 	// (the volume's soot ball rises on to END_U t_f: FireballRenderer)
-	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? FireballRenderer::END_U + 0.05 : 1.35) * fbTf) {
+	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? SootEndU () + 0.05 : 1.35) * fbTf) {
 		VECTOR3 air = GroundVelocity (hp, fbPos); // (the air there: turning with the planet)
 		bool ignite = fbFlash;
 		fbPlanet = hp;
@@ -2088,17 +2099,25 @@ void VDebris::Effects ()
 	burning = flameLeft > 0.0 && burnOn > 0.02 && !sunk;
 	flameF = burning ? std::min (1.0, flameLeft / 2.0) * burnOn : 0.0;
 	bool atRest = alt < 2.0 * size + 3.0 && length (vel - groundVel) < 8.0;
+	// (one that burned lies burning on, for half a minute to a minute and a half,
+	// lower and lower: seen by its flames - it throws no light, a light for
+	// each of two dozen pieces costs more than the rest of the fire)
+	double lateF = 0.0;
+	if (atRest && !sunk && burnOn > 0.02 && tw < 1e29) {
+		double end = 30.0 + 60.0 * fmod (info.serial * 0.618034, 1.0), x = (simt - info.created) / end;
+		if (x < 1.0) lateF = 0.6 * std::pow (1.0 - x, 0.7) * std::min (burnOn, 1.0);
+	}
 	// (the flames stream aft of a flying piece, up from one at rest: the
 	// hull glows on that side - Render)
 	flameDir = airSpd > 1.0 ? airVel / airSpd : -up;
-	if (burning) {
-		double f = flameF;
-		double s = std::max (0.6 * size, 0.5);
+	if (burning || lateF > 0.0) {
+		double f = std::max (flameF, lateF);
+		double s = std::max (0.6 * size, 0.5) * (0.55 + 0.45 * std::max (flameF, 1.2 * lateF));
 		// (a burning piece's flames at a density of 4 at most - beyond it,
 		// larger particles: a midair break-up's two dozen falling pieces
 		// at density 8 reserved more of the pool than it has)
 		double rate = std::min (3.0 * (45.0 + airSpd / (0.35 * s)), 600.0);
-		double Ds = std::min (D, 4.0);
+		double Ds = std::min (D, flameF > 0.0 ? 4.0 : 1.5);
 		Ds *= flameShare.Get (rate * Ds * 0.7, 20e3, simt);
 		double szs = std::pow (Ds, -1.0 / 3.0);
 		if (!fire.havePrev) fire.prev = gpos - vel * dt;
@@ -2121,6 +2140,16 @@ void VDebris::Effects ()
 			// about three times its size; up from one at rest (gpuparticle.vert)
 			e.streak = (float)std::clamp ((1.0 + 1.0 * fmod (simt * 7.3, 1.0)) * s / std::max (airSpd, 2.0), 0.03, 0.4);
 			e.cls = ParticleSystem::Class::Fire;
+			if (atRest) {
+				// (lying: tongues here and there along it, licking up - all from its middle they were a ball)
+				uint32_t h = (uint32_t)(simt * 25.0) * 2654435761u + info.serial * 40503u;
+				double a = (h >> 8 & 1023) * 6.2831853 / 1024.0, q = (h >> 18 & 1023) / 1024.0;
+				VECTOR3 side = unit (crossp (up, fabs (up.x) < 0.9 ? _V(1, 0, 0) : _V(0, 1, 0)));
+				e.p1 = gpos + (side * cos (a) + crossp (up, side) * sin (a)) * (0.7 * size * sqrt (q)) - up * std::min (0.5 * alt, 0.3 * size), e.p0 = e.p1 - vel * dt;
+				e.size *= 0.45, e.growth = 0.25 * e.size;
+				e.v0 = (2.0 + 1.6 * s) * (0.6 + 0.8 * (h >> 4 & 15) / 15.0), e.spread = 0.5;
+				e.lifetime = 0.55, e.slowdown = 0.4, e.streak = 0.22f;
+			}
 			Emit (fire, e, n, 0.7);
 		}
 		fire.prev = gpos, fire.havePrev = true;
@@ -2131,6 +2160,7 @@ void VDebris::Effects ()
 	{
 		double ember = 0.0;
 		if (burning) ember = 0.25 + 0.75 * (1.0 - flameF);
+		else if (lateF > 0.0) ember = 0.5 * lateF;
 		else if (burnEndT > -1e29 && !sunk && burnOn > 0.02) {
 			double tail = 0.5 * std::min (tw, 30.0);
 			ember = std::max (0.0, 1.0 - (simt - burnEndT) / tail);
@@ -2174,7 +2204,7 @@ void VDebris::Effects ()
 		double s = std::max (0.6 * size, 0.5);
 		if (!smoke.havePrev) smoke.prev = gpos - vel * dt;
 		// (fewer, larger and thicker ones where many pieces burn at once)
-		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 8.0 : 4.0), 50e3, simt), 0.08);
+		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 5.0 : 4.0), 50e3, simt), 0.08);
 		double puff = 2.5 * s * sz * std::min (std::pow (q, -0.25), 1.7);
 		smoke.accum += rate * q * dt;
 		uint32_t m = (uint32_t)std::min (smoke.accum, 400.0);
@@ -2185,7 +2215,10 @@ void VDebris::Effects ()
 			// (large, overlapping, little spread: a band widening as it
 			// ages; small eroded puffs scattered into dots - f6 midair)
 			e.v0 = 0.5, e.spread = 0.4;
-			e.lifetime = burning ? 8.0 : 4.0, e.dt = dt;
+			e.lifetime = burning ? 5.0 : 4.0, e.dt = dt;
+			// (about a spill's fire, whose column takes the smoke: gone soon, or it hung there in sheets)
+			// (and low over the ground: pieces come off a step or two before the spill is known, and those trails hung there longest)
+			if (alt < 80.0 || (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) e.lifetime = std::clamp (3.0 - (simt - info.created), 0.6, e.lifetime);
 			e.size = burning ? puff : 0.6 * puff, e.growth = 1.5 * s * sz;
 			e.alpha = burning ? 0.35 * std::max (flameF, 0.3) : 0.12 * hot, e.slowdown = std::max (drag, 0.3);
 			e.alpha = 1.0 - std::pow (1.0 - e.alpha, std::min (std::pow (q, -0.5), 3.0));
@@ -2202,7 +2235,7 @@ void VDebris::Effects ()
 			// (a trail of smoke: keeps its coverage as it ages, thins by
 			// opacity - the band erosion; eroded as puffs it broke up)
 			e.cls = ParticleSystem::Class::WreckSmoke;
-			Emit (smoke, e, m, 8.0);
+			Emit (smoke, e, m, 5.0);
 		}
 		smoke.prev = gpos, smoke.havePrev = true;
 	} else smoke.havePrev = false;
@@ -2211,7 +2244,9 @@ void VDebris::Effects ()
 	// as it smoulders on for a minute or so (not once it sank)
 	if (burning) burnEndT = simt;
 	double colStr = burning ? std::clamp (flameF, 0.5, 1.0) : (burnEndT > -1e29 ? exp (-(simt - burnEndT) / 25.0) : 0.0);
-	if (atRest && !sunk && colStr > 0.08 && burnOn > 0.02) WreckSmoke (dt, colStr, up, groundVel, onWater);
+	colStr = std::max (colStr, 0.8 * lateF);
+	// (not at once: the spill it lies in is known a moment later)
+	if (atRest && !sunk && simt - info.created > 3.0 && colStr > 0.08 && burnOn > 0.02 && !(scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) WreckSmoke (dt, colStr, up, groundVel, onWater);
 
 	// sliding on the ground: sparks (and a gouge); hitting it: dust
 	VECTOR3 contact = gpos - up * std::min (alt, 0.7 * size);
@@ -2260,7 +2295,7 @@ void VDebris::Effects ()
 		// (thrown out at a few metres per second, however hard the blow:
 		// the ground gives way, it is not hit like a ball)
 		e.v0 = std::min (0.3 * info.impact, 6.0), e.spread = std::min (0.6 * info.impact, 12.0);
-		e.lifetime = 6.0, e.dt = dt;
+		e.lifetime = 4.0, e.dt = dt;
 		e.size = 0.8 * size * sz, e.growth = 0.5 * size * sz;
 		e.alpha = 0.4, e.slowdown = 1.5 * std::min (airDrag, 1.0);
 		e.tinted = true, e.cold = true, e.ballistic = false, e.planar = true, e.volumetric = true;
@@ -2298,6 +2333,8 @@ namespace {
 		e.trail = true;
 	}
 }
+
+double VDebris::SootEndU () const { return FireballRenderer::SootEnd (FireModel (fbFuel, fbWater).soot, std::max (fbTf, 1e-3)); }
 
 void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECTOR3 &air, bool onWater)
 {
@@ -2405,6 +2442,9 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 		fbVel = air + mom + up * fbRise;
 	}
 	fbPos += fbVel * dt;
+	// (its smoke taken along by the wind, as the column under it is)
+	if (vol && t > 3.5 && fbPlanet)
+		fbPos += CrashFires::Wind (fbPlanet, fbPos) * ((1.0 - exp (-(t - 3.5) / 3.0)) * buoyant * dt);
 	fbRisen += fbRise * dt;
 	fbPosT = oapiGetSimTime ();
 	fbFlashPos += air * dt;
@@ -2614,17 +2654,12 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	// its soot cap: from its upper half from 0.4 t_f, as it lifts off and
 	// burns out, rising on with it for most of a minute and spreading (the
 	// stem below it: the spill's, CrashFires)
-	// (the volume: from inside it from 0.9 t_f, hidden in it while it is
-	// opaque; as it burns out and fades the cap is there, the volume's soot
-	// passing into the smoke volume's. Not from 0.55 t_f: the cap's
-	// particles go on as the ball did when they left it, and those of its
-	// lift-off lagged it by the hand-over - the cap seen below the ball it
-	// replaced)
-	double uStart = vol ? FireballRenderer::END_U - 1.1 : 0.4, uEnd = vol ? FireballRenderer::END_U - 0.1 : 1.3;
-	if (u > uStart && u < uEnd) {
+	// (the volume's own soot goes on as its cap, to SootEnd)
+	double uStart = 0.4, uEnd = 1.3;
+	if (!vol && u > uStart && u < uEnd) {
 		if (!fbSmoke.tex) fbSmoke.tex = sys->SmokeTexture ();
 		FireballModel fm = FireModel (fbFuel, fbWater);
-		double total = std::clamp ((vol ? 6.0 : 4.0) * R * D, 8.0 * D, (vol ? 150.0 : 100.0) * D) * fbConf; // (the volume's: filling its soot ball; in thin air the ball's share - VACUUM_PLAN V5)
+		double total = std::clamp (4.0 * R * D, 8.0 * D, 100.0 * D) * fbConf; // (in thin air the ball's share - VACUUM_PLAN V5)
 		double w = std::clamp ((u - uStart) / 0.25, 0.0, 1.0);
 		double k = w * w * (3.0 - 2.0 * w) * std::min (1.0, (uEnd - u) * 3.0);
 		fbSmoke.accum += total / ((uEnd - uStart) * tf) * k * dt;
@@ -2632,9 +2667,8 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 		fbSmoke.accum -= n;
 		if (n) {
 			ParticleSystem::Emission m{};
-			// (its top: wrapping the fire, not hidden in it; the volume's: inside
-			// it, about its centre as drawn - raised above where it formed)
-			VECTOR3 top = up * (vol ? std::max (fbRaise, 0.0) * r : 0.6 * r);
+			// (its top: wrapping the fire, not hidden in it)
+			VECTOR3 top = up * (0.6 * r);
 			// (its velocity the ball's - its rise and what is left of its
 			// momentum - braked at the rate the ball's rise slows by then,
 			// FireballRenderer::Rise: the cap rises on as the ball did, slowing
@@ -2646,45 +2680,14 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			m.cold = true;
 			double capBrake = 0.5 / ((FireballRenderer::RISE_U + u) * tf);
 			// (large, little spread: one cap, not a scatter of puffs)
-			m.v0 = std::max (0.05 * R, FireballRenderer::ENTRAIN * fbRise), m.spread = (vol ? 0.6 : 0.3) * r;
+			m.v0 = std::max (0.05 * R, FireballRenderer::ENTRAIN * fbRise), m.spread = 0.3 * r;
 			m.lifetime = std::clamp (0.8 * fm.soot, 12.0, 90.0);
-			// (the volume's: as large as its soot ball, to take it over - its
-			// billows reach about 1.2 r: the puffs' 0.85 of their half size
-			// plus their spread; at 1.15 r and 0.5 r the cap it faded into
-			// was two thirds of its width)
-			m.size = (vol ? 1.7 : 0.8) * r * sz, m.growth = (vol ? 2.5 : 2.0) * R / m.lifetime * sz;
+			m.size = 0.8 * r * sz, m.growth = 2.0 * R / m.lifetime * sz;
 			m.alpha = 0.7, m.slowdown = capBrake * buoyant;
 			m.tinted = true, m.volumetric = true;
-			m.albedo[0] = m.albedo[1] = m.albedo[2] = vol ? 0.025f : 0.07f; // (soot: charcoal, lit on top; on the sea too. The volume's: as dark as its soot ball as drawn - at 0.08 the smoke volume's cap took over a pale grey, 85 to the ball's 51 in sRGB; 0.045: 65)
+			m.albedo[0] = m.albedo[1] = m.albedo[2] = 0.07f; // (soot: charcoal, lit on top; on the sea too)
 			m.cls = ParticleSystem::Class::FireballSmoke;
-			if (!vol) Emit (fbSmoke, m, n, m.lifetime);
-			else {
-				// the volume's cap shaped as the vortex ring rolls it: a third
-				// of it from its top, rising; the rest from its rim, going out
-				// and over (the cap wider than the ball, flat beneath: a
-				// mushroom cap over the stem of the spill's smoke)
-				uint32_t nt = (n + 2) / 3;
-				Emit (fbSmoke, m, nt, m.lifetime);
-				n -= nt;
-				VECTOR3 ex = length (fbDir) > 0.5 ? unit (fbDir - up * dotp (fbDir, up)) : crossp (up, _V(1, 0, 0));
-				if (length (ex) < 0.5) ex = crossp (up, _V(0, 1, 0));
-				VECTOR3 ey = crossp (up, ex);
-				double ring = 0.65 * r, vo = 0.15 * sqrt (9.81 * R) * lift; // (braked as gently as the cap: 0.25 carried its rim out past three radii)
-				const int K = 6;
-				for (int k = 0; k < K && n; k++) {
-					uint32_t nk = (n + (K - 1 - k)) / (K - k);
-					n -= nk;
-					double a = (k + 0.5 * (fbSmoke.accum > 0.5 ? 1.0 : 0.0)) * 2.0 * PI / K;
-					VECTOR3 rad = ex * cos (a) + ey * sin (a);
-					ParticleSystem::Emission e (m);
-					VECTOR3 at = fbPos + up * (std::max (fbRaise, 0.0) * r) + rad * ring;
-					e.p0 = at - fbVel * dt, e.p1 = at;
-					e.dir = -unit (rad * 0.8 + up * 0.35);
-					e.v0 = vo, e.spread = 0.3 * r;
-					e.size = 1.2 * r * sz;
-					Emit (fbSmoke, e, nk, e.lifetime);
-				}
-			}
+			Emit (fbSmoke, m, n, m.lifetime);
 		}
 	}
 }
@@ -3051,11 +3054,11 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 		fr.Add (b);
 		}
 	}
-	if (scene->Fires ()) scene->Fires ()->blasts.CollectFireballs (scene, fr);
+	if (scene->Fires ()) scene->Fires ()->blasts.CollectFireballs (scene, fr), scene->Fires ()->CollectColumns (scene, fr);
 	if (fbTf <= 0.0) return;
 	if (!fbVolume && fbVolFade <= 0.0) return; // (or fading out to sprites)
 	double t = oapiGetSimTime () - fbT0;
-	if (t < 0.0 || t > FireballRenderer::END_U * fbTf || fbRNow <= 0.0) return;
+	if (t < 0.0 || t > SootEndU () * fbTf || fbRNow <= 0.0) return;
 	FireballRenderer::Ball b;
 	b.owner = id;
 	b.fade = fbVolFade;
@@ -3068,6 +3071,7 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 	b.axis = scene->ViewDir (length (fbDir) > 0.5 ? fbDir : fbUp);
 	b.r = fbRNow, b.R = fbR;
 	b.t = t, b.tf = fbTf;
+	b.end = SootEndU ();
 	b.elong = fbEl, b.lift = fbLift, b.roll = fbRoll, b.g = fbG;
 	b.ext = 1.0 / pow (fbThin, 1.5); // (thin air: spread wider, thinner - VACUUM_PLAN V5)
 	b.blend = fbConf; // (and its share of the burst: the rest a free cloud)
@@ -4570,10 +4574,11 @@ namespace {
 	constexpr double LIGHT_GLOW_MIN_NDC = 0.0015 * 2.1445, LIGHT_GLOW_MAX_NDC = 0.004 * 2.1445;
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
-	// is its irradiance [units of sunlight] up to a fifth of its range, the
-	// inverse square beyond: 6 lights the pad 100 m away with ~2 % of
-	// sunlight (~2000 lux, a floodlit stadium), not twice the sun
-	constexpr double FLOOD_IRRADIANCE = 0.01;
+	// is its irradiance [units of sunlight, 1.27e5 lux] up to a fifth of its
+	// range, the inverse square beyond: 6 gives 76 lux at 80 m, the 2 to 5e5
+	// cd its glow is drawn with (100 times that until 2026-12-25: grass at
+	// 200 to 500 cd/m^2 beside walls at 0.2, no exposure could show both)
+	constexpr double FLOOD_IRRADIANCE = 1e-4;
 	constexpr double LAMP_MESH_RANGE = 25e3; // the lamps' models drawn to this distance from the base [m]
 }
 
@@ -4595,6 +4600,7 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 	ReadMarks ();
 	ReadBuildings ();
 	ReadTrains ();
+	RoadLamps ();
 	MakeLamps ();
 	// runways with markings
 	DWORD n = oapiGetBaseRunways (hBase, nullptr, 0);
@@ -4723,6 +4729,7 @@ void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu>
 
 VBase::~VBase ()
 {
+	if (lampTex) scene->ForgetLampMap (lampTex), scene->Client()->TexMgr()->Release (lampTex);
 	if (bldBuf.buffer) {
 		vkc::Context *c = scene->Client()->Ctx();
 		vkc::Buffer b = bldBuf;
@@ -5063,6 +5070,39 @@ void VBase::ReadLights ()
 			lights.push_back (l);
 			continue;
 		}
+		// LAMPROW x1 z1 x2 z2 step h lux r g b: a row of street lamps, h above the ground
+		if (tag == "lamprow") {
+			double x1, z1, x2, z2, step, h, lux;
+			float c[3];
+			ss >> x1 >> z1 >> x2 >> z2 >> step >> h >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss || step < 5.0 || h < 1.0) continue;
+			int m = std::min (std::max (1, (int)(std::hypot (x2 - x1, z2 - z1) / step + 0.5)), 200);
+			for (int i = 0; i <= m; i++) {
+				double x = x1 + (x2 - x1) * i / m, z = z1 + (z2 - z1) * i / m;
+				lights.push_back ({ _V(x, GroundY (x, z) + h, z), { c[0], c[1], c[2] }, 1.0f, vklamps::LIGHT });
+				lights.back ().lux = (float)lux;
+			}
+			continue;
+		}
+		// LAMPAREA x z dir[deg] length width lux r g b: ground lit evenly from masts about it (dir: of its length, from x to z)
+		if (tag == "lamparea") {
+			vklamps::GroundArea a{};
+			double lux;
+			float c[3];
+			ss >> a.x >> a.z >> a.dir >> a.halfLen >> a.halfWid >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss) continue;
+			a.dir *= RAD, a.halfLen *= 0.5, a.halfWid *= 0.5, a.edge = 25.0;
+			for (int k = 0; k < 3; k++) a.lux[k] = (float)lux * c[k];
+			areas.push_back (a);
+			int nu = std::max (1, (int)(a.halfLen / 40.0 + 0.5));
+			for (int side = -1; side <= 1; side += 2)
+				for (int i = 0; i < nu; i++) {
+					double u = a.halfLen * ((2.0 * i + 1.0) / nu - 1.0), v = side * a.halfWid;
+					double x = a.x + u * cos (a.dir) - v * sin (a.dir), z = a.z + u * sin (a.dir) + v * cos (a.dir);
+					lights.push_back ({ _V(x, GroundY (x, z) + 14.0, z), { c[0], c[1], c[2] }, 1.3f, vklamps::LIGHT });
+				}
+			continue;
+		}
 		if (tag != "floodlight" && tag != "floodlighth") continue;
 		Flood fl{};
 		fl.kind = vklamps::FLOOD;
@@ -5135,6 +5175,99 @@ void VBase::MakeLamps ()
 	lights.swap (li), floods.swap (fl);
 	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
 	vklamps::Log (name, l);
+}
+
+void VBase::RoadLamps ()
+{
+	if (!vklamps::MapEnabled ()) return;
+	const float WARM[3] = { 1.0f, 0.88f, 0.7f };
+	constexpr double STEP = 45.0, HEIGHT = 8.0, BESIDE = 25.0;
+	constexpr size_t MOST = 300;
+	// (a lamp there already: one that lights the ground, not a warning light)
+	auto lampAt = [&](double x, double z) {
+		for (const Light &l : lights)
+			if (l.kind == vklamps::LIGHT && l.col[2] > 0.35f * l.col[0] && std::hypot (l.pos.x - x, l.pos.z - z) < BESIDE) return true;
+		return false;
+	};
+	size_t made = 0;
+	for (const MarkGpu &m : marks) {
+		const float *v = m.v; // (centre x, z; cos, sin; half length, half width; type)
+		if ((int)v[6] != GROUNDMARK_ROAD) { // the ground about its pieces
+			areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), v[4], v[5], { 4.0f * WARM[0], 4.0f * WARM[1], 4.0f * WARM[2] }, 15.0 });
+			continue;
+		}
+		int n = std::max (1, (int)(2.0 * v[4] / STEP + 0.5));
+		for (int i = 0; i < n && made < MOST; i++) {
+			double u = v[4] * ((2.0 * i + 1.0) / n - 1.0), s = (i & 1 ? -1.0 : 1.0) * (v[5] + 1.0);
+			double x = v[0] + u * v[2] - s * v[3], z = v[1] + u * v[3] + s * v[2];
+			if (lampAt (x, z)) continue;
+			lights.push_back ({ _V(x, GroundY (x, z) + HEIGHT, z), { WARM[0], WARM[1], WARM[2] }, 1.0f, vklamps::LIGHT });
+			lights.back ().lux = 13.0f;
+			made++;
+		}
+	}
+	for (const PadGpu &p : pads) {
+		const float *v = p.v;
+		double h = 40.0 * fabs (v[4]);
+		areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), h, h, { 12.0f, 11.4f, 10.2f }, 20.0 });
+	}
+}
+
+void VBase::MakeLampMap ()
+{
+	lampMapMade = true;
+	auto t0 = std::chrono::steady_clock::now ();
+	std::vector<vklamps::GroundLamp> gl;
+	for (const Light &l : lights) {
+		if (l.kind != vklamps::LIGHT && l.kind != vklamps::BUILDING) continue;
+		float hi = std::max (l.col[0], std::max (l.col[1], l.col[2])), lo = std::min (l.col[0], std::min (l.col[1], l.col[2]));
+		if (lo < 0.35f * hi) continue; // (warning and marker lights)
+		double h = l.pos.y - GroundY (l.pos.x, l.pos.z);
+		if (h < 1.0 || h > 16.0) continue; // (on a roof, a mast)
+		// (its glow's 2000 cd, thrown wide: 1200 downwards)
+		float lux = l.lux > 0.0f ? l.lux : (float)std::min (1200.0 * l.size / (h * h), 16.0);
+		gl.push_back ({ l.pos.x, l.pos.z, h, { lux * l.col[0], lux * l.col[1], lux * l.col[2] } });
+	}
+	// what the floodlit walls throw back: where each flood's beam meets one
+	std::vector<vklamps::GroundWall> gw;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	scene->ObservedPos (hBase, gp);
+	oapiGetRotationMatrix (hBase, &gr);
+	for (const Flood &f : floods) {
+		VECTOR3 n;
+		double t, reach = f.range / 5.0;
+		if (!RayHit (gp + mul (gr, f.pos + f.dir * 1.5), mul (gr, f.dir), 2.0 * reach, t, n)) continue;
+		n = tmul (gr, n);
+		if (dotp (n, f.dir) > 0.0) n = -n;
+		if (n.y > 0.7) continue; // (a floor)
+		VECTOR3 p = f.pos + f.dir * (t + 1.5);
+		double lux = 1.27e5 * FLOOD_IRRADIANCE * f.col[1] * std::min (1.0, reach * reach / (t * t)), r = std::min (t * tan (0.35 * f.penumbra), 60.0);
+		gw.push_back ({ p, n, 0.5 * lux * PI * r * r, std::max (p.y - GroundY (p.x, p.z), 3.0) });
+	}
+	vklamps::GroundMap m;
+	vklamps::MakeGroundMap (gl, areas, gw, [this](double x, double z) { return GroundY (x, z); }, m);
+	if (!m.n) return;
+	lampTex = scene->Client()->TexMgr()->CreateRGBAHalf (m.n, m.n, m.px.data ());
+	lampRef = { lampTex, hBase, m.x, m.z, m.size, 0.0f };
+	vklamps::Groups (gl, areas, gw, lampRef.at, lampRef.flux);
+	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m; %.0f ms)", name.c_str (), gl.size (), areas.size (), gw.size (), m.n, m.size,
+		std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
+}
+
+void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	if (!vklamps::MapEnabled ()) return;
+	float night = NightFactor ();
+	if (night <= 0.0f) return;
+	VECTOR3 gpos;
+	scene->ObservedPos (hBase, gpos);
+	double d = length (gpos - scene->CameraPos ());
+	if (d > 60e3 || d >= nearest) return;
+	if (!lampMapMade) MakeLampMap ();
+	if (!lampTex) return;
+	nearest = d;
+	ref = lampRef, ref.night = night;
 }
 
 bool VBase::Night () const
@@ -5464,6 +5597,11 @@ bool VPlanet::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double
 void VPlanet::CollectLights (std::vector<LightSource> &lights)
 {
 	for (auto &b : bases) b->CollectLights (lights);
+}
+
+void VPlanet::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	for (auto &b : bases) b->CollectLampMap (ref, nearest);
 }
 
 void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks)

@@ -77,6 +77,9 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
 	vec4 skyAmb[3];
 	vec4 probePos;     // the environment probe: its place (view space), w: 1/range [1/m]
+	// the ground light of the lamps of the base nearby (LampMap; lights.glsl LampLight): its map's centre
+	// (view space), w: 1/size [1/m] (0: none); its axes x, z (view space), w of the first: how far the lamps are on
+	vec4 lampMap[3];
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)

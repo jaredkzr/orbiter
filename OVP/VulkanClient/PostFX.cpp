@@ -33,6 +33,7 @@ namespace {
 		float logLumMin, logLumRange, rangeStops, arithmetic;
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
+		float litWhite, litNight, litSun, litLamps, litPart;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -65,11 +66,13 @@ void PostFX::SetStyle (int style)
 		look.white = 3.0f;
 		look.fill = 0.03f;
 		look.nightBias = 0.08f;
+		look.litWhite = 0.5f;
 		look.glow = 0.3f;
 		look.glareScale = 0.4f, look.glareFalloff = 0.6f, look.veilScale = 0.25f;
 	}
 	if (const char *e = getenv ("ORBITER_VK_LOOK"))
 		sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f", &look.key, &look.contrast, &look.saturation, &look.fill, &look.nightBias, &look.glow, &look.subjectStops, &look.white);
+	if (const char *e = getenv ("ORBITER_VK_LIT_WHITE")) look.litWhite = (float)atof (e); // (0: no rule)
 }
 
 bool PostFX::Init (vkc::Context *c)
@@ -141,8 +144,8 @@ bool PostFX::Init (vkc::Context *c)
 	// the state is host-visible so that it can be inspected; it starts at
 	// exposure 1 (log2 0)
 	histBuf = ctx->CreateBuffer (HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-	stateBuf = ctx->CreateBuffer (4 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-	memset (stateBuf.mapped, 0, 4 * sizeof(float));
+	stateBuf = ctx->CreateBuffer (5 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+	memset (stateBuf.mapped, 0, 5 * sizeof(float));
 	autoExposure = vkc::Gfx ().autoExposure;
 
 	vs = ctx->CreateShaderModule (spv_post_vert, spv_post_vert_size);
@@ -544,6 +547,8 @@ void PostFX::Meter ()
 	ap.invPreExp = 1.0f / preExp;
 	ap.sunU = sunOnScreen ? sunUV[0] : -9.0f, ap.sunV = sunUV[1];
 	ap.nightBias = look.nightBias;
+	ap.litWhite = std::log2 (std::max (look.litWhite, 1e-3f)), ap.litLamps = litLamps, ap.litPart = litPart;
+	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);

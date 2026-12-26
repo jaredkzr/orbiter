@@ -72,6 +72,8 @@ private:
 		int frag = -1;           // the fragment it is on (-1: where it lies, p)
 		VECTOR3 p{};
 		double rise = 0.0;
+		/// (u) until when its soot is seen, thinning as it rises and drifts off (gone at once, it was missed)
+		double End () const { return 1.8 + 5.0 / tf; }
 		bool done = false, volume = false;
 		uint32_t id = 0;
 	};

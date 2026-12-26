@@ -153,6 +153,7 @@ void main ()
 		// (the local lights likewise from their direction: the flames)
 		float wrapL = clamp ((dot (N, normalize (vLocDir)) + 0.35) / 1.35, 0.0, 1.0);
 		c = vColor.rgb * (vAmb * occl + vSun * (floorL + (1.0 - floorL) * wrap + through) + vLoc * (floorL + (1.0 - floorL) * wrapL + through));
+		if (grains) c = vColor.rgb * (vAmb + vSun + 0.7 * vLoc);
 	} else {
 		a = t.a * vColor.a;
 		// (a plain texture lit by the local lights' direction: shaded as a

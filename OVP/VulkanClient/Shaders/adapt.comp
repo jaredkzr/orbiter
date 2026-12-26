@@ -55,6 +55,38 @@ float Top (float n)
 	return pc.logLumMin;
 }
 
+// The light of the lit surfaces (log2): the largest over all brightnesses of
+// the brightness itself, less what excuses it. The brightest litLamps of the
+// picture (and the flames' share) are taken for lamps, windows and glints;
+// from LIT more on a surface counts in full, below that 2 stops less for each
+// halving: a lit building that enters the picture is counted by degrees. And
+// what is less than a fifth of all that lamps light (litPart; over 0.06 cd/m2:
+// more than moonlit ground has; a 16th at a base, whose lit walls stand over
+// lit yards and are what one looks at) - the windows in a lit wall, the shops in a
+// street, a city's towers - is excused 1.5 stops for each halving (by night:
+// in the sunlight it is the slopes that face it)
+// share: how much of the picture is lit so (down to 7 stops darker)
+float LitSurfaces (float all, out float share)
+{
+	const float LIT = mix (0.0025, 0.005, pc.litSun), PART = pc.litPart, LAMPLIT = -19.35; // (log2 of 0.06 cd/m2 in scene units)
+	const int NEAR = 26; // (7 stops in bins)
+	float acc = 0.0, near = 0.0, lamplit = 0.0, best = -99.0;
+	int from = clamp (int ((LAMPLIT - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2)) + 1, 1, HIST_BINS - 1);
+	for (int j = from; j < HIST_BINS; j++) lamplit += float (hist.bins[j]);
+	share = 1.0;
+	for (int j = HIST_BINS - 1; j > HIST_BINS - 1 - NEAR; j--) near += float (hist.bins[j]);
+	for (int i = HIST_BINS - 1; i > 0; i--) {
+		acc += float (hist.bins[i]);
+		near += float (hist.bins[max (i - NEAR, 0)]) * (i >= NEAR ? 1.0 : 0.0);
+		float a = acc / all - pc.litLamps - pc.flameFrac;
+		if (a <= 0.0) continue;
+		float excuse = 2.0 * min (log2 (a / LIT), 0.0) + 1.5 * (1.0 - pc.litSun) * min (log2 (acc / (max (lamplit, acc) * PART)), 0.0);
+		float l = pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange + excuse;
+		if (l > best) best = l, share = near / all;
+	}
+	return best;
+}
+
 void main ()
 {
 	SunSeen ();
@@ -137,8 +169,43 @@ void main ()
 	float bias = -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0);
 	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 
+	// (lit surfaces in a dark picture - floodlit walls and pads by night, the
+	// sunlit slopes along the Moon's terminator - are a few percent of it,
+	// which the window above leaves out as glints, or are averaged with the
+	// dark: they had burnt out white. By night up to EV100 9, not from 12 on:
+	// there it is flames that light the scene. In the sunlight where less
+	// than half of the picture is lit; half a stop brighter there: the full
+	// Moon's disc stays as it was)
+	float lit = 0.0, lift = 0.0;
+	if (max (pc.litNight, pc.litSun) > 0.0) {
+		float share, l = LitSurfaces (all, share);
+		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
+		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun - l), w), pc.minLogExp, pc.maxLogExp);
+		lit = clamp (target - held, 0.0, 1.0);
+		target = held;
+		// (and what is dark in such a picture - moonlit ground beside a
+		// floodlit wall, the night side beyond the Moon's terminator - would be
+		// black: the print lifts it, tonemap.frag. As far as the darker half
+		// of the picture asks for more exposure than it gets; not where most
+		// of it is lit, nor by day: full below EV100 9.5, none above 11.5)
+		float half_ = 0.5 * all, n = 0.0, s = 0.0;
+		for (int i = 0; i < HIST_BINS && n < half_; i++) {
+			float m = min (float (hist.bins[i]), half_ - n);
+			s += m * (pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange);
+			n += m;
+		}
+		float ask = min (log2 (pc.key) - s / max (n, 1.0), pc.maxLogExp) - target;
+		lift = smoothstep (1.0, 4.0, ask) * w * (1.0 - smoothstep (0.4, 0.65, share)) * smoothstep (3.5, 5.5, target);
+	}
+
 	float cur = state.s.logExposure;
 	float rate = target < cur ? pc.speedUp : pc.speedDown; // scene brighter: exposure falls
-	state.s.logExposure = cur + (target - cur) * (1.0 - exp (-pc.dt * rate));
+	float adapt = (target - cur) * (1.0 - exp (-pc.dt * rate));
+	// (a lit wall coming into a dark view, up to 12 stops brighter: white for
+	// a moment only, the exposure closing 2.5 times as fast as otherwise;
+	// but no jump: what is gained so is at most 15 stops a second in all)
+	if (target < cur) adapt = min (adapt, max ((target - cur) * (1.0 - exp (-pc.dt * rate * (1.0 + 1.5 * lit))), -15.0 * pc.dt));
+	state.s.logExposure = cur + adapt;
+	state.s.darkLift += (lift - state.s.darkLift) * (1.0 - exp (-pc.dt * (lift > state.s.darkLift ? pc.speedUp : pc.speedDown)));
 	state.s.avgLogLum = avg;
 }

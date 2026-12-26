@@ -505,6 +505,19 @@ void VulkanClient::CameraExposure ()
 	if (FireballRenderer *fb = scene->Fireballs ())
 		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
 	postfx->meterFlames = (float)(fl * night);
+	// lit surfaces in a dark picture held below white (adapt.comp): outside
+	// only (a cockpit's instruments and lamps are not a floodlit wall); by
+	// night not where a launcher's flames light the scene (a glider's give
+	// 500 units, the Space Shuttle's 2e4 to 1e5: the night launch keeps the
+	// camera's own exposure, G2); in the sunlight not before a star's or an
+	// accretion disc
+	const float outside = oapiCameraInternal () ? 0.0f : 1.0f;
+	const double big = std::clamp ((std::log2 (std::max (scene->flamePower, 1e-9f)) - 11.0) / 2.0, 0.0, 1.0);
+	postfx->litNight = outside * (float)(night * (1.0 - big)) * scene->nearGround;
+	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
+	// (more in the sunlight, for glints; a ship's own lit windows, near; and flames, which meterFlames leaves out by night only)
+	postfx->litPart = (float)(0.2 - 0.14 * scene->AtLampLight ());
+	postfx->litLamps = (float)(0.0025 + 0.005 * scene->subjectOnScreen + (0.0005 + fl) * (1.0 - night));
 	// G1 (the user: the focused object properly exposed): the focused
 	// vessel metered by the light falling on it, in place of the frame's
 	// mean as far as it fills the screen (Scene::MeterSubject)
