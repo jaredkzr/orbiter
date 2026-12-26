@@ -95,12 +95,12 @@ float Rnd (ivec2 c, uint seed, uint salt)
 
 // share of lit windows by the local time t [h]: homes (evenings, mornings),
 // offices (working hours, some late; the cleaners), shops (opening hours,
-// displays after), sheds
+// a few displays after), sheds
 float Occupancy (int use, float t)
 {
 	float tt = t < 12.0 ? t + 24.0 : t;
 	if (use == 1) return 0.07 + 0.55 * smoothstep(6.5, 8.5, t) * (1.0 - smoothstep(17.0, 19.0, t)) + 0.13 * smoothstep(16.0, 17.0, t) * (1.0 - smoothstep(20.0, 23.0, t));
-	if (use == 2) return mix(0.35, 0.8, smoothstep(6.5, 7.5, t) * (1.0 - smoothstep(20.5, 22.0, t)));
+	if (use == 2) return mix(0.2, 0.62, smoothstep(6.5, 8.0, t) * (1.0 - smoothstep(19.0, 22.0, t)));
 	if (use == 3) return 0.2;
 	return 0.05 + 0.38 * smoothstep(16.5, 19.0, tt) * (1.0 - smoothstep(22.0, 25.5, tt))
 		+ 0.2 * smoothstep(5.0, 6.5, t) * (1.0 - smoothstep(8.0, 9.0, t));
@@ -197,9 +197,10 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 
 	float ww = WS_W[ws], wh = WS_H[ws], sill = WS_SILL[ws];
 	vec3 frameCol = WS_FRAME[ws];
-	bool shop = (bits & (1u << 24)) != 0u && cell.y == 0;
 	bool door = false;
 	bool base = draw.specular.x > 0.5; // (a base's building)
+	bool shop = (bits & (1u << 24)) != 0u && cell.y == 0 && (base || curved || face != ((bits & (1u << 27)) != 0u ? 0 : 2)); // (none towards the court)
+	ivec2 sid = ivec2(int(floor(float(cell.x) / 3.0)), 0); // (a few bays to a shop)
 	if (shop) ww = 0.90, wh = 0.70, sill = 0.04, frameCol = vec3(0.2);
 	// a house's door: on its front, in the bay nearest the middle
 	bool front = curved ? true : (bits & (1u << 27)) != 0u ? face == 1 : face == 3;
@@ -265,7 +266,6 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 	float dark = smoothstep(0.06, -0.06, dot(vUpView, frame.sunDir.xyz));
 	float t = draw.heat.x;
 	if (shop && !base) {
-		ivec2 sid = ivec2(int(floor(float(cell.x) / 3.0)), 0);
 		float yb = f.y * sh, y0 = 0.76 * sh, y1 = min(y0 + 0.75, 0.97 * sh);
 		float band = smoothstep(y0 - 0.5 * px, y0 + 0.5 * px, yb) * (1.0 - smoothstep(y1 - 0.5 * px, y1 + 0.5 * px, yb));
 		float sr = Rnd(sid, fseed, 41u), sg = Rnd(sid, fseed, 42u);
@@ -277,7 +277,7 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 		sf.base = mix(sf.base, mix(sc, lc, let), band);
 		sf.rough = mix(sf.rough, 0.4, band);
 		sf.N = normalize(mix(sf.N, Ng, band));
-		if (dark > 0.0 && sg < 0.75) sf.emis += mix(sc, lc, let) * (band * dark * LUM_SHOP * (0.4 + sr)); // (lit from within or by lamps)
+		if (dark > 0.0 && sg < (Rnd(sid, fseed, 11u) < Occupancy(2, t) ? 0.7 : 0.12)) sf.emis += mix(sc, lc, let) * (band * dark * LUM_SHOP * (0.4 + sr)); // (lit from within or by lamps)
 	}
 
 	// behind the glass: a room, its blinds or curtains
@@ -357,12 +357,13 @@ void Facade (inout Surf sf, vec3 Ng, vec3 nO, float s, float y, uint bits, uint 
 			litFar = mix(b0, b1, fract(L));
 		}
 		float lit = mix(Rnd(office && !shop ? rid : cell, fseed, 11u) < occR ? 1.0 : 0.0, litFar, far);
+		if (shop && !base) lit = mix(Rnd(sid, fseed, 11u) < Occupancy(2, t) ? 1.0 : 0.05, litFar, far); // (a shop as a whole; the closed ones a night light at the back)
 		float c = Rnd(rid, fseed, 12u);
 		vec3 lc = use == 1 ? (c < 0.55 ? vec3(0.95, 0.97, 0.92) : c < 0.8 ? vec3(0.80, 0.90, 1.0) : vec3(1.0, 0.82, 0.58))
 			: use == 2 ? vec3(1.0, 0.88, 0.7)
 			: c < 0.62 ? vec3(1.0, 0.68, 0.38) : c < 0.90 ? vec3(1.0, 0.84, 0.64) : c < 0.97 ? vec3(0.86, 0.92, 1.0) : vec3(0.45, 0.58, 1.0);
-		float b = Rnd(rid, fseed, 14u);
-		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? 0.6 + 0.8 * b : 0.25 + 2.2 * b * b); // (some rooms bright, most dim)
+		float b = Rnd(shop && !base ? sid : rid, fseed, 14u);
+		float lum = (use == 1 ? LUM_OFFICE : use == 2 ? LUM_SHOP : LUM_HOME) * (use == 2 ? (base ? 0.6 + 0.8 * b : 0.15 + 1.25 * b * b) : 0.25 + 2.2 * b * b); // (some rooms bright, most dim)
 		if (ws == WS_PORTHOLE) lum = 2.0 * LUM_OFFICE;
 		if (glassMetal > 0.0) lum *= 0.6; // (the coating)
 		lc = mix(lc, vec3(0.95, 0.84, 0.66), far); // (the average)

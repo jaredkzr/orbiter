@@ -193,9 +193,16 @@ def main ():
 	node, way, rel, date = {}, {}, {}, ''
 	for f in sorted (glob.glob ('%s/%s_*.json.gz' % (raw, name))):
 		d = json.loads (gzip.open (f).read ()); date = max (date, d['osm3s']['timestamp_osm_base'][:10])
+		def pid (g): # (points without numbers: ways that meet share the place exactly)
+			k = (g['lat'], g['lon']); node[k] = (round ((k[0] - lat0) / U), round ((k[1] - lng0) / U)); return k
+		nr = { e['id']: pid (e) for e in d['elements'] if e['type'] == 'node' } # (older answers: numbered nodes)
 		for e in d['elements']:
-			if e['type'] == 'node': node[e['id']] = (round ((e['lat'] - lat0) / U), round ((e['lon'] - lng0) / U))
-			elif e['type'] == 'way':
+			if e['type'] == 'way' and 'nodes' in e: e['nodes'] = [nr[k] for k in e['nodes'] if k in nr]
+			if e['type'] == 'way' and 'geometry' in e: e['nodes'] = [pid (g) for g in e['geometry'] if g]
+			for m in e.get ('members', ()):
+				if m.get ('geometry') and m['ref'] not in way: way[m['ref']] = ([pid (g) for g in m['geometry'] if g], {})
+			if e['type'] == 'node': continue
+			if e['type'] == 'way':
 				if e['id'] not in way or 'tags' in e: way[e['id']] = (e.get ('nodes', []), e.get ('tags', {}))
 			else: rel[e['id']] = e
 	# the ways
@@ -260,6 +267,11 @@ def main ():
 		if sea or land:
 			if not sea: sea = [[(box[0], box[2]), (box[1], box[2]), (box[1], box[3]), (box[0], box[3])]] # (islands only)
 			ar.append ((SEA, sea + land))
+	seen, shared = {}, set () # (places where two waters meet: both keep them, so that no strip of land comes between)
+	for i, (k, rs) in enumerate (ar):
+		if k in (WATER, SEA, RIVER):
+			for q in { p for r in rs for p in r }:
+				if seen.setdefault (q, i) != i: shared.add (q)
 	area = lambda r: abs (sum (a[1] * b[0] - b[1] * a[0] for a, b in zip (r, r[1:] + r[:1]))) * .5 * kx * K
 	small = { WATER: 120, RIVER: 120, GRASS: 500, PARKING: 300, PARK: 250, WOOD: 400, SQUARE: 150, PITCH: 250 }
 	pla = pln = 0; na = nap = 0; tot = {}
@@ -269,7 +281,7 @@ def main ():
 		for r in rs:
 			r = clip_ring (r, box)
 			if len (r) < 3: continue
-			r = simplify (r + r[:1], [len (r) // 2], .5 if k in (WATER, SEA, RIVER) else 1., kx)[:-1]
+			r = simplify (r + r[:1], [len (r) // 2] + ([i for i, q in enumerate (r) if q in shared] if k in (WATER, SEA, RIVER) else []), .5 if k in (WATER, SEA, RIVER) else 1., kx)[:-1]
 			if len (r) >= 3 and area (r) >= small.get (k, 800) * (.5 if o else 1.): o.append (r)
 		if o: big.append ((max (map (area, o)), k, o))
 	for A, k, o in sorted (big, key=lambda x: -x[0]): # (the largest first: smaller ones lie on them)

@@ -205,7 +205,7 @@ public:
 	// Return cosine of angle between surface normal and direction to
 	// the sun (which is assumed in the centre of the global coord system)
 
-	double FootprintRadius () const;
+	double FootprintRadius (bool runways = true) const;
 	// distance of the farthest object, pad or runway end from the base centre [m]
 
 	inline Vector SunDirection () const

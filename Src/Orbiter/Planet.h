@@ -411,6 +411,7 @@ private:
 	mutable std::unique_ptr<scatter::Cover> cover_;
 	mutable bool coverInit = false;
 	mutable std::unique_ptr<cities::CityMap> cities_;
+	mutable std::atomic<cities::CityMap*> citiesMade{ nullptr }; // (Update: only once there are)
 	mutable std::once_flag citiesOnce; // (TerrainDetail asks from the client's threads)
 	mutable std::unique_ptr<sea::Sea> sea_;
 	mutable std::unique_ptr<GroundCeiling> ceiling;

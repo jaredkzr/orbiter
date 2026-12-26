@@ -641,7 +641,7 @@ void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs)
 			e.na = nodeAt (e.ax, e.ay), e.nb = nodeAt (e.bx, e.by);
 			for (int k : { e.na, e.nb }) node[k].n++, node[k].hw = std::max (node[k].hw, e.hw);
 		} else {
-			e.code |= std::clamp ((int)lround (s.walk / 0.6), 0, 7) << 4 | (s.flags & 32 ? 128 : 0);
+			e.code |= std::clamp ((int)lround (s.walk / 0.6), 0, 6) << 4 /* (the map knows the distance from the kerb up to 4 m) */ | (s.flags & 32 ? 128 : 0);
 			if (e.code & 15 && (e.code & 15) == 6) e.walk = 0.0;
 		}
 		near.push_back (e);
@@ -715,17 +715,18 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	// where people live: the share of the streets about that are residential (cells of 96 m, 3 x 3)
 	const int M = 256;
 	const double pm = ROAD_FAR / M;
-	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f), town (M * M, 0.0f); // (town: streets without the residential ones and the motorways)
+	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f), town (M * M, 0.0f), paved (M * M, 0.0f), rails (M * M, 0.0f); // (town: streets without the residential ones and the motorways)
 	bool us = false;
 	for (const Seg &s : segs) {
-		if (s.cls < 0 || s.cls > 6) continue;
+		const bool rail = s.cls == 12 && !(s.flags & 128);
+		if (s.cls < 0 || (s.cls > 6 && !rail)) continue;
 		us = us || (s.flags & 32);
 		VECTOR3 d = (s.a + s.b) * 0.5 - rm.centre;
 		int x = (int)floor (dotp (d, rm.X) / pm + 0.5 * M), y = (int)floor (dotp (d, rm.Y) / pm + 0.5 * M);
 		if (x < 0 || y < 0 || x >= M || y >= M) continue;
 		float l = (float)length (s.b - s.a);
 		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
-			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l;
+			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) if (rail) rails[j*M+i] += l; else all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l, paved[j*M+i] += s.flags & 64 ? l : 0.0f;
 	}
 	auto lives = [&](double x, double y, double *streets_ = nullptr) { // (x, y: from the centre [m]; interpolated)
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
@@ -742,7 +743,11 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 	auto share = [&](int k, double x, double y, float &green, float &hard, bool near) {
 		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
-		if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
+		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
+		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
+		const bool closed = us && paved[cell] > 0.5f * all[cell]; // (closed fronts: no grass between the kerb and the walk)
+		if (closed && (k == 0 || (k >= 5 && k <= 8) || k == 11)) green = 0.0f, hard = 0.35f; // (the yards' slabs between, tilecity.glsl)
+		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);
 			hard = k ? 0.0f : (float)(0.9 * Smooth (900.0, 1700.0, t));
@@ -751,6 +756,8 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 			hard = near ? k == 8 ? 0.2f : 0.0f : k == 7 ? 0.55f : k == 11 ? 0.2f : 0.45f;
 			green = near ? k == 8 ? 0.55f : 0.85f : k == 11 ? 0.6f : 0.38f;
 		} else if (k == 0 || k == 5) {
+			const float pv = paved[cell]; // (Tokyo: concrete and gravel between the houses)
+			if (pv > 300.0f) { green = 0.08f, hard = (float)(0.36 * Smooth (300.0, 900.0, pv)); return; }
 			green = (float)(k == 5 ? 0.35 * Smooth (0.3, 0.8, lives (x, y)) : 0.15), hard = 0.0f;
 		} else green = G[std::min (k, 20)], hard = H[std::min (k, 20)];
 	};
@@ -966,6 +973,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			double len = length (ab);
 			if (len < (s.cls < 0 ? 1.0 : 0.05) || length (s.a - rm.centre) > LAMP_SEG_RANGE) continue;
 			if (s.cls == 8 || s.cls >= 12) continue; // (service roads, rails)
+			if (s.cls >= 0 && (s.flags & 16)) continue; // (out of the town)
 			double sp = s.kind ? LAMP_AVENUE : LAMP_STREET;
 			int n = std::max (1, (int)(len / sp)), k0 = 0;
 			if (s.cls >= 0) k0 = (int)ceil (s.s / sp), n = (int)ceil ((s.s + len) / sp); // (a city's map: every so far along the way, over all its pieces)
@@ -1002,6 +1010,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					}
 					Pool pl{ foot - side * (sd * 2.5), led };
 					if (warm) pl.k = (float)(s.kind ? LAMP_MAIN : LAMP_SIDE), pl.rad = (float)(s.kind ? LAMP_POOL : LAMP_POOL_SIDE);
+					else if (s.cls >= 0) pl.k = s.cls < 2 ? 0.7f : s.kind ? 0.5f : 0.3f; // (America: some 15 lx under a main street's lamps, 9 on a side street)
 					pools.push_back (pl);
 				}
 			}
@@ -1010,7 +1019,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			if (q.kind != CITYPROP_LAMP) continue;
 			VECTOR3 up = unit (q.pos), z = unit (q.fwd - up * dotp (q.fwd, up)), x = crossp (up, z), f = q.pos - rm.centre, r = f + up * q.height - z * 1.5;
 			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, warm ? LED_MAIN : 1.0f });
-			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : 1.0f });
+			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : 0.6f });
 			if (length (f) > POST_RANGE) continue;
 			BInst b{};
 			for (int i = 0; i < 3; i++) b.row[i*4] = (float)x.data[i], b.row[i*4+1] = (float)up.data[i], b.row[i*4+2] = (float)z.data[i], b.row[i*4+3] = (float)f.data[i];
@@ -1124,7 +1133,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			double px = ROAD_FAR / N;
 			std::vector<float> cov ((size_t)N * N, 0.0f);
 			for (const Seg &s : segs) {
-				if (s.cls >= 7) continue; // (not service roads, rails)
+				if (s.cls >= 7 || (s.cls >= 0 && (s.flags & 16))) continue; // (not service roads, rails, roads out of the town)
 				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
 				double ax = dotp (da, rm.X) / px + 0.5 * N, ay = dotp (da, rm.Y) / px + 0.5 * N;
 				double bx = dotp (db, rm.X) / px + 0.5 * N, by = dotp (db, rm.Y) / px + 0.5 * N;
