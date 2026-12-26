@@ -684,20 +684,19 @@ void CityMap::Invalidate (const Vector &p, double radius)
 	for (const Style &st : styles) reach = std::max (reach, std::hypot (st.blockS, st.blockT) * (0.5 + st.jitter) + st.warp);
 	if (netReach > 0.0) reach = std::max (reach, 200.0);
 	radius += reach;
+	std::vector<std::pair<int,int>> rc;
+	CellsNear (p, radius, rc);
+	std::set<uint64_t> near;
+	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
+	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
 	{
 		makeWait++;
 		std::unique_lock<std::shared_mutex> mk (makeMtx); // (none being made ahead from what was)
 		makeWait--;
 		std::lock_guard<std::mutex> pk (prefMtx);
 		prefCells.clear (), prefStreets.clear ();
-		std::lock_guard<std::mutex> nk (netMtx);
-		realBlocks.clear (), realTrees.clear (), realCount = realTreeCount = 0;
+		ForgetReal (p, radius, near);
 	}
-	std::vector<std::pair<int,int>> rc;
-	CellsNear (p, radius, rc);
-	std::set<uint64_t> near;
-	for (auto &c : rc) near.insert (CellKey (c.first, c.second, 0.0));
-	const uint64_t RC = (uint64_t(1) << 40) - 1; // (the row and column of a key; any minHeight)
 	auto forget = [this] (int what, uint64_t key) { std::lock_guard<std::mutex> pk (prefMtx); had[what].erase (key); };
 	for (auto i = cells.begin (); i != cells.end (); )
 		if (near.count (i->first & RC)) cellAge.things -= std::min (cellAge.things, i->second.b.size ()), forget (0, i->first), i = cells.erase (i); else ++i;

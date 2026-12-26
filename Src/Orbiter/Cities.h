@@ -383,6 +383,7 @@ namespace cities {
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
+		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near);
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
 	public:
 		/// [basebuilder] the buildings within radius [m] of a point (planet

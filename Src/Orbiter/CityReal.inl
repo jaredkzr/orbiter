@@ -314,6 +314,35 @@ bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
 	return true;
 }
 
+/// what was made of mapped cities within radius [m] of p let go (Invalidate; near: the keys of its cells)
+void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near)
+{
+	const uint64_t RC = (uint64_t(1) << 40) - 1;
+	// (of a mapped city the blocks within reach, and the trees of the cells: the others stay)
+	struct Reach { std::shared_ptr<const OsmCity> c; double x, y; };
+	std::vector<Reach> rs (real.size ());
+	double la, lo;
+	LatLng (p.unit (), la, lo);
+	for (auto &f : real) {
+		std::lock_guard<std::mutex> fk (f->mtx);
+		Reach &r = rs[f->id];
+		if (r.c = f->city) r.c->ToPlane (la, lo, r.x, r.y);
+	}
+	std::lock_guard<std::mutex> nk (netMtx);
+	for (auto i = realBlocks.begin (); i != realBlocks.end (); ) {
+		const Reach &r = rs[i->first >> 40];
+		const uint32_t k = (uint32_t)(i->first >> 3);
+		bool drop = !r.c || k >= r.c->faces.size ();
+		if (!drop) {
+			const OsmCity::Face &F = r.c->faces[k];
+			drop = std::hypot (std::max ({ F.x0 - r.x, r.x - F.x1, 0.0 }), std::max ({ F.y0 - r.y, r.y - F.y1, 0.0 })) < 1.01 * radius;
+		}
+		if (drop) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
+	}
+	for (auto i = realTrees.begin (); i != realTrees.end (); )
+		if (near.count (i->first & RC)) realTreeCount -= i->second->size (), i = realTrees.erase (i); else ++i;
+}
+
 /// a block's buildings (what & 1) or its dressing (2: trees, 4: the rest)
 void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile)
 {
