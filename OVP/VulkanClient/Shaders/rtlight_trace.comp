@@ -48,9 +48,10 @@ bool CandidateSolid (rayQueryEXT q)
 	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
 }
 
-const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u, MASK_SEA = 0x10u; // (terrain: 0x02, the flat sea alone 0x10; a cabin's meshes: 0x08 besides)
+const uint MASK_ALL = 0xFFu, MASK_OBJECTS = 0x01u, MASK_CABIN = 0x08u, MASK_SEA = 0x10u, MASK_TERRAIN = 0x02u; // (the flat sea alone 0x10; a cabin's meshes: 0x08 besides)
 const float LIGHT_SHADOW_REACH = 1500.0; // local lights' shadows within this distance of the light [m]
 const float LIGHT_JITTER_PIXEL = 3.0;    // an extended source's shadow rays jittered per pixel within this of its point [m] (the rest per frame)
+const float FLAME_TERRAIN = 50.0;        // the ground hides a flame from what is about this far from it and more [m]
 const float LAMP_HOUSING = 0.06;         // what is this near a cabin's lamp casts no shadow of it [m]
 const float PI = 3.14159265;
 
@@ -113,19 +114,19 @@ vec3 CandidateNormal (rayQueryEXT q)
 // (normal along the ray) do not block it, those it meets from outside do.
 // An extended source (a flame) is not blocked by its own vessel within
 // skip of where the ray leaves it (the nozzle it streams from)
-bool LightOccluded (vec3 lp, vec3 o, uint owner, float skip)
+bool LightOccluded (vec3 lp, vec3 o, uint owner, float skip, uint mask)
 {
 	vec3 d = o - lp;
 	float t = length (d);
 	d /= t;
 	if (!RayFinite (lp, d, t)) return false;
 	rayQueryEXT q;
-	rayQueryInitializeEXT (q, tlas, gl_RayFlagsNoOpaqueEXT, MASK_ALL, lp, 0.0, d, t);
+	rayQueryInitializeEXT (q, tlas, gl_RayFlagsNoOpaqueEXT, mask, lp, 0.0, d, t);
 	while (rayQueryProceedEXT (q)) {
 		if (rayQueryGetIntersectionTypeEXT (q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
-		if (dot (CandidateNormal (q), d) > 0.0) continue; // leaving a surface
 		if (skip > 0.0 && rayQueryGetIntersectionTEXT (q, false) < skip
 			&& inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)].owner == owner) continue;
+		if (dot (CandidateNormal (q), d) > 0.0) continue; // leaving a surface
 		if (!CandidateSolid (q)) continue;
 		rayQueryConfirmIntersectionEXT (q);
 		rayQueryTerminateEXT (q);
@@ -240,7 +241,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 				else {
 					vec3 lp = l.pos.xyz + (l.dir.w > 1.5 ? l.dir.xyz * l.spot.z : vec3 (0.0)) + (r.xyz * 2.0 - 1.0) * 0.15;
 					if (OUTSIDE && l.spot.w >= -0.5) { // (not a cabin's lamp: from inside its hull, traced from the light)
-						lv[s - 2] = LightOccluded (lp, o, uint (l.spot.y + 0.5), 0.0) ? 0.0 : 1.0;
+						lv[s - 2] = LightOccluded (lp, o, uint (l.spot.y + 0.5), 0.0, MASK_ALL) ? 0.0 : 1.0;
 						continue;
 					}
 					if (l.spot.w < -0.5) mask = MASK_CABIN;
@@ -413,13 +414,22 @@ void main ()
 			lv[i] = far > LAMP_HOUSING && Occluded (o, to / far, far - LAMP_HOUSING, MASK_OBJECTS) ? 0.0 : 1.0;
 			continue;
 		}
-		if (rad > 0.0 && l.spot.w < 0.5) { // (a crash's fire: large, in the open, what lies in it hides none of it: the first thing in the way short of it will do. From inside it out, each surface met asked for its side, its light on all the ground in view took 5-10 ms at 1440p)
+		vec3 end = o;
+		uint mask = MASK_ALL;
+		if (rad > 0.0) { // (a flame, a crash's fire: large, in the open, the first thing in the way short of it will do. From inside it out, each surface met asked for its side, its light on all the ground in view took 5-10 ms at 1440p)
 			vec3 to = lp + j - o;
-			float far = length (to);
-			lv[i] = far > 1.5 * rad && Occluded (o, to / far, far - 1.5 * rad, MASK_ALL) ? 0.0 : 1.0;
-			continue;
+			float far = length (to), near = 1.5 * rad;
+			// (rays towards the flames of a ship about to land or lift off graze
+			// the ground all the way, 7 ms at 1440p: near them the objects alone,
+			// stones among them, no small rise of the ground)
+			bool flame = l.spot.w > 0.5;
+			if (flame) mask = MASK_ALL & ~(MASK_TERRAIN | MASK_SEA);
+			if (far > near && Occluded (o, to / far, far - near, dist * (0.7 + 0.6 * r.w) < FLAME_TERRAIN ? mask : MASK_ALL)) { lv[i] = 0.0; continue; }
+			if (!flame) { lv[i] = 1.0; continue; } // (what lies in a crash's fire hides none of it)
+			// (about a flame all but its own vessel does: a launch table, a pad)
+			if (far > near) end = lp + j - to * (near / far);
 		}
-		lv[i] = LightOccluded (lp + j, o, uint (l.spot.y + 0.5), 1.5 * rad) ? 0.0 : 1.0;
+		lv[i] = LightOccluded (lp + j, end, uint (l.spot.y + 0.5), 1.5 * rad, mask) ? 0.0 : 1.0;
 	}
 	for (int i = 1; i < nl; i++) // (the shared rays' visibility)
 		if (shared_[i])
