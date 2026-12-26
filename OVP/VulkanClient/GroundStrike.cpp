@@ -96,17 +96,18 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 		// (sheets of grains, each on its arc: a curtain round it, further
 		// ahead along its path, that comes down all at once)
 		ParticleSystem::Emission e (b);
-		const int K = 7;
+		const int K = 14;
 		for (int i = 0; i < K; i++) {
-			double a = TWOPI * (i + 0.6 * U ()) / K, el = U (0.65, 0.85);
+			double a = TWOPI * (i + 0.6 * U ()) / K, el = U (0.5, 0.95);
 			VECTOR3 h = fwd * cos (a) + crossp (up, fwd) * sin (a);
 			double ahead = std::max (cos (a), 0.0) * std::min (0.12 * v, 7.0);
 			place (e, at + h * (0.25 * size) + up * 0.05, gv + slip * 0.1);
-			e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.62;
-			e.v0 = 3.6 * rs * U (0.7, 1.2) + ahead, e.spread = 0.05 * e.v0;
+			e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.55;
+			e.v0 = 3.6 * rs * U (0.5, 1.25) + ahead, e.spread = 0.14 * e.v0;
 			Grains (e, e.v0 * sin (el), g);
+			e.growth *= 1.7, e.alpha = 0.32; // (a veil, not single grains)
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (1600.0 * s * dust + 60.0, 3000.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (1400.0 * s * dust + 60.0, 2400.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -249,7 +250,10 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 		const bool vac = air < 0.01, paved = st.g.kind == SURFACE_PAVED, big = w > 0.8 && !vac && cam > 500.0; // (in the smoke volume from afar; near by it dilutes puffs of a few metres)
 		st.accSpark += rs * dt;
 		if (rs > 60.0) st.glowT = simt, st.glow = std::min (std::sqrt (rs / 4000.0), 1.0), st.glowAt = sat + up * 0.5 - fwd * 1.5;
-		st.accDust += (paved ? 0.0 : G.dust) * dt * v / (0.11 * w);
+		// (without air: off all of the way since it last touched, or it skips and leaves a row of clots)
+		const double since = vac && simt - st.slideT < 0.25 ? std::max (simt - st.slideT, dt) : dt;
+		st.slideT = simt;
+		st.accDust += (paved ? 0.0 : G.dust) * since * v / (0.11 * w);
 		st.accClod += (G.clods + (paved ? 0.0 : G.chips)) * dt * std::min (P / 1.5e4, 120.0);
 		st.accSmoke += (paved && !vac ? 1.0 : 0.0) * dt * std::min (v / (0.3 * w), 140.0);
 		double nSpark = std::floor (st.accSpark), nDust = std::floor (st.accDust), nClod = std::floor (st.accClod), nSmoke = std::floor (st.accSmoke);
@@ -280,14 +284,16 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 				for (int m = -1; m < 2; m += 2) {
 					ParticleSystem::Emission e (b);
 					from (e, 0.12, 0.05);
+					e.p0 = e.p1 - gv * dt - sv * since;
 					VECTOR3 h = unit (fwd * 0.75 + crossp (up, fwd) * (double)m);
 					double el = 0.6 + 0.14 * std::sin (9.0 * st.fan + 2.0 * m);
-					e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.4;
-					e.v0 = (0.18 * v + 1.5) * (0.8 + 0.25 * std::sin (23.0 * st.fan + m) * std::sin (7.0 * st.fan)), e.spread = 0.06 * e.v0;
+					e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.7;
+					e.v0 = (0.18 * v + 1.5) * (0.8 + 0.25 * std::sin (23.0 * st.fan + m) * std::sin (7.0 * st.fan)), e.spread = 0.16 * e.v0;
 					Grains (e, e.v0 * sin (el), g);
-					e.lifetime = std::min (e.lifetime, 9.0);
+					e.growth *= 1.7, e.alpha = 0.32;
+					e.lifetime = std::min (e.lifetime, 7.0);
 					for (int k = 0; k < 3; k++) e.albedo[k] = st.g.dust[k];
-					Emit (scene, FINE, e, share (nDust * 18.0, f), 8000.0);
+					Emit (scene, FINE, e, share (nDust * 40.0, f), 14000.0);
 				}
 			}
 			if (nDust > 0.0 && !vac) {

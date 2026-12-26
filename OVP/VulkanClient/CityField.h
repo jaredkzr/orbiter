@@ -57,7 +57,6 @@ namespace vkcity {
 		struct Cell {
 			int tier;
 			std::vector<Inst> inst;
-			unsigned set = 0; // last set it went into
 		};
 		typedef std::shared_ptr<Cell> CellPtr; // (the workers read them)
 		// instances of a shape, drawn together; those of a group (a sector of
@@ -72,13 +71,16 @@ namespace vkcity {
 			std::vector<Batch> batches, shadow;
 			std::vector<float> rt; // near buildings for ray tracing: boxes (rows of 3x4, scaled; relative to the anchor)
 		} set;
+		struct Seg { VECTOR3 a, b; float width; int kind; int8_t cls; uint8_t flags, lanes; float walk, ja, jb, s; }; // (CITYSTREET)
+		typedef std::shared_ptr<const std::vector<Seg>> SegsPtr; // (a cell's)
 		// a set being built: its cells made by the core on worker threads
 		// (oapiCityPrefetchCell), read here nearest first, then put together
 		// on a worker thread (Assemble)
 		struct Work {
-			struct Item { int row, col; double minHeight; bool cell, streets; };
+			struct Item { int row, col; double minHeight; bool cell, streets, near; }; // (near: its streets are in the maps)
 			OBJHANDLE hPlanet;
 			std::vector<Item> items;
+			std::vector<uint64_t> keys;
 			std::unique_ptr<std::atomic<bool>[]> done;
 			std::atomic<size_t> next{ 0 };
 			std::atomic<bool> cancel{ false };
@@ -91,7 +93,11 @@ namespace vkcity {
 			VECTOR3 anchor{};
 			std::vector<uint64_t> keys;
 			size_t next = 0;
+			std::future<std::shared_ptr<Work>> plan; // (which cells, nearest first, and what of them is still to be read: Start)
 			std::shared_ptr<Work> work;
+			std::unordered_map<uint64_t, CellPtr> kept;       // (those of the set: `cells` once it is done)
+			std::unordered_map<uint64_t, SegsPtr> keptStreets;
+			bool streets = false;                             // (any at all)
 			std::vector<CellPtr> cells;
 			vkc::Buffer buf;
 			std::future<Set> job; // (Assemble)
@@ -105,34 +111,56 @@ namespace vkcity {
 		void Release (); // (far above the cities: all of it freed; rebuilt on the way down)
 
 		// the road map
-		struct Seg { VECTOR3 a, b; float width; int kind; int8_t cls; uint8_t flags, lanes; float walk, ja, jb, s; }; // (CITYSTREET)
+		/// a map's texels, in a buffer they are uploaded from (roadStage)
+		struct Plane {
+			uint8_t *p = nullptr;
+			size_t n = 0;
+			void assign (size_t size, uint8_t v) { n = size; memset (p, v, n); }
+			void clear () { n = 0; }
+			bool empty () const { return !n; }
+			uint8_t *data () { return p; }
+			uint8_t &operator[] (size_t i) { return p[i]; }
+		};
 		struct RoadMap {
 			VECTOR3 centre{}, X{}, Y{};
-			std::vector<uint8_t> fine;   // the streets' geometry near the camera (StartRoads)
-			std::vector<uint8_t> coarse; // asphalt, pavement, the lamps' light, its LED share; below them (2nd half): the roofs' colour and cover
-			std::vector<uint8_t> far;    // the built-up share, the roofs' mean colour
-			std::vector<uint8_t> ground; // a city's map near: the streets' kinds, water, green, paving (GroundMaps)
-			std::vector<uint8_t> wide;   // the same far: water, green, paving; whether there is a map
+			Plane fine;                  // the streets' geometry near the camera (StartRoads)
+			Plane coarse;                // asphalt, pavement, the lamps' light, its LED share; below them (2nd half): the roofs' colour and cover
+			Plane far;                   // the built-up share, the roofs' mean colour
+			Plane ground;                // a city's map near: the streets' kinds, water, green, paving (GroundMaps)
+			Plane wide;                  // the same far: water, green, paving; whether there is a map
 			std::vector<BInst> posts; // the posts of the lamps near, the cars, the fences and hedges
 			uint32_t nPost = 0;
 			std::vector<Batch> dress; // the cars, fences and hedges among them (relative to centre)
-			uint32_t nShadow = 0;     // (bits: those that cast shadows)
+			uint64_t nShadow = 0;     // (bits: those that cast shadows)
 			std::vector<float> lamps; // street lamps: position relative to centre (planet frame), white LED (1) to sodium (0); 2: a tower's red light
 		};
-		std::unordered_map<uint64_t, std::vector<Seg>> streets; // per cell (row, column)
-		std::vector<Seg> roadSegs;          // of the set being built
+		std::unordered_map<uint64_t, SegsPtr> streets; // per cell (row, column)
+		std::vector<SegsPtr> roadSegs;      // of the set being built
 		std::future<RoadMap> roadJob;
 		VkTexture *roadTex[5] = {};         // fine, coarse, far, ground, wide
+		vkc::Buffer roadStage[5];           // the maps on their way: written by the job, copied from by the frames
+		uint64_t roadUsed = 0;              // (the frame that last had to do with them)
+		std::future<void> stageJob;         // (roadStage being made)
+		void DropStage (), DropUpload (), DropRoads ();
 		std::unique_ptr<RoadMap> roadUp;    // being uploaded, a texture a frame
+		vkc::Buffer lampNew;                // (its lamps and posts, copied on a thread)
+		std::future<void> lampCopy;
+		uint32_t lampCountNew = 0;
+		std::future<void> freed;            // (what a set left behind, being freed)
+		uint8_t mapped_ = 0;
+		float mapSd_ = 0.0f;
+		std::vector<std::shared_ptr<void>> trash; // what a set leaves behind, freed by the road job
 		VkTexture *roadNew[5] = {};
 		vkc::Buffer lampBuf;                // the street lamps (RoadMap::lamps), then the posts and the dressing
-		uint32_t lampCount = 0, postCount = 0, dressShadow = 0;
+		uint32_t lampCount = 0, postCount = 0;
+		uint64_t dressShadow = 0;
 		std::vector<Batch> dress;           // (RoadMap::dress)
 		VECTOR3 lampCentre{}, mapCentre{};
 		std::vector<CellPtr> roadCells;     // its cells (the roofs)
 		void StartRoads (const VECTOR3 &anchor);
 		static void FineMap (RoadMap &rm, const std::vector<Seg> &segs);
 		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props);
+		static void LotMap (RoadMap &rm, const std::vector<CITYPROP> &props);
 		void FinishRoads ();
 		void Fetch (uint64_t key, Cell &c);
 		VECTOR3 CellCentre (int row, int col) const;

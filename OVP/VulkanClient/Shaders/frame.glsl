@@ -91,6 +91,18 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 // light into the scene image or into an image composited into it applies it
 // once; multiplying passes (transmittance) don't
 #include "preexp.glsl"
+// what shines by itself and is lit evenly (a window, a lamp's glass), at a
+// radiance r at its brightest: the share of it that is drawn. What would be
+// shown more than HELD_WINDOW times white counts beyond that by the power
+// HELD_POWER: with the camera open for the night a lit window, 1e4 times
+// white, was a white hole in a wide fog - so its room is seen. One share for all of
+// it: its detail keeps its contrast. (P 1: not the camera's picture. Scene::Held is the same)
+const float HELD_WINDOW = 4.0, HELD_POWER = 0.1;
+float HeldShare (float r)
+{
+	float shown = r * frame.camera.y * 4.0; // (white is P 0.25: Scene::PRE_EXP_WHITE)
+	return frame.camera.y != 1.0 && shown > HELD_WINDOW ? pow (shown / HELD_WINDOW, HELD_POWER - 1.0) : 1.0;
+}
 vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
 vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
 // share of the environment probe in the reflections at posView: it shows the

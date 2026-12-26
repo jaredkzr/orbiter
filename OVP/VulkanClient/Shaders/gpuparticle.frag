@@ -240,6 +240,12 @@ void main ()
 		// a flame inside smoke was a black hole in it)
 		outColor.rgb += fog.rgb * outColor.a;
 	}
+	else if (emissive && (vFlags & (PF_RAMP | PF_FLOATS)) == (PF_RAMP | PF_FLOATS)) {
+		// embers over a fire: held as its light is, their hue the fire's (with
+		// the camera open for the night each was a pink dot in a red glow)
+		float disp = frame.camera.y * 4.0;
+		outColor.rgb = FireHue (outColor.rgb * (FireNightGain (disp) * mix (1.0, 14.0, smoothstep (1.5, 20.0, disp))), disp);
+	}
 	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under
 	// it - its light dimmed by the flame's transmittance and the flame's

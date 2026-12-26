@@ -114,7 +114,8 @@ namespace cities {
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
 
 	/// The dressing of a city with a map file: small things about the lots, no obstacles
-	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5 };
+	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5,
+		PROP_ASPHALT = 6, PROP_YARD = 7, PROP_GRAVEL = 8, PROP_PLAZA = 9, PROP_BAYS = 10, PROP_ISLAND = 11, PROP_CONTAINER = 12, PROP_TRUCK = 13, PROP_SIGN = 14, PROP_POLE = 15, PROP_LAMP = 16 }; // (CITYPROPKIND)
 	struct Prop {
 		Vector pos;     ///< its middle on the ground (planet frame [m]; PROP_TREE: the direction)
 		Vector fwd;     ///< its length's direction
@@ -147,6 +148,10 @@ namespace cities {
 		double places = 0.0;    ///< share of the avenues' crossings that are places
 		double boulevard = 1.7; ///< width of the widest avenues (streets)
 		double houseWing = 0.0; ///< share of houses with a wing
+		// with a map (CityReal.inl)
+		bool american = false;  ///< wide streets with verges and yellow lines, towers and shops on lots of their own, car parks
+		double rowStoreys[2] = { 0, 0 }; ///< storeys of the closed fronts (0: as mid-rise)
+		double courts = 0.4;    ///< share of the blocks' courts with buildings in them
 	};
 
 	/// A city centre (catalogue)
@@ -314,6 +319,7 @@ namespace cities {
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
+		std::future<void> gone; // (what the caches dropped, being freed)
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
 		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);
@@ -356,7 +362,15 @@ namespace cities {
 		struct StreetCell { std::vector<Street> s; uint64_t used = 0; };
 		std::map<uint64_t, StreetCell> streetCells;
 		uint64_t clock = 0;
-		unsigned cellInserts = 0, streetInserts = 0; // (DropOld)
+		template<class T> struct Ageing { ///< (DropOld)
+			size_t things = 0, sum = 0, nth = 0, step = 1;
+			int pass = 0; // 1: looked at, 2: dropped
+			uint64_t at = 0, limit = 0;
+			std::vector<std::pair<uint64_t, size_t>> seen; // (last use, things)
+			std::vector<T> old;
+		};
+		Ageing<CellData> cellAge;
+		Ageing<StreetCell> streetAge;
 		std::unique_ptr<std::vector<ElevationTile>> etile;
 		struct Clearing { Vector dir; double r0, r1; };
 		std::vector<Clearing> clear;

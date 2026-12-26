@@ -46,7 +46,7 @@ private:
 	struct Ground { int kind = SURFACE_ROCK; float dust[3]{}, veg = 0.0f; double lng = 1e9, lat = 1e9; }; // (last looked up)
 	struct State {
 		double strikeT = -1e30, strikeE = 0.0, seenT = -1e30;
-		double accSpark = 0.0, accDust = 0.0, accClod = 0.0, accSmoke = 0.0, skidT = -1e30, fan = 0.0;
+		double accSpark = 0.0, accDust = 0.0, accClod = 0.0, accSmoke = 0.0, skidT = -1e30, slideT = -1e30, fan = 0.0;
 		Ground g;
 		double glowT = -1e30, glow = 0.0; // (its sparks' light, where)
 		VECTOR3 glowAt{};

@@ -31,6 +31,7 @@ void main ()
 	if (p.x >= isz.x || p.y >= isz.y) return;
 	vec4 d = texelFetch (prepass, p, 0);
 	vec4 m = texelFetch (material, p, 0);
+	const bool city = CityWater (m);
 	m.z = abs (m.z); // (negative on terrain)
 	float z = d.w;
 	if (z <= 0.0 || m.w <= 0.0 || m.z >= pc.maxRough) { imageStore (resolved, p, vec4 (0.0)); return; }
@@ -45,9 +46,12 @@ void main ()
 	float rot = fract (52.9829189 * fract (dot (vec2 (p), vec2 (0.06711056, 0.00583715))) + 0.618034 * pc.frame) * 2.0 * PI;
 	vec3 sum = vec3 (0.0), plume = vec3 (0.0);
 	float wSum = 0.0, cwSum = 0.0, confSum = 0.0;
-	for (int i = 0; i < SAMPLES; i++) {
+	const int n = city ? 4 : SAMPLES;
+	const ivec2 own = (p & ~1) + CityPick (), side = (p & 1) * 4 - 2;
+	for (int i = 0; i < n; i++) {
 		ivec2 q = p;
-		if (i > 0) {
+		if (city) q = clamp (own + ivec2 (i & 1, i >> 1) * side, ivec2 (0), isz - 1); // (its own and the nearest three pixels traced)
+		else if (i > 0) {
 			float r = radius * sqrt (float (i) / float (SAMPLES - 1));
 			float ang = rot + float (i) * 2.39996323;
 			q = p + ivec2 (round (r * vec2 (cos (ang), sin (ang))));
@@ -55,7 +59,7 @@ void main ()
 		}
 		vec4 hq = imageLoad (hitImg, q);
 		if (hq.w == 0.0) continue; // not traced
-		if (i > 0) { // similar surfaces only
+		if (i > 0 || city) { // similar surfaces only
 			vec4 dq = texelFetch (prepass, q, 0);
 			if (abs (dq.w - z) > 0.05 * z || dot (dq.xyz, d.xyz) < 0.9) continue;
 		}
