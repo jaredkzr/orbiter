@@ -105,6 +105,14 @@ void MakeGroundMap (const std::vector<GroundLamp> &lamps, const std::vector<Grou
 				for (int c = 0; c < 3; c++) p[c] += (float)(WARM[c] * f);
 			}
 	}
+	// (rows, areas and walls overlap where a real yard's lamps share the work:
+	// their sum tends to SUM_MAX, else the ground before a floodlit wall was as
+	// bright as the wall)
+	const float SUM_MAX = 18.0f;
+	for (size_t i = 0; i < e.size (); i += 3) {
+		float hi = std::max (e[i], std::max (e[i + 1], e[i + 2])), k = 1.0f / std::sqrt (1.0f + hi * hi / (SUM_MAX * SUM_MAX));
+		for (int c = 0; c < 3; c++) e[i + c] *= k;
+	}
 	// (the ground's height: read on a coarse grid)
 	const uint32_t G = 33;
 	std::vector<float> gy (G * G);
