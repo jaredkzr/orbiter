@@ -660,7 +660,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		const double *tall = Q && Q->s[1] > 0.0 ? Q->s : nullptr; // (its storeys: lo, hi)
 		const double *high = arterial && st.avenue[0] > 0.0 && (!tall || (Q->kind == Q_ROWS && Q->s[0] >= 5.0)) ? st.avenue : tall;
 		const int base = type == ROW && high ? (int)floor (rc (high[0], high[1] + 0.99)) : type == TERRACE && tall ? (int)floor (rc (tall[0], tall[1] + 0.99)) : type == ROW ? (int)floor (old ? rc (4.0, 5.99) : st.rowStoreys[0] > 0.0 ? rc (st.rowStoreys[0], st.rowStoreys[1] + 0.99) : rc (st.midStoreys[0], st.midStoreys[1] - 0.01)) : (int)floor (rc (st.lowStoreys[0], st.lowStoreys[1] + 0.3));
-		const double pLot = std::min (1.0, built * 1.3);
+		const double pLot = std::max (std::min (1.0, built * 1.3), us && st.fronts != Style::MIXED && land == L_RESIDENTIAL ? 0.85 : 0.0); // (homes, as the map says)
 		const size_t nl = cut.size () - 1;
 		double fenceD = us ? 14.0 : 10.0;
 		for (size_t k = 0; k < nl; k++) {
