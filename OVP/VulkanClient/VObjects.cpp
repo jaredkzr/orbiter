@@ -5155,13 +5155,16 @@ void VBase::MakeLamps ()
 	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
 	// (the survey's rays through the base's meshes: 10 ms and more. Kept for
 	// when the base comes into view again, unless it or its ground was edited)
-	struct Surveyed { std::string name; DWORD revision, ground; size_t n; std::vector<vklamps::Lamp> lamps; };
+	struct Surveyed { std::string name; DWORD revision, ground; std::vector<vklamps::Lamp> asked, lamps; };
 	static std::map<OBJHANDLE, Surveyed> known;
 	Surveyed &k = known[hBase];
 	const DWORD tg = oapiGetTerrainEditGeneration (oapiGetBasePlanet (hBase));
-	if (k.name == name && k.revision == revision && k.ground == tg && k.n == l.size ()) l = k.lamps;
+	const bool same = k.name == name && k.revision == revision && k.ground == tg && k.asked.size () == l.size () &&
+		std::equal (l.begin (), l.end (), k.asked.begin (), [](const vklamps::Lamp &a, const vklamps::Lamp &b) {
+			return a.kind == b.kind && a.pos.x == b.pos.x && a.pos.y == b.pos.y && a.pos.z == b.pos.z && !memcmp (a.col, b.col, sizeof(a.col)); });
+	if (same) l = k.lamps;
 	else {
-		k = { name, revision, tg, l.size (), {} };
+		k = { name, revision, tg, l, {} };
 		vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
 		k.lamps = l;
 	}
