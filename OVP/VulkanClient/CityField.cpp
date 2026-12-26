@@ -1009,6 +1009,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					}
 					Pool pl{ foot - side * (sd * 2.5), led };
 					if (warm) pl.k = (float)(s.kind ? LAMP_MAIN : LAMP_SIDE), pl.rad = (float)(s.kind ? LAMP_POOL : LAMP_POOL_SIDE);
+					else if (s.cls >= 0) pl.k = s.kind ? 0.7f : 0.36f; // (America: some 20 lx under a main street's lamps, 10 on a side street)
 					pools.push_back (pl);
 				}
 			}
@@ -1017,7 +1018,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			if (q.kind != CITYPROP_LAMP) continue;
 			VECTOR3 up = unit (q.pos), z = unit (q.fwd - up * dotp (q.fwd, up)), x = crossp (up, z), f = q.pos - rm.centre, r = f + up * q.height - z * 1.5;
 			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, warm ? LED_MAIN : 1.0f });
-			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : 1.0f });
+			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : 0.6f });
 			if (length (f) > POST_RANGE) continue;
 			BInst b{};
 			for (int i = 0; i < 3; i++) b.row[i*4] = (float)x.data[i], b.row[i*4+1] = (float)up.data[i], b.row[i*4+2] = (float)z.data[i], b.row[i*4+3] = (float)f.data[i];
