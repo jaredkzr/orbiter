@@ -43,6 +43,10 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, MESHHANDLE h)
 
 	// geometry: all groups in one vertex and one index buffer
 	DWORD nGrp = oapiMeshGroupCount (hMesh);
+	size_t nv = 0, ni = 0; // (room for all at once: the Delta-glider V's 300000 corners were moved again and again)
+	for (DWORD i = 0; i < nGrp; i++)
+		if (MESHGROUP *mg = oapiMeshGroup (hMesh, i)) nv += mg->nVtx, ni += mg->nIdx;
+	vtx.reserve (nv), idx.reserve (ni), groups.reserve (nGrp);
 	for (DWORD i = 0; i < nGrp; i++) {
 		MESHGROUP *mg = oapiMeshGroup (hMesh, i);
 		Group g;

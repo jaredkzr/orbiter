@@ -102,8 +102,12 @@ protected:
 
 class VVessel : public VObject {
 public:
-	VVessel (OBJHANDLE hObj, Scene *scene);
+	/// later: without its meshes (MakeMeshes)
+	VVessel (OBJHANDLE hObj, Scene *scene, bool later = false);
 	~VVessel ();
+	/// Its meshes, some: about 2 ms of them a call, the next with the next
+	/// one; true once all are there, as the vessel has them then
+	bool MakeMeshes (bool some);
 
 	void Update () override;
 	void Render (RenderPass pass) override;
@@ -236,6 +240,7 @@ private:
 	void WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group);
 	void LoadMeshes ();
 	void InsertMesh (UINT idx);
+	std::vector<std::pair<MESHHANDLE, std::string>> madeOf; // (MakeMeshes: what each mesh was made of)
 	void UpdateAnimations ();
 	void UpdateDamage ();
 	DWORD damageVersion = 0; // (the parts broken off shown so far: oapiGetVesselDamageVersion)

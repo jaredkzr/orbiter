@@ -55,7 +55,8 @@ namespace collision {
 	/// Their triangles, and the decomposition of these into hulls, for the cache on disk
 	/// (any thread: ahead of the ship that needs them)
 	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh);
-	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups);
+	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups, const Mesh *mesh = nullptr);
+	void ForgetMeshes (); ///< (the meshes given to PrepareHulls are deleted)
 
 	/// Whether a mesh has collision proxies (groups flagged MESHGRP_COLLISION)
 	bool HasProxy (const Mesh &mesh);

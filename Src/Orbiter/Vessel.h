@@ -1894,7 +1894,8 @@ private:
 	DWORD ctrlsurfmode;          // disable/enable airfoil control surfaces. bit0=elevator, bit1=rudder, bit2=aileron
 
 	bool nosesteering;           // nosewheel steering active?
-	double nosewheeldir;         // nosewheel orientation (-1..1)
+	double nosewheeldir;         // nosewheel turned by the rudder keys while the rudder is off (-1..1; positive: to the right)
+	double nosewheelkey;         // ... what the keys ask for in this step
 
 	// impulses on the touchdown points in the last step (normal, longitudinal,
 	// lateral; for warm starting the contact solver)

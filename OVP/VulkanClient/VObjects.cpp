@@ -70,11 +70,11 @@ void VObject::SetMotion (const Mat4 *moved) const
 // ======================================================================
 // VVessel
 
-VVessel::VVessel (OBJHANDLE h, Scene *s)
+VVessel::VVessel (OBJHANDLE h, Scene *s, bool later)
 	: VObject(h, s)
 {
 	vessel = oapiGetVesselInterface (hObj);
-	LoadMeshes ();
+	if (!later) LoadMeshes ();
 }
 
 VVessel::~VVessel ()
@@ -114,6 +114,27 @@ void VVessel::LoadMeshes ()
 	meshes.resize (n);
 	for (UINT i = 0; i < n; i++)
 		InsertMesh (i);
+}
+
+bool VVessel::MakeMeshes (bool some)
+{
+	vessel = oapiGetVesselInterface (hObj);
+	auto of = [&] (UINT i) { const char *name = vessel->GetMeshName (i); return std::make_pair (vessel->GetMeshTemplate (i), std::string (name ? name : "")); };
+	const UINT n = vessel->GetMeshCount ();
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (UINT i = (UINT)madeOf.size (); i < n; i++) {
+		if (some && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > 2.0) return false;
+		InsertMesh (i);
+		madeOf.push_back (of (i));
+	}
+	// (not told of what changed meanwhile: not registered yet)
+	meshes.resize (n), madeOf.resize (n);
+	for (UINT i = 0; i < n; i++) {
+		if (madeOf[i] != of (i)) InsertMesh (i);
+		else if (meshes[i].mesh) ReadMeshTransform (i), meshes[i].visMode = vessel->GetMeshVisibilityMode (i);
+	}
+	madeOf.clear ();
+	return true;
 }
 
 void VVessel::InsertMesh (UINT idx)

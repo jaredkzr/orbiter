@@ -76,8 +76,8 @@ engines run; the autopilots still use it.
   ground at about 107 m/s. Pull early and hold: it rotates when it can.
 - With the gear down the stick has 8° instead of 15°, up to 16° in all, rising at
   5°/s and between 0.3 and 1.6 g, and half the roll. Let go, it holds its climb.
-- The pedals turn the nose wheel and the rudders together. Steered hard at speed
-  the nose tyre skids (0.35 g) long before the ship would tip over (0.9 g).
+- The rudder keys (Q, E) turn the nose wheel and the rudders together, the wheel
+  up to 20°, at speed as far as it turns the ship with 0.25 g. A and D do not steer.
 
 `Scenario.DGVTakeoffTest` flies this with the RCS off.
 
@@ -200,6 +200,7 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 | `lt_land` | main_b | 400 | landing lamps on the nose leg (lit only with the gear down) |
 | `lt_dock` | main_b | 150 | docking floodlight |
 | `lt_flood` | main_b | 120 | floodlights on the wings and fins |
+| `lt_area` | main_b | 120 | area lights: eight flush lamps in the lower hull, for the ground about the parked ship |
 | `lt_cabin` | main_b | 60 | cabin light |
 | `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
 
@@ -394,6 +395,8 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - The **proximity sensors** show the nearest free docking port within 10 km: distance, closing speed, sideways offset and
   the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
 - **PULL TO UNDOCK** releases the nose port.
+- LIGHTS: the docking light, the wing and fin floodlights and the **area lights**, which light the ground 10 to 15 m about the
+  parked ship (no key of their own; one can be set in the settings).
 - The **external viewer** has four cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
   is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. ZOOM goes to ten times. It
   is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
@@ -458,7 +461,7 @@ alert sounds yet, so there is no master-caution reset key.)
 ## Lights and hot engines
 
 The lamps are the hull's (`LAMP[]` in `DgvHull.h`), one circuit each, and light the ground, the ship and other
-vessels. Channels `dgv:lamp:<land, dock, flood, cabin, bay, well>` give how bright each circuit is (0 to 1).
+vessels. Channels `dgv:lamp:<land, dock, flood, area, cabin, bay, well>` give how bright each circuit is (0 to 1).
 The cabin's screens are lit while `avionics` has power.
 
 The main engines are actively cooled by their hydrogen, so the nozzles never glow, inside or out. Only the throat and the

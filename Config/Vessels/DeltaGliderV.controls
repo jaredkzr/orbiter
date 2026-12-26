@@ -16,6 +16,7 @@ nav_lights | action toggle:lights | state channel sys:ctrl:lights
 strobes | action toggle:lt_strobe | state channel sys:ctrl:lt_strobe
 docking_light | key Alt+L | state channel sys:ctrl:lt_dock
 floodlights | key Ctrl+Alt+L | state channel sys:ctrl:lt_flood
+area_lights | action toggle:lt_area | state channel sys:ctrl:lt_area
 cabin_light | key Alt+K | state channel sys:ctrl:lt_cabin
 payload_window | key Alt+P | state channel dgv:payload_window
 gimbals | key Alt+G | state channel dgv:gimbal_panel
