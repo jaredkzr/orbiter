@@ -985,13 +985,14 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		for (const Obb &o : box) takeBox (o, houses ? 5.0 : 2.4);
 		for (const Obb &o : used) takeBox (o, 1.6);
 		std::vector<uint8_t> land ((size_t)nx * ny, 0);
+		const bool dense = !houses && styles[styleMid].fronts != Style::MIXED; // (closed fronts on streets of homes too: New York)
 		for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
 			uint8_t &f = free[(size_t)j * nx + i];
 			if (!f) continue;
 			P2 p = place (i, j);
 			float sd;
 			const uint8_t k = land[(size_t)j * nx + i] = C.Land (p.x, p.y, &sd);
-			if (sd < 5.0f || !(k == L_NONE || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS || k == L_SCHOOL) || (houses && k == L_NONE)) f = 0;
+			if (sd < 5.0f || !(k == L_NONE || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS || k == L_SCHOOL || (k == L_RESIDENTIAL && dense)) || (houses && k == L_NONE)) f = 0;
 		}
 		auto taken = [&](P2) { return true; };
 		std::vector<int> high (nx), st_;
@@ -1028,7 +1029,9 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			Vector up (dirOf (c, la, lo));
 			const Dist z = district (c);
 			if (z.clr < 0.5) continue;
-			const bool town = z.core > 0.10 || z.dt > 0.4, lived = z.lit > 0.12 || town;
+			const bool town = z.core > 0.10 || z.dt > 0.4;
+			if (k == L_RESIDENTIAL && !town) continue;
+			const bool lived = z.lit > 0.12 || town;
 			enum { LAWN, PARK, YARD, GRAVEL, PLAZA } use = LAWN;
 			const double x = r ();
 			if (!lived) use = k == L_INDUSTRY && x < 0.5 ? GRAVEL : LAWN;
@@ -1037,7 +1040,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			else if (k == L_INDUSTRY) use = x < 0.22 ? PARK : x < 0.68 ? YARD : x < 0.86 ? GRAVEL : LAWN;
 			else if (k == L_WORKS) use = x < 0.8 ? GRAVEL : LAWN;
 			else if (k == L_SCHOOL) use = x < 0.35 && lot > 0 ? PARK : LAWN;
-			else if (styles[styleMid].fronts != Style::MIXED) use = town && x < 0.12 ? PARK : town && x < 0.5 ? PLAZA : LAWN; // (yards behind closed fronts)
+			else if (styles[styleMid].fronts != Style::MIXED) use = town && x < 0.22 ? PARK : town && x < 0.55 ? PLAZA : LAWN; // (yards behind closed fronts)
 			else if (town) use = x < 0.70 ? PARK : x < 0.80 ? PLAZA : LAWN;
 			else if (shops) use = x < 0.45 ? PARK : LAWN;
 			if (use == PARK && ld < 12.5) use = LAWN;
@@ -1052,6 +1055,14 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				}
 				if (least_ < 69.0) prop (PROP_DRIVE, from + d * (0.5 * (least_ + 3.0)), d, least_ + 5.0, 6.5, 0, r.s);
 			}
+			auto fence = [&](double high) { // (about the lot, a gate in the middle of each side)
+				for (int e = 0; e < 4; e++) {
+					const bool lng = e < 2;
+					P2 s = lng ? b * (e ? 1.0 : -1.0) : a * (e & 1 ? 1.0 : -1.0), f = lng ? a : b;
+					const double len = lng ? lw : ld, off = 0.5 * (lng ? ld : lw) - 0.4;
+					for (int h = -1; h <= 1; h += 2) prop (PROP_FENCE, c + s * off + f * (h * (0.25 * len + 2.2)), f, 0.5 * len - 4.4, 0.06, high, Hash (r.s, e * 2 + h));
+				}
+			};
 			switch (use) {
 			case PARK:
 				prop (PROP_ASPHALT, c, a, lw, ld, 0, r.s);
@@ -1059,13 +1070,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				break;
 			case YARD: case GRAVEL: {
 				prop (use == YARD ? PROP_YARD : PROP_GRAVEL, c, a, lw, ld, 0, r.s);
-				if (ld > 20.0 && r () < 0.8) // a fence about it, a gate
-					for (int e = 0; e < 4; e++) {
-						const bool lng = e < 2;
-						P2 s = lng ? b * (e ? 1.0 : -1.0) : a * (e & 1 ? 1.0 : -1.0), f = lng ? a : b;
-						const double len = lng ? lw : ld, off = 0.5 * (lng ? ld : lw) - 0.4;
-						for (int h = -1; h <= 1; h += 2) prop (PROP_FENCE, c + s * off + f * (h * (0.25 * len + 2.2)), f, 0.5 * len - 4.4, 0.06, 2.3, Hash (r.s, e * 2 + h));
-					}
+				if (ld > 20.0 && r () < 0.8) fence (2.3);
 				// lorries backed to one side, rows of containers, cars of those who work there
 				const double hw = 0.5 * lw - 3.0, hd = 0.5 * ld - 3.0;
 				double at = -hd;
@@ -1099,6 +1104,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 					if (r () < 0.6) (r () < 0.5 ? s : t) = r () < 0.5 ? r (-0.5, -0.4) : r (0.4, 0.5);
 					prop (PROP_TREE, c + a * (s * lw) + b * (t * ld), a, 0, 0, r (6.0, 13.0), Hash (r.s, i));
 				}
+				if (dense && ld > 12.5 && Hash (r.s, 0xfe) % 5 < 3) fence (1.4); // (a garden between houses)
 				if (town && ld > 18.0) prop (PROP_PATH, c, Unit (a * lw + b * (r () < 0.5 ? ld : -ld)), std::hypot (lw, ld), 2.0, 0, r.s);
 				break; }
 			}
