@@ -108,6 +108,7 @@ namespace {
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
 		float probePos[4];     // the reflections' probe: its place (view), w: 1/range [1/m]
+		float lampMap[3][4];   // the base's lamps on the ground: the map's centre (view), w: 1/size (0: none); its axes x, z (view), w: how far they are on
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -184,7 +185,7 @@ bool Scene::Init ()
 	tracks->Init (ctx);
 	waterFx = std::make_unique<WaterFx>();
 	crashFires = std::make_unique<CrashFires>();
-	VkDescriptorSetLayoutBinding b[13]{};
+	VkDescriptorSetLayoutBinding b[14]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
@@ -223,14 +224,16 @@ bool Scene::Init ()
 	b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	b[12] = b[10];
 	b[12].binding = 13; // how sheltered the water is (shelter.glsl)
+	b[13] = b[10];
+	b[13].binding = 14; // the light of a base's lamps on the ground (lights.glsl LampLight)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 13;
+	lci.bindingCount = 14;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &frameLayout));
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 12) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 13) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -2510,6 +2513,24 @@ void Scene::WriteCityDescriptors ()
 			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
 		}
 	}
+	// (the light of the lamps of the base nearby)
+	lampRef = LampMapRef ();
+	double nearest = 1e30;
+	for (auto &it : Visuals ()) it.second->CollectLampMap (lampRef, nearest);
+	VkTexture *tl = lampRef.tex ? lampRef.tex : cityNone;
+	if (lampBound[fi] != tl) {
+		lampBound[fi] = tl;
+		VkDescriptorImageInfo li{ citySampler, tl->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+		for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
+			VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			wr.dstSet = set;
+			wr.dstBinding = 14;
+			wr.descriptorCount = 1;
+			wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			wr.pImageInfo = &li;
+			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+		}
+	}
 	for (int k = 0; k < 5; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
 	if (std::equal (t, t + 5, cityBound[fi])) return;
 	for (int k = 0; k < 5; k++) cityBound[fi][k] = t[k];
@@ -2764,6 +2785,62 @@ void Scene::PlanetAlbedo (OBJHANDLE hp, float alb[3])
 	for (auto &t : tab)
 		if (!strcmp (name, t.name)) { for (int k = 0; k < 3; k++) alb[k] = t.a[k]; return; }
 	alb[0] = alb[1] = alb[2] = 0.25f;
+}
+
+int Scene::LampGlow (OBJHANDLE hPlanet, VECTOR3 p[4], double k[4]) const
+{
+	if (!lampRef.tex || !LocalLights () || oapiGetBasePlanet (lampRef.hBase) != hPlanet) return 0;
+	ATMPARAM prm;
+	oapiGetPlanetAtmParams (hPlanet, oapiGetSize (hPlanet), &prm);
+	// (scattering 1e-4/m in the air at sea level, hazy; in a thin dusty one, Mars's, 3e-5)
+	double beta = 1e-4 * std::min (prm.rho / 1.225, 2.0) + (prm.rho > 1e-3 && prm.rho < 0.1 ? 3e-5 : 0.0);
+	if (beta <= 1e-9) return 0;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	ObservedPos (lampRef.hBase, gp);
+	oapiGetRotationMatrix (lampRef.hBase, &gr);
+	int n = 0;
+	for (int i = 0; i < 4 && lampRef.flux[i] > 0.0; i++) {
+		p[n] = gp + mul (gr, lampRef.at[i]) - camPos;
+		// (half of what the lamps give is thrown back up, evenly about: I = flux / 8 pi [cd]; scattered
+		// evenly too: 1 / 4 pi; the scene's unit 4e4 cd/m2)
+		k[n++] = beta * lampRef.flux[i] / (8.0 * PI) / (4.0 * PI) / 4.0e4 * lampRef.night;
+	}
+	return lampRef.night > 0.0f ? n : 0;
+}
+
+void Scene::ComposeClouds ()
+{
+	float prm[20] = { OutP (), (float)(1.0 / std::max (std::fabs (ProjX ()), 1e-6)), (float)(1.0 / std::max (std::fabs (ProjY ()), 1e-6)), 0.0f };
+	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
+		VECTOR3 gp, p[4];
+		double k[4];
+		ObservedPos (hp, gp);
+		// (seen from below the clouds: from above them the lamps' air is behind)
+		double below = std::clamp ((3000.0 - (length (camPos - gp) - oapiGetSize (hp))) / 1500.0, 0.0, 1.0);
+		for (int i = 0, n = below > 0.0 ? LampGlow (hp, p, k) : 0; i < n; i++) {
+			VECTOR3 v = view.TransformPoint (p[i]);
+			prm[4 + 4 * i] = (float)v.x, prm[5 + 4 * i] = (float)v.y, prm[6 + 4 * i] = (float)v.z, prm[7 + 4 * i] = (float)(k[i] * below);
+		}
+	}
+	vclouds->Composite (prm);
+}
+
+double Scene::AtLampLight () const
+{
+	if (!lampRef.tex || !LocalLights ()) return 0.0;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	ObservedPos (lampRef.hBase, gp);
+	oapiGetRotationMatrix (lampRef.hBase, &gr);
+	double d = length (gp + mul (gr, _V(lampRef.x, 0, lampRef.z)) - camPos) - 0.5 * lampRef.size;
+	return lampRef.night * std::clamp (1.0 - d / 4000.0, 0.0, 1.0);
+}
+
+bool Scene::LocalLights () const
+{
+	const bool *p = (const bool*)gc->GetConfigParam (CFGPRM_LOCALLIGHT);
+	return !p || *p;
 }
 
 void Scene::FillFrameUniforms (void *pfu)
@@ -3034,15 +3111,34 @@ void Scene::FillFrameUniforms (void *pfu)
 	};
 	for (int i = 0; i < SHADOW_CASCADES; i++)
 		if (shadowValid[i]) shadowUniforms (*shadows[i], fu.shadowMat[i], fu.shadowParams[i]);
+	// the light of a base's lamps on the ground about it
+	fu.lampMap[0][3] = 0.0f;
+	if (lampRef.tex && LocalLights ()) {
+		VECTOR3 gp;
+		MATRIX3 gr;
+		ObservedPos (lampRef.hBase, gp);
+		oapiGetRotationMatrix (lampRef.hBase, &gr);
+		VECTOR3 c = view.TransformPoint (gp + mul (gr, _V(lampRef.x, 0, lampRef.z)) - camPos);
+		VECTOR3 ax[2] = { view.TransformPoint (mul (gr, _V(1, 0, 0))), view.TransformPoint (mul (gr, _V(0, 0, 1))) };
+		fu.lampMap[0][0] = (float)c.x, fu.lampMap[0][1] = (float)c.y, fu.lampMap[0][2] = (float)c.z, fu.lampMap[0][3] = (float)(1.0 / lampRef.size);
+		for (int k = 0; k < 2; k++) fu.lampMap[k + 1][0] = (float)ax[k].x, fu.lampMap[k + 1][1] = (float)ax[k].y, fu.lampMap[k + 1][2] = (float)ax[k].z;
+		fu.lampMap[1][3] = lampRef.night;
+	}
 	// local light sources, nearest to the camera first
 	std::vector<LightSource> ls;
 	for (auto &it : Visuals ()) it.second->CollectLights (ls);
+	// (EnableLocalLights = FALSE in Orbiter.cfg: none but a cabin's own, or it would be black)
+	const bool localLights = LocalLights ();
+	if (!localLights) ls.erase (std::remove_if (ls.begin (), ls.end (), [](const LightSource &l) { return !l.cabin; }), ls.end ());
+	const size_t nCrash = ls.size (); // (from here on a crash's fires)
+	if (crashFires && localLights) crashFires->CollectLights (this, ls);
 	if (!inProbe && !inView) {
 		flamePower = 0.0f;
-		for (const LightSource &l : ls)
-			if (l.flame && l.att[2] > 0.0) flamePower += (float)((0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2]);
+		for (size_t i = 0; i < ls.size (); i++) {
+			const LightSource &l = ls[i];
+			if ((l.flame || i >= nCrash) && l.att[2] > 0.0) flamePower += (float)((0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2]);
+		}
 	}
-	if (crashFires) crashFires->CollectLights (this, ls);
 	// lightning in a gas giant's storms (the flashes of the last frame)
 	for (const VolumetricClouds::Flash &fl : vclouds->Flashes ()) {
 		if (fl.brightness <= 0.01) continue;
@@ -3870,7 +3966,7 @@ void Scene::Render ()
 		for (auto *vo : list)
 			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks (), vp->RenderLayerBehindClouds ();
 		ctx->BindScene (true);
-		vclouds->Composite (OutP ());
+		ComposeClouds ();
 	}
 
 	std::sort (list.begin(), list.end(), [](VObject *a, VObject *b) { return a->CamDist() > b->CamDist(); });

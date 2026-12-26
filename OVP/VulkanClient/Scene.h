@@ -8,6 +8,7 @@
 #ifndef __SCENE_H
 #define __SCENE_H
 
+#include "LampMap.h"
 #include "VkContext.h"
 #include "GalacticFrame.h"
 #include "VkMath.h"
@@ -207,6 +208,17 @@ public:
 	/// shading): textures of its fine and coarse level (r: asphalt, g:
 	/// pavement; null: none), on the tangent plane at centre (planet frame)
 	/// with axes X, Y (planet frame, unit), their sizes [m]
+	/// a base's lamp map is about to go
+	void ForgetLampMap (VkTexture *t) { if (lampRef.tex == t) lampRef = LampMapRef (); for (auto &b : lampBound) if (b == t) b = nullptr; }
+	/// the light the lamps of a base of hPlanet nearby throw into its air (lampglow.glsl): the groups' places from
+	/// the camera (global frame) and strengths [scene units x m]; returns their number (at most 4)
+	int LampGlow (OBJHANDLE hPlanet, VECTOR3 p[4], double k[4]) const;
+	/// the volumetric clouds over the scene, a lit base's air before them
+	void ComposeClouds ();
+	/// how far the camera is at a base whose lamps light its ground (1: over it, 0: 4 km off)
+	double AtLampLight () const;
+	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
+	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
 		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize);
 	/// The camera's altitude above the ground of the planet with cities [m]
@@ -662,6 +674,8 @@ private:
 	static constexpr int SHELTER_N = 512;
 	static constexpr double SHELTER_ALT = 300e3; // [m] the camera's height above which the surf is not seen
 	VkTexture *shelterTex = nullptr, *shelterBound[vkc::FRAMES_IN_FLIGHT] = {};
+	LampMapRef lampRef;       // the ground light of the lamps of the base nearby
+	VkTexture *lampBound[vkc::FRAMES_IN_FLIGHT] = {};
 	OBJHANDLE shelterPlanet = nullptr;
 	bool shelterHave = false;
 	int shelterOrg[2][2] = {}, shelterRows[2] = {}; // (first row, column of each grid's map)

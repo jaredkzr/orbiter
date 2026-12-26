@@ -4515,6 +4515,7 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 	ReadMarks ();
 	ReadBuildings ();
 	ReadTrains ();
+	RoadLamps ();
 	MakeLamps ();
 	// runways with markings
 	DWORD n = oapiGetBaseRunways (hBase, nullptr, 0);
@@ -4643,6 +4644,7 @@ void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu>
 
 VBase::~VBase ()
 {
+	if (lampTex) scene->ForgetLampMap (lampTex), scene->Client()->TexMgr()->Release (lampTex);
 	if (bldBuf.buffer) {
 		vkc::Context *c = scene->Client()->Ctx();
 		vkc::Buffer b = bldBuf;
@@ -4983,6 +4985,39 @@ void VBase::ReadLights ()
 			lights.push_back (l);
 			continue;
 		}
+		// LAMPROW x1 z1 x2 z2 step h lux r g b: a row of street lamps, h above the ground
+		if (tag == "lamprow") {
+			double x1, z1, x2, z2, step, h, lux;
+			float c[3];
+			ss >> x1 >> z1 >> x2 >> z2 >> step >> h >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss || step < 5.0 || h < 1.0) continue;
+			int m = std::min (std::max (1, (int)(std::hypot (x2 - x1, z2 - z1) / step + 0.5)), 200);
+			for (int i = 0; i <= m; i++) {
+				double x = x1 + (x2 - x1) * i / m, z = z1 + (z2 - z1) * i / m;
+				lights.push_back ({ _V(x, GroundY (x, z) + h, z), { c[0], c[1], c[2] }, 1.0f, vklamps::LIGHT });
+				lights.back ().lux = (float)lux;
+			}
+			continue;
+		}
+		// LAMPAREA x z dir[deg] length width lux r g b: ground lit evenly from masts about it (dir: of its length, from x to z)
+		if (tag == "lamparea") {
+			vklamps::GroundArea a{};
+			double lux;
+			float c[3];
+			ss >> a.x >> a.z >> a.dir >> a.halfLen >> a.halfWid >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss) continue;
+			a.dir *= RAD, a.halfLen *= 0.5, a.halfWid *= 0.5, a.edge = 25.0;
+			for (int k = 0; k < 3; k++) a.lux[k] = (float)lux * c[k];
+			areas.push_back (a);
+			int nu = std::max (1, (int)(a.halfLen / 40.0 + 0.5));
+			for (int side = -1; side <= 1; side += 2)
+				for (int i = 0; i < nu; i++) {
+					double u = a.halfLen * ((2.0 * i + 1.0) / nu - 1.0), v = side * a.halfWid;
+					double x = a.x + u * cos (a.dir) - v * sin (a.dir), z = a.z + u * sin (a.dir) + v * cos (a.dir);
+					lights.push_back ({ _V(x, GroundY (x, z) + 14.0, z), { c[0], c[1], c[2] }, 1.3f, vklamps::LIGHT });
+				}
+			continue;
+		}
 		if (tag != "floodlight" && tag != "floodlighth") continue;
 		Flood fl{};
 		fl.kind = vklamps::FLOOD;
@@ -5044,6 +5079,97 @@ void VBase::MakeLamps ()
 	lights.swap (li), floods.swap (fl);
 	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
 	vklamps::Log (name, l);
+}
+
+void VBase::RoadLamps ()
+{
+	if (!vklamps::MapEnabled ()) return;
+	const float WARM[3] = { 1.0f, 0.88f, 0.7f };
+	constexpr double STEP = 45.0, HEIGHT = 8.0, BESIDE = 25.0;
+	constexpr size_t MOST = 300;
+	// (a lamp there already: one that lights the ground, not a warning light)
+	auto lampAt = [&](double x, double z) {
+		for (const Light &l : lights)
+			if (l.kind == vklamps::LIGHT && l.col[2] > 0.35f * l.col[0] && std::hypot (l.pos.x - x, l.pos.z - z) < BESIDE) return true;
+		return false;
+	};
+	size_t made = 0;
+	for (const MarkGpu &m : marks) {
+		const float *v = m.v; // (centre x, z; cos, sin; half length, half width; type)
+		if ((int)v[6] != GROUNDMARK_ROAD) { // the ground about its pieces
+			areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), v[4], v[5], { 4.0f * WARM[0], 4.0f * WARM[1], 4.0f * WARM[2] }, 15.0 });
+			continue;
+		}
+		int n = std::max (1, (int)(2.0 * v[4] / STEP + 0.5));
+		for (int i = 0; i < n && made < MOST; i++) {
+			double u = v[4] * ((2.0 * i + 1.0) / n - 1.0), s = (i & 1 ? -1.0 : 1.0) * (v[5] + 1.0);
+			double x = v[0] + u * v[2] - s * v[3], z = v[1] + u * v[3] + s * v[2];
+			if (lampAt (x, z)) continue;
+			lights.push_back ({ _V(x, GroundY (x, z) + HEIGHT, z), { WARM[0], WARM[1], WARM[2] }, 1.0f, vklamps::LIGHT });
+			lights.back ().lux = 13.0f;
+			made++;
+		}
+	}
+	for (const PadGpu &p : pads) {
+		const float *v = p.v;
+		double h = 40.0 * fabs (v[4]);
+		areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), h, h, { 12.0f, 11.4f, 10.2f }, 20.0 });
+	}
+}
+
+void VBase::MakeLampMap ()
+{
+	lampMapMade = true;
+	std::vector<vklamps::GroundLamp> gl;
+	for (const Light &l : lights) {
+		if (l.kind != vklamps::LIGHT && l.kind != vklamps::BUILDING) continue;
+		float hi = std::max (l.col[0], std::max (l.col[1], l.col[2])), lo = std::min (l.col[0], std::min (l.col[1], l.col[2]));
+		if (lo < 0.35f * hi) continue; // (warning and marker lights)
+		double h = l.pos.y - GroundY (l.pos.x, l.pos.z);
+		if (h < 1.0 || h > 16.0) continue; // (on a roof, a mast)
+		// (its glow's 2000 cd, thrown wide: 1200 downwards)
+		float lux = l.lux > 0.0f ? l.lux : (float)std::min (1200.0 * l.size / (h * h), 16.0);
+		gl.push_back ({ l.pos.x, l.pos.z, h, { lux * l.col[0], lux * l.col[1], lux * l.col[2] } });
+	}
+	// what the floodlit walls throw back: where each flood's beam meets one
+	std::vector<vklamps::GroundWall> gw;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	scene->ObservedPos (hBase, gp);
+	oapiGetRotationMatrix (hBase, &gr);
+	for (const Flood &f : floods) {
+		VECTOR3 n;
+		double t, reach = f.range / 5.0;
+		if (!RayHit (gp + mul (gr, f.pos + f.dir * 1.5), mul (gr, f.dir), 2.0 * reach, t, n)) continue;
+		n = tmul (gr, n);
+		if (dotp (n, f.dir) > 0.0) n = -n;
+		if (n.y > 0.7) continue; // (a floor)
+		VECTOR3 p = f.pos + f.dir * (t + 1.5);
+		double lux = 1.27e5 * FLOOD_IRRADIANCE * f.col[1] * std::min (1.0, reach * reach / (t * t)), r = std::min (t * tan (0.35 * f.penumbra), 60.0);
+		gw.push_back ({ p, n, 0.5 * lux * PI * r * r, std::max (p.y - GroundY (p.x, p.z), 3.0) });
+	}
+	vklamps::GroundMap m;
+	vklamps::MakeGroundMap (gl, areas, gw, [this](double x, double z) { return GroundY (x, z); }, m);
+	if (!m.n) return;
+	lampTex = scene->Client()->TexMgr()->CreateRGBAHalf (m.n, m.n, m.px.data ());
+	lampRef = { lampTex, hBase, m.x, m.z, m.size, 0.0f };
+	vklamps::Groups (gl, areas, gw, lampRef.at, lampRef.flux);
+	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m)", name.c_str (), gl.size (), areas.size (), gw.size (), m.n, m.size);
+}
+
+void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	if (!vklamps::MapEnabled ()) return;
+	float night = NightFactor ();
+	if (night <= 0.0f) return;
+	VECTOR3 gpos;
+	scene->ObservedPos (hBase, gpos);
+	double d = length (gpos - scene->CameraPos ());
+	if (d > 60e3 || d >= nearest) return;
+	if (!lampMapMade) MakeLampMap ();
+	if (!lampTex) return;
+	nearest = d;
+	ref = lampRef, ref.night = night;
 }
 
 bool VBase::Night () const
@@ -5373,6 +5499,11 @@ bool VPlanet::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double
 void VPlanet::CollectLights (std::vector<LightSource> &lights)
 {
 	for (auto &b : bases) b->CollectLights (lights);
+}
+
+void VPlanet::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	for (auto &b : bases) b->CollectLampMap (ref, nearest);
 }
 
 void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks)

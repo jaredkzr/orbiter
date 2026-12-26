@@ -79,6 +79,7 @@ namespace {
 		float nearHaze[4];    // C4 (T4): haze near the ground: extinction at the surface [1/m] (rgb), scale height [m] (w; 0: none)
 		float saltFlat[SALT_MAX][4]; // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them
 		float polarAlb[4];    // PlanetSurface::PolarColour
+		float lampGlow[4][4]; // a lit base's lamps in the air (Scene::LampLight)
 	};
 	static_assert (sizeof (AtmUniforms) % 16 == 0, "std140");
 
@@ -1398,6 +1399,13 @@ void Atmosphere::Update ()
 	double camR = length (cam);
 	u.camPos[0] = (float)cam.x, u.camPos[1] = (float)cam.y, u.camPos[2] = (float)cam.z;
 	u.camPos[3] = (float)camR;
+	// (the lamps of the base nearby in its air)
+	VECTOR3 lp[4];
+	double lk[4];
+	for (int i = 0, n = scene->LampGlow (hPlanet, lp, lk); i < n; i++) {
+		VECTOR3 p = tmul (prot, lp[i]);
+		u.lampGlow[i][0] = (float)p.x, u.lampGlow[i][1] = (float)p.y, u.lampGlow[i][2] = (float)p.z, u.lampGlow[i][3] = (float)lk[i];
+	}
 	u.camC[0] = (float)((camR - radius) * (camR + radius));
 	u.camC[1] = (float)((camR - atmRadius) * (camR + atmRadius));
 
