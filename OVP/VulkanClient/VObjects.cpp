@@ -3076,7 +3076,7 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 	b.ext = 1.0 / pow (fbThin, 1.5); // (thin air: spread wider, thinner - VACUUM_PLAN V5)
 	b.blend = fbConf; // (and its share of the burst: the rest a free cloud)
 	b.lean = scene->ViewDir (fbLean); // (phase 4b meant to pass it and did not: no lean was drawn - phase 4c)
-	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9;
+	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9, b.loose = fbGround <= -1e8;
 	b.seed = serial * 2654435761u;
 	if (scene->Fires ()) {
 		VECTOR3 at;

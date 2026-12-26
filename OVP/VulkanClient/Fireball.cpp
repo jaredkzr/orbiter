@@ -34,7 +34,7 @@ struct FireballRenderer::Params { // fireball.glsl
 	float adv[4];     // the noise carried outward, two phases cross-faded (phase 4c): A's scale and weight, B's scale and weight
 	float adv2[4];    // the ring's turn since each phase began [rad] (A, B); each phase's number (its seed) (A, B)
 	float below[4];   // the fire burning on the ground under it: where (ball space) [m], its light on what is close (0: none)
-	float below2[4];  // its size [m]
+	float below2[4];  // its size [m], how far its soot is torn apart (0..1)
 };
 
 struct FireballRenderer::ColParams { // crashcolumn.glsl
@@ -839,6 +839,10 @@ void FireballRenderer::Compute (VkDescriptorSet frameSet)
 		p.flow[3] = (float)(tuneSigma * b.ext * pow (1.0 + late / 2.5, -1.7));
 		for (int k = 0; k < 4; k++) p.tune[k] = tune[k];
 		p.tune[2] *= (float)(1.0 + 0.7 * std::min (late / 8.0, 1.0));
+		if (b.loose && !b.vacuum) {
+			double torn = Smooth01 ((u - 1.1) / 3.0);
+			p.below2[1] = (float)torn, p.flow[3] *= (float)(1.0 - 0.45 * torn);
+		}
 		if (b.below > 0.0) {
 			VECTOR3 q = b.belowPos - b.centre;
 			p.below[0] = (float)dotp (q, ex), p.below[1] = (float)dotp (q, ey), p.below[2] = (float)dotp (q, ez), p.below[3] = (float)b.below;

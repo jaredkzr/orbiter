@@ -115,6 +115,17 @@ void main ()
 		imageStore (outC, id, vec4 (nd * (7.0 + 0.8 * lr) + seed.yzx, 0.0));
 		return;
 	}
+	// high in the air, burned out: torn apart by the wind's shear and eddies
+	// (the eddies' displacement goes to the march's noise too: tw)
+	float torn = P.below2.y;
+	vec3 tw = vec3 (0.0);
+	if (torn > 0.0) {
+		float sa = 6.2832 * seed.y;
+		x.xy += vec2 (cos (sa), sin (sa)) * (0.45 * torn * x.z);
+		vec3 xt = x * 0.3 + seed.yzx;
+		tw = vec3 (Sh (xt), Sh (xt + vec3 (0.43, 0.17, 0.61)), Sh (xt + vec3 (0.71, 0.53, 0.29))) * (0.38 * torn);
+		x += tw;
+	}
 	// its shape: drawn out along its path, flattened as it lifts off
 	vec3 ax = P.axis.xyz;
 	float xa = dot (x, ax);
@@ -202,7 +213,8 @@ void main ()
 	float edge = d - disp;
 	// (its fading out as it passes to the smoke volume: the march's
 	// extinction, not this - fading the density, the erosion cut it into flakes)
-	float rho = smoothstep (1.0, 0.92, edge);
+	if (torn > 0.0) edge += torn * (0.1 + 0.75 * max (0.15 - Sh (x * 0.5 + seed.zxy + 0.23), 0.0)); // (gaps from outside in: lumps and shreds)
+	float rho = smoothstep (1.0, 0.92 - 0.4 * torn, edge);
 	// (none under the ground or the sea: it spreads on it)
 	rho *= smoothstep (P.axis.w - 0.02 * r, P.axis.w + 0.1 * r, p.z);
 	{   // (and nothing cut flat by the box: faded out over its last cells - phase 4c)
@@ -235,5 +247,5 @@ void main ()
 	T = mix (T, 2450.0, P.heat.z);
 	float soot = smoothstep (0.25, 0.8, c) * (1.0 - P.heat.z);
 	imageStore (outA, id, vec4 (rho, T * 1e-3, soot, 0.0));
-	imageStore (outC, id, vec4 (w, 0.0));
+	imageStore (outC, id, vec4 (w + tw, 0.0));
 }
