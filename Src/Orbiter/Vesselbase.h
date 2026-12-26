@@ -284,6 +284,8 @@ public:
 protected:
 	/// the water's model of the body (built on demand; null: none)
 	virtual const hydro::Model *WaterModel () const { return nullptr; }
+	/// It will be needed in a while: made beside the steps until then (false: not so made)
+	virtual bool WaterModelAhead () { return false; }
 	/// centre of gravity (body frame)
 	virtual Vector WaterCG () const { return Vector (0, 0, 0); }
 	/// structural parts the water's forces are given to (0: none)

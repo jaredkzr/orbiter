@@ -12,11 +12,7 @@
 namespace {
 	class Pool {
 	public:
-		Pool ()
-		{
-			const unsigned hw = std::max (1u, std::thread::hardware_concurrency ());
-			for (unsigned i = 1; i < std::min (8u, std::max (2u, hw / 2)); i++) threads.emplace_back ([this] { Run (); });
-		}
+		explicit Pool (unsigned n) { for (unsigned i = 1; i < n; i++) threads.emplace_back ([this] { Run (); }); }
 		~Pool ()
 		{
 			{ std::lock_guard<std::mutex> lk (m); stop = true; }
@@ -73,14 +69,20 @@ namespace {
 }
 
 static thread_local bool alone = false;
+static thread_local Pool *team = nullptr;
+
+parallel::Team::Team (unsigned n): before (team) { team = new Pool (n); }
+
+parallel::Team::~Team () { delete team, team = (Pool*)before; }
 
 void parallel::Alone () { alone = true; }
 
 void parallel::For (size_t n, size_t grain, const std::function<void (size_t, size_t)> &fn)
 {
 	grain = std::max<size_t> (grain, 1);
+	if (n > grain && team) { team->For (n, grain, fn); return; }
 	if (n > grain && !alone) {
-		static Pool pool;
+		static Pool pool (std::min (8u, std::max (2u, std::thread::hardware_concurrency () / 2)));
 		std::unique_lock<std::mutex> one (pool.use, std::try_to_lock);
 		if (one.owns_lock ()) { pool.For (n, grain, fn); return; }
 	}

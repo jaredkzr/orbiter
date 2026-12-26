@@ -23,6 +23,7 @@
 #include <algorithm>
 #include "Orbiter.h"
 #include "Vessel.h"
+#include "Parallel.h"
 #include "Audio/AudioSystem.h"
 #include "Sea.h"
 #include "Relativity.h"
@@ -5253,6 +5254,41 @@ void Vessel::PreparePieces () const
 	piece_prep->Want (std::move (ps), sea);
 }
 
+Vessel::SkinLeft Vessel::SkinWithout (const std::vector<char> &gone) const
+{
+	SkinLeft l;
+	const std::vector<int> &tp = structure_.TrianglePart();
+	const std::vector<PiecePrep::Skin> &skins = piece_prep->Skins ();
+	for (size_t t = 0; t < tp.size() && t < skins.size(); t++) {
+		if (tp[t] < 0 || tp[t] >= (int)gone.size() || gone[tp[t]]) continue;
+		const PiecePrep::Skin &k = skins[t];
+		l.A += k[0], l.M += Vector (k[1], k[2], k[3]);
+		for (int j = 0; j < 3; j++) l.S[j] += k[4+j];
+	}
+	return l;
+}
+
+void Vessel::BreaksAhead (const std::vector<int> &order)
+{
+	// (each sum goes over all the triangles: half a millisecond for a detailed
+	// ship, for each of the fifteen parts it breaks into at once)
+	const structure::Model &sm = Structure();
+	std::vector<char> lost (part_lost);
+	lost.resize (sm.Parts().size(), 0);
+	std::vector<std::vector<char>> sets;
+	for (int j : order) {
+		if (j < 0 || j >= (int)lost.size() || lost[j]) continue;
+		for (int p : PiecePrep::Beyond (sm, j, lost)) lost[p] = 1;
+		sets.push_back (lost);
+	}
+	skin_left.clear ();
+	if (sets.size() < 2 || !piece_prep) return;
+	piece_prep->Skins ();
+	std::vector<SkinLeft> left (sets.size());
+	parallel::For (sets.size(), 1, [&] (size_t i, size_t i1) { for (; i < i1; i++) left[i] = SkinWithout (sets[i]); });
+	for (size_t i = 0; i < sets.size(); i++) skin_left[sets[i]] = left[i];
+}
+
 int Vessel::BreakPart (int part, double vsep)
 {
 	const structure::Model &sm = Structure();
@@ -5281,20 +5317,12 @@ int Vessel::BreakPart (int part, double vsep)
 	std::shared_ptr<const Debris::Geometry> geom = piece_prep->Get (piece);
 	// (and the skin left: its area, first and second moments about the
 	// origin, for a floor under the moments of inertia of what is left)
-	double keepA = 0.0, keepS[3] = {0,0,0};
-	Vector keepM;
-	{
-		std::vector<char> gone (part_lost);
-		for (int p : piece) gone[p] = 1;
-		const std::vector<int> &tp = sm.TrianglePart();
-		const std::vector<PiecePrep::Skin> &skins = piece_prep->Skins ();
-		for (size_t t = 0; t < tp.size() && t < skins.size(); t++) {
-			if (tp[t] < 0 || tp[t] >= (int)gone.size() || gone[tp[t]]) continue;
-			const PiecePrep::Skin &k = skins[t];
-			keepA += k[0], keepM += Vector (k[1], k[2], k[3]);
-			for (int j = 0; j < 3; j++) keepS[j] += k[4+j];
-		}
-	}
+	std::vector<char> gone (part_lost);
+	for (int p : piece) gone[p] = 1;
+	auto ahead = skin_left.find (gone);
+	const SkinLeft left (ahead != skin_left.end () ? ahead->second : SkinWithout (gone));
+	const double keepA = left.A, *keepS = left.S;
+	const Vector &keepM = left.M;
 
 	// its moments of inertia about the vessel's origin (a thin shell, as
 	// the structure's mass is shared out by area)
@@ -6005,6 +6033,7 @@ void Vessel::UpdateStructuralLoads ()
 		return;
 	}
 	// the joints that gave break: their parts fly off, pieces of their own
+	BreaksAhead (std::vector<int> (brk.begin(), brk.end()));
 	for (int jb : brk) {
 		size_t j = (size_t)jb;
 		if (PartLost (jb)) continue;
@@ -6029,6 +6058,7 @@ void Vessel::UpdateStructuralLoads ()
 			KeepImpulse (last_debris, Jx);
 		}
 	}
+	skin_left.clear ();
 }
 
 Vector Vessel::BoundKept (const std::vector<int> &ps, const Vector &dv) const
@@ -6205,6 +6235,11 @@ void Vessel::Destroy (const char *reason)
 	}
 	const double mass0 = mass;   // (its mass whole: the pieces take it)
 	piece_prep->Need (WreckPieces ());
+	{
+		std::vector<int> all;
+		for (size_t j = parts.size(); j-- > 0; ) all.push_back ((int)j);
+		BreaksAhead (all);
+	}
 	breaking_up = true;
 	double mmax = 0.0;
 	const Vector vstart (((g_bStateUpdate && s1 && s1 != s0) ? s1 : s0)->vel);
@@ -6224,6 +6259,7 @@ void Vessel::Destroy (const char *reason)
 		if ((int)j < (int)part_temp.size()) last_debris->SetTemp (part_temp[j]);
 	}
 	breaking_up = false;
+	skin_left.clear ();
 	destroyed_t = td.SimT0;
 	// (broken up in flight - torn apart by tides, overloaded - with nothing
 	// struck: its structure failing at once, heard as a crash of BREAKUP_V
@@ -6657,6 +6693,13 @@ void Vessel::PostUpdate ()
 		if (!destroyed) UpdateHeating ();
 	}
 	if (destroyed) return;
+	// (parts broke off in the water: what is left needs its water model in the
+	// next step, made while this one's frame is drawn)
+	if (water.near && water_model && water_model_gen == hull_gen && water_model_dmg != DamageVersion () && water_ahead_dmg != DamageVersion ()) {
+		int moved;
+		water_ahead_dmg = DamageVersion ();
+		StartWaterAhead (WaterHulls (moved));
+	}
 
 	DWORD j, k;
 

@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "Debris.h"
+#include "Parallel.h"
 #include "GroundCull.h"
 #include "Psys.h"
 #include "Planet.h"
@@ -689,7 +690,7 @@ namespace { const double FLOOD_DENSITY = 2700.0; } // [kg/m^3] (aluminium)
 void Debris::StartWaterModel ()
 {
 	if (water_model || water_job.valid()) return;
-	water_job = std::async (std::launch::async, [g = geom] { g->Water (); });
+	water_job = std::async (std::launch::async, [g = geom] { parallel::Team t (3); g->Water (); }); // (the step keeps its own threads)
 }
 
 const hydro::Model *Debris::WaterModel () const
