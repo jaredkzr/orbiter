@@ -566,6 +566,7 @@ void Scene::Shutdown ()
 	if (camHills.job.valid ()) camHills.job.wait ();
 	camHills = HillSight ();
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
+	making.reset ();
 	visuals.clear();
 	visualOrder.clear ();
 	ctx->Drain (); // releases deferred by the visuals use the shared renderers' pools
@@ -1181,8 +1182,27 @@ VObject *Scene::GetVisual (OBJHANDLE hObj)
 	return it != visuals.end() ? it->second.get() : nullptr;
 }
 
+std::unique_ptr<VVessel> Scene::MakeVessel (OBJHANDLE h)
+{
+	// (all at once in flight - a stage let go, a payload - and for the
+	// cockpit it is seen from)
+	const bool some = shown && !warmingUp && !vkc::FixedFrames () && oapiGetPause () && !(oapiCameraInternal () && h == oapiCameraTarget ());
+	if (making && makingOf != h) {
+		if (some) return nullptr; // (one after the other)
+		return std::make_unique<VVessel> (h, this);
+	}
+	if (!making) {
+		if (!some) return std::make_unique<VVessel> (h, this);
+		making = std::make_unique<VVessel> (h, this, true), makingOf = h;
+	}
+	if (!making->MakeMeshes (some)) return nullptr;
+	makingOf = nullptr;
+	return std::move (making);
+}
+
 void Scene::DeleteVisual (OBJHANDLE hObj)
 {
+	if (makingOf == hObj) making.reset (), makingOf = nullptr;
 	auto it = visuals.find (hObj);
 	if (it == visuals.end()) return;
 	gc->UnregisterVisObject (hObj);
@@ -1209,6 +1229,7 @@ void Scene::Update ()
 	updatePos = camPos;
 
 	DWORD n = oapiGetObjectCount();
+	bool wantMaking = false;
 	for (DWORD i = 0; i < n; i++) {
 		OBJHANDLE h = oapiGetObjectByIndex (i);
 		int type = oapiGetObjectType (h);
@@ -1228,7 +1249,10 @@ void Scene::Update ()
 		bool have = visuals.count (h) != 0;
 		if (want && !have) {
 			std::unique_ptr<VObject> vo;
-			if (type == OBJTP_VESSEL) vo = std::make_unique<VVessel> (h, this);
+			if (type == OBJTP_VESSEL) {
+				vo = MakeVessel (h);
+				if (!vo) { wantMaking |= h == makingOf; continue; }
+			}
 			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR);
 			VObject *raw = vo.get();
 			visuals[h] = std::move (vo);
@@ -1237,6 +1261,7 @@ void Scene::Update ()
 			DeleteVisual (h);
 		}
 	}
+	if (making && !wantMaking) making.reset (), makingOf = nullptr; // (gone, or out of range)
 
 	// pieces of debris near the camera (not in the object list; handles of
 	// deleted pieces may be reused: told apart by their serial numbers)
