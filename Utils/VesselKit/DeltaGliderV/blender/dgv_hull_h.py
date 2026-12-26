@@ -282,7 +282,7 @@ def header (H, M):
 		w ('};')
 		w ('const int N%s = %d;' % (key, len (arr)))
 	w ('')
-	w ('// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood,')
+	w ('// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood, area,')
 	w ('// cabin, bay or well). Lamps of a circuit light together: their lenses are the groups G_Lamp*')
 	w ('struct Lamp { const char *name, *circuit; VECTOR3 pos, dir; };')
 	w ('static const Lamp LAMP[] = {')

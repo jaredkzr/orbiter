@@ -51,7 +51,7 @@ const struct { const char *key, *control, *load; } SWITCH[] = {
 	{"BrkRxPump", "cb_rx_pump", nullptr}, {"BrkBay", "cb_bay", nullptr}, {"BrkAuxV", "cb_aux", nullptr}, {"BrkHydraulic", "cb_hydraulics", nullptr},
 	{"BrkCabinPump", "cb_cab_pump", nullptr}, {"BrkLights", "cb_lights", nullptr}, {"BrkHeater", "cb_heater", nullptr},
 	{"BrkWindshield", "cb_windshield", nullptr},
-	{"KeyDockLight", "lt_dock", "lt_dock"}, {"KeyFlood", "lt_flood", "lt_flood"}, {"TogBayPower", "bay_power", nullptr},
+	{"KeyDockLight", "lt_dock", "lt_dock"}, {"KeyFlood", "lt_flood", "lt_flood"}, {"KeyArea", "lt_area", "lt_area"}, {"TogBayPower", "bay_power", nullptr},
 };
 const struct { const char *key; int door; bool inverse; } DOOR[] = { // (inverse: the lever's lower end is open)
 	{"TogRetro", DeltaGliderV::RCOVER, false}, {"LeverGear", DeltaGliderV::GEAR, true}, {"LeverAirbrake", DeltaGliderV::BRAKE, false},
@@ -931,7 +931,7 @@ DgvCockpit::Keyed DgvCockpit::ControlUnder (double x, double y) const
 		{"TogHatch", {"Top hatch", {"hatch"}}}, {"TogBay", {"Payload bay doors", {"bay_doors"}}}, {"TogRetro", {"Retro doors", {"retro_doors"}}},
 		{"TogRadiator", {"Radiator", {"radiator"}}}, {"TogLockInner", {"Inner airlock", {"airlock_inner"}}}, {"TogLockOuter", {"Outer airlock", {"airlock_outer"}}},
 		{"KeyLanding", {"Landing light", {"landing_light"}}}, {"KeyNav", {"Navigation lights", {"nav_lights"}}}, {"KeyStrobe", {"Beacon, strobes", {"strobes"}}},
-		{"KeyCabin", {"Cabin light", {"cabin_light"}}}, {"KeyDockLight", {"Docking light", {"docking_light"}}}, {"KeyFlood", {"Floodlights", {"floodlights"}}},
+		{"KeyCabin", {"Cabin light", {"cabin_light"}}}, {"KeyDockLight", {"Docking light", {"docking_light"}}}, {"KeyFlood", {"Floodlights", {"floodlights"}}}, {"KeyArea", {"Area lights", {"area_lights"}}},
 		{"TogParkBrk", {"Parking brake", {"parking_brake"}}}, {"LeverBrakeL", {"Wheel brakes", {"brakes", "brake_left"}}}, {"LeverBrakeR", {"Wheel brakes", {"brakes", "brake_right"}}},
 		{"KeyLevel", {"Hover: hold level", {"hover_level"}}}, {"KeyHoldVS", {"Hover: hold vertical speed", {"hover_speed"}}}, {"KeyHoldAlt", {"Hold altitude", {"hold_altitude"}}},
 		{"KeyKillR", {"Stop rotation", {"stop_rotation"}}}, {"KeyHrlvl", {"Level with the horizon", {"level"}}}, {"KeyProG", {"Prograde", {"prograde"}}},

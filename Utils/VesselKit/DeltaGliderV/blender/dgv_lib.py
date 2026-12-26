@@ -34,7 +34,7 @@ def collection (name, parent=None):
 GLASS_ALPHA = 0.55     # the panes: tinted, the cabin shows through
 # what the Vulkan client is told about the plain materials (Config/GC, dgv_export.export_materials): smoothness, metalness
 PBR = {'metal': (0.66, 1.0), 'dark': (0.48, 0.85), 'glass': (0.93, 0.0), 'tyre': (0.22, 0.0), 'seat': (0.3, 0.0), 'cabin': (0.25, 0.0),
-       'lamp_land': (0.92, 0.0), 'lamp_dock': (0.92, 0.0), 'lamp_flood': (0.92, 0.0), 'lamp_bay': (0.80, 0.0), 'lamp_well': (0.80, 0.0), 'lamp_cabin': (0.70, 0.0)}
+       'lamp_land': (0.92, 0.0), 'lamp_dock': (0.92, 0.0), 'lamp_flood': (0.92, 0.0), 'lamp_area': (0.80, 0.0), 'lamp_bay': (0.80, 0.0), 'lamp_well': (0.80, 0.0), 'lamp_cabin': (0.70, 0.0)}
 MATS = {  # name: (diffuse rgb, specular, power) - plain greys: this is the grey model
 	'skin':  ((0.42, 0.43, 0.45), 0.25, 30.0),
 	'tps':   ((0.13, 0.135, 0.15), 0.15, 20.0),

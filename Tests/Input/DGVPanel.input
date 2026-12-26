@@ -225,6 +225,9 @@ wait 5
 click @vc.503
 wait 3
 lua is ("seat_docking", ctl ("lt_flood"), 1)
+click @vc.525
+wait 3
+lua is ("seat_area_lights", ctl ("lt_area"), 1)
 
 # the passenger's seat, left of the pilot's: nothing is in reach there; nobody boards in flight
 lua oapi.set_panel (6)

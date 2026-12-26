@@ -98,84 +98,85 @@ const UINT G_HoverDoorFwd_a_mech = 86;
 const UINT G_HoverDoorFwd_b = 87;
 const UINT G_HoverDoorFwd_b_mech = 88;
 const UINT G_Inner = 89;
-const UINT G_LampBay = 90;
-const UINT G_LampCabin = 91;
-const UINT G_LampDock = 92;
-const UINT G_LampFlood = 93;
-const UINT G_LampLand = 94;
-const UINT G_LampWell = 95;
-const UINT G_MainBraceL_lo = 96;
-const UINT G_MainBraceL_up = 97;
-const UINT G_MainBraceR_lo = 98;
-const UINT G_MainBraceR_up = 99;
-const UINT G_MainDoorInJackL_cyl = 100;
-const UINT G_MainDoorInJackL_rod = 101;
-const UINT G_MainDoorInJackR_cyl = 102;
-const UINT G_MainDoorInJackR_rod = 103;
-const UINT G_MainDoorOutJackL_cyl = 104;
-const UINT G_MainDoorOutJackL_rod = 105;
-const UINT G_MainDoorOutJackR_cyl = 106;
-const UINT G_MainDoorOutJackR_rod = 107;
-const UINT G_MainGearJackL_cyl = 108;
-const UINT G_MainGearJackL_rod = 109;
-const UINT G_MainGearJackR_cyl = 110;
-const UINT G_MainGearJackR_rod = 111;
-const UINT G_MechAft = 112;
-const UINT G_MechBay = 113;
-const UINT G_MechBellL = 114;
-const UINT G_MechBellR = 115;
-const UINT G_MechFwd = 116;
-const UINT G_MechNose = 117;
-const UINT G_NoseBraceL_lo = 118;
-const UINT G_NoseBraceL_up = 119;
-const UINT G_NoseBraceR_lo = 120;
-const UINT G_NoseBraceR_up = 121;
-const UINT G_NoseDoorJackL_cyl = 122;
-const UINT G_NoseDoorJackL_rod = 123;
-const UINT G_NoseDoorJackR_cyl = 124;
-const UINT G_NoseDoorJackR_rod = 125;
-const UINT G_NoseGearJack_cyl = 126;
-const UINT G_NoseGearJack_rod = 127;
-const UINT G_NoseL = 128;
-const UINT G_NoseL_mech = 129;
-const UINT G_NoseL_tps = 130;
-const UINT G_NoseLinkL_lo = 131;
-const UINT G_NoseLinkL_up = 132;
-const UINT G_NoseLinkR_lo = 133;
-const UINT G_NoseLinkR_up = 134;
-const UINT G_NoseR = 135;
-const UINT G_NoseR_mech = 136;
-const UINT G_NoseR_tps = 137;
-const UINT G_Radiator1L_a = 138;
-const UINT G_Radiator1L_a_mech = 139;
-const UINT G_Radiator1L_b = 140;
-const UINT G_Radiator1L_b_mech = 141;
-const UINT G_Radiator1R_a = 142;
-const UINT G_Radiator1R_a_mech = 143;
-const UINT G_Radiator1R_b = 144;
-const UINT G_Radiator1R_b_mech = 145;
-const UINT G_Radiator2L_a = 146;
-const UINT G_Radiator2L_a_mech = 147;
-const UINT G_Radiator2L_b = 148;
-const UINT G_Radiator2L_b_mech = 149;
-const UINT G_Radiator2R_a = 150;
-const UINT G_Radiator2R_a_mech = 151;
-const UINT G_Radiator2R_b = 152;
-const UINT G_Radiator2R_b_mech = 153;
-const UINT G_Reactors = 154;
-const UINT G_RetroCoverL = 155;
-const UINT G_RetroCoverL_mech = 156;
-const UINT G_RetroCoverR = 157;
-const UINT G_RetroCoverR_mech = 158;
-const UINT G_RudderL = 159;
-const UINT G_RudderR = 160;
-const UINT G_Structure = 161;
-const UINT G_Tanks = 162;
-const UINT G_ThroatL = 163;
-const UINT G_ThroatR = 164;
-const UINT G_Tps2 = 165;
-const UINT G_Glass = 166;
-const UINT NGROUP = 167;
+const UINT G_LampArea = 90;
+const UINT G_LampBay = 91;
+const UINT G_LampCabin = 92;
+const UINT G_LampDock = 93;
+const UINT G_LampFlood = 94;
+const UINT G_LampLand = 95;
+const UINT G_LampWell = 96;
+const UINT G_MainBraceL_lo = 97;
+const UINT G_MainBraceL_up = 98;
+const UINT G_MainBraceR_lo = 99;
+const UINT G_MainBraceR_up = 100;
+const UINT G_MainDoorInJackL_cyl = 101;
+const UINT G_MainDoorInJackL_rod = 102;
+const UINT G_MainDoorInJackR_cyl = 103;
+const UINT G_MainDoorInJackR_rod = 104;
+const UINT G_MainDoorOutJackL_cyl = 105;
+const UINT G_MainDoorOutJackL_rod = 106;
+const UINT G_MainDoorOutJackR_cyl = 107;
+const UINT G_MainDoorOutJackR_rod = 108;
+const UINT G_MainGearJackL_cyl = 109;
+const UINT G_MainGearJackL_rod = 110;
+const UINT G_MainGearJackR_cyl = 111;
+const UINT G_MainGearJackR_rod = 112;
+const UINT G_MechAft = 113;
+const UINT G_MechBay = 114;
+const UINT G_MechBellL = 115;
+const UINT G_MechBellR = 116;
+const UINT G_MechFwd = 117;
+const UINT G_MechNose = 118;
+const UINT G_NoseBraceL_lo = 119;
+const UINT G_NoseBraceL_up = 120;
+const UINT G_NoseBraceR_lo = 121;
+const UINT G_NoseBraceR_up = 122;
+const UINT G_NoseDoorJackL_cyl = 123;
+const UINT G_NoseDoorJackL_rod = 124;
+const UINT G_NoseDoorJackR_cyl = 125;
+const UINT G_NoseDoorJackR_rod = 126;
+const UINT G_NoseGearJack_cyl = 127;
+const UINT G_NoseGearJack_rod = 128;
+const UINT G_NoseL = 129;
+const UINT G_NoseL_mech = 130;
+const UINT G_NoseL_tps = 131;
+const UINT G_NoseLinkL_lo = 132;
+const UINT G_NoseLinkL_up = 133;
+const UINT G_NoseLinkR_lo = 134;
+const UINT G_NoseLinkR_up = 135;
+const UINT G_NoseR = 136;
+const UINT G_NoseR_mech = 137;
+const UINT G_NoseR_tps = 138;
+const UINT G_Radiator1L_a = 139;
+const UINT G_Radiator1L_a_mech = 140;
+const UINT G_Radiator1L_b = 141;
+const UINT G_Radiator1L_b_mech = 142;
+const UINT G_Radiator1R_a = 143;
+const UINT G_Radiator1R_a_mech = 144;
+const UINT G_Radiator1R_b = 145;
+const UINT G_Radiator1R_b_mech = 146;
+const UINT G_Radiator2L_a = 147;
+const UINT G_Radiator2L_a_mech = 148;
+const UINT G_Radiator2L_b = 149;
+const UINT G_Radiator2L_b_mech = 150;
+const UINT G_Radiator2R_a = 151;
+const UINT G_Radiator2R_a_mech = 152;
+const UINT G_Radiator2R_b = 153;
+const UINT G_Radiator2R_b_mech = 154;
+const UINT G_Reactors = 155;
+const UINT G_RetroCoverL = 156;
+const UINT G_RetroCoverL_mech = 157;
+const UINT G_RetroCoverR = 158;
+const UINT G_RetroCoverR_mech = 159;
+const UINT G_RudderL = 160;
+const UINT G_RudderR = 161;
+const UINT G_Structure = 162;
+const UINT G_Tanks = 163;
+const UINT G_ThroatL = 164;
+const UINT G_ThroatR = 165;
+const UINT G_Tps2 = 166;
+const UINT G_Glass = 167;
+const UINT NGROUP = 168;
 
 // ---- hinges: every moving part as the hull models it. A hinge turns its groups by angle [deg] about the
 // axis through ref (right-handed in these coordinates) or slides them by shift, as the animation runs
@@ -834,7 +835,7 @@ static const Jet RCS[] = {
 };
 const int NRCS = 24;
 
-// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood,
+// ---- lamps (pos: the lens, on the ship with the gear down; dir: the way it points; circuit: land, dock, flood, area,
 // cabin, bay or well). Lamps of a circuit light together: their lenses are the groups G_Lamp*
 struct Lamp { const char *name, *circuit; VECTOR3 pos, dir; };
 static const Lamp LAMP[] = {
@@ -863,12 +864,20 @@ static const Lamp LAMP[] = {
 	{"FloodWingL", "flood", _V(-1.7980, 0.6300, 0.3500), _V(-0.7902, -0.1949, -0.5811)},
 	{"FloodFinR", "flood", _V(2.6490, 0.2840, -5.3500), _V(0.9937, 0.0957, -0.0583)},
 	{"FloodFinL", "flood", _V(-2.6490, 0.2840, -5.3500), _V(-0.9937, 0.0957, -0.0583)},
+	{"AreaCabinR", "area", _V(1.6770, -0.7240, 5.6240), _V(0.4731, -0.7431, 0.4731)},
+	{"AreaCabinL", "area", _V(-1.6770, -0.7240, 5.6240), _V(-0.4731, -0.7431, 0.4731)},
+	{"AreaRootR", "area", _V(3.5090, -0.7370, 0.9040), _V(0.4743, -0.8660, 0.1581)},
+	{"AreaRootL", "area", _V(-3.5090, -0.7370, 0.9040), _V(-0.4743, -0.8660, 0.1581)},
+	{"AreaWingR", "area", _V(5.5030, -0.7210, -3.6000), _V(0.6037, -0.7880, -0.1207)},
+	{"AreaWingL", "area", _V(-5.5030, -0.7210, -3.6000), _V(-0.6037, -0.7880, -0.1207)},
+	{"AreaEngineR", "area", _V(2.2370, -0.8840, -5.3500), _V(-0.0666, -0.7431, -0.6658)},
+	{"AreaEngineL", "area", _V(-2.2370, -0.8840, -5.3500), _V(0.0666, -0.7431, -0.6658)},
 	{"CabinR1", "cabin", _V(0.4930, 1.4650, 4.9980), _V(-0.2429, -0.9686, -0.0523)},
 	{"CabinR2", "cabin", _V(0.4930, 1.4680, 4.3510), _V(-0.2427, -0.9693, 0.0385)},
 	{"CabinL1", "cabin", _V(-0.4930, 1.4660, 4.9980), _V(0.2428, -0.9688, -0.0503)},
 	{"CabinL2", "cabin", _V(-0.4930, 1.4680, 4.3510), _V(0.2427, -0.9693, 0.0384)},
 };
-const int NLAMP = 29;
+const int NLAMP = 37;
 
 // ---- docking port (the ring slid out, as the nose animation leaves it at 1) and the pilot's eye
 const VECTOR3 DOCK_POS = _V(0.0000, -0.3850, 9.8900), DOCK_DIR = _V(0.0000, 0.0000, 1.0000), DOCK_UP = _V(0.0000, 1.0000, 0.0000);

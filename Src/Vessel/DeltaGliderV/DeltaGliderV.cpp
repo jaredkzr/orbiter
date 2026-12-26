@@ -558,6 +558,7 @@ const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
 	{"land",  "lt_land",  1500, 1.5e5, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
 	{"dock",  "lt_dock",   300, 8000,  30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
 	{"flood", "lt_flood",   60, 500,   40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
+	{"area",  "lt_area",    22, 250,   50, 178, {1.00f, 0.95f, 0.88f, 0}, 12, LightEmitter::VIS_ALWAYS},   // (the ground about the parked ship: 15-45 lux beside it)
 	{"cabin", "lt_cabin",    6, 200,    0,  0, {1.00f, 0.86f, 0.68f, 0}, 3.4, LightEmitter::VIS_ALWAYS},   // (a real light: not the client's spill of a cockpit-only one)
 	{"bay",   "lights",     15, 1000,  70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
 	{"well",  "lights",      8, 60,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
@@ -580,7 +581,7 @@ void DeltaGliderV::MakeLights ()
 			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 0.09, 0, 1, s.umbra * RAD, s.penumbra * RAD, col, col, none)
 			: (LightEmitter*)AddPointLight (l.pos, s.range, 0.09, 0, 1, col, col, none);
 		e->SetVisibility ((LightEmitter::VISIBILITY)s.vis);
-		e->SetEnclosed (c >= CABIN);      // (the cabin, the bay, the wells and the nose's tunnel: out through windows and doors only)
+		e->SetEnclosed (c >= AREA);       // (the cabin, the bay, the wells and the nose's tunnel: out through windows and doors only; the area lamps: not in)
 		e->Activate (false);
 		lamps.push_back ({e, c});
 	}
@@ -588,7 +589,7 @@ void DeltaGliderV::MakeLights ()
 
 void DeltaGliderV::Lights (double simdt)
 {
-	const double open[NCIRCUIT] = {door[GEAR].pos > 0.95 ? 1.0 : 0.0, 1, 1, 1, door[BAY].pos > 0.02 ? 1.0 : 0.0,
+	const double open[NCIRCUIT] = {door[GEAR].pos > 0.95 ? 1.0 : 0.0, 1, 1, 1, 1, door[BAY].pos > 0.02 ? 1.0 : 0.0,
 		door[GEAR].pos > 0.02 || door[NOSE].pos > 0.02 ? 1.0 : 0.0};
 	for (int c = 0; c < NCIRCUIT; c++) {
 		double to = host.Active () && Powered (CIRCUIT[c].load) ? open[c] : 0;
@@ -647,7 +648,7 @@ void DeltaGliderV::Glow (bool force)
 		m.emissive.r = rgb[0], m.emissive.g = rgb[1], m.emissive.b = rgb[2];
 		oapiSetMaterial (mesh, g->MtrlIdx, &m);
 	};
-	const UINT lens[NCIRCUIT] = {dgvhull::G_LampLand, dgvhull::G_LampDock, dgvhull::G_LampFlood, dgvhull::G_LampCabin,
+	const UINT lens[NCIRCUIT] = {dgvhull::G_LampLand, dgvhull::G_LampDock, dgvhull::G_LampFlood, dgvhull::G_LampArea, dgvhull::G_LampCabin,
 		dgvhull::G_LampBay, dgvhull::G_LampWell};
 	for (int c = 0; c < NCIRCUIT; c++) {
 		if (!force && lampLevel[c] == lampShown[c]) continue;

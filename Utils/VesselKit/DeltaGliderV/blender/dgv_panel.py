@@ -314,8 +314,8 @@ def docking_page ():
 	g.loft (rr (231, 200, 293, 379, 2.0, 5), [(0, -18), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)], 'guard', 'guard', edge=(2, 3, 4)); g.ink = 0
 	g.bar ([(201, -9), (201, 3.0), (203, 4.6), (212, 4.6), (213, 7.0), (210, 9.0), (196, 9.4), (191, 8.0), (190, 5.6), (193, 4.4), (195, 2.5), (195, -9)], 233, 291, 'guard', .7, 3)          # (its lip, for the fingers)
 	p.control ('LeverDockRelease', O (262, 290, 5), (0, 0, 1), .022, rect (228, 138, 296, 382, 5))
-	p.cap (344, 560, 78, 'LIGHTS', 14); p.key ('KeyDockLight', 452, 98, 150, 50, 'DOCKING'); p.key ('KeyFlood', 452, 166, 150, 50, 'WING / FIN|FLOODLIGHTS'); p.line (377, 240, 366, 240, 366, 356, 377, 356)
-	for i, (n, l) in enumerate ((('WinLtTunnel', 'TUNNEL'), ('WinLtBay', 'BAY'), ('WinLtWell', 'WHEEL WELL'))): p.t (396, 262 + i * 36, l, 12, an='l'); p.window (n, 490, 246 + i * 36, 550, 270 + i * 36)
+	p.cap (344, 560, 78, 'LIGHTS', 14); p.key ('KeyDockLight', 452, 98, 150, 50, 'DOCKING'); p.key ('KeyFlood', 452, 166, 150, 50, 'WING / FIN|FLOODLIGHTS'); p.line (377, 308, 366, 308, 366, 412, 377, 412)
+	for i, (n, l) in enumerate ((('WinLtTunnel', 'TUNNEL'), ('WinLtBay', 'BAY'), ('WinLtWell', 'WHEEL WELL'))): p.t (396, 330 + i * 34, l, 12, an='l'); p.window (n, 490, 314 + i * 34, 550, 338 + i * 34)
 	p.cap (40, 552, 440, 'PROXIMITY SENSORS'); p.window ('Proximity', 40, 462, 546, 628)
 	p.cap (650, 1630, 34, 'EXTERNAL VIEWER', 16); [p.screw (*q) for q in ((612, 32, 9, 60), (1888, 32, 9, 20), (612, 638, 9, 100), (1888, 638, 9, 40))]; p.bezel (632, 62, 1648, 632); Grp ('ViewerDisplay', 'view').quad (632, 62, 1648, 632, -1.6)
 	for i, l in enumerate (('OFF', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 110 + i * 72; p.line (1661, y, 1682, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1768, y - 25, 160, 50, l, 14)
@@ -330,6 +330,7 @@ def docking_page ():
 	# the airlock in the nose: its two hatches, and the chamber's pressure
 	for x, n, l, q in ((188, 'NoseInner', 'NOSE LOCK|INNER', False), (296, 'NoseOuter', 'NOSE LOCK|OUTER', True)): p.toggle ('Tog' + n, x, 806, l, 'OPEN', 'CLOSE', q); p.window ('Win' + n, x - 46, 872, x + 46, 896)
 	p.t (150, 956, 'NOSE AIRLOCK', 12); p.window ('ReadNose', 80, 972, 170, 1002); p.t (181, 992, 'kPa', 12, an='l')
+	p.key ('KeyArea', 452, 234, 150, 50, 'AREA|LIGHTS')          # (its room on the atlas: the plain black behind the pages' edges has a smaller place in dgv_panel_atlas.npz)
 	p.finish (); return p
 
 def bar_page ():

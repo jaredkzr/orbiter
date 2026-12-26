@@ -1718,7 +1718,7 @@ if (ORBITER_TEST_EXE)
 			)
 			# (the others were written with the Orbiter layout)
 			set(InputKeys Orbiter)
-			if (test_name STREQUAL "Keys")
+			if (test_name MATCHES "^(Keys|GroundSteer)$")
 				set(InputKeys Kerbal)
 			endif()
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120

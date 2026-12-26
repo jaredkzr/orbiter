@@ -58,6 +58,11 @@
    "initial": 0
   },
   {
+   "id": "lt_area",
+   "positions": 2,
+   "initial": 0
+  },
+  {
    "id": "lt_cabin",
    "positions": 2,
    "initial": 1
@@ -805,6 +810,15 @@
     "breaker": "cb_lights"
    },
    {
+    "id": "lt_area",
+    "bus": "main_b",
+    "control": "lt_area",
+    "power": 120,
+    "heatNode": "hull_up",
+    "priority": 3,
+    "breaker": "cb_lights"
+   },
+   {
     "id": "lt_cabin",
     "bus": "main_b",
     "control": "lt_cabin",
@@ -1384,6 +1398,7 @@
    "lt_land": 0,
    "lt_dock": 0,
    "lt_flood": 0,
+   "lt_area": 0,
    "lt_cabin": 0,
    "bay_power": 0,
    "rx_pump": 0,

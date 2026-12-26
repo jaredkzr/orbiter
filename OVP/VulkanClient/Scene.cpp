@@ -2393,7 +2393,9 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	// landing and docking lights, which shine away from it, nor the lamps
 	// inside it): as they light it a third of its size away, over about an
 	// eighth of what is in view. Without them a ship lit by its own lamps
-	// in the dark blows out
+	// in the dark blows out. From the cockpit those with maps of their own
+	// (the bay's, the area lights under the hull) light nothing in view:
+	// they had made the night outside black
 	static const bool dbgOn = getenv ("ORBITER_VK_SUBJECT_LOG") != nullptr;
 	const bool dbg = dbgOn && frameNo % 120 == 0;
 	uint32_t self = 0;
@@ -2403,7 +2405,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		// flies over is shown - they had set the exposure at night, the city
 		// below black)
 		if (l.owner == self && self) {
-			if (l.flame || !l.spot || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
+			if (l.flame || !l.spot || (inside && l.room) || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
 			double d2 = 0.09 * R * R, e = 0.12 * lum (l.col) * std::min (1.0 / std::max (l.att[0] + l.att[1] * sqrt (d2) + l.att[2] * d2, 1e-4), 1.0);
 			E += e, Etot += e;
 			continue;
