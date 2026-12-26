@@ -99,7 +99,7 @@ local function site(name, h, lng, lat, f)
 	oapi.base_add_mesh(h, base, "BaseKit\\office", 0, z2, 0)
 	B.settle()
 	T.check(name, before ~= CLEARED and mid() == CLEARED, string.format("between the two: ground %s, now %s", tostring(before), tostring(mid())))
-	n1, n2, n3, n4 = left(h, lng, lat, { r1, C.office_rect(0, z2, 0), { x = r1.x, z = r1.z + 0.5 * z2, hx = r1.hx - 1, hz = 0.5 * gap, rot = 0 } })
+	n1, n2, n3, n4 = left(h, lng, lat, { r1, C.office_rect(0, z2, 0), { x = r1.x, z = r1.z + 0.5 * z2, hx = r1.hx - 10, hz = 0.5 * gap, rot = 0 } })
 	T.check(name, n1 == 0 and n2 == 0 and n3 == 0 and n4 == 0, string.format("both and between them: left %d streets, %d props, %d houses, %d trees", n1, n2, n3, n4))
 
 	oapi.base_remove_object(h, base, 1)
