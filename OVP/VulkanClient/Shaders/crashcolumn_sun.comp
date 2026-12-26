@@ -1,0 +1,69 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The fire and smoke column of a crash (crashcolumn.glsl): the optical
+// depths through its smoke towards the sun, the sky and its flames, at half
+// its grid's resolution (soft).
+// Out: towards the sun, the sky, the flames
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+#include "frame.glsl"
+#define CC_SET 1
+#define CC_BINDING 6
+#include "crashcolumn.glsl"
+
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image3D outB;
+layout(set = 1, binding = 3) uniform sampler3D gridA;
+
+layout(push_constant) uniform Pass {
+	uint base;
+	uint mask;
+} pc;
+
+float Sigma (ColumnParams P, vec3 p)
+{
+	if (p.z < 0.0 || p.z > P.size.z) return 0.0;
+	ColSlice s = ColAt (P, p.z);
+	vec2 q = ColSection (s, p.xy);
+	if (max (abs (q.x), abs (q.y)) > CC_REACH) return 0.0;
+	vec4 a = textureLod (gridA, ColCoord (q, ColW (P, p.z), P.boxMin.w, float (CC_GZ)), 0.0);
+	return a.x * a.w;
+}
+
+// (n steps over the length len, longer and longer)
+float Depth (ColumnParams P, vec3 p, vec3 dir, float len, int n)
+{
+	float tau = 0.0, a = 0.0;
+	for (int i = 0; i < n; i++) {
+		float f = float (i + 1) / float (n), b = len * f * f;
+		tau += Sigma (P, p + dir * (0.5 * (a + b))) * (b - a);
+		a = b;
+		if (tau > 14.0) break;
+	}
+	return tau;
+}
+
+void main ()
+{
+	ivec3 id = ivec3 (gl_GlobalInvocationID);
+	const int NX = CC_GX / 2, NY = CC_GY / 2, NZ = CC_GZ / 2;
+	uint k = uint (id.z / NZ);
+	if (id.x >= NX || id.y >= NY || k >= CC_MAX || (pc.mask & (1u << k)) == 0u) return;
+	ColumnParams P = columns[pc.base + k];
+	vec3 uvw = (vec3 (id.x, id.y, id.z % NZ) + 0.5) / vec3 (NX, NY, NZ);
+	float z = ColZ (P, uvw.z);
+	ColSlice s = ColAt (P, z);
+	vec2 q = (uvw.xy * 2.0 - 1.0) * CC_REACH;
+	if (P.centre.w - s.age < P.burn.x - 1.5 || dot (q, q) > 3.2) { imageStore (outB, id, vec4 (0.0)); return; }
+	vec3 p = vec3 (ColUnsection (s, q), z);
+	float b = max (s.r.x, s.r.y) * s.stretch;
+	vec3 sun = normalize (mat3 (P.toCol) * frame.sunDir.xyz);
+	vec3 lf = P.light.xyz - p;
+	float dl = max (length (lf), 1e-3);
+	imageStore (outB, id, vec4 (Depth (P, p, sun, 3.0 * b, 12), Depth (P, p, vec3 (0.0, 0.0, 1.0), 2.5 * b, 7),
+		Depth (P, p, lf / dl, max (dl - 0.7 * P.light2.x, 0.0), 9), 0.0));
+}

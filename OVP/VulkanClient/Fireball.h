@@ -62,6 +62,29 @@ public:
 		double below = 0.0, belowR = 0.0; // its light on what is close to it (0: none), its size [m]
 		double fade = 1.0;    // its volume's weight (0..1): cross-faded with its sprites as it switches (phase 6)
 	};
+	/// the fire a crash leaves on the ground (or the sea) and the smoke over it
+	/// (CrashFires), one volume: crashcolumn.glsl
+	static constexpr uint32_t MAX_COLUMNS = 2;
+	static constexpr uint32_t CX = 64, CY = 64, CZ = 128; ///< its grid
+	struct Column {
+		uint32_t owner = 0;
+		VECTOR3 centre{};         // view space: the fire's centre on the ground
+		VECTOR3 up{}, axis{};     // view space: the local vertical; the spill's long axis (horizontal)
+		VECTOR3 wind{};           // view space [m/s], horizontal
+		double half = 0.0, width = 0.0; // [m] the spill's half length, half width
+		double t = 0.0;           // [s] the fire's age
+		double start = 0.0, tw = 1.0, tb = 1.0; // [s] when it began, until when the whole spill burns, its last pool
+		double g = 9.81;
+		double flames = 0.0;      // its flames' strength now (0..1: their light on the smoke)
+		double fade = 1.0;        // its opacity (0..1)
+		uint32_t seed = 0;
+		struct { double x, y, r, end; } pool[4] = {}; // its last pools: where (its half axes), radius (its half width), until when [s]
+	};
+	/// a column of this size [m] at dist [m] is to be marched (as WantsVolume)
+	bool WantsColumn (uint32_t owner, double width, double dist) const;
+	/// it is over, or drawn by sprites
+	void ReleaseColumn (uint32_t owner) const;
+	void AddColumn (const Column &c);
 	/// the model's temperatures at u = t / t_f: the hottest gas (its core)
 	/// and its surface (the mixing layer) [K] (fireball_grid.comp)
 	static void ModelTemps (double u, double &Th, double &Ts);
@@ -86,10 +109,16 @@ public:
 	/// above the day's: held down, so that at night its shapes and colours, and
 	/// the ground's about it, are seen (fireball.glsl FbNightGain)
 	static double NightGain (double display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * std::log (display / 0.65)) / display : 1.0; }
-	/// a crash's soot ball is marched on to this u, fading into the smoke
-	/// volume's cap over the last FADE_U of it
+	/// a crash's soot ball is marched on to this u at least (SootEnd)
 	static constexpr double END_U = 3.2, FADE_U = 0.8;
 	static constexpr double LIFT_U = 0.5, RISE_K = 0.95, RISE_U = 1.5, BURST_U = 0.1, ENTRAIN = 0.25;
+	/// the pace of its billows: as its age, slower and slower once it has
+	/// burned out (they grow with it: seen over half a minute)
+	static constexpr double SLOW_U = 2.4;
+	static double Pace (double u) { return u < SLOW_U ? u : SLOW_U * (1.0 + std::log (u / SLOW_U)); }
+	static double PaceInv (double s) { return s < SLOW_U ? s : SLOW_U * std::exp (s / SLOW_U - 1.0); }
+	/// how long its soot is seen [u]: soot [s] its cap's life
+	static double SootEnd (double soot, double tf) { return std::max (END_U, std::min (0.75 * soot, 36.0) / tf); }
 	/// the vortex ring's turn so far [rad] at u = t / t_f (about 1.4 sqrt (g / R)
 	/// once lifted - its surface rolling at about its rise speed: the integral
 	/// of Lift over u)
@@ -136,6 +165,12 @@ public:
 
 private:
 	struct Params;
+	struct ColParams;
+	struct ColEntry { Column c; double dist; uint32_t slab; bool fill; float box[36 * 3]; };
+	std::vector<ColEntry> cols;
+	uint32_t colOwner[MAX_COLUMNS] = {};  // (whose column a slab holds; 0: none)
+	uint32_t colFrame[MAX_COLUMNS] = {};  // (when it was filled last)
+	mutable uint32_t colAsked[MAX_COLUMNS] = {}; // (owners told to be marched since the last frame)
 	struct Entry { Ball b; double px, dist; float box[36 * 3]; float rect[4]; };
 	vkc::Context *ctx = nullptr;
 	std::vector<Entry> list;
@@ -147,6 +182,11 @@ private:
 	mutable bool wanted = false;       // (a fireball asked to be marched since the last frame: the images needed)
 	vkc::Buffer buf;                   // Params per frame slot and fireball
 	vkc::Image gridA, gridB, gridC;    // density, temperature, soot; sun and sky optical depth; noise coordinates (a slab per fireball)
+	vkc::Buffer colBuf;                // ColParams per frame slot and column
+	vkc::Image colA, colB;             // density, temperature, soot, extinction; optical depths to the sun, the sky, the flames
+	VkDescriptorSet colCompSet = VK_NULL_HANDLE, colMarchSet = VK_NULL_HANDLE;
+	VkPipeline colGridPipe = VK_NULL_HANDLE, colSunPipe = VK_NULL_HANDLE, colMarchPipe = VK_NULL_HANDLE;
+	void FillColumns (uint32_t slot);
 	bool gridAlloc = false;
 	double gridIdleSince = 0.0;
 	void AllocGrids ();
