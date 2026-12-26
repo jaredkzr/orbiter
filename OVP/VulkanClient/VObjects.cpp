@@ -5120,6 +5120,7 @@ void VBase::RoadLamps ()
 void VBase::MakeLampMap ()
 {
 	lampMapMade = true;
+	auto t0 = std::chrono::steady_clock::now ();
 	std::vector<vklamps::GroundLamp> gl;
 	for (const Light &l : lights) {
 		if (l.kind != vklamps::LIGHT && l.kind != vklamps::BUILDING) continue;
@@ -5154,7 +5155,8 @@ void VBase::MakeLampMap ()
 	lampTex = scene->Client()->TexMgr()->CreateRGBAHalf (m.n, m.n, m.px.data ());
 	lampRef = { lampTex, hBase, m.x, m.z, m.size, 0.0f };
 	vklamps::Groups (gl, areas, gw, lampRef.at, lampRef.flux);
-	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m)", name.c_str (), gl.size (), areas.size (), gw.size (), m.n, m.size);
+	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m; %.0f ms)", name.c_str (), gl.size (), areas.size (), gw.size (), m.n, m.size,
+		std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
 }
 
 void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
