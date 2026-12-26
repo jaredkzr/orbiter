@@ -148,6 +148,7 @@ void CityMap::LoadReal (const std::string &dir)
 		f->id = (int)real.size ();
 		static std::atomic<uint64_t> uids{ 1 };
 		f->uid = uids++;
+		if (const char *e = getenv ("ORBITER_CITYMAP_KEEP")) f->keep = (uint32_t)std::max (1, atoi (e)); // [s] (tests)
 		for (DWORD i = 0; i < planet->nBase (); i++) {
 			const Base *b = planet->GetBase (i);
 			double lng, lat;
@@ -1387,6 +1388,61 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 			out.push_back (q);
 		};
 		auto onWay = [&](P2 p, double m) { bool on = false; C.SegsNear (p.x, p.y, 12.0, [&](const OsmCity::Seg &s, uint32_t) { if (BoxSeg ({ p, { 1, 0 }, 0.1, 0.1 }, { s.a.x, s.a.y }, { s.b.x, s.b.y }) < s.half + m) on = true; return !on; }); return on; };
+		// (American towns: the trees of gardens, streets and wild ground, by the photograph where it shows them: dark
+		// green. Where it is too coarse for that, as many as its colour says)
+		const bool green = what & 2 && styles[f->style].american;
+		if (green) {
+			std::unordered_map<int64_t, std::vector<Obb>> taken; // (houses, car parks, drives)
+			const double cs = 32.0;
+			auto cellOf = [&](double x) { return (int64_t)floor (x / cs); };
+			auto take = [&](const Vector &up, const Vector &fx, double w, double d) {
+				double la, lo, x, y;
+				LatLng (up, la, lo);
+				C.ToPlane (la, lo, x, y);
+				const Obb o{ { x, y }, Unit (P2{ dotp (fx, East (lo)), dotp (fx, North (la, lo)) }), w, d };
+				const double r = 0.5 * std::hypot (w, d);
+				for (int64_t j = cellOf (y - r); j <= cellOf (y + r); j++) for (int64_t i = cellOf (x - r); i <= cellOf (x + r); i++) taken[i * 1000003 + j].push_back (o);
+			};
+			for (uint32_t k : fs) {
+				const OsmCity::Face &F = C.faces[k];
+				if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
+				auto near = [&](const Vector &up) { double la, lo, x, y; LatLng (up, la, lo); C.ToPlane (la, lo, x, y); return x > bx[0] - 90.0 && x < bx[1] + 90.0 && y > bx[2] - 90.0 && y < bx[3] + 90.0; };
+				auto H = RealBlockOf (f, k, 1, etile), B = RealBlockOf (f, k, 6, etile);
+				for (const Building &b : H->b) if (Vector up = b.pos.unit (); near (up)) take (up, Vector (b.rot.m11, b.rot.m21, b.rot.m31), b.w + 3.0, b.d + 3.0);
+				for (const Prop &p : B->p) if ((p.kind == PROP_ASPHALT || p.kind == PROP_YARD || p.kind == PROP_GRAVEL || p.kind == PROP_PLAZA || p.kind == PROP_DRIVE) && near (p.pos)) take (p.pos, p.fwd, p.l + 1.0, p.w + 1.0);
+			}
+			const double g = 7.0;
+			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
+				Rnd r (Hash (Hash (seed ^ 0x7a31, (uint64_t)i), (uint64_t)j));
+				P2 p{ (i + r ()) * g, (j + r ()) * g };
+				if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+				double la, lo;
+				C.ToLatLng (p.x, p.y, la, lo);
+				Vector c;
+				const double tx = R * cover->Colour (la, lo, 17, c);
+				if (tx <= 0.0) continue;
+				const double lum = 0.30 * c.x + 0.59 * c.y + 0.11 * c.z, dark = SmoothStep (0.40, 0.30, lum) * SmoothStep (0.012, 0.035, c.y - 0.5 * (c.x + c.z));
+				const bool fine = tx < 12.0;
+				if (r () > (fine ? 0.8 * dark : 0.10 + 0.32 * dark)) continue;
+				float sd;
+				const uint8_t k = C.Land (p.x, p.y, &sd);
+				if (sd < 2.5f || !(k == L_NONE || k == L_RESIDENTIAL || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS || k == L_SCHOOL || (fine && (k == L_GRASS || k == L_PARK || k == L_CEMETERY || k == L_RAILWAY)))) continue;
+				if (!fine) {
+					if (k == L_NONE && r () > 0.5) continue;
+					if (k == L_INDUSTRY || k == L_RETAIL || k == L_COMMERCE) { if (r () > 0.3) continue; }
+					double core, hMax, dt;
+					Core (Dir (la, lo), core, hMax, dt);
+					if (r () < 2.5 * core + dt) continue;
+					if (const Quarter *Q = f->At (la, lo); Q && Q->kind != Q_HOUSES && r () > 0.25) continue;
+				}
+				const Vector up (Dir (la, lo));
+				if (planet->Clearing ().Distance (up) < 8.0 || onWay (p, 1.6)) continue;
+				bool ok = true;
+				if (auto it = taken.find (cellOf (p.x) * 1000003 + cellOf (p.y)); it != taken.end ())
+					for (const Obb &o : it->second) { const P2 q = p - o.c; if (fabs (Dot (q, o.u)) < 0.5 * o.w && fabs (Cross (o.u, q)) < 0.5 * o.d) { ok = false; break; } }
+				if (ok) add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_NONE ? r (7.0, 15.0) : r (6.0, 13.0), r.s);
+			}
+		}
 		if (what & 2) { // (parks and woods: clumps, lawns between)
 			const double g = 8.0;
 			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
@@ -1397,6 +1453,7 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 				uint8_t k = C.Land (p.x, p.y, &sd);
 				double d = k == L_WOOD ? 0.62 : k == L_PARK ? 0.12 + 0.6 * SmoothStep (0.05, 0.45, Noise (seed ^ 0x7a2f, p.x / 60.0, p.y / 60.0)) : k == L_CEMETERY ? 0.25 : k == L_GRASS ? 0.05 : k == L_SCHOOL ? 0.03 : 0.0;
 				if (d <= 0.0 || sd < 2.0f || r () > d || onWay (p, 1.5)) continue;
+				if (green && k != L_WOOD) { double la, lo; Vector c; C.ToLatLng (p.x, p.y, la, lo); if (const double tx = R * cover->Colour (la, lo, 17, c); tx > 0.0 && tx < 12.0) continue; } // (the photograph's)
 				add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_WOOD ? r (9.0, 17.0) : r (7.0, 14.0), r.s);
 			}
 		}
@@ -1507,7 +1564,7 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 	Props (row, col, 2, *t, etile);
 	t->shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
-	if (realTrees.size () > 3000 || realTreeCount > 300000) realTrees.clear (), realTreeCount = 0;
+	if (realTrees.size () > 3000 || realTreeCount > 700000) realTrees.clear (), realTreeCount = 0;
 	realTreeCount += t->size ();
 	return realTrees.emplace (key, t).first->second;
 }

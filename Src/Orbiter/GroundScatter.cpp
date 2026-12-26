@@ -253,6 +253,18 @@ bool Cover::Sample (double lat, double lng, Vector &rgb, double &water, int leve
 	return true;
 }
 
+double Cover::Colour (double lat, double lng, int level, Vector &rgb)
+{
+	std::lock_guard<std::mutex> lk (mtx);
+	const Tile *t = Get (0, lat, lng, level);
+	if (!t) return 0.0;
+	const int nlat = 1 << (t->lvl - 4), nlng = 2 << (t->lvl - 4);
+	const int x = std::clamp ((int)(((lng + Pi) / Pi2 * nlng - t->ilng) * t->w), 0, t->w - 1), y = std::clamp ((int)(((Pi05 - lat) / Pi * nlat - t->ilat) * t->h), 0, t->h - 1);
+	const uint32_t c = t->px[(size_t)y * t->w + x];
+	rgb = Vector ((c & 255) / 255.0, ((c >> 8) & 255) / 255.0, ((c >> 16) & 255) / 255.0);
+	return Pi / nlat / t->h;
+}
+
 bool Cover::Land (int lvl, int ilat, int ilng, int n, uint8_t *land)
 {
 	for (int layer = 1; layer >= 0; layer--) {

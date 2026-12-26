@@ -156,6 +156,8 @@ namespace scatter {
 		/// false if there are no tiles. level: the finest tiles read (0: some
 		/// 40 m a texel on Earth; each more: half that)
 		bool Sample (double lat, double lng, Vector &rgb, double &water, int level = 0); ///< (any thread)
+		/// the ground's colour from tiles of a level at most; the texel's size there [rad] (0: no tiles)
+		double Colour (double lat, double lng, int level, Vector &rgb); ///< (any thread)
 		/// whether there is a water mask tile at a point
 		bool HasMask (double lat, double lng) { std::lock_guard<std::mutex> lk (mtx); return Get (1, lat, lng) != nullptr; } ///< (any thread)
 		/// a mask tile's place on an n x n grid: 1 land, 0 water (from a coarser tile where there is none at the
