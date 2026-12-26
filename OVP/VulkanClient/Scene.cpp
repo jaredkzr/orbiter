@@ -4035,9 +4035,7 @@ void Scene::Render ()
 		pl->Begin (FrameSet (), oapiGetSimTime ());
 		for (auto *vo : list) vo->DrawPlasma (*pl);
 	}
-	bool plasmaPrep = pl && pl->Pending ();
-	if (fireballs->Count () || plasmaPrep) ctx->EndTarget ();
-	if (plasmaPrep) pl->Prepare ();
+	if (pl && pl->Pending ()) ctx->EndTarget (), pl->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();

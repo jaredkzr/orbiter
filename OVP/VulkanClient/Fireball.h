@@ -57,6 +57,7 @@ public:
 		double g = 9.81;      // [m/s^2] the gravity it rises in (its rise, its ring's turn: sqrt (g R))
 		double blend = 1.0;   // its weight (0..1): in thin air the ball's share of the burst, its opacity and light scaled by it (its extinction would not show it: still opaque at a sixth)
 		double ext = 1.0;     // its extinction's scale (thin air: its share of the burst, spread wider - VACUUM_PLAN V5)
+		bool loose = false;   // high in the air: its soot torn apart as it ages (on the ground it feeds the smoke over the fire)
 		double end = END_U;   // (u) gone by then, fading over FADE_U before (one of 1.8: over 0.5)
 		VECTOR3 belowPos{};   // view space: the fire burning on the ground under it,
 		double below = 0.0, belowR = 0.0; // its light on what is close to it (0: none), its size [m]
