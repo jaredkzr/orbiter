@@ -28,6 +28,7 @@ namespace collision {
 		// hulls made ahead (PrepareHulls), by their cache's path, until used
 		std::mutex readyLock;
 		std::map<std::string, std::vector<Hull>> ready;
+		std::map<const Mesh*, std::string> readyMesh; // (their paths by the mesh they are of, until it is known)
 	}
 
 	Hull MakeHull (const std::vector<Vector> &pts)
@@ -133,17 +134,37 @@ namespace collision {
 		auto it = cache.find (key);
 		if (it != cache.end()) return it->second;
 		std::vector<Hull> &hulls = cache[key];
+		{
+			// (made ahead: found by the mesh, its triangles not gone through
+			// for the cache's name - 13 ms for the Delta-glider V's)
+			std::lock_guard<std::mutex> lk (readyLock);
+			auto m = readyMesh.find (&mesh);
+			auto r = m != readyMesh.end() ? ready.find (m->second) : ready.end();
+			if (r != ready.end()) {
+				hulls = std::move (r->second);
+				ready.erase (r), readyMesh.erase (m);
+				LOGOUT ("Collision hulls of mesh %s: %d (made ahead)", key.c_str(), (int)hulls.size());
+				return hulls;
+			}
+		}
 
 		hulls = TriangleHulls (std::string ("mesh ") + key, MeshTriangles (mesh));
 		return hulls;
 	}
 
-	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups)
+	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups, const Mesh *mesh)
 	{
 		std::string path;
 		std::vector<Hull> hulls (TriangleHulls ("", groups, false, nullptr, &path));
 		std::lock_guard<std::mutex> lk (readyLock);
 		ready[path] = std::move (hulls);
+		if (mesh) readyMesh[mesh] = path;
+	}
+
+	void ForgetMeshes ()
+	{
+		std::lock_guard<std::mutex> lk (readyLock);
+		readyMesh.clear ();
 	}
 
 	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh)
