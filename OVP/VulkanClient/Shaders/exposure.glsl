@@ -36,6 +36,9 @@ layout(push_constant) uniform Params {
 	float litSun;              // ... and outside in the sunlight, where most of the picture is dark
 	float litLamps;            // the brightest share of the picture taken for lamps, windows and glints, not surfaces
 	float litPart;             // the share of all that lamps light below which a surface counts less
+	float sunCap;              // the Sun in the view: the exposure (log2) it is held to (maxLogExp: none), as far as
+	float sunShut;             // it may close it: by this many stops below what the picture asks for
+	float sunOpen;             // ... but at most this many stops over sunCap (0: held to sunCap itself)
 } pc;
 
 struct ExposureState {

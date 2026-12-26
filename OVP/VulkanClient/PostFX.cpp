@@ -34,6 +34,7 @@ namespace {
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
+		float sunCap, sunShut, sunOpen;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -549,6 +550,7 @@ void PostFX::Meter ()
 	ap.nightBias = look.nightBias;
 	ap.litWhite = std::log2 (std::max (look.litWhite, 1e-3f)), ap.litLamps = litLamps, ap.litPart = litPart;
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
+	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);
