@@ -379,6 +379,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 			}
 		}
 	}
+	cityEmis *= dry; // (no windows on the rivers)
 	vec3 glow = vec3(1.0, 0.80, 0.58) * (1.6e-5 * lit0); // (the town's glow, 2 lx: building.frag's)
 	if (fade <= 0.0) return glow;
 	// (from afar the streets of the coarse road map, metres wider than they

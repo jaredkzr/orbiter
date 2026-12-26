@@ -641,7 +641,7 @@ void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs)
 			e.na = nodeAt (e.ax, e.ay), e.nb = nodeAt (e.bx, e.by);
 			for (int k : { e.na, e.nb }) node[k].n++, node[k].hw = std::max (node[k].hw, e.hw);
 		} else {
-			e.code |= std::clamp ((int)lround (s.walk / 0.6), 0, 7) << 4 | (s.flags & 32 ? 128 : 0);
+			e.code |= std::clamp ((int)lround (s.walk / 0.6), 0, 6) << 4 /* (the map knows the distance from the kerb up to 4 m) */ | (s.flags & 32 ? 128 : 0);
 			if (e.code & 15 && (e.code & 15) == 6) e.walk = 0.0;
 		}
 		near.push_back (e);
@@ -1009,7 +1009,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					}
 					Pool pl{ foot - side * (sd * 2.5), led };
 					if (warm) pl.k = (float)(s.kind ? LAMP_MAIN : LAMP_SIDE), pl.rad = (float)(s.kind ? LAMP_POOL : LAMP_POOL_SIDE);
-					else if (s.cls >= 0) pl.k = s.kind ? 0.7f : 0.36f; // (America: some 20 lx under a main street's lamps, 10 on a side street)
+					else if (s.cls >= 0) pl.k = s.cls < 2 ? 0.7f : s.kind ? 0.5f : 0.3f; // (America: some 15 lx under a main street's lamps, 9 on a side street)
 					pools.push_back (pl);
 				}
 			}
