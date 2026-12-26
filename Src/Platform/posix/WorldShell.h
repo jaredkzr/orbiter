@@ -123,6 +123,7 @@ private:
 	bool on = false, wantOn = false, openPut = false, atStart = false, building = false;
 	int cover = 0, settle = 0, frames = 0;
 	std::string boarding;      // the ship to step into as soon as it is whole
+	int boardFrames = 0;        // (its frames on the map so far)
 	std::string leaving;       // the save (or mission) to open next, once the cover has been shown
 	std::string coverTitle;
 	const char *coverKicker = "OPENING";

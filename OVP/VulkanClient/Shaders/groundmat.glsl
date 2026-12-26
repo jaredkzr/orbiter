@@ -49,18 +49,21 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 	float c = exp2 (float (e));
 	vec3 an = abs (N);
 	int k = an.x > an.y ? (an.x > an.z ? 0 : 2) : (an.y > an.z ? 1 : 2);
-	int ia = (k + 1) % 3, ib = (k + 2) % 3;
+	// (x: along ia, y: along ib, z: along k. No components chosen by a number
+	// at run time, nor lists: the ground's shader kept them in memory)
+	ivec3 I = k == 0 ? pt.I.yzx : k == 1 ? pt.I.zxy : pt.I;
+	vec3 F = k == 0 ? pt.F.yzx : k == 1 ? pt.F.zxy : pt.F, Nk = k == 0 ? N.yzx : k == 1 ? N.zxy : N;
 	// the grid: s = (a - b/2) / c, t = b / c
 	float fs, ft;
-	int is = GmDiv (2 * pt.I[ia] - pt.I[ib], 2.0 * pt.F[ia] - pt.F[ib], e + 1, fs);
-	int it = GmDiv (pt.I[ib], pt.F[ib], e, ft);
+	int is = GmDiv (2 * I.x - I.y, 2.0 * F.x - F.y, e + 1, fs);
+	int it = GmDiv (I.y, F.y, e, ft);
 	bool up = fs + ft >= 1.0;
 	vec3 w = up ? vec3 (fs + ft - 1.0, 1.0 - fs, 1.0 - ft) : vec3 (1.0 - fs - ft, fs, ft);
 	ivec2 vtx[3] = ivec2[3] (up ? ivec2 (1, 1) : ivec2 (0, 0), up ? ivec2 (0, 1) : ivec2 (1, 0), up ? ivec2 (1, 0) : ivec2 (0, 1));
 	w = w * w; w = w * w * w;  // (narrow seams: most of a triangle from one corner)
 	w /= w.x + w.y + w.z;
 	w = max (w - 0.1, 0.0); w /= w.x + w.y + w.z;
-	vec3 ax = vec3 (0.0); ax[ia] = 1.0;
+	vec3 ax = k == 0 ? vec3 (0.0, 1.0, 0.0) : k == 1 ? vec3 (0.0, 0.0, 1.0) : vec3 (1.0, 0.0, 0.0);
 	vec3 E0 = normalize (ax - N * dot (ax, N)), F0 = cross (N, E0);
 	GmSample r;
 	r.ratio = vec3 (0.0), r.height = 0.0, r.grad = vec3 (0.0), r.shadow = 1.0;
@@ -72,9 +75,9 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 		vec3 U = E0 * co + F0 * si, V = F0 * co - E0 * si;
 		// from the corner, along the ground
 		float ds = fs - float (vtx[i].x), dt = ft - float (vtx[i].y);
-		vec3 v = vec3 (0.0);
-		v[ia] = c * (ds + 0.5 * dt), v[ib] = c * dt;
-		v[k] = -(v[ia] * N[ia] + v[ib] * N[ib]) / N[k];
+		vec3 v = vec3 (c * (ds + 0.5 * dt), c * dt, 0.0);
+		v.z = -(v.x * Nk.x + v.y * Nk.y) / Nk.z;
+		v = k == 0 ? v.zxy : k == 1 ? v.yzx : v;
 		uint h2 = DetPcg (h);
 		vec2 uv = vec2 (dot (v, U), dot (v, V)) / size + vec2 (float (h2 & 1023u), float ((h2 >> 10) & 1023u)) / 1024.0;
 		vec2 gx = vec2 (dot (dx, U), dot (dx, V)) / size, gy = vec2 (dot (dy, U), dot (dy, V)) / size;
@@ -109,12 +112,19 @@ GmSample GmAt (DetPoint pt, vec3 N, vec3 dx, vec3 dy, int layer, float scale, ve
 	return r;
 }
 
+// (one more candidate for the two best)
+void GmBest (int m, float s, inout int m0, inout float a, inout int m1, inout float b)
+{
+	if (s > a) b = a, m1 = m0, a = s, m0 = m;
+	else if (s > b) b = s, m1 = m;
+}
+
 // The materials of a place by its colour, slope and the kind of world
 // (tile.tracks.w): the two that share it most and the second's share
 void GmChoose (int world, vec3 base, float slope, vec3 nse, float playa, float canopy, out int m0, out int m1, out float share)
 {
-	float s[12];
-	for (int i = 0; i < 12; i++) s[i] = 0.0;
+	float a = 0.0, b = 0.0; // (the shares of the two)
+	m0 = 0, m1 = 0;
 	float mx = max (base.r, max (base.g, base.b)), mn = min (base.r, min (base.g, base.b));
 	float lum = dot (base, vec3 (0.2126, 0.7152, 0.0722)), sat = (mx - mn) / max (mx, 1e-4);
 	if (world == 1) { // the Earth
@@ -124,28 +134,22 @@ void GmChoose (int world, vec3 base, float slope, vec3 nse, float playa, float c
 		float open_ = (1.0 - snow) * (1.0 - cliff);
 		float dark = 1.0 - smoothstep (0.018, 0.05, lum);
 		float warm = smoothstep (0.0, 0.25, (base.r - base.b) / max (mx, 1e-4));
-		s[GM_GRASS] = open_ * veg * (1.0 - 0.8 * dark) * (0.8 + 0.5 * nse.y);
-		s[GM_DRYGRASS] = open_ * (0.35 * veg * (0.6 - nse.y) + 1.2 * veg * (1.0 - veg) + 0.35 * (1.0 - veg) * warm * (0.5 + nse.x) * (1.0 - smoothstep (0.15, 0.3, lum)));
-		s[GM_LITTER] = open_ * max (veg * dark * 1.1, 1.6 * canopy);
-		s[GM_GRAVEL] = open_ * (1.0 - veg) * (0.75 + 0.8 * nse.x) * (1.0 - 0.8 * playa);
-		s[GM_SAND] = open_ * (1.0 - veg) * (0.6 - 0.6 * nse.x) * (0.4 + warm);
-		s[GM_DUNE] = open_ * (1.0 - veg) * smoothstep (0.22, 0.36, lum) * warm * 1.6 * (1.0 - playa);
-		s[GM_STONY] = open_ * (1.0 - veg) * (1.0 - warm) * 0.9 + 0.6 * cliff * (1.0 - cliff);
-		s[GM_ROCK] = cliff * (1.0 - snow);
-		s[GM_SNOW] = snow;
+		GmBest (GM_GRASS, open_ * veg * (1.0 - 0.8 * dark) * (0.8 + 0.5 * nse.y), m0, a, m1, b);
+		GmBest (GM_DRYGRASS, open_ * (0.35 * veg * (0.6 - nse.y) + 1.2 * veg * (1.0 - veg) + 0.35 * (1.0 - veg) * warm * (0.5 + nse.x) * (1.0 - smoothstep (0.15, 0.3, lum))), m0, a, m1, b);
+		GmBest (GM_LITTER, open_ * max (veg * dark * 1.1, 1.6 * canopy), m0, a, m1, b);
+		GmBest (GM_GRAVEL, open_ * (1.0 - veg) * (0.75 + 0.8 * nse.x) * (1.0 - 0.8 * playa), m0, a, m1, b);
+		GmBest (GM_SAND, open_ * (1.0 - veg) * (0.6 - 0.6 * nse.x) * (0.4 + warm), m0, a, m1, b);
+		GmBest (GM_DUNE, open_ * (1.0 - veg) * smoothstep (0.22, 0.36, lum) * warm * 1.6 * (1.0 - playa), m0, a, m1, b);
+		GmBest (GM_ROCK, cliff * (1.0 - snow), m0, a, m1, b);
+		GmBest (GM_STONY, open_ * (1.0 - veg) * (1.0 - warm) * 0.9 + 0.6 * cliff * (1.0 - cliff), m0, a, m1, b);
+		GmBest (GM_SNOW, snow, m0, a, m1, b);
 	} else if (world == 2) { // Mars, Titan
 		float cliff = smoothstep (0.2, 0.4, slope + 0.05 * nse.x);
-		s[GM_GRAVEL] = (1.0 - cliff) * (0.6 + nse.x), s[GM_SAND] = (1.0 - cliff) * (0.5 - nse.x), s[GM_ROCK] = cliff;
-	} else if (world == 4) s[GM_SNOW] = 0.6 + nse.x, s[GM_DUST] = 0.4 - nse.x; // ice
-	else if (world == 5) s[GM_ROCK] = 0.6 + nse.x, s[GM_STONY] = 0.4 - nse.x;   // Venus, lava
-	else s[GM_REGOLITH] = 1.0;                                                     // airless
-	m0 = 0, m1 = 0;
-	float a = -1.0, b = -1.0;
-	for (int i = 0; i < 12; i++) {
-		if (s[i] > a) b = a, m1 = m0, a = s[i], m0 = i;
-		else if (s[i] > b) b = s[i], m1 = i;
-	}
-	a = max (a, 1e-3), b = max (b, 0.0);
+		GmBest (GM_GRAVEL, (1.0 - cliff) * (0.6 + nse.x), m0, a, m1, b), GmBest (GM_SAND, (1.0 - cliff) * (0.5 - nse.x), m0, a, m1, b), GmBest (GM_ROCK, cliff, m0, a, m1, b);
+	} else if (world == 4) GmBest (GM_SNOW, 0.6 + nse.x, m0, a, m1, b), GmBest (GM_DUST, 0.4 - nse.x, m0, a, m1, b); // ice
+	else if (world == 5) GmBest (GM_ROCK, 0.6 + nse.x, m0, a, m1, b), GmBest (GM_STONY, 0.4 - nse.x, m0, a, m1, b);   // Venus, lava
+	else GmBest (GM_REGOLITH, 1.0, m0, a, m1, b);                                                     // airless
+	a = max (a, 1e-3);
 	share = b / (a + b);
 }
 
@@ -190,8 +194,8 @@ float GroundMaterials (vec3 posView, inout vec3 Nv, inout vec3 base, float land,
 	float cover = land * (1.0 - smoothstep (0.5 * FAR, FAR, footprint));
 	if (cover <= 0.0) return 0.0;
 	mat3 v2p = mat3 (atm.viewToPlanet);
-	vec3 d;
-	DetPoint pt = DetPixelPoint (posView, d);
+	DetPoint pt = detPixel;
+	vec3 d = detPixelD;
 	vec3 N = normalize (v2p * Nv);
 	vec3 dx = v2p * pdx, dy = v2p * pdy;
 	// (at most three samples along the longer side of a pixel's footprint: the eight of
