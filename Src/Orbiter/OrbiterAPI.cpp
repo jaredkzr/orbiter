@@ -294,7 +294,9 @@ struct PartMapRef { std::shared_ptr<const structure::PartMap> map; };
 
 DLLEXPORT DWORD oapiGetVesselStructureVersion (OBJHANDLE hVessel)
 {
-	return structure::DamageEnabled () ? ((Vessel*)hVessel)->StructureVersion () : 0;
+	if (!structure::DamageEnabled ()) return 0;
+	if (!td.FixedStep () && !((Vessel*)hVessel)->StructureReady ()) return 0; // (being made on a thread: no frame waits for it)
+	return ((Vessel*)hVessel)->StructureVersion ();
 }
 
 DLLEXPORT PARTMAPHANDLE oapiGetVesselPartMap (OBJHANDLE hVessel)

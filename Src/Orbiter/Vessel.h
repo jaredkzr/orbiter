@@ -1294,6 +1294,10 @@ public:
 
 	DWORD DamageVersion () const;
 	DWORD StructureVersion () const { Structure (); return structure_serial; } // (changes when the structure is made again; > 0)
+	/// Makes the structure on a thread, from the vessel as it is now; Structure () waits for it.
+	/// False: parts are lost, or it is made when it is asked for
+	bool PrepareStructure () const;
+	bool StructureReady () const;                // (none being made)
 	std::shared_ptr<const structure::PartMap> PartMap () const { return Structure ().Map (); } // (where its parts lie)
 	// changes when the parts shown change (the number of parts not shown)
 	DWORD HiddenTriangles (UINT mesh, DWORD grp, BYTE *mask, DWORD ntri) const;
@@ -1914,6 +1918,12 @@ private:
 	mutable std::vector<std::unique_ptr<PiecePrep>> piece_prep_old;
 	void PreparePieces () const;                 // what can break off next, as it is now
 	std::vector<std::vector<int>> WreckPieces () const; // the pieces Destroy makes, as it is now
+	struct StructureJob;
+	mutable std::unique_ptr<StructureJob> structure_job; // (being made ahead)
+	std::unique_ptr<StructureJob> NewStructureJob () const;
+	void FinishStructure (std::unique_ptr<StructureJob> job) const;
+	bool StructureCurrent (double Me, unsigned gen) const; // (one made so: still good)
+	void DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double M, double Me) const;
 	mutable double structure_emass = -1.0;
 	mutable std::vector<double> structure_thrust; // (each thruster's thrust the joints were designed for)
 	std::vector<std::array<double,6>> module_force; // (the most force a module applied to each part along +-x,y,z: designed for too)
