@@ -80,15 +80,15 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	// (tests: another seed of the rays' noise, for the floor of image comparisons)
 	if (const char *e = getenv ("ORBITER_VK_RTL_SEED")) frameNo = (uint32_t)atoi (e);
-	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l, int shared) {
+	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l, int shared, bool lamps = true) {
 		VkShaderModule cs = ctx->CreateShaderModule (code, size);
 		VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 		cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 		cpi.layout = l;
-		const VkBool32 spec[2] = { shared > 0, shared > 1 }; // (rtlight_trace.comp SHARE, OUTSIDE)
-		VkSpecializationMapEntry sme[2] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) } };
-		VkSpecializationInfo si{ 2, sme, sizeof(spec), spec };
-		if (shared) cpi.stage.pSpecializationInfo = &si;
+		const VkBool32 spec[3] = { shared > 0, shared > 1, lamps }; // (rtlight_trace.comp SHARE, OUTSIDE; rtlight.glsl LAMPS)
+		VkSpecializationMapEntry sme[3] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) }, { 2, 2 * sizeof(VkBool32), sizeof(VkBool32) } };
+		VkSpecializationInfo si{ 3, sme, sizeof(spec), spec };
+		if (shared || !lamps) cpi.stage.pSpecializationInfo = &si;
 		VkPipeline pipe = VK_NULL_HANDLE;
 		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe));
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
@@ -96,8 +96,10 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	};
 	tracePipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 0);
 	for (int i = 0; i < 2; i++) sharedPipe[i] = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 1 + i);
-	temporalPipe = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout, 0);
-	filterPipe = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout, 0);
+	for (int i = 0; i < 2; i++) {
+		temporalPipe[i] = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout, 0, i > 0);
+		filterPipe[i] = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout, 0, i > 0);
+	}
 	oapiWriteLog ("VulkanClient: ray traced shadows, ambient occlusion and planet light");
 	return true;
 }
@@ -106,7 +108,7 @@ void RTLighting::Shutdown ()
 {
 	if (!ctx) return;
 	DestroyImages ();
-	for (VkPipeline p : { tracePipe, sharedPipe[0], sharedPipe[1], temporalPipe, filterPipe }) vkDestroyPipeline (ctx->device, p, nullptr);
+	for (VkPipeline p : { tracePipe, sharedPipe[0], sharedPipe[1], temporalPipe[0], temporalPipe[1], filterPipe[0], filterPipe[1] }) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, traceLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, layout, nullptr);
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -254,9 +256,11 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	ctx->EndTarget ();
 	VkCommandBuffer cmd = ctx->Cmd();
 	cur = 1 - cur;
+	const float cut = shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f;
+	const bool lamps = lightPeak > 0.0f && lightPeak >= cut;
 	Params p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
-		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, (float)SHADOWED_LIGHTS,
-		shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, 0.0f, {} };
+		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, lamps ? (float)SHADOWED_LIGHTS : 0.0f,
+		cut, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, 0.0f, {} };
 	memcpy (p.moving, moving, sizeof(p.moving));
 	nMoving = 0;
 	historyValid = true;
@@ -269,12 +273,13 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	VkDescriptorSet s123[3] = { frameSet, rtSet, texSet };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, traceLayout, 1, 3, s123, 0, nullptr);
 	const VkPipeline trace = inCabin && share ? sharedPipe[outside] : tracePipe;
-	for (VkPipeline pipe : { trace, temporalPipe, filterPipe }) {
+	const VkPipeline temporal = temporalPipe[lamps], filter = filterPipe[lamps];
+	for (VkPipeline pipe : { trace, temporal, filter }) {
 		VkPipelineLayout l = pipe == trace ? traceLayout : layout;
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
 		vkCmdPushConstants (cmd, l, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
 		vkCmdDispatch (cmd, gx, gy, 1);
 		MemoryBarrier (cmd, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-		ctx->GpuMark (pipe == trace ? "rtl trace" : pipe == temporalPipe ? "rtl temporal" : "rtl filter");
+		ctx->GpuMark (pipe == trace ? "rtl trace" : pipe == temporal ? "rtl temporal" : "rtl filter");
 	}
 }

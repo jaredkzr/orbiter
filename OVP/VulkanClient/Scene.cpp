@@ -3202,7 +3202,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
 	if (!inProbe && !inView) nLights = ls.size () + ne;
-	if (rtl && !inProbe && !inView) rtl->outside = false;
+	if (rtl && !inProbe && !inView) rtl->outside = false, rtl->lightPeak = ne ? 1e30f : 0.0f;
 	for (int i = 0; i < nl; i++) {
 		const LightSource &l = ls[i];
 		VECTOR3 p = view.TransformPoint (l.pos - camPos), d = view.TransformPoint (l.dir);
@@ -3216,7 +3216,12 @@ void Scene::FillFrameUniforms (void *pfu)
 		u.spot[1] = (float)l.owner;
 		u.spot[2] = (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
-		if (rtl && !inProbe && !inView && !l.cabin && ne + i < RTLighting::SHADOWED_LIGHTS) rtl->outside = true;
+		if (rtl && !inProbe && !inView && ne + i < RTLighting::SHADOWED_LIGHTS) {
+			if (!l.cabin) rtl->outside = true;
+			// (as rtlight_trace.comp's shadowCut has it, at the light; the points of a vessel's flames count together)
+			float peak = (0.2126f * u.col[0] + 0.7152f * u.col[1] + 0.0722f * u.col[2]) / std::max (u.att[0], 1.0f);
+			rtl->lightPeak = std::max (rtl->lightPeak, peak * (l.spot || !(u.att[3] > 0.0f) ? 1.0f : (float)RTLighting::SHADOWED_LIGHTS));
+		}
 	}
 	// the flames the smoke volume's light is occluded towards
 	// (smoke_resolve.comp): the brightest vessel's (its flames' points by

@@ -174,15 +174,15 @@ bool Reaches (LocalLight l, vec3 o, vec3 N)
 
 // the fewest samples a signal of this pixel has in the history it will be
 // given (rtlight_temporal.comp), of those in use
-uint Samples (ivec2 p, float z, vec3 N) // (of each signal: rtlight.glsl histN)
+uint Samples (ivec2 p, float z, vec3 N, out ivec2 q) // (of each signal: rtlight.glsl histN; q: the pixel there)
 {
-	ivec2 q;
 	return pc.reset < 0.5 && LastPixel (velocity, histA, histN, p, z, N, q) ? texelFetch (histN, q, 0).x : 0u;
 }
 
 uint LeastSamples (ivec2 p, float z, vec3 N, uint use)
 {
-	uint c = Samples (p, z, N), n = 15u;
+	ivec2 q;
+	uint c = Samples (p, z, N, q), n = 15u;
 	for (int i = 0; i < 7; i++)
 		if ((use & (1u << i)) != 0u) n = min (n, (c >> (4 * i)) & 15u);
 	return n;
@@ -299,8 +299,18 @@ void main ()
 	vec4 u2 = Rand (p, 7919u);
 	// (ambient occlusion, the planet and engines' flames, where their history
 	// is settled: a ray at every other pixel, by turns; 0.5 ms and more at
-	// 1440p. The sun's at all of them, or the shadows of what moves would trail)
-	uint had = ((p.x + p.y + int (pc.frame)) & 1) != 0 ? Samples (p, z, N) : 0u;
+	// 1440p. The sun's too where all its samples have agreed, lit or in the
+	// shade; the first that does not brings back a ray per frame, or the
+	// shadows of what moves would trail)
+	ivec2 q;
+	bool turn = ((p.x + p.y + int (pc.frame)) & 1) != 0;
+	uint had = Samples (p, z, N, q);
+	bool sunOff = false;
+	if (!turn && (had & 15u) >= 15u) {
+		float was = texelFetch (histA, q, 0).x;
+		sunOff = was < 0.004 || was > 0.996;
+	}
+	if (!turn) had = 0u;
 
 	// sun
 	vec3 Ls = frame.sunDir.xyz;
@@ -308,7 +318,7 @@ void main ()
 	// faces beside it in the history and the filter - stones in the shade
 	// of a hill had sunlit faces)
 	float sun = NO_SAMPLE;
-	if (dot (N, Ls) > -0.05) {
+	if (!sunOff && dot (N, Ls) > -0.05) {
 		vec3 dir = InCone (Ls, sin (pc.sunRadius), u.xy);
 		// (the sea raised and lowered by the swell near the camera (swell.glsl)
 		// while the terrain the rays meet is its mean surface: a trough is not

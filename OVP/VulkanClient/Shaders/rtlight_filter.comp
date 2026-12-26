@@ -92,7 +92,7 @@ void main ()
 					w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
 					vec4 va = imageLoad (accA, q);
 					if (pass == 0) {
-						sl += imageLoad (accL, q) * w;
+						if (LAMPS) sl += imageLoad (accL, q) * w;
 						ws1 += w;
 					} else {
 						sa.yz += va.yz * w;
@@ -101,7 +101,7 @@ void main ()
 					}
 				}
 		imageStore (outA, p, vec4 (wx > 1e-4 ? sw / wx : 1.0, sa.yz / ws2, 1.0));
-		imageStore (outL, p, sl / ws1);
+		imageStore (outL, p, LAMPS ? sl / ws1 : vec4 (1.0));
 	} else {
 		vec4 sa = vec4 (0.0), sl = vec4 (0.0);
 		float ws1 = 0.0, ws2 = 0.0, wx = 0.0;
@@ -115,7 +115,7 @@ void main ()
 					vec4 va = imageLoad (accA, q);
 					if (pass == 0) {
 						if (va.x < NO_SUN) sa.x += va.x * w, wx += w;
-						sl += imageLoad (accL, q) * w;
+						if (LAMPS) sl += imageLoad (accL, q) * w;
 						ws1 += w;
 					} else {
 						sa.yz += va.yz * w;
@@ -140,7 +140,8 @@ void main ()
 					w *= step (abs (dq.w - d.w), 0.03 * d.w + 0.02) * pow (max (dot (dq.xyz, d.xyz), 0.0), 16.0);
 					vec4 va = imageLoad (accA, q);
 					if (va.x < NO_SUN) ya.x += va.x * w, wn += w;
-					ya.yz += va.yz * w, yl += imageLoad (accL, q) * w;
+					ya.yz += va.yz * w;
+					if (LAMPS) yl += imageLoad (accL, q) * w;
 					wy += w;
 				}
 			sa.x = mix (sa.x, ya.x / wn, young);
@@ -148,6 +149,6 @@ void main ()
 			sl = mix (sl, yl / wy * ws1, young);
 		}
 		imageStore (outA, p, vec4 (sa.x, sa.yz / ws2, 1.0));
-		imageStore (outL, p, sl / ws1);
+		imageStore (outL, p, LAMPS ? sl / ws1 : vec4 (1.0));
 	}
 }

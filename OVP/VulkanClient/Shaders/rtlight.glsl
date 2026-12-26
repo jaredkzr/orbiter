@@ -38,6 +38,8 @@ layout(push_constant) uniform Params {
 	vec4 moving[4];   // their centre (view space) and reach [m]
 } pc;
 
+layout(constant_id = 2) const bool LAMPS = true; // (temporal, filter: false: no local light whose shadow would be seen, all lit)
+
 // whether a point (view space) of a cabin is near a thing that moves: its
 // shadow and the ambient light about it change
 bool NearMoving (vec3 P)
