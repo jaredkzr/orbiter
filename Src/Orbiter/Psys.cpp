@@ -216,6 +216,72 @@ void PlanetarySystem::DelDebris (Debris *d)
 	delete d;
 }
 
+// -----------------------------------------------------------------------
+// Old wreckage. A DG-V's crash leaves some 275000 triangles in its pieces,
+// about 150 MB of video memory while they are in view
+
+namespace {
+	const size_t WRECKS_KEPT = 3;          // (the last crashes, always whole)
+	const size_t WRECK_TRIANGLES = 850000; // [-] in all pieces, more is a lot (about three of a DG-V's)
+	const double WRECK_FAR = 20e3;         // [m] from the camera and the ship flown (5 m there: a pixel)
+	const double WRECK_DRAWN = 130e3;      // [m] pieces farther away are not drawn at all (nor beyond 6000 of their sizes)
+	const double WRECK_BARE = 10.0;        // [s] far and out of view that long, for the player: its graphics freed
+	const double WRECK_WAIT = 60.0;        // [s] that long: taken away
+	const double CRASH_GAP = 60.0;         // [s] pieces of a ship broken off so long apart: another crash
+}
+
+bool PlanetarySystem::InSight (const Debris *d, Camera *cam, const Body *focus)
+{
+	if (d->BurnLeft () > 0.0) return true;
+	if (focus && d->GPos ().dist (focus->GPos ()) < WRECK_FAR) return true;
+	if (!cam) return false;
+	Vector r (d->GPos () - cam->GPos ());
+	const double dist = r.length ();
+	if (dist < WRECK_FAR || cam->Target () == d) return true;
+	if (dist > std::max (WRECK_DRAWN, d->Size () * 6.5e3)) return false;
+	// (the cone about a wide screen, and some)
+	const double cone = atan (cam->TanAperture () * 2.8) + 0.1;
+	return dotp (r, cam->Direction ()) > dist * cos (std::min (cone, Pi));
+}
+
+void PlanetarySystem::ClearWrecks (Camera *cam, const Body *focus)
+{
+	wreckClock += td.UiDT ();
+	if (debris.empty () || wreckClock < wreckNext) return;
+	wreckNext = wreckClock + 0.5;
+	Replay *rp = g_pOrbiter->GetReplay ();
+	size_t total = 0;
+	const bool still = g_pOrbiter->RecorderStatus () || (rp && rp->Active ());
+	if (!still) for (const Debris *d : debris) total += d->Triangles ();
+	if (total <= WRECK_TRIANGLES) {
+		for (Debris *d : debris) d->farSince = -1.0, d->bare = false;
+		return;
+	}
+	// the crashes, by the newest piece of each
+	struct Crash { std::string source; double t; DWORD newest; std::vector<Debris*> d; };
+	std::vector<Crash> crash;
+	for (Debris *d : debris) {
+		Crash *c = nullptr;
+		for (Crash &x : crash) if (x.source == d->Source () && fabs (d->CreatedT () - x.t) < CRASH_GAP) c = &x;
+		if (!c) crash.push_back ({ d->Source (), d->CreatedT (), 0, {} }), c = &crash.back ();
+		c->t = d->CreatedT (), c->newest = std::max (c->newest, d->Serial ());
+		c->d.push_back (d);
+	}
+	std::sort (crash.begin (), crash.end (), [] (const Crash &a, const Crash &b) { return a.newest < b.newest; });
+	std::vector<Debris*> gone;
+	size_t left = total;
+	for (size_t i = 0; i < crash.size (); i++)
+		for (Debris *d : crash[i].d) {
+			if (i + WRECKS_KEPT >= crash.size () || left <= WRECK_TRIANGLES || InSight (d, cam, focus)) { d->farSince = -1.0, d->bare = false; continue; }
+			if (d->farSince < 0.0) d->farSince = wreckClock, d->farSimT = td.SimT1;
+			d->bare = wreckClock - d->farSince >= WRECK_BARE;
+			if (wreckClock - d->farSince >= WRECK_WAIT && (!rp || rp->Start () >= d->farSimT)) gone.push_back (d);
+			left -= d->Triangles ();
+		}
+	for (Debris *d : gone) DelDebris (d);
+	if (!gone.empty ()) LOGOUT ("Old wreckage: %d pieces taken away, %d left", (int)gone.size (), (int)debris.size ());
+}
+
 bool PlanetarySystem::isVessel (const Vessel *v) const
 {
 	for (DWORD i = 0; i < vessels.size(); i++)

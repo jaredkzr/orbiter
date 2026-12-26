@@ -192,6 +192,8 @@ public:
 	std::vector<VkMesh::Part> parts;
 	std::vector<int64_t> square; // (of each part)
 	int64_t cur = 0;             // the square of the lamp being made (0: a tall one's)
+	std::vector<bool> ofField;   // (of each part: a runway's, taxiway's or pad's lamps, apart from the others)
+	bool field = false;
 
 	/// the part of a material (STEEL ...)
 	VkMesh::Part &Mat (int m)
@@ -258,14 +260,14 @@ private:
 	VkMesh::Part &Get (const float *d, const float *e, float rough)
 	{
 		for (size_t i = parts.size (); i-- > 0; ) {
-			if (square[i] != cur) continue;
+			if (square[i] != cur || ofField[i] != field) continue;
 			VkMesh::Part &p = parts[i];
 			const COLOUR4 &q = p.mat.diffuse, &s = p.mat.emissive;
 			if (fabs (q.r - d[0]) + fabs (q.g - d[1]) + fabs (q.b - d[2]) > 1e-3f) continue;
 			if (fabs (s.r - (e ? e[0] : 0)) + fabs (s.g - (e ? e[1] : 0)) + fabs (s.b - (e ? e[2] : 0)) > 1e-3f) continue;
 			if (p.vtx.size () < 60000) return p; // (16-bit indices)
 		}
-		parts.emplace_back (), square.push_back (cur);
+		parts.emplace_back (), square.push_back (cur), ofField.push_back (field);
 		VkMesh::Part &p = parts.back ();
 		p.mat.diffuse = p.mat.ambient = { d[0], d[1], d[2], 1.0f };
 		p.mat.specular = { 0.1f, 0.1f, 0.1f, 1.0f };
@@ -356,6 +358,7 @@ std::vector<VkMesh::Part> Build (std::vector<Lamp> &lamps, std::vector<Extent> &
 		// (as below: what is no post, mast or tower, nor a floodlight)
 		const bool small = l.kind == PAD || l.kind == RUNWAY || l.kind == BEACON || (!l.flood && (l.near <= REACH || H < 1.5));
 		m.cur = small ? ((int64_t)std::floor (p.x / SQUARE) << 32 ^ (uint32_t)(int)std::floor (p.z / SQUARE)) | (int64_t)1 << 62 : 0;
+		m.field = l.kind == PAD || l.kind == RUNWAY || l.kind == BEACON;
 		if (l.kind == PAD || ((l.kind == RUNWAY || l.kind == BEACON) && l.onMesh)) { // (let into the pavement: a low dome)
 			VECTOR3 f = _V(p.x, l.top, p.z);
 			m.Tube (m.Mat (STEEL), f, f + Y * 0.04, 0.20, 0.17, 10);
@@ -436,6 +439,7 @@ std::vector<VkMesh::Part> Build (std::vector<Lamp> &lamps, std::vector<Extent> &
 	}
 	seen.assign (m.parts.size (), Extent ());
 	for (size_t i = 0; i < m.parts.size (); i++) {
+		seen[i].field = m.ofField[i];
 		if (!m.square[i]) continue;
 		VECTOR3 a = { 1e30, 1e30, 1e30 }, b = { -1e30, -1e30, -1e30 };
 		for (const NTVERTEX &v : m.parts[i].vtx)

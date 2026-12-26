@@ -490,6 +490,15 @@ public:
 	DWORD GetPartCount () const;
 
 	/**
+	 * \brief Lets the vessel's structural parts be made on a thread, as the
+	 *   vessel is now, before they are first asked for (e.g. in clbkPostCreation:
+	 *   a detailed ship's take 50 ms and more).
+	 * \return true if none of its parts is lost; false if some are, or if they
+	 *   cannot be made ahead: ask with GetPartInfo then
+	 */
+	bool PrepareParts () const;
+
+	/**
 	 * \brief Returns a description of a structural part.
 	 * \param idx part index (>= 0, < GetPartCount())
 	 * \param info the part's description (see \ref PARTINFO)

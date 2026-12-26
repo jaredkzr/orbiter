@@ -528,6 +528,7 @@ private:
 	/// what holds each of them (BaseLamps.h)
 	std::unique_ptr<VkMesh> lampMesh;
 	std::vector<vklamps::Extent> lampSeen; // (of each group)
+	std::vector<COLOUR4> lampGlass; // (its light)
 	bool LampsShown (std::vector<uint8_t> &groups) const;
 	void MakeLamps ();
 	/// lamps along its roads that have none (its file's: LAMPROW), and the ground its masts light evenly

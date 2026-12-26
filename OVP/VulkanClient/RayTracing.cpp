@@ -241,7 +241,7 @@ void RTScene::ForgetTexture (VkTexture *tex)
 
 void RTScene::BeginFrame ()
 {
-	nInst = nRec = nXform = 0;
+	nInst = nRec = nXform = newTris = 0;
 	builds.clear ();
 	// structures not used for a while (e.g. of changed group visibility;
 	// clusters soon: their parts change)
@@ -295,7 +295,14 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 	// kept under its key: its parts are in the version, so that a change
 	// rebuilds it in place (a structure per set of parts would linger).
 	if (key) mix (vhash, hash);
-	Blas &b = key ? blas[{ key, 0ull }] : blas[{ src[0].p->geo.id, hash }];
+	const std::pair<uint64_t, uint64_t> id = key ? std::make_pair (key, uint64_t (0)) : std::make_pair (src[0].p->geo.id, hash);
+	// (a base new in view, its millions of triangles built in one frame: 50 ms
+	// of the GPU. Some each frame, those of the vessels first; what has none
+	// yet is not in the frame's rays)
+	uint32_t ntri = 0;
+	for (auto &s : src) ntri += s.p->geo.nIndex / 3;
+	if (spread && !src[0].p->mat.owner && newTris && newTris + ntri > NEW_TRIS_MAX && !blas.count (id)) return;
+	Blas &b = blas[id];
 	if (b.as && b.geomVersion != vhash) { // vertices edited: rebuild
 		for (auto &x : builds) if (x.b == &b) x.b = nullptr;
 		DestroyBlas (b);
@@ -305,6 +312,7 @@ void RTScene::Add (uint64_t key, const Part *parts, const float (*offsets)[3], u
 	// video memory with stale ones within a minute)
 	if (key) b.linger = 16;
 	if (!b.as) {
+		if (!src[0].p->mat.owner) newTris += ntri;
 		BlasBuild bb;
 		bb.b = &b;
 		bb.flags = fastBuild ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;

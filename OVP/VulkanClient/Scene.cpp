@@ -1205,6 +1205,8 @@ void Scene::OrderVisuals ()
 void Scene::Update ()
 {
 	UpdateCamera ();
+	madeOne = length (camPos - updatePos) > 1e6; // (at another body: much is new already, its base a frame later)
+	updatePos = camPos;
 
 	DWORD n = oapiGetObjectCount();
 	for (DWORD i = 0; i < n; i++) {
@@ -1219,7 +1221,7 @@ void Scene::Update ()
 			double range = std::max (VESSEL_VIS_MIN, oapiGetSize (h) * VESSEL_VIS_RANGE);
 			double d = length (p - camPos);
 			bool have = visuals.count (h) != 0;
-			want = have ? d < range * 1.2 : d < range; // hysteresis
+			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range; // hysteresis (the ship flown: kept while its pilot looks at the world map)
 		} else {
 			want = false;
 		}
@@ -1253,7 +1255,7 @@ void Scene::Update ()
 		VDebris *vd = it != visuals.end() ? dynamic_cast<VDebris*>(it->second.get()) : nullptr;
 		if (vd && vd->Serial() != info.serial) visuals.erase (it), vd = nullptr;
 		double d = length (p - camPos);
-		bool want = vd ? d < range * 1.2 : d < range;
+		bool want = (vd ? d < range * 1.2 : d < range) && !(info.flags & DEBRIS_FAR);
 		if (want && !vd) {
 			auto nd = std::make_unique<VDebris> (h, this, info.serial, true);
 			made.push_back (nd.get ());
@@ -2633,7 +2635,7 @@ void Scene::BeginFrame ()
 	plasma->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
-	if (rt) rt->BeginFrame ();
+	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
 	ctx->GpuMark ("begin");
 	if (galaxy) {
 		// (a star's ring of dust within 2000 AU: the nearest; ecliptic,
@@ -3823,6 +3825,7 @@ void Scene::RenderVolumetricClouds ()
 	f.range = cloudRange = (float)range;
 	vp->CloudLayer ()->drawScale = (R + f.layerAlt) / (R + vp->CloudAlt ());
 	if (camAlt > VolumetricClouds::MAX_CAM_ALT) return;
+	f.hPlanet = hp;
 	f.clouds = vp->CloudLayer ();
 	f.atmSet = a->Set ();
 	f.camPlanet = cam;

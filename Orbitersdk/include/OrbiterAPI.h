@@ -2454,7 +2454,7 @@ typedef struct {
 	char source[64];   ///< name of the vessel it broke off
 	double mass;       ///< mass [kg]
 	double size;       ///< bounding radius [m]
-	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN
+	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN, DEBRIS_FAR
 	DWORD serial;      ///< unique number of the piece (handles of deleted pieces may be reused)
 	DWORD ngroup;      ///< number of groups of triangles (oapiGetDebrisGroup)
 	double created;    ///< simulation time it broke off [s]
@@ -2488,6 +2488,7 @@ typedef struct {
 
 #define DEBRIS_ATREST 0x0001 ///< at rest on the ground
 #define DEBRIS_HIDDEN 0x0002 ///< not shown (in the instant replay: not broken off by the time shown)
+#define DEBRIS_FAR    0x0004 ///< old wreckage out of sight, soon taken away: its graphics need not be kept
 
 /**
  * \brief A manoeuvre node: a planned (impulsive) velocity change of a vessel

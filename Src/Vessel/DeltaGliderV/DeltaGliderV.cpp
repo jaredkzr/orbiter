@@ -922,7 +922,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 void DeltaGliderV::clbkPostCreation ()
 {
 	host.PostCreation ();
-	PartsLost ();
+	PartsLost (!PrepareParts ()); // (a new ship: its parts made on a thread meanwhile)
 	for (int i = 0; i < NDOOR; i++) SetAnimation (door[i].anim, door[i].pos);
 	suits.Step (*this, 0, true);
 	SetTouchdown (!(door[GEAR].pos < 1));
@@ -1937,9 +1937,10 @@ void DeltaGliderV::HoverControl (double simdt)
 // the parts broken off (VMSG_PARTLOST; a scenario's lost parts at the start). The aerodynamics see the elevons and
 // fins gone; the systems the radiator's halves (each half of its area) and the reactors' pods (the reactor scrams
 // for good). Derived controls, not pilot inputs: rad_lost, rx1_lost (the left pod), rx2_lost (the right)
-void DeltaGliderV::PartsLost ()
+void DeltaGliderV::PartsLost (bool any)
 {
-	auto lost = [this](const char *name) {
+	auto lost = [this, any](const char *name) {
+		if (!any) return false;
 		PARTINFO pi;
 		for (DWORD i = 0, n = GetPartCount (); i < n; i++)
 			if (GetPartInfo (i, &pi) && !std::strcmp (pi.name, name)) return (pi.flags & PART_LOST) != 0;

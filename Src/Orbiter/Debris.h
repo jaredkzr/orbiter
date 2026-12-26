@@ -109,6 +109,11 @@ public:
 	bool AtRest () const { return fstatus == FLIGHTSTATUS_LANDED; }
 	bool Diverged () const { return diverged; } ///< its state went non-finite: to be removed
 	double CreatedT () const { return created_t; } ///< [s] simulation time it broke off
+	/// Old wreckage out of sight (PlanetarySystem::ClearWrecks): since when
+	/// (< 0: not), on its clock and in simulation time
+	double farSince = -1.0, farSimT = 0.0;
+	bool bare = false;                             ///< (long enough: its graphics not needed)
+	size_t Triangles () const { size_t n = 0; for (const Group &g : geom->Bare ()) n += g.tris.size (); return n; }
 	DWORD Serial () const { return serial; }        ///< (unique: handles may be reused)
 
 	/// Propellant burning in it [kg] (released when its vessel broke up),

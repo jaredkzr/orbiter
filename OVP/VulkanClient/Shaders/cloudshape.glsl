@@ -8,7 +8,9 @@
 // The planet's cloud tiles (1.2 km a texel at best) say how much cloud is
 // where. The weather map around the camera breaks that into clouds:
 //   r: cover of a column (0: none), g: height of the cloud's top, b: of its
-//   base (both 0..1 of the shell)
+//   base (both 0..1 of the shell), a: near high ground reaching into the
+//   layer the depth of the wisps over the base, of WISPS (0: none, as over
+//   all other land: CloudRelief)
 // and the skip map says which blocks of 8x8 of its texels hold any (a linear
 // sample of 0: none within half a block)
 
@@ -38,6 +40,32 @@ vec3 CloudColumn (sampler3D shape, float a, vec3 x)
 	return vec3 (c, clamp (top + base, 0.0, 1.0), base);
 }
 
+const float WISPS = 0.25;
+
+// The column w (CloudColumn) at x near high ground whose envelope reaches e
+// (0..1 of the shell) over the shell's base; lee: how far on its lee side
+// (0..1), a: the planet's layer there. A flat, closed base cut the summits
+// off like a saw: about them it is higher and torn, with gaps, on the lee
+// side lower again (a banner); mountains far over the base stand out of the
+// layer, its tops below their summits.
+vec4 CloudRelief (sampler3D shape, vec3 w, float a, vec3 x, float e, float lee)
+{
+	if (e <= 0.0) return vec4 (w, 0.0);
+	float k = smoothstep (0.0, 0.04, e);
+	float n = smoothstep (0.30, 0.70, textureLod (shape, x.zxy / 5300.0, 0.0).r);
+	float n2 = smoothstep (0.30, 0.70, textureLod (shape, CLOUD_TURN * x.yzx / 2300.0, 0.0).r);
+	n = 0.6 * n + 0.4 * n2;
+	w.r = max (w.r, 0.6 * k * lee * smoothstep (0.05, 0.4, a));
+	float rise = min (e, 0.16) * mix (0.5, 1.6, n) * (1.0 - 0.6 * lee);
+	float high = smoothstep (0.12, 0.30, e);
+	w.b += 0.45 * rise;
+	float wisps = 0.55 * rise + 0.03 * k;
+	w.g = mix (max (w.g, w.b + wisps + 0.08), min (w.g, mix (0.45, 0.8, n) * e), high);
+	w.r *= 1.0 - 0.35 * k * n * (1.0 - lee);
+	if (w.g <= w.b + 0.01) w.r = 0.0;
+	return vec4 (clamp (w, 0.0, 1.0), clamp (wisps / WISPS, 0.0, 1.0));
+}
+
 // density (0..1) at the point x, h: height in the shell (0..1), w: the
 // weather map there, lod: of the noise; detail: 0: none, 1: with the small
 // billows, up to 2: the smallest too (near the camera)
@@ -53,6 +81,14 @@ float CloudDensity (sampler3D shape, sampler3D det, vec3 x, float h, vec4 w, flo
 	float b = textureLod (det, x / 2100.0, lod - 0.5).r;
 	b = smoothstep (0.25, 0.95, b);
 	float d = 0.6 * s + 0.4 * b - (1.0 - c);
+	float thin = 1.0, cut = 0.0;
+	if (w.a > 0.0) {
+		// (about a summit: torn wisps first, closing upwards)
+		float y = clamp ((h - w.b) / (WISPS * w.a), 0.0, 1.0);
+		d -= 0.3 * (1.0 - y);
+		thin = 0.12 + 0.88 * y * y;
+		cut = 0.02 * (1.0 - y); // (nothing for the faintest: a march through it for no picture)
+	}
 	if (d <= 0.0) return 0.0;
 	if (detail > 0.0) {
 		// the small ones eat the edges: wisps at the base, knobs above
@@ -64,5 +100,5 @@ float CloudDensity (sampler3D shape, sampler3D det, vec3 x, float h, vec4 w, flo
 			d -= 0.14 * (detail - 1.0) * mix (e, 1.0 - e, up);
 		}
 	}
-	return clamp (d * 5.0, 0.0, 1.0) * mix (0.4, 1.0, t); // (thicker towards the top)
+	return max (thin * clamp (d * 5.0, 0.0, 1.0) * mix (0.4, 1.0, t) - cut, 0.0); // (thicker towards the top)
 }
