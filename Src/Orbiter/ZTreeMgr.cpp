@@ -178,12 +178,18 @@ DWORD ZTreeMgr::ReadData(DWORD idx, BYTE **outp)
 	if (!esize) // node doesn't have data, but has descendants with data
 		return 0;
 
-	if (_fseeki64(treef, toc[idx].pos+dofs, SEEK_SET))
-		return 0;
-
 	DWORD zsize = NodeSizeDeflated(idx);
-	BYTE *zbuf = new BYTE[zsize];	
-	fread(zbuf, 1, zsize, treef);
+	BYTE *zbuf = new BYTE[zsize];
+	bool ok;
+	{	// (one file position for all threads: another's seek between these two
+		// gave this one another tile's data, or none)
+		std::lock_guard<std::mutex> lock(fmtx);
+		ok = !_fseeki64(treef, toc[idx].pos+dofs, SEEK_SET) && fread(zbuf, 1, zsize, treef) == zsize;
+	}
+	if (!ok) {
+		delete []zbuf;
+		return 0;
+	}
 
 	BYTE *ebuf = new BYTE[esize];
 

@@ -7,6 +7,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
+#include "frame.glsl"
 layout(set = 2, binding = 0) uniform sampler2D maskTex;
 
 layout(push_constant) uniform Prepass {
@@ -50,6 +51,16 @@ void main()
 	if (pp.params.x > 0.5 && dist < 5e4) {
 		vec2 hm = 0.5 / vec2(textureSize(maskTex, 0));
 		float a = texture(maskTex, clamp(vUV * pp.maskUV.zw + pp.maskUV.xy, hm, 1.0 - hm)).a;
+		// (a city's map knows its water better: tilecity.glsl CityWater)
+		if (dist < 2e4 && frame.city[0].w > 0.5 && frame.city[3].w < 4500.0) {
+			vec3 d = vPosView - frame.city[0].xyz;
+			vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5, uf = p * frame.city[3].x + 0.5;
+			vec4 w = max(abs(ud.x - 0.5), abs(ud.y - 0.5)) < 0.485 ? textureLod(cityMap[4], ud, 0.0) : vec4(0.0);
+			if (w.a > 0.5) {
+				a = w.r;
+				if (max(abs(uf.x - 0.5), abs(uf.y - 0.5)) < 0.485) a = textureLod(cityMap[3], uf, 0.0).g;
+			}
+		}
 		if (a < 0.5) {
 			refl = 1.0;
 			rough = mix(0.05, 0.3, smoothstep(2e3, 3e5, dist));

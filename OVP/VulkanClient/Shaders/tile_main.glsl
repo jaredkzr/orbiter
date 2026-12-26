@@ -298,17 +298,22 @@ void main()
 	if (tile.params.z < 0.5) {
 #ifdef TERRAIN_DETAIL
 		float land = 1.0; // (no stones on water: the mask's alpha)
+		float citySd, cityMapW = PartOn(128) ? CityWater(vPosView, citySd) : 0.0; // (a city's map knows its water better)
 		if (tile.params.x > 0.5) {
 			vec2 hmL = 0.5 / vec2(textureSize(maskTex, 0));
 			vec2 muvL = vUV * tile.maskUV.zw + tile.maskUV.xy;
 			float sdL = MaskSd(texture(maskTex, clamp(muvL, hmL, 1.0 - hmL)).a);
 			land = smoothstep(-0.2, 0.2, sdL);
+			if (cityMapW > 0.0) {
+				float ec = 0.3 + length(vPosView) * atm.misc.z / max(frame.jitter.w, 1.0);
+				land = mix(land, smoothstep(-ec, ec, citySd), cityMapW);
+			}
 			// the shore (F1): wet sand where the swash runs up, the sea's shallows (procedural seas)
 			// (the mask's texel [m] from derivatives: tile.params is uniform, so is this branch)
 			vec2 msz = vec2(textureSize(maskTex, 0));
 			vec2 ma = dFdx(muvL) * msz, mb = dFdy(muvL) * msz;
 			float texML = sqrt(length(cross(dFdx(vPosView), dFdy(vPosView))) / max(abs(ma.x * mb.y - ma.y * mb.x), 1e-12));
-			if (atm.coastPrm.x > 0.0 && atm.coastPrm.z > 0.0 && abs(sdL) < atm.coastPrm.z) {
+			if (atm.coastPrm.x > 0.0 && atm.coastPrm.z > 0.0 && abs(sdL) < atm.coastPrm.z && cityMapW < 0.5) {
 				float dM = sdL * texML; // [m], + land
 				float fpL = length(vPosView) * 2.0 * atm.misc.z / max(frame.jitter.w, 1.0);
 				waterShare = SeaShelter(vPosView); // (no swash in sheltered water)
@@ -340,6 +345,11 @@ void main()
 		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, clamp(vDetailA.y, 0.0, 1.0), detailShadow, detailSky));
 #endif
 		if (PartOn(128)) cityLight = CityGround(vPosView, base, cityCover);
+		if (cityFlat > 0.0) N = normalize(mix(N, Ng, 0.85 * cityFlat)), detailShadow = mix(detailShadow, 1.0, cityFlat), detailSky = mix(detailSky, 1.0, cityFlat);
+#ifdef TERRAIN_DETAIL
+		// (a river in a town: its photograph is mixed with the banks', tan as the ground)
+		if (cityHere > 0.0) base = mix(base, min(base, vec3(0.050, 0.066, 0.056)), cityHere * (1.0 - land));
+#endif
 		if (PartOn(256)) TrackShading(vPosView, N, base);
 		if (PartOn(64)) SurfaceDetail(vPosView, length(vPosView), N, base, max(playa, siteSmooth));
 #ifdef TERRAIN_DETAIL
@@ -455,6 +465,8 @@ void main()
 	if (tile.params.x > 0.5) {
 		vec2 hm = 0.5 / vec2(textureSize(maskTex, 0));
 		vec4 m = texture(maskTex, clamp(vUV * tile.maskUV.zw + tile.maskUV.xy, hm, 1.0 - hm));
+		float citySdW, cityMapS = PartOn(128) ? CityWater(vPosView, citySdW) : 0.0;
+		if (cityMapS > 0.5) m.a = citySdW < 0.0 ? 0.0 : 1.0;
 		// night lights fade in beyond the terminator
 		float night = clamp(0.2 - dot(Ng, L) * 4.0, 0.0, 1.0);
 		// the night light texture represents lights seen from altitude; close up
@@ -540,6 +552,7 @@ void main()
 				float hSea = length(vPosView - frame.swellCentre.xyz) - frame.swellCentre.w;
 				float low = frame.swellCentre.w > 0.0 ? 1.0 - smoothstep(4.0, 8.0, abs(hSea)) : 1.0;
 				float shore = low > 0.0 && waterShare > 0.2 ? low * ShoreFoam(pw, ShoreDistance(clamp(muv, hm, 1.0 - hm), texM), texM, footprint) : 0.0;
+				if (cityMapS > 0.5) shore = 0.0; // (quays, a river's banks)
 				if (shore > 0.0) shore *= OpenWater(clamp(muv, hm, 1.0 - hm), texM, hm, ShoreBandWidth(texM));
 				if (cap > 0.0 || shore > 0.0) {
 					g3 = 1.0 - (1.0 - cap) * (1.0 - shore);

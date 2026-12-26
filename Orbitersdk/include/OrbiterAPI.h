@@ -5793,7 +5793,8 @@ OAPIFUNC int oapiScatterCachedCells (OBJHANDLE hPlanet);
 OAPIFUNC void oapiScatterSupported ();
 
 /// Kinds of city buildings
-enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4 };
+enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4, CITY_BRIDGE = 5, CITY_DECK = 6 };
+	// (CITY_BRIDGE: stone; storeys 1: a pier, 2: a quay's wall. CITY_DECK: a road on its top: storeys: CITYSTREET::cls + 16 (one-way) + 32 lanes + 256 (raised) + 512 (no parapets))
 
 /// A building of a planet's procedural cities, in the planet frame (rotating with it)
 struct CITYBUILDING {
@@ -5847,7 +5848,42 @@ struct CITYSTREET {
 	VECTOR3 a, b;       ///< ends [m]
 	double width;       ///< [m]
 	int kind;           ///< 0 street, 1 avenue
+	// in cities with a map (Config/Cities/OpenStreetMap):
+	int cls;            ///< 0 motorway, 1 trunk road, 2-4 primary to tertiary, 5 street, 6 living street, 7 pedestrian, 8 service, 9, 10 their links, 12-14 rails; -1: no map there (the following unused)
+	int flags;          ///< 1 one-way, 4 roundabout, 8 residential, 32 American rules (yellow lines), 128 on a bridge or its ramp (CITY_DECK), not on the ground
+	int lanes;          ///< 0: not known
+	double walk;        ///< the pavement's width [m]
+	double ja, jb;      ///< from the ends on to the edge of the asphalt the street meets [m] (< 0: within it)
+	double s;           ///< along its way at a [m]
 };
+
+/// Small things about the lots of a city with a map: no obstacles
+enum CITYPROPKIND { CITYPROP_CAR = 0, CITYPROP_FENCE = 1, CITYPROP_HEDGE = 2, CITYPROP_DRIVE = 3, CITYPROP_PATH = 4 };
+struct CITYPROP {
+	VECTOR3 pos;        ///< its middle on the ground [m] (planet frame)
+	VECTOR3 fwd;        ///< its length's direction
+	double length, width, height; ///< [m] (height 0: flat on the ground)
+	int kind;           ///< CITYPROPKIND
+	unsigned seed;
+};
+/**
+ * \brief The dressing of a city cell (any thread, oapiCityCells first, on the main thread).
+ * \return number of things (may be more than maxP)
+ */
+OAPIFUNC int oapiCityProps (OBJHANDLE hPlanet, int row, int col, CITYPROP *p, int maxP);
+
+/**
+ * \brief The ground of a city's map on n x n points about c (any thread).
+ * \param c, X, Y the middle (planet frame), unit vectors along columns, rows
+ * \param step the points' distance [m]
+ * \param reach how far the distance to the water is known [m]
+ * \param kind receives the kinds: 0 none, 1 water, 2 park, 3 wood, 4 grass, 5 residential, 6 commerce,
+ *   7 retail, 8 industry, 9 railway, 10 car park, 11 farm, 12 school, 13 square, 14 sand, 15 works,
+ *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 255 beyond the map
+ * \param sd receives the signed distance to the water [m] (< 0: in it)
+ * \return false: no map there
+ */
+OAPIFUNC bool oapiCityLandMap (OBJHANDLE hPlanet, const VECTOR3 &c, const VECTOR3 &X, const VECTOR3 &Y, int n, double step, double reach, unsigned char *kind, float *sd);
 
 /**
  * \brief The streets of a cell (about its built-up blocks).

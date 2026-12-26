@@ -958,9 +958,14 @@ double TerrainDetail::Height (double lat, double lng, double elev, double spacin
 	// built-up ground levelled to the ground the data's buildings and trees
 	// stand on (surface models)
 	double wl = fb * built * SmoothStep (LEVEL_SPACING, 0.5 * LEVEL_SPACING, spacing);
-	if (wl > 0.0 && (!prm.sea || fabs (elev) > 0.25)) { // (not the sea; holes in the data are)
+	if (wl > 0.0 && (!prm.sea || fabs (elev) > 0.25 || cities->Mapped (dir))) { // (not the sea; holes in the data are. Under a city's map no cliffs about its rivers)
 		double g = cities->Ground (lat, lng);
 		if (!std::isnan (g)) lev = lev * (1.0 - wl) + wl * (g - elev);
+	}
+	// the rivers and ponds of a city's map lie lower than their banks (where the mesh can show them)
+	if (cities && spacing < LEVEL_SPACING) {
+		double wc = SmoothStep (110.0, 50.0, lmin);
+		if (wc > 0.0) lev -= wc * cities->Carve (ll[0], ll[1]);
 	}
 	// landing pads: level
 	double gp, wp = PadLevel (dir, gp);

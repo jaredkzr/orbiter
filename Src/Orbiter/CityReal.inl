@@ -1,0 +1,1016 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// =======================================================================
+// Cities with a map file (a part of Cities.cpp; CityOsm.h): our buildings
+// along the real streets.
+//
+// A walk along the streets round a block is cut into fronts at its corners;
+// a front into lots, each with a building of the district's kind: closed
+// rows (Paris), houses on lawns, stores behind car parks, sheds, towers. A
+// building stands only where it is clear of every way, of water, parks and
+// of those before it. What the generator makes of a block depends on the
+// file, the block and the style alone. The dressing (trees, parked cars,
+// fences, drives) goes with the lots: not obstacles, except the trees
+// (GroundScatter).
+// =======================================================================
+
+struct CityMap::RealBlock { std::vector<Building> b; std::vector<Prop> p; };
+
+namespace {
+	const double RIVER_DEPTH = 4.6, POND_DEPTH = 0.7; // [m] the water below its banks
+
+	struct Obb { P2 c, u; double w, d; };
+	inline bool Apart (const Obb &a, const Obb &b, double in) // (a separating axis; in: they may overlap by so much)
+	{
+		P2 r = b.c - a.c, av{ -a.u.y, a.u.x }, bv{ -b.u.y, b.u.x };
+		for (P2 x : { a.u, av, b.u, bv }) {
+			double e = 0.5 * (a.w * fabs (Dot (a.u, x)) + a.d * fabs (Dot (av, x)) + b.w * fabs (Dot (b.u, x)) + b.d * fabs (Dot (bv, x)));
+			if (fabs (Dot (r, x)) > e - in) return true;
+		}
+		return false;
+	}
+	/// distance of a box from a segment
+	double BoxSeg (const Obb &o, P2 a, P2 b)
+	{
+		P2 v{ -o.u.y, o.u.x };
+		a = a - o.c, b = b - o.c;
+		P2 p{ Dot (a, o.u), Dot (a, v) }, q{ Dot (b, o.u), Dot (b, v) };
+		const double hw = 0.5 * o.w, hd = 0.5 * o.d;
+		double t0 = 0.0, t1 = 1.0;
+		P2 d = q - p;
+		auto clip = [&](double x, double dx, double h) {
+			if (fabs (dx) < 1e-9) return fabs (x) <= h;
+			double u = (-h - x) / dx, w = (h - x) / dx;
+			if (u > w) std::swap (u, w);
+			t0 = std::max (t0, u), t1 = std::min (t1, w);
+			return t0 <= t1;
+		};
+		if (clip (p.x, d.x, hw) && clip (p.y, d.y, hd)) return 0.0;
+		auto pt = [&](P2 z) { return std::hypot (std::max (fabs (z.x) - hw, 0.0), std::max (fabs (z.y) - hd, 0.0)); };
+		double m = std::min (pt (p), pt (q)), l2 = std::max (1e-9, Dot (d, d));
+		for (int k = 0; k < 4; k++) { P2 c{ k & 1 ? hw : -hw, k & 2 ? hd : -hd }; double t = std::clamp (Dot (c - p, d) / l2, 0.0, 1.0); m = std::min (m, Len (c - p - d * t)); }
+		return m;
+	}
+}
+
+void CityMap::LoadReal (const std::string &dir)
+{
+	if (const char *e = getenv ("ORBITER_NO_CITYMAPS")) if (*e && *e != '0') return; // (tests: the generator everywhere)
+	std::error_code ec;
+	std::vector<std::string> files;
+	for (auto &f : std::filesystem::directory_iterator (dir, ec)) if (f.path ().extension () == ".ocm") files.push_back (f.path ().string ());
+	std::sort (files.begin (), files.end ());
+	for (auto &p : files) {
+		auto f = std::make_unique<RealCity> ();
+		std::string date;
+		if (!OsmCity::Header (p, f->lat, f->lng, f->hlat, f->hlng, date)) { LOGOUT_WARN ("Cities of %s: cannot read %s", planet->Name (), p.c_str ()); continue; }
+		f->path = p, f->lat *= RAD, f->lng *= RAD, f->hlat *= RAD, f->hlng *= RAD;
+		f->style = StyleAt (f->lat, f->lng);
+		f->id = (int)real.size ();
+		real.push_back (std::move (f));
+	}
+}
+
+CityMap::RealCity *CityMap::RealAt (double lat, double lng) const
+{
+	for (auto &f : real) if (fabs (lat - f->lat) < f->hlat && fabs (std::remainder (lng - f->lng, Pi2)) < f->hlng) return f.get ();
+	return nullptr;
+}
+
+const OsmCity *CityMap::Real (RealCity *f) const
+{
+	if (!f) return nullptr;
+	const OsmCity *c = f->ready.load (std::memory_order_acquire);
+	if (c || f->bad) return c;
+	std::lock_guard<std::mutex> lk (f->mtx);
+	if (!f->city && !f->bad) {
+		auto t0 = std::chrono::steady_clock::now ();
+		WayRules r;
+		r.us = styles[f->style].net == Style::GRID;
+		std::string err;
+		f->city = OsmCity::Load (f->path, r, err);
+		if (!f->city) { f->bad = true; LOGOUT_WARN ("Cities of %s: %s: %s", planet->Name (), f->path.c_str (), err.c_str ()); return nullptr; }
+		LOGOUT ("Cities of %s: map %s (%s): %.0f MB, %.2f s", planet->Name (), f->path.c_str (), "(c) OpenStreetMap contributors", f->city->Bytes () * 1e-6, std::chrono::duration<double> (std::chrono::steady_clock::now () - t0).count ());
+		f->ready.store (f->city.get (), std::memory_order_release);
+	}
+	return f->city.get ();
+}
+
+double CityMap::Carve (double lat, double lng) const
+{
+	RealCity *f = active ? RealAt (lat, lng) : nullptr;
+	const OsmCity *C = Real (f);
+	if (!C) return 0.0;
+	double x, y;
+	C->ToPlane (lat, lng, x, y);
+	float sd, rd;
+	C->Land (x, y, &sd, &rd);
+	if (sd > 0.5f) return 0.0;
+	// (a river between quays; natural banks slope)
+	const bool quay = styles[f->style].net != Style::GRID;
+	double r = quay ? RIVER_DEPTH * SmoothStep (0.3, -1.5, rd) : 3.2 * SmoothStep (0.5, -9.0, rd);
+	r = std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
+	if (r <= 0.0) return 0.0;
+	const double g = ground->Ground (lat, lng); // (not under the sea's surface, that would show in it)
+	return std::isnan (g) ? r : std::min (r, std::max (0.0, g - 0.5));
+}
+
+bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const
+{
+	double la, lo;
+	LatLng (c.unit (), la, lo);
+	const OsmCity *C = active ? Real (RealAt (la, lo)) : nullptr;
+	if (!C) return false;
+	const double k = R / step;
+	C->LandMap (n, step, [&](double ln, double lt, double &u, double &v) {
+		Vector d (Dir (lt, ln));
+		double z = dotp (d, c.unit ());
+		u = dotp (d, X) / z * k + 0.5 * n, v = dotp (d, Y) / z * k + 0.5 * n;
+	}, reach, kind, sd);
+	// (beyond the map: 255; its plane from the corners, within some metres)
+	double cx[4], cy[4];
+	for (int i = 0; i < 4; i++) {
+		double a, o;
+		LatLng ((c + X * ((i & 1 ? 0.5 : -0.5) * n * step) + Y * ((i & 2 ? 0.5 : -0.5) * n * step)).unit (), a, o);
+		C->ToPlane (a, o, cx[i], cy[i]);
+	}
+	const double ex = C->hlng * C->kx, ey = C->hlat * C->R;
+	bool in = true;
+	for (int i = 0; i < 4; i++) in = in && fabs (cx[i]) < ex && fabs (cy[i]) < ey;
+	for (int y = 0; y < n && !in; y++)
+		for (int x = 0; x < n; x++) {
+			double f = (x + 0.0) / n, g = (y + 0.0) / n;
+			double px = (cx[0] * (1 - f) + cx[1] * f) * (1 - g) + (cx[2] * (1 - f) + cx[3] * f) * g, py = (cy[0] * (1 - f) + cy[1] * f) * (1 - g) + (cy[2] * (1 - f) + cy[3] * f) * g;
+			if (fabs (px) > ex || fabs (py) > ey) kind[(size_t)y * n + x] = 255;
+		}
+	return true;
+}
+
+bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
+{
+	if (real.empty ()) return false;
+	double la, lo;
+	LatLng (dir, la, lo);
+	RealCity *f = RealAt (la, lo);
+	if (!f || f->bad) return false;
+	if (kind) {
+		const OsmCity *C = Real (f);
+		if (!C) return false;
+		double x, y;
+		C->ToPlane (la, lo, x, y);
+		*kind = C->Land (x, y);
+	}
+	return true;
+}
+
+/// a block's buildings (what & 1) or its dressing (2: trees, 4: the rest)
+void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile)
+{
+	const OsmCity &C = *f->city;
+	const OsmCity::Face &F = C.faces[face];
+	const Style &st = styles[f->style];
+	const bool us = st.net == Style::GRID, paris = st.name == "haussmann";
+	ElevationManager *emgr = planet->ElevMgr ();
+	const uint64_t bseed = Hash (Hash (seed, 0x05e0 + face), (uint64_t)(int64_t)F.x0 * 31 + (uint64_t)(int64_t)F.y0);
+	uint32_t nth = 0;
+	auto dirOf = [&](P2 p, double &la, double &lo) { C.ToLatLng (p.x, p.y, la, lo); return Dir (la, lo); };
+
+	// the walk's pieces
+	struct V { P2 p; double half, walk; uint8_t cls, flags; bool front; };
+	std::vector<V> v;
+	double round = 0.0, about = 0.0; // [m] (of it a roundabout)
+	for (uint32_t k = F.h0; k < F.h0 + F.n; k++) {
+		const uint32_t h = C.walk[k];
+		const OsmCity::Edge &e = C.edges[h >> 1];
+		const OsmCity::Way &w = C.ways[e.way];
+		const bool front = (w.cls >= W_PRIMARY && w.cls <= W_PEDESTRIAN) || (w.cls == W_LINK && !us);
+		const bool high = e.raised && std::max (e.ha, e.hb) > 1.5f;
+		about += e.len, round += w.flags & WF_ROUND ? e.len : 0.0;
+		for (uint32_t i = 0; i + 1 < e.n; i++) {
+			PF p = h & 1 ? C.pts[e.p0 + e.n - 1 - i] : C.pts[e.p0 + i];
+			v.push_back ({ { p.x, p.y }, 0.5 * w.w, w.walk, w.cls, w.flags, front && !high && !(w.flags & WF_BRIDGE) });
+		}
+	}
+	const int n = (int)v.size ();
+	if (n < 2 || (round > 0.6 * about && F.area < 60000.0)) return; // (nothing on a roundabout's island)
+	auto P = [&](int i) { return v[((i % n) + n) % n].p; };
+	auto dirn = [&](int i) { return Unit (P (i + 1) - P (i)); };
+
+	std::vector<Obb> box;
+	std::unordered_map<int64_t, std::vector<int>> grid; // (40 m)
+	auto cellOf = [](double x) { return (int64_t)floor (x / 40.0); };
+	int touch = 0; // (... and those before this)
+	auto clearOf = [&](const Obb &o, double in, int from, int to) { // (from .. to: those it may touch)
+		double r = 0.5 * std::hypot (o.w, o.d) + 45.0;
+		for (int64_t j = cellOf (o.c.y - r); j <= cellOf (o.c.y + r); j++) for (int64_t i = cellOf (o.c.x - r); i <= cellOf (o.c.x + r); i++) {
+			auto it = grid.find (i * 1000003 + j);
+			if (it == grid.end ()) continue;
+			for (int k : it->second) if ((k < from || k > to) && k >= touch && !Apart (o, box[k], in)) return false;
+		}
+		return true;
+	};
+	auto put = [&](const Obb &o) { grid[cellOf (o.c.x) * 1000003 + cellOf (o.c.y)].push_back ((int)box.size ()); box.push_back (o); };
+	// clear of the ways (their asphalt and most of the pavement)
+	auto clearWays = [&](const Obb &o, bool service, double tol = 0.0) {
+		bool ok = true;
+		C.SegsNear (o.c.x, o.c.y, 0.5 * std::hypot (o.w, o.d) + 6.0, [&](const OsmCity::Seg &s, uint32_t) {
+			const OsmCity::Way &w = C.ways[C.edges[s.edge].way];
+			if ((w.flags & WF_PASSAGE) || (!service && w.cls == W_SERVICE)) return true;
+			double need = s.half + (w.cls == W_SERVICE ? 0.2 : 0.55 * s.walk) - tol;
+			double cx = 0.5 * (s.a.x + s.b.x) - o.c.x, cy = 0.5 * (s.a.y + s.b.y) - o.c.y, reach = 0.5 * (std::hypot (o.w, o.d) + std::hypot (s.b.x - s.a.x, s.b.y - s.a.y)) + need;
+			if (cx * cx + cy * cy > reach * reach) return true;
+			if (BoxSeg (o, { s.a.x, s.a.y }, { s.b.x, s.b.y }) < need) ok = false;
+			return ok;
+		});
+		return ok;
+	};
+	auto open = [&](P2 p, double shore) { float sd; uint8_t k = C.Land (p.x, p.y, &sd); return sd < shore || LandOpen (k); };
+	auto onLand = [&](const Obb &o) {
+		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R) return false;
+		if (open (o.c, 2.0)) return false;
+		const double bank = us ? 0.0 : 9.0; // [m] (the quays are free)
+		P2 z{ -o.u.y, o.u.x };
+		int k = 0;
+		for (int i = 0; i < 4; i++) { P2 q = o.c + o.u * ((i & 1 ? 0.42 : -0.42) * o.w) + z * ((i & 2 ? 0.42 : -0.42) * o.d); float sd, rd; k += LandOpen (C.Land (q.x, q.y, &sd, &rd)); if (sd < 1.0f || rd < bank) return false; }
+		return k < 2;
+	};
+	auto emit = [&](const Obb &o, double h, int k, int storeys, double sh) {
+		nth++;
+		if (!(what & 1) || o.w < 2.5 || o.d < 2.5) return;
+		double la, lo;
+		Vector up (dirOf (o.c, la, lo));
+		if (Clearance (up) < 0.5 || planet->Clearing ().Distance (up) < CLEAR_MARGIN + 0.5 * std::hypot (o.w, o.d)) return;
+		Vector fx (East (lo) * o.u.x + North (la, lo) * o.u.y);
+		fx = (fx - up * dotp (fx, up)).unit ();
+		Vector fz (crossp (fx, up)), nh (0, 1, 0);
+		double elev = emgr ? emgr->Elevation (la, lo, 0, etile, &nh) : 0.0;
+		double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1);
+		if (slope > 0.6) return;
+		double sink = 0.5 * std::hypot (o.w, o.d) * std::min (slope, 0.35) + 0.3;
+		Building b;
+		b.pos = up * (R + elev - sink);
+		b.rot = Matrix (fx.x, up.x, fz.x, fx.y, up.y, fz.y, fx.z, up.z, fz.z);
+		b.w = (float)o.w, b.d = (float)o.d, b.h = (float)(h + sink);
+		b.sunk = (float)sink, b.storey = (float)sh, b.storeys = (uint16_t)std::max (1, storeys);
+		b.kind = (uint8_t)k, b.style = (uint8_t)f->style;
+		b.seed = (uint32_t)Hash (bseed, nth);
+		out.b.push_back (b);
+	};
+	auto prop = [&](uint8_t kind, P2 p, P2 u, double l, double w, double h, uint64_t s) {
+		if (!(what & (kind == PROP_TREE ? 2 : 4))) return;
+		if (kind == PROP_TREE) { float sd; if (LandWet (C.Land (p.x, p.y, &sd)) || sd < 1.5f) return; }
+		double la, lo;
+		Vector up (dirOf (p, la, lo));
+		Prop q;
+		q.pos = up, q.fwd = (East (lo) * u.x + North (la, lo) * u.y).unit (), q.l = (float)l, q.w = (float)w, q.h = (float)h, q.kind = kind, q.seed = (uint32_t)s;
+		out.p.push_back (q);
+	};
+	// free ground from p along d: to the next way's pavement
+	auto room = [&](P2 p, P2 d, double most) {
+		double best = most;
+		P2 m = p + d * (0.5 * most);
+		C.SegsNear (m.x, m.y, 0.5 * most, [&](const OsmCity::Seg &s, uint32_t) {
+			const OsmCity::Way &w = C.ways[C.edges[s.edge].way];
+			if (w.flags & WF_PASSAGE) return true;
+			P2 a = P2{ s.a.x, s.a.y } - p, e{ s.b.x - s.a.x, s.b.y - s.a.y };
+			double det = Cross (d, e);
+			if (fabs (det) < 1e-9) return true;
+			double t = Cross (a, e) / det, q = Cross (a, d) / det;
+			if (q < 0.0 || q > 1.0 || t < 0.5) return true;
+			best = std::min (best, t - (s.half + s.walk) / std::max (0.3, fabs (det) / Len (e)));
+			return true;
+		});
+		return best;
+	};
+
+	// the fronts: runs of pieces without a corner
+	std::vector<int> start;
+	auto corner = [&](int i) { P2 a = dirn (i - 1), b = dirn (i); const V &p = v[((i - 1) % n + n) % n], &q = v[i % n]; return Dot (a, b) < 0.88 || fabs (p.half - q.half) > 1.6 || p.front != q.front; };
+	for (int i = 0; i < n; i++) if (corner (i)) start.push_back (i);
+	if (start.empty ()) start.push_back (0);
+
+	// the district about a place
+	struct Dist { double core, hMax, dt, lit, noise, clr; };
+	auto district = [&](P2 p) {
+		Dist z;
+		double la, lo;
+		Vector d (dirOf (p, la, lo));
+		z.clr = Clearance (d);
+		Core (d, z.core, z.hMax, z.dt);
+		z.lit = std::max (lights->Sample (la, lo), 0.7 * z.dt);
+		z.noise = Noise (seed ^ 0x3d1e, p.x / 700.0, p.y / 700.0); // (-1 to 1)
+		return z;
+	};
+	// a tower on its parcel w x d about c
+	auto tower = [&](const Obb &o, const Dist &z, Rnd &r) {
+		P2 c = o.c, u = o.u, t{ -u.y, u.x };
+		double w = o.w, d = o.d;
+		if (r () < 0.22 * (1.0 - z.core) + (z.hMax < 250.0 ? 0.12 : 0.02)) { nth += 2; return; } // (a car park, a plaza)
+		double k = r (), rise = r ();
+		put (o);
+		if (k < 0.35 + 0.35 * z.core) {
+			double h = std::max (28.0, z.hMax * (0.25 + 0.75 * z.core) * (0.3 + 0.75 * rise * rise * rise) * (r () < 0.05 ? 1.7 : 1.0));
+			h = std::min (h, 6.0 * std::min (w, d)); // (no needles)
+			bool podium = h > 70.0 && r () < 0.55;
+			double g = podium ? r (0.55, 0.78) : r (0.82, 1.0), tw = std::min (w * g, r (38.0, 60.0)), td = std::min (d * g, r (30.0, 46.0));
+			if (podium) { int m = (int)r (2.0, 6.0); emit (o, m * 4.3 + 1.0, LOWRISE, m, 4.3); }
+			emit ({ c + u * (r (-0.5, 0.5) * (w - tw)) + t * (r (-0.5, 0.5) * (d - td)), u, tw, td }, h, TOWER, std::max (1, (int)((h - 2.0) / 3.9)), 3.9);
+		} else {
+			int m = (int)floor (r (st.midStoreys[0], st.midStoreys[1] + (z.hMax > 250.0 ? 13.0 : 3.0)));
+			emit (o, m * 3.7 + 1.0, MIDRISE, m, 3.7);
+		}
+	};
+	auto isTowers = [&](const Dist &z, P2 p) { double e = z.core * 1.0 * (1.0 + 0.35 * Noise (seed ^ 0x3d9e, p.x / 500.0, p.y / 500.0)); return e > 0.30 && z.hMax > 60.0; };
+
+	const P2 mid{ 0.5 * (F.x0 + F.x1), 0.5 * (F.y0 + F.y1) };
+	// a downtown block that is convex: parcels all over it
+	if (F.area > 900.0 && F.area < 40000.0) {
+		Dist z = district (mid);
+		if (isTowers (z, mid) && z.clr > 0.5) {
+			NetPoly q;
+			for (P2 c : { P2{ F.x0, F.y0 }, P2{ F.x1, F.y0 }, P2{ F.x1, F.y1 }, P2{ F.x0, F.y1 } }) q.e.push_back ({ c, 0, 0, 0 });
+			for (int i = 0; i < n && !q.e.empty (); i++) {
+				if (Len (P (i + 1) - P (i)) < 4.0) continue;
+				P2 u = dirn (i), nn{ -u.y, u.x }, a = P (i) + nn * (v[i].half + v[i].walk);
+				q = q.Clip (nn.x, nn.y, -Dot (nn, a), 0, 0, 0);
+			}
+			if (!q.e.empty () && q.Area () > 0.55 * (F.area - 12.0 * sqrt (F.area) * 2.0) && q.Area () > 600.0) {
+				Rnd rb (Hash (bseed, 0x70));
+				std::vector<NetPoly> pc{ q }, done;
+				while (!pc.empty ()) {
+					NetPoly p = pc.back (); pc.pop_back ();
+					P2 a, m; double l, w;
+					p.Box (a, l, w, m);
+					if ((l < 62.0 || l * w < 1500.0) || done.size () + pc.size () > 14) { done.push_back (p); continue; }
+					P2 u{ -a.y, a.x }, c = p.Centre () + a * (rb (-0.08, 0.08) * l);
+					NetPoly x = p.Cut (c, u, 0, 0), y = p.Cut (c, u * -1.0, 0, 0);
+					if (x.e.size () < 3 || y.e.size () < 3) { done.push_back (p); continue; }
+					pc.push_back (x), pc.push_back (y);
+				}
+				for (size_t i = 0; i < done.size (); i++) {
+					Rnd r (Hash (bseed, 0x700 + i));
+					Obb o; double l = 0.0;
+					const NetPoly &p = done[i];
+					for (size_t k = 0; k < p.e.size (); k++) { P2 a = p.At (k + 1) - p.At (k); if (Len (a) > l) l = Len (a), o.u = Unit (a); }
+					P2 t{ -o.u.y, o.u.x }, c = p.Centre ();
+					double a0 = 1e30, a1 = -1e30, b0 = 1e30, b1 = -1e30;
+					for (auto &e : p.e) { double a = Dot (e.p - c, o.u), b = Dot (e.p - c, t); a0 = std::min (a0, a), a1 = std::max (a1, a), b0 = std::min (b0, b), b1 = std::max (b1, b); }
+					o.c = c + o.u * (0.5 * (a0 + a1)) + t * (0.5 * (b0 + b1)), o.w = a1 - a0, o.d = b1 - b0;
+					for (int k = 0; k < 24; k++) {
+						double worst = 1e30;
+						for (int j = 0; j < 4; j++) worst = std::min (worst, p.EdgeDist (o.c + o.u * ((j & 1 ? 0.5 : -0.5) * o.w) + t * ((j & 2 ? 0.5 : -0.5) * o.d)));
+						if (worst > -0.6 || o.w < 6.0 || o.d < 6.0) break;
+						double wd = o.w + o.d;
+						o.w -= std::max (0.5, -0.7 * worst * o.w / wd), o.d -= std::max (0.5, -0.7 * worst * o.d / wd);
+					}
+					o.w *= 0.98, o.d *= 0.98;
+					if (o.w < 13.0 || o.d < 13.0 || !onLand (o) || !clearWays (o, true)) continue;
+					tower (o, z, r);
+				}
+				v.clear (); // (no rows; the kerb's dressing is left to the streets)
+			}
+		}
+	}
+
+	const int nc = v.empty () ? 0 : (int)start.size ();
+	int firstBox = 0, frontEnd = 0; // (of this front; the end of the first one's)
+	for (int c = 0; c < nc; c++) {
+		const int i0 = start[c], i1 = c + 1 < nc ? start[c + 1] : start[0] + n;
+		const V &q = v[i0 % n];
+		const int before = firstBox;
+		firstBox = (int)box.size (), touch = 0;
+		if (c == 1) frontEnd = firstBox;
+		std::vector<P2> pl;
+		std::vector<double> sl{ 0.0 };
+		for (int i = i0; i <= i1; i++) { pl.push_back (P (i)); if (pl.size () > 1) sl.push_back (sl.back () + Len (pl.back () - pl[pl.size () - 2])); }
+		const double L = sl.back ();
+		if (L < 6.0) continue;
+		auto at = [&](double s, P2 &u) {
+			size_t k = std::upper_bound (sl.begin (), sl.end (), s) - sl.begin ();
+			k = std::clamp (k, (size_t)1, sl.size () - 1);
+			u = Unit (pl[k] - pl[k - 1]);
+			return pl[k - 1] + u * (s - sl[k - 1]);
+		};
+		P2 um, pm = at (0.5 * L, um), nm{ -um.y, um.x };
+		const double kerb = q.half + q.walk;
+		const Dist z = district (pm);
+		if (z.clr <= 0.0) continue;
+		const double built = std::max (SmoothStep (0.05, 0.3, z.lit), z.dt) * z.clr;
+		Rnd rc (Hash (bseed, 0xf407 + c));
+		const bool arterial = q.cls <= W_TERTIARY || q.cls == W_LINK;
+
+		// the kerb: parked cars, trees along the avenues
+		if ((what & 6) && built > 0.2 && q.cls >= W_PRIMARY && q.cls <= W_LIVING && L > 26.0) {
+			const double pc = us ? (z.core > 0.1 ? 0.35 : arterial ? 0.0 : 0.13) : q.cls <= W_PRIMARY ? 0.35 : 0.74;
+			const bool trees = !us && ((q.half >= 5.0 && q.cls <= W_TERTIARY) || (q.half + q.walk > 6.5 && rc () < 0.4)) && (z.lit > 0.3 || z.noise > 0.1);
+			const double tstep = rc (8.5, 11.5), th = rc (9.0, 13.0);
+			if (what & 4) for (double s = 11.0; s < L - 11.0; s += 5.8) {
+				Rnd r (Hash (rc.s, (uint64_t)(s * 10.0)));
+				if (r () > pc) continue;
+				P2 u, p = at (s + r (-0.3, 0.3), u);
+				if (!us || q.half > 3.5) prop (PROP_CAR, p + P2{ -u.y, u.x } * (q.half - 1.05), r () < 0.5 && us ? u : u * -1.0, r (3.9, 4.8), r (1.72, 1.86), r (1.42, 1.62), r.s);
+			}
+			if ((what & 2) && trees) for (double s = 9.0; s < L - 9.0; s += tstep) {
+				Rnd r (Hash (rc.s, 0x7e0000 + (uint64_t)(s * 10.0)));
+				if (r () < 0.06) continue;
+				P2 u, p = at (s, u);
+				p = p + P2{ -u.y, u.x } * (q.half + std::min (1.1, 0.35 * q.walk));
+				if (!open (p, 1.0) || LandGreen (C.Land (p.x, p.y))) prop (PROP_TREE, p, u, 0, 0, th * r (0.85, 1.15), r.s);
+			}
+		}
+		if (!q.front || built <= 0.02) continue;
+
+		// what stands here
+		P2 look = pm + nm * (kerb + 14.0);
+		const uint8_t land = C.Land (look.x, look.y);
+		enum { ROW, HOUSES, STORES, SHEDS, OFFICES, HIGH, TERRACE, BLOCKS } type;
+		if (isTowers (z, pm)) type = HIGH;
+		else if (us) {
+			if (z.core > 0.10 || z.dt > 0.4) type = OFFICES;
+			else if (land == L_INDUSTRY) type = SHEDS;
+			else if (land == L_RETAIL || land == L_COMMERCE) type = STORES;
+			else if (land == L_SCHOOL || land == L_WORKS) continue;
+			else if (arterial) { if (land == L_RESIDENTIAL || rc () > 0.25 + 0.75 * z.lit) continue; type = STORES; }
+			else type = HOUSES;
+		} else {
+			const double dc = Len (pm), dense = z.lit + 0.35 * z.noise;
+			if (land == L_INDUSTRY) type = SHEDS;
+			else if (land == L_SCHOOL || land == L_WORKS) continue;
+			else if (z.dt > 0.55 || z.core > 0.25) type = ROW;
+			else if (land == L_RETAIL && dense < 0.8) type = STORES;
+			else if (dense > 0.62 && dc < 14000.0) type = arterial || rc () < 0.45 ? ROW : rc () < 0.5 ? BLOCKS : TERRACE;
+			else if (dense > 0.45 && (arterial || rc () < 0.3)) type = rc () < 0.5 ? BLOCKS : TERRACE;
+			else type = HOUSES;
+		}
+		const bool old = !us && Len (pm) < st.oldTown * 1.6 && q.half < 4.5;
+
+		double depth, set = 0.0, fa, fb;
+		switch (type) {
+		case ROW: depth = rc (10.5, 13.5), fa = old ? 11.0 : 16.0, fb = old ? 22.0 : 34.0; break;
+		case HIGH: depth = rc (30.0, 44.0), fa = 30.0, fb = 58.0; break;
+		case OFFICES: depth = rc (22.0, 32.0), fa = 18.0, fb = 52.0, set = 1.0; break;
+		case TERRACE: depth = rc (8.5, 11.0), set = rc () < 0.5 ? 0.5 : 3.5, fa = 6.0, fb = 13.0; break;
+		case BLOCKS: depth = rc (11.0, 14.0), set = rc (4.0, 9.0), fa = 28.0, fb = 60.0; break;
+		case SHEDS: depth = rc (28.0, 55.0), set = rc (8.0, 18.0), fa = 45.0, fb = 95.0; break;
+		case STORES: depth = rc (16.0, 34.0), set = rc (18.0, 30.0), fa = 32.0, fb = 80.0; break;
+		default: { double lot = st.houseLot * rc (0.9, 1.15); depth = us ? 17.0 : 11.0, set = us ? rc (6.5, 8.5) : rc (3.5, 7.0), fa = lot * 0.92, fb = lot * 1.12; }
+		}
+		const bool closed = type == ROW || type == TERRACE;
+		// from corner to corner of the building line
+		const double off = kerb + set;
+		P2 u0 = dirn (i0), u1 = dirn (i1 - 1);
+		const double c0 = Dot (u0, dirn (i0 - 1) * -1.0), c1 = Dot (u1 * -1.0, dirn (i1)), s0 = Cross (dirn (i0 - 1), u0), s1 = Cross (u1, dirn (i1)); // (the corners' inner angles)
+		double x0, x1;
+		{ const V &a = v[((i0 - 1) % n + n) % n], &b = v[i1 % n];
+			auto cut = [&](double cs, double sn, const V &o) { // (sn > 0: the block's corner is inside the turn)
+				double oo = o.half + o.walk + (o.front ? set : 0.0);
+				if (cs > 0.94) return 0.0;
+				if (fabs (sn) < 0.3) return 0.0;
+				return std::clamp ((oo + off * cs) / sn, -30.0, 45.0);
+			};
+			x0 = cut (c0, s0, a), x1 = cut (c1, s1, b); }
+		// (closed rows: the front before this one holds the corner)
+		if (closed || type == HIGH || type == OFFICES) {
+			if (s0 > 0.0 && c0 > -0.25 && c0 < 0.94) x0 += depth / sqrt (std::max (0.1, 1.0 - c0 * c0));
+			if (s1 > 0.0 && c1 > 0.12 && c1 < 0.94) x1 += depth * c1 / sqrt (std::max (0.1, 1.0 - c1 * c1));
+		} else if (type == HOUSES || type == STORES || type == SHEDS || type == BLOCKS) x0 += s0 > 0.0 && c0 > -0.5 && c0 < 0.94 ? 0.5 * depth : 0.0;
+		const double Lf = L - x0 - x1;
+		if (Lf < 0.7 * fa) continue;
+		std::vector<double> cut{ x0 };
+		while (cut.back () < L - x1 - 1.0) { double w = rc (fa, fb); cut.push_back (cut.back () + w > L - x1 - 0.6 * fa ? L - x1 : cut.back () + w); }
+		const int base = type == ROW ? (int)floor (old ? rc (4.0, 5.99) : paris ? rc (5.0, 6.99) : rc (st.midStoreys[0], st.midStoreys[1] - 0.01)) : (int)floor (rc (st.lowStoreys[0], st.lowStoreys[1] + 0.3));
+		const double pLot = std::min (1.0, built * 1.3);
+		const size_t nl = cut.size () - 1;
+		double fenceD = us ? 14.0 : 10.0;
+		for (size_t k = 0; k < nl; k++) {
+			Rnd r (Hash (Hash (bseed, 0xf407 + c), 0x1075 + k));
+			P2 ua, ub, a = at (cut[k], ua), b = at (cut[k + 1], ub);
+			a = a + P2{ -ua.y, ua.x } * off, b = b + P2{ -ub.y, ub.x } * off;
+			P2 u = Unit (b - a), t{ -u.y, u.x }, m = (a + b) * 0.5;
+			double w = Len (b - a);
+			if (Dot (u, ua) < 0.0 || w < 4.0) { nth += 3; continue; }
+			// (on the outside of a bend the chord cuts the pavement: back to its middle)
+			P2 uc, pc = at (0.5 * (cut[k] + cut[k + 1]), uc);
+			double sag = off - Dot (m - pc, t);
+			if (sag > 0.0) m = m + t * std::min (sag, 4.0);
+			const double avail = room (m, t, 110.0);
+			const int from = k == 0 ? before : (int)box.size () - 1, to = INT_MAX; // (neighbours it may touch)
+			touch = c == nc - 1 && k + 1 == nl && closed ? frontEnd : 0;
+			auto place = [&](Obb &o, double wantD, double shrink, bool service) { // (its front at m: as deep as there is room)
+				double d = std::min (wantD, std::max (0.0, 0.5 * avail - (closed ? 0.5 : 2.0)));
+				for (int i = 0; i < 4 && d > (closed ? 4.5 : 6.0); i++, d *= 0.75) {
+					o.d = d, o.c = m + t * (0.5 * d);
+					if (onLand (o) && clearWays (o, service) && clearOf (o, closed ? 0.8 : shrink, closed ? from : INT_MAX, closed ? to : 0)) return true;
+				}
+				return false;
+			};
+			Obb o{ m, u, w, depth };
+			switch (type) {
+			case ROW: {
+				if (r () > pLot * 1.2 + 0.2) { nth += 2; break; }
+				double x = r ();
+				int s = std::max (2, base + (x < (old ? 0.3 : 0.13) ? -1 : x > (old ? 0.75 : 0.93) ? 1 : 0));
+				if (!place (o, depth, 0.8, false)) { o.w *= 0.6; if (!place (o, 0.8 * depth, 0.8, false)) { nth += 2; break; } }
+				put (o);
+				emit (o, s * st.storey + r (0.9, 1.7), MIDRISE, s, st.storey);
+				double in = 0.5 * avail - o.d;
+				if (in > 7.0 && w > 12.0 && r () < 0.62) { // (a wing into the court)
+					double wl = std::min (in, 22.0) * r (0.5, 0.95);
+					int g = std::max (1, s - (int)r (0.0, 3.0));
+					Obb y{ m + t * (o.d + 0.5 * wl) + u * ((r () < 0.5 ? -0.5 : 0.5) * (o.w - 7.5)), t, wl, 7.5 };
+					if (onLand (y) && clearWays (y, false) && clearOf (y, 1.0, (int)box.size () - 1, (int)box.size () - 1)) { put (y); emit (y, g * st.storey + r (0.4, 0.9), LOWRISE, g, st.storey); break; }
+				}
+				nth++;
+				if (in > 9.0 && r () < 0.35) prop (PROP_TREE, m + t * (o.d + 0.7 * in), u, 0, 0, r (7.0, 12.0), r.s);
+				break; }
+			case HIGH: {
+				if (!place (o, depth, 1.0, false)) { nth += 2; break; }
+				o.w *= 0.97;
+				tower (o, z, r);
+				break; }
+			case OFFICES: {
+				double full = std::clamp (0.45 + 1.1 * z.core, 0.0, 0.92);
+				if (r () > full) { nth++; break; }
+				double x = r ();
+				int s = (int)floor (x < 0.5 ? r (1.0, 3.9) : r (st.midStoreys[0], st.midStoreys[1] + 0.99));
+				o.w *= r (0.8, 1.0);
+				if (!place (o, depth * r (0.75, 1.0), 1.0, true)) { nth++; break; }
+				put (o), emit (o, s * 3.6 + 1.0, s < 4 ? LOWRISE : MIDRISE, s, 3.6);
+				break; }
+			case TERRACE: {
+				if (r () > pLot * 1.1) { nth++; break; }
+				double x = r ();
+				int s = std::max (1, base + (x < 0.2 ? -1 : x > 0.85 ? 1 : 0));
+				if (!place (o, depth * r (0.88, 1.08), 0.8, false)) { nth++; break; }
+				put (o), emit (o, s * 3.0 + r (0.8, 2.5), LOWRISE, s, 3.0);
+				if (0.5 * avail - o.d > 7.0 && r () < 0.4) prop (PROP_TREE, m + t * (o.d + r (4.0, 7.0)), u, 0, 0, r (5.0, 9.0), r.s);
+				break; }
+			case BLOCKS: {
+				if (r () > pLot) { nth++; break; }
+				int s = (int)floor (r (3.0, 6.99));
+				if (r () < st.highrise * 4.0) s += (int)r (4.0, 9.0);
+				o.w = std::min (w * r (0.62, 0.85), 58.0);
+				if (!place (o, depth, 0.0, true)) { nth++; break; }
+				put (o), emit (o, s * st.storey + 1.5, MIDRISE, s, st.storey);
+				for (int i = 0; i < 3; i++) prop (PROP_TREE, m + u * (r (-0.5, 0.5) * w) + t * (i ? o.d + r (4.0, 12.0) : -0.4 * set), u, 0, 0, r (7.0, 13.0), r.s);
+				break; }
+			case SHEDS: {
+				if (r () > pLot) { nth++; break; }
+				o.w = w * r (0.6, 0.85);
+				double h = r (6.5, 12.0);
+				if (!place (o, depth, 0.0, true)) { nth++; break; }
+				put (o), emit (o, h, INDUSTRIAL, 1, h - 1.0);
+				break; }
+			case STORES: {
+				if (r () > 0.85 * pLot) { nth++; break; }
+				o.w = w * r (0.55, 0.9);
+				if (!place (o, depth, 0.0, true)) { nth++; break; }
+				put (o), emit (o, r (5.0, 7.5), us ? LOWRISE : INDUSTRIAL, 1, 4.4);
+				if (set > 14.0) { // (its car park: asphalt, rows of cars)
+					prop (PROP_DRIVE, m - t * (0.5 * (set - 1.5)), u, w * 0.94, set - 1.5, 0, r.s);
+					if (what & 4) for (int row = 0; row < 2; row++) for (double x = -0.44 * w; x < 0.44 * w; x += 2.75) {
+						Rnd rr (Hash (r.s, (uint64_t)((x + 200.0) * 8.0) * 2 + row));
+						P2 p = m + u * x - t * (row ? set - 4.0 : 4.5);
+						if (rr () < 0.48) prop (PROP_CAR, p, rr () < 0.6 ? t : t * -1.0, rr (4.1, 5.2), rr (1.75, 1.95), rr (1.45, 1.8), rr.s);
+					}
+				}
+				break; }
+			case HOUSES: {
+				if (r () >= pLot + 0.1) { nth += 2; break; }
+				int s = r () < st.houseStoreys - 1.0 ? 2 : 1;
+				double hw = std::min (st.houseW * r (0.8, 1.2), 0.84 * w), hd = st.houseD * r (0.8, 1.2), sl_ = r (-0.5, 0.5) * (0.9 * w - hw), back = r (0.0, 2.5);
+				double x = r (-0.035, 0.035);
+				P2 g{ u.x - x * u.y, u.y + x * u.x }, h{ -g.y, g.x };
+				o = { m + u * sl_ + t * (back + 0.5 * hd), g, hw, hd };
+				if (0.5 * avail < hd + back - 1.0 || !onLand (o) || !clearWays (o, true, 0.0) || !clearOf (o, -1.2, INT_MAX, 0)) { nth += 2; break; }
+				put (o);
+				emit (o, s * 2.8 + r (1.8, 3.2), HOUSE, s, 2.8);
+				double side = r () < 0.5 ? -1.0 : 1.0; // (the garage's)
+				if (r () < st.houseWing) {
+					double ww = std::min (6.4, 0.5 * hw), wd = r (5.0, 7.5), fr = r () < 0.65 ? -0.5 : 0.5;
+					Obb y{ o.c + g * (side * 0.5 * (hw - ww)) + h * (fr * (hd + wd - 2.0)), h, wd + 1.0, ww };
+					if (clearWays (y, true)) emit (y, 2.7 + r (1.2, 2.0), HOUSE, 1, 2.7); else nth++;
+				} else nth++;
+				if (!(what & 6)) break;
+				// the drive, a car on it, the path to the door, fences, trees
+				P2 gp = m + u * (sl_ + side * 0.5 * (hw - 5.0));
+				double dl = set + q.walk + back + 0.5;
+				prop (PROP_DRIVE, gp - t * (0.5 * (set + q.walk) - 0.5 * back), t, dl, us ? 4.9 : 3.0, 0, r.s);
+				if (r () < 0.55) prop (PROP_CAR, gp - t * (set - 3.6) + u * r (-0.9, 0.9) * (us ? 1.0 : 0.2), r () < 0.7 ? t : t * -1.0, r (4.2, 5.3), r (1.75, 1.98), r (1.45, 1.85), r.s);
+				prop (PROP_PATH, m + u * (sl_ - side * 0.15 * hw) - t * (0.5 * (set + q.walk) - 0.5 * back), t, dl, 1.2, 0, r.s);
+				double lot = std::min (0.5 * avail, us ? 34.0 : 26.0), fy = back + fenceD * 0.7;
+				uint8_t fk = us || r () < 0.4 ? PROP_FENCE : PROP_HEDGE;
+				double fh = us ? 1.85 : r (1.1, 1.8);
+				if (lot > fy + 6.0) {
+					P2 e = m + u * (0.5 * w) + t * (0.5 * (fy + lot));
+					if (clearWays ({ e, t, lot - fy, 0.3 }, true)) prop (fk, e, t, lot - fy, 0.08, fh, r.s);
+					if (0.5 * avail < 55.0 && clearWays ({ m + t * (lot - 0.1), u, w, 0.3 }, true)) prop (fk, m + t * (lot - 0.1), u, w, 0.08, fh, r.s + 1);
+				}
+				if (!us) prop (r () < 0.5 ? PROP_HEDGE : PROP_FENCE, m - t * (set - 0.4) - u * (side * 2.0), u, std::max (2.0, w - 5.0), 0.08, r (0.9, 1.4), r.s + 2);
+				int nt = (int)r (0.0, us ? 3.9 : 2.9);
+				for (int i = 0; i < nt; i++) {
+					P2 p = i == 0 ? m - t * r (0.25, 0.6) * set - u * (side * r (0.1, 0.42) * w) : m + u * (r (-0.45, 0.45) * w) + t * (back + hd + r (3.0, 12.0));
+					if (i && Dot (p - m, t) > lot) continue;
+					if (clearWays ({ p, u, 0.6, 0.6 }, true) && clearOf ({ p, u, 1.0, 1.0 }, -1.0, INT_MAX, 0)) prop (PROP_TREE, p, u, 0, 0, us ? r (7.0, 14.0) : r (4.5, 9.0), r.s);
+				}
+				break; }
+			}
+		}
+		// houses round a dead end's tip
+		if (type == HOUSES && c1 > 0.94) {
+			P2 tip = P (i1), e = u1;
+			double rad = kerb + set + (us ? 4.0 : 0.0);
+			for (int i = -1; i <= 1; i++) {
+				Rnd r (Hash (Hash (bseed, 0xdead + c), i + 1));
+				double an = i * 0.95, hw = st.houseW * r (0.75, 1.0), hd = st.houseD * r (0.8, 1.1);
+				P2 g{ e.x * cos (an) - e.y * sin (an), e.x * sin (an) + e.y * cos (an) }; // (outwards)
+				Obb o{ tip + g * (rad + 0.5 * hd), { g.y, -g.x }, hw, hd };
+				if (r () > pLot || !onLand (o) || !clearWays (o, true) || !clearOf (o, -1.0, INT_MAX, 0)) { nth++; continue; }
+				put (o), emit (o, 2.8 + r (1.8, 3.2), HOUSE, 1, 2.8);
+				prop (PROP_DRIVE, tip + g * (0.5 * (q.half + rad)) + P2{ -g.y, g.x } * 3.0, g, rad - q.half + 0.5, us ? 4.9 : 3.0, 0, r.s);
+			}
+		}
+	}
+
+	touch = 0;
+	// inside large blocks: what does not front a street (schools, works, malls; the courts of Paris)
+	if (F.area > 1500.0 && F.area < 3e6 && !v.empty ()) {
+		std::vector<P2> poly;
+		for (auto &p : v) poly.push_back (p.p);
+		auto inside = [&](P2 p) {
+			bool in = false;
+			for (size_t i = 0, j = poly.size () - 1; i < poly.size (); j = i++)
+				if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < poly[j].x + (poly[i].x - poly[j].x) * (p.y - poly[j].y) / (poly[i].y - poly[j].y)) in = !in;
+			return in;
+		};
+		P2 ax{ 1, 0 };
+		double l = 0.0;
+		for (int i = 0; i < n; i++) if (Len (P (i + 1) - P (i)) > l) l = Len (P (i + 1) - P (i)), ax = dirn (i);
+		P2 ay{ -ax.y, ax.x };
+		const double hw = 0.5 * (F.x1 - F.x0), hh = 0.5 * (F.y1 - F.y0), ext = std::hypot (hw, hh);
+		const bool court = !us && F.area < 160000.0;
+		const double step = court ? 19.0 : 62.0;
+		const int m = (int)(ext / step) + 1;
+		if (m < 60) for (int j = -m; j <= m; j++) for (int i = -m; i <= m; i++) {
+			Rnd r (Hash (Hash (bseed, 0x1157), (uint64_t)((j + 100) * 256 + i + 100)));
+			P2 p = mid + ax * ((i + r (-0.25, 0.25)) * step) + ay * ((j + r (-0.25, 0.25)) * step);
+			if (p.x < F.x0 || p.x > F.x1 || p.y < F.y0 || p.y > F.y1 || !inside (p)) continue;
+			const uint8_t k = C.Land (p.x, p.y);
+			Obb o{ p, r () < 0.5 ? ax : ay, 0, 0 };
+			const Dist z = district (p);
+			if (z.clr < 0.5 || r () > std::max (SmoothStep (0.05, 0.3, z.lit), z.dt)) continue;
+			if (court) {
+				if (z.dt < 0.4 && z.lit < 0.6) continue;
+				if (r () > (paris ? 0.85 : 0.4)) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
+				o.w = r (12.0, 26.0), o.d = r (8.0, 11.0);
+				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, -2.5, INT_MAX, 0); };
+				if (!fits ()) { o.w *= 0.6; if (!fits ()) { o.u = P2{ -o.u.y, o.u.x }; if (!fits ()) continue; } }
+				int s = (int)floor (r (2.0, 5.99));
+				put (o), emit (o, s * st.storey + 1.0, s < 3 ? LOWRISE : MIDRISE, s, st.storey);
+			} else {
+				if (k != L_INDUSTRY && k != L_RETAIL && k != L_COMMERCE && k != L_SCHOOL) continue;
+				const bool sh = k == L_INDUSTRY || k == L_RETAIL;
+				o.w = sh ? r (34.0, 56.0) : r (28.0, 55.0), o.d = sh ? r (22.0, 44.0) : r (13.0, 20.0);
+				if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -6.0, INT_MAX, 0)) { o.w *= 0.55, o.d *= 0.6; if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -5.0, INT_MAX, 0)) continue; }
+				put (o);
+				if (sh) { double h = r (6.5, 12.0); emit (o, h, INDUSTRIAL, 1, h - 1.0); }
+				else { int s = (int)floor (k == L_COMMERCE ? r (2.0, us ? 6.0 : 7.0) : r (1.0, 4.0)); emit (o, s * 3.6 + 1.0, s < 4 ? LOWRISE : MIDRISE, s, 3.6); }
+			}
+		}
+	}
+}
+
+std::shared_ptr<const CityMap::RealBlock> CityMap::RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile)
+{
+	const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)face << 3) | (uint64_t)what;
+	{
+		// (one thread makes a block, the others that want it wait for it)
+		std::unique_lock<std::mutex> lk (netMtx);
+		for (;;) {
+			auto it = realBlocks.find (key);
+			if (it != realBlocks.end ()) { it->second.second = ++netClock; return it->second.first; }
+			if (realMaking.insert (key).second) break;
+			netDone.wait (lk);
+		}
+	}
+	auto B = std::make_shared<RealBlock> ();
+	MakeRealBlock (f, face, what, *B, etile);
+	B->b.shrink_to_fit (), B->p.shrink_to_fit ();
+	std::lock_guard<std::mutex> lk (netMtx);
+	realCount += B->b.size () + B->p.size () + 8;
+	if (realCount > 500000) { // (the older half out)
+		std::vector<uint64_t> u;
+		for (auto &d : realBlocks) u.push_back (d.second.second);
+		if (u.size () > 1) {
+			std::nth_element (u.begin (), u.begin () + u.size () / 2, u.end ());
+			uint64_t lim = u[u.size () / 2];
+			for (auto i = realBlocks.begin (); i != realBlocks.end (); )
+				if (i->second.second <= lim) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
+		}
+	}
+	realMaking.erase (key);
+	netDone.notify_all ();
+	realBlocks[key] = { B, ++netClock };
+	return B;
+}
+
+/// a cell's box in a city's plane; false: outside
+bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4]) const
+{
+	int nr = Rows (), nc = Cols (row);
+	double la = -Pi05 + row * Pi / nr, lo = -Pi + col * Pi2 / nc;
+	if (la > f->lat + f->hlat || la + Pi / nr < f->lat - f->hlat) return false;
+	double d = std::remainder (lo - f->lng, Pi2);
+	if (d > f->hlng || d + Pi2 / nc < -f->hlng) return false;
+	const OsmCity *C = Real (const_cast<RealCity*> (f));
+	if (!C) return false;
+	box[0] = d * C->kx, box[1] = (d + Pi2 / nc) * C->kx, box[2] = (la - f->lat) * C->R, box[3] = (la + Pi / nr - f->lat) * C->R;
+	return true;
+}
+
+void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
+{
+	ElevationManager *emgr = planet->ElevMgr ();
+	for (auto &fp : real) {
+		RealCity *f = fp.get ();
+		double bx[4];
+		if (!RealBox (f, row, col, bx)) continue;
+		const OsmCity &C = *f->city;
+		const P2 mid{ 0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]) };
+		double la, lo, core, hMax, dt;
+		C.ToLatLng (mid.x, mid.y, la, lo);
+		if (minHeight > 30.0) { // (nothing so high far from the centres, except a few blocks of flats)
+			Core (Dir (la, lo), core, hMax, dt);
+			if (core < 0.15 || hMax < 60.0) continue;
+		}
+		std::vector<uint32_t> fs;
+		C.FacesNear (bx[0], bx[1], bx[2], bx[3], fs);
+		for (uint32_t k : fs) {
+			const OsmCity::Face &F = C.faces[k];
+			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
+			auto B = RealBlockOf (f, k, 1, etile);
+			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ())) out.push_back (b);
+		}
+		if (minHeight >= 12.0) continue;
+
+		// bridges, ramps and the quays' walls
+		auto elevAt = [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return (emgr ? emgr->Elevation (a, o, 0, etile) : 0.0) + Carve (a, o); }; // (over water: its banks')
+		auto beam = [&](P2 a, P2 b, double ha, double hb, double w, double thick, int kind, int looks, uint32_t s) { // (from a to b, tops at ha, hb over the datum)
+			double la, lo, lb, lob;
+			C.ToLatLng (a.x, a.y, la, lo), C.ToLatLng (b.x, b.y, lb, lob);
+			Vector p (Dir (la, lo) * (R + ha)), q (Dir (lb, lob) * (R + hb)), m ((p + q) * 0.5);
+			Vector fx ((q - p).unit ()), up (m.unit ());
+			up = (up - fx * dotp (fx, up)).unit ();
+			Vector fz (crossp (fx, up));
+			Building g;
+			g.pos = m - up * thick;
+			g.rot = Matrix (fx.x, up.x, fz.x, fx.y, up.y, fz.y, fx.z, up.z, fz.z);
+			g.w = (float)(q - p).length (), g.d = (float)w, g.h = (float)thick, g.sunk = 0.0f, g.storey = 3.0f;
+			g.storeys = (uint16_t)looks, g.kind = (uint8_t)kind, g.style = (uint8_t)f->style, g.seed = s;
+			out.push_back (g);
+		};
+		for (uint32_t ei : C.decks) {
+			const OsmCity::Edge &e = C.edges[ei];
+			const OsmCity::Way &w = C.ways[e.way];
+			const bool bridge = w.flags & WF_BRIDGE, water = w.flags & WF_WATER;
+			PF pa = C.pts[e.p0], pb = C.pts[e.p0 + e.n - 1];
+			const double far = e.len + 30.0;
+			if ((pa.x < bx[0] - far && pb.x < bx[0] - far) || (pa.x > bx[1] + far && pb.x > bx[1] + far) || (pa.y < bx[2] - far && pb.y < bx[2] - far) || (pa.y > bx[3] + far && pb.y > bx[3] + far)) continue;
+			const double wd = w.w + (bridge ? 2.0 * std::max (0.8, (double)w.walk) : 1.6);
+			double ea = elevAt (pa.x, pa.y), eb = elevAt (pb.x, pb.y);
+			auto top = [&](double s, P2 p) {
+				double h = C.Height (e, s);
+				double g = bridge ? ea + (eb - ea) * s / e.len : elevAt (p.x, p.y); // (a bridge from bank to bank)
+				double lie = !bridge ? -0.05 + 0.11 * std::min (1.0, h / 0.4) : h < 0.1 && (s < 0.1 || s > e.len - 0.1) ? 0.0 : 0.06; // (a ramp's foot runs into the ground)
+				return std::pair<double, double> (g + h + lie, h);
+			};
+			double s = 0.0;
+			int nth = 0;
+			for (uint32_t i = 0; i + 1 < e.n; i++) {
+				P2 a{ C.pts[e.p0 + i].x, C.pts[e.p0 + i].y }, b{ C.pts[e.p0 + i + 1].x, C.pts[e.p0 + i + 1].y };
+				const double l = Len (b - a);
+				// (pieces of 22 m at most, cut where the crossings at its ends begin)
+				// (and where a ramp leaves the ground)
+				const double sl = std::max (1e-4, C.Slope (e));
+				double cut[6] = { 0.0, e.ja < 0.0f ? 0.0 : e.ja + 1.0 - s, e.jb < 0.0f ? l : e.len - e.jb - 1.0 - s, bridge ? 0.0 : e.ha / sl - s, bridge ? 0.0 : e.len - e.hb / sl - s, l };
+				for (double &c : cut) c = std::clamp (c, 0.0, l);
+				std::sort (cut, cut + 6);
+				std::vector<double> at{ 0.0 };
+				for (int g = 0; g < 5; g++) {
+					const double x0 = at.back (), x1 = cut[g + 1];
+					if (x1 - x0 < 0.4 && (g < 4 || at.size () > 1)) continue;
+					const int m = std::max (1, (int)ceil ((x1 - x0) / 22.0));
+					for (int k = 1; k <= m; k++) at.push_back (x0 + (x1 - x0) * k / m);
+				}
+				for (size_t k = 0; k + 1 < at.size (); k++, nth++) {
+					double s0 = s + at[k], s1 = s + at[k + 1];
+					P2 p = a + (b - a) * (at[k] / std::max (l, 1e-6)), q = a + (b - a) * (at[k + 1] / std::max (l, 1e-6)), c = (p + q) * 0.5;
+					if (c.x < bx[0] || c.x >= bx[1] || c.y < bx[2] || c.y >= bx[3]) continue;
+					auto [t0, h0] = top (s0, p);
+					auto [t1, h1] = top (s1, q);
+					if (!bridge && std::max (h0, h1) < 0.03) continue;
+					const double ground = std::min (elevAt (p.x, p.y), elevAt (q.x, q.y)), hc = 0.5 * (h0 + h1);
+					const bool slab = bridge && (water || hc > 2.5);
+					const uint32_t sd = (uint32_t)Hash (0xdec0 + ei, nth);
+					const double sm = 0.5 * (s0 + s1);
+					const bool cross = (e.ja >= 0.0f && sm < e.ja + 1.0) || (e.jb >= 0.0f && sm > e.len - e.jb - 1.0); // (no parapet across the street it meets, or on a ramp's foot)
+					const int looks = w.cls | (w.flags & WF_ONEWAY ? 16 : 0) | (std::clamp ((int)w.lanes, 0, 7) << 5) | (e.raised ? 256 : 0) | (cross || (!slab && hc < 0.8) ? 512 : 0);
+					P2 u = Unit (q - p);
+					beam (p - u * 0.15, q + u * 0.15, t0, t1, wd, slab ? 1.25 : std::max (1.0, std::max (t0, t1) - ground + 1.0), DECK, looks, sd);
+					if (slab && nth % 2 == 1 && e.len > 26.0) { // (a pier: not on what passes under it)
+						bool ok = true;
+						Obb o{ c, { -u.y, u.x }, 0.72 * wd, water ? 3.0 : 1.6 };
+						C.SegsNear (c.x, c.y, 0.5 * wd + 2.0, [&](const OsmCity::Seg &g, uint32_t) { if (C.edges[g.edge].way != e.way && !(C.ways[C.edges[g.edge].way].flags & WF_BRIDGE) && BoxSeg (o, { g.a.x, g.a.y }, { g.b.x, g.b.y }) < g.half + 0.4) ok = false; return ok; });
+						if (ok) {
+							double t = 0.5 * (t0 + t1) - 1.1, z = ground - (water ? RIVER_DEPTH + 2.0 : 1.0);
+							beam (c - P2{ -u.y, u.x } * (0.36 * wd), c + P2{ -u.y, u.x } * (0.36 * wd), t, t, o.d, t - z, BRIDGE, 1, sd ^ 0x91e5);
+						}
+					}
+				}
+				s += l;
+			}
+		}
+		if (styles[f->style].net == Style::GRID) continue;
+		const double X = C.hlng * C.kx - 60.0, Y = C.hlat * C.R - 60.0;
+		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t) {
+			P2 a{ pa.x, pa.y }, b{ pb.x, pb.y };
+			if (std::max (fabs (a.x), fabs (b.x)) > X || std::max (fabs (a.y), fabs (b.y)) > Y) return;
+			const double l = Len (b - a);
+			if (l < 0.5) return;
+			P2 u = Unit (b - a), t{ -u.y, u.x };
+			const int m = std::max (1, (int)ceil (l / 24.0));
+			for (int k = 0; k < m; k++) {
+				P2 p = a + (b - a) * ((double)k / m), q = a + (b - a) * ((double)(k + 1) / m), c = (p + q) * 0.5;
+				if (c.x < bx[0] || c.x >= bx[1] || c.y < bx[2] || c.y >= bx[3]) continue;
+				double ca, co;
+				C.ToLatLng (c.x, c.y, ca, co);
+				if (Built (Dir (ca, co), ca, co) < 0.6) continue; // (green banks in the country)
+				float sl;
+				C.Land (c.x + t.x * 3.0, c.y + t.y * 3.0, &sl);
+				P2 in = sl > 0.0f ? t : t * -1.0; // (to the land)
+				bool road = false;
+				C.SegsNear (c.x, c.y, 0.5 * l / m + 1.0, [&](const OsmCity::Seg &g, uint32_t) { if (C.ways[C.edges[g.edge].way].cls <= W_TRAM && BoxSeg ({ c, u, l / m, 2.0 }, { g.a.x, g.a.y }, { g.b.x, g.b.y }) < g.half + 0.8) road = true; return !road; });
+				P2 off = in * -0.55;
+				P2 la{ p.x + in.x * 2.0, p.y + in.y * 2.0 }, lb{ q.x + in.x * 2.0, q.y + in.y * 2.0 };
+				double up = road ? -0.04 : 0.95;
+				beam (p + off - u * 0.3, q + off + u * 0.3, elevAt (la.x, la.y) + up, elevAt (lb.x, lb.y) + up, 1.9, RIVER_DEPTH + 2.2, BRIDGE, 2, 0x90a1);
+			}
+		});
+	}
+}
+
+void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::vector<ElevationTile> *etile)
+{
+	ElevationManager *emgr = planet->ElevMgr ();
+	for (auto &fp : real) {
+		RealCity *f = fp.get ();
+		double bx[4];
+		if (!RealBox (f, row, col, bx)) continue;
+		const OsmCity &C = *f->city;
+		std::vector<uint32_t> seen;
+		C.SegsNear (0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]), 0.5 * std::max (bx[1] - bx[0], bx[3] - bx[2]) + 40.0, [&](const OsmCity::Seg &, uint32_t i) { seen.push_back (i); return true; });
+		std::sort (seen.begin (), seen.end ());
+		seen.erase (std::unique (seen.begin (), seen.end ()), seen.end ());
+		// (heights: from a grid of 60 m where the ground is even, else the place's own: they are slow)
+		const int NG = 9;
+		const double gx = bx[0] - 30.0, gy = bx[2] - 30.0, st = (std::max (bx[1] - bx[0], bx[3] - bx[2]) + 60.0) / (NG - 1);
+		float grid[NG * NG];
+		std::fill (grid, grid + NG * NG, 1e30f);
+		auto exact = [&](double x, double y) { double la, lo; C.ToLatLng (x, y, la, lo); return emgr ? emgr->Elevation (la, lo, 0, etile) : 0.0; };
+		auto elev = [&](double x, double y) {
+			double u = (x - gx) / st, v = (y - gy) / st;
+			int i = (int)floor (u), j = (int)floor (v);
+			if (i < 0 || j < 0 || i >= NG - 1 || j >= NG - 1) return exact (x, y);
+			double e[4], lo = 1e30, hi = -1e30;
+			for (int k = 0; k < 4; k++) {
+				float &g = grid[(j + (k >> 1)) * NG + i + (k & 1)];
+				if (g > 1e29f) g = (float)exact (gx + (i + (k & 1)) * st, gy + (j + (k >> 1)) * st);
+				e[k] = g, lo = std::min (lo, e[k]), hi = std::max (hi, e[k]);
+			}
+			if (hi - lo > 1.2) return exact (x, y);
+			u -= i, v -= j;
+			return (e[0] * (1 - u) + e[1] * u) * (1 - v) + (e[2] * (1 - u) + e[3] * u) * v;
+		};
+		for (uint32_t i : seen) {
+			const OsmCity::Seg &s = C.segs[i];
+			double mx = 0.5 * (s.a.x + s.b.x), my = 0.5 * (s.a.y + s.b.y);
+			if (mx < bx[0] || mx >= bx[1] || my < bx[2] || my >= bx[3]) continue;
+			const OsmCity::Edge &e = C.edges[s.edge];
+			const OsmCity::Way &w = C.ways[e.way];
+			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
+			// (long pieces, raised ones: in parts)
+			const int m = e.raised ? std::max (1, (int)ceil (l / 22.0)) : 1;
+			for (int k = 0; k < m; k++) {
+				double t0 = (double)k / m, t1 = (double)(k + 1) / m, h = C.Height (e, s.s + l * 0.5 * (t0 + t1));
+				Street q;
+				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double g = C.Height (e, s.s + l * t); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? exact (x, y) + Carve (la, lo) : elev (x, y))); };
+				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
+				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
+				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].net == Style::GRID ? STREET_US : 0));
+				q.lanes = w.lanes;
+				const double s0 = s.s + l * t0, s1 = s.s + l * t1;
+				q.ja = e.ja >= 0.0f ? (float)(s0 - e.ja) : 1e4f, q.jb = e.jb >= 0.0f ? (float)(e.len - s1 - e.jb) : 1e4f; // (from its ends to the crossings)
+				q.s = (float)(e.s0 + s0);
+				out.push_back (q);
+			}
+		}
+	}
+}
+
+/// the dressing of a cell: what: 2 trees, 4 the rest
+void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::vector<ElevationTile> *etile)
+{
+	for (auto &fp : real) {
+		RealCity *f = fp.get ();
+		double bx[4];
+		if (!RealBox (f, row, col, bx)) continue;
+		const OsmCity &C = *f->city;
+		std::vector<uint32_t> fs;
+		C.FacesNear (bx[0], bx[1], bx[2], bx[3], fs);
+		for (uint32_t k : fs) {
+			const OsmCity::Face &F = C.faces[k];
+			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
+			auto B = RealBlockOf (f, k, 6, etile);
+			for (const Prop &p : B->p) if ((p.kind == PROP_TREE ? 2 : 4) & what && CellHas (row, col, p.pos)) out.push_back (p);
+		}
+		auto add = [&](uint8_t kind, P2 p, P2 u, double l, double w, double h, uint64_t s) {
+			double la, lo;
+			C.ToLatLng (p.x, p.y, la, lo);
+			Prop q;
+			q.pos = Dir (la, lo), q.fwd = (East (lo) * u.x + North (la, lo) * u.y).unit (), q.l = (float)l, q.w = (float)w, q.h = (float)h, q.kind = kind, q.seed = (uint32_t)s;
+			out.push_back (q);
+		};
+		auto onWay = [&](P2 p, double m) { bool on = false; C.SegsNear (p.x, p.y, 12.0, [&](const OsmCity::Seg &s, uint32_t) { if (BoxSeg ({ p, { 1, 0 }, 0.1, 0.1 }, { s.a.x, s.a.y }, { s.b.x, s.b.y }) < s.half + m) on = true; return !on; }); return on; };
+		if (what & 2) { // (parks and woods: clumps, lawns between)
+			const double g = 8.0;
+			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
+				Rnd r (Hash (Hash (seed ^ 0x7a2e, (uint64_t)i), (uint64_t)j));
+				P2 p{ (i + r ()) * g, (j + r ()) * g };
+				if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+				float sd;
+				uint8_t k = C.Land (p.x, p.y, &sd);
+				double d = k == L_WOOD ? 0.62 : k == L_PARK ? 0.12 + 0.6 * SmoothStep (0.05, 0.45, Noise (seed ^ 0x7a2f, p.x / 60.0, p.y / 60.0)) : k == L_CEMETERY ? 0.25 : k == L_GRASS ? 0.05 : k == L_SCHOOL ? 0.03 : 0.0;
+				if (d <= 0.0 || sd < 2.0f || r () > d || onWay (p, 1.5)) continue;
+				add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_WOOD ? r (9.0, 17.0) : r (7.0, 14.0), r.s);
+			}
+		}
+		if (what & 4) for (size_t ai = 0; ai < C.areas.size (); ai++) { // (car parks)
+			const OsmCity::Area &A = C.areas[ai];
+			if (A.kind != L_PARKING || A.x1 < bx[0] || A.x0 > bx[1] || A.y1 < bx[2] || A.y0 > bx[3] || A.x1 - A.x0 > 900.0f) continue;
+			const OsmCity::Ring &g = C.rings[A.r0];
+			P2 ax{ 1, 0 }; double l = 0.0;
+			for (uint32_t i = 0; i < g.n; i++) { PF a = C.apts[g.p0 + i], b = C.apts[g.p0 + (i + 1) % g.n]; P2 d{ b.x - a.x, b.y - a.y }; if (Len (d) > l) l = Len (d), ax = Unit (d); }
+			P2 ay{ -ax.y, ax.x }, o{ C.apts[g.p0].x, C.apts[g.p0].y };
+			double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+			for (uint32_t i = 0; i < g.n; i++) { P2 q = P2{ C.apts[g.p0 + i].x, C.apts[g.p0 + i].y } - o; double u = Dot (q, ax), v = Dot (q, ay); u0 = std::min (u0, u), u1 = std::max (u1, u), v0 = std::min (v0, v), v1 = std::max (v1, v); }
+			int row_ = 0;
+			for (double y = v0 + 3.2; y < v1 - 2.0; y += row_++ & 1 ? 5.2 : 11.4)
+				for (double x = u0 + 2.0; x < u1 - 1.5; x += 2.65) {
+					P2 p = o + ax * x + ay * y;
+					if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+					Rnd r (Hash (Hash (0xca45 + ai, (uint64_t)row_), (uint64_t)((x - u0) * 10.0)));
+					if (r () > 0.5) continue;
+					bool in = true;
+					for (double e : { -2.4, 2.4 }) in &= C.Land (p.x + ay.x * e, p.y + ay.y * e) == L_PARKING;
+					if (!in || onWay (p, 1.6)) continue;
+					add (PROP_CAR, p, r () < 0.5 ? ay : ay * -1.0, r (3.9, 4.9), r (1.72, 1.9), r (1.42, 1.75), r.s);
+				}
+		}
+	}
+}
+
+void CityMap::Dressing (int row, int col, std::vector<Prop> &out)
+{
+	out.clear ();
+	if (!active || real.empty () || !threadsReady) return;
+	std::vector<ElevationTile> *tl = ThreadTiles ();
+	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
+	std::shared_lock<std::shared_mutex> lk (makeMtx);
+	Props (row, col, 4, out, tl);
+	ElevationManager *emgr = planet->ElevMgr ();
+	for (Prop &p : out) {
+		double la, lo;
+		LatLng (p.pos, la, lo);
+		p.pos *= R + (emgr ? emgr->Elevation (la, lo, 0, tl) : 0.0);
+	}
+}
+
+std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::vector<ElevationTile> *etile)
+{
+	const uint64_t key = CellKey (row, col, 0.0);
+	{
+		std::lock_guard<std::mutex> lk (netMtx);
+		auto it = realTrees.find (key);
+		if (it != realTrees.end ()) return it->second;
+	}
+	auto t = std::make_shared<std::vector<Prop>> ();
+	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
+	std::shared_lock<std::shared_mutex> mk (makeMtx);
+	Props (row, col, 2, *t, etile);
+	t->shrink_to_fit ();
+	std::lock_guard<std::mutex> lk (netMtx);
+	if (realTrees.size () > 3000 || realTreeCount > 300000) realTrees.clear (), realTreeCount = 0;
+	realTreeCount += t->size ();
+	return realTrees.emplace (key, t).first->second;
+}

@@ -708,7 +708,11 @@ void WorldShell::Display ()
 		if (ui::IconButton (ICON_LC_X, "Close (Esc)")) page = MAP;
 		uianchor::SetItem ("shell.settings.close");
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
-		settings->Draw (ImGui::GetContentRegionAvail ().x, ImGui::GetContentRegionAvail ().y, false);
+		const float credit = ImGui::GetTextLineHeightWithSpacing ();
+		settings->Draw (ImGui::GetContentRegionAvail ().x, ImGui::GetContentRegionAvail ().y - credit, false);
+		ui::TextDim ("City maps \xC2\xA9"); // (Config/Cities/OpenStreetMap/LICENCE.txt: the launcher's About page says more)
+		ImGui::SameLine ();
+		ImGui::TextLinkOpenURL ("OpenStreetMap contributors", "https://www.openstreetmap.org/copyright");
 		ImGui::End ();
 	} else if (page == MISSIONS) {
 		if (!missions) missions = std::make_unique<MissionsWindow> (orbiter);
