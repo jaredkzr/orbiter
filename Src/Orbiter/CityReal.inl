@@ -326,10 +326,11 @@ bool CityMap::Mapped (const Vector &dir, uint8_t *kind) const
 }
 
 /// what was made of mapped cities within radius [m] of p let go (Invalidate; near: the keys of its cells)
-void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near)
+void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all)
 {
 	const uint64_t RC = (uint64_t(1) << 40) - 1;
-	// (of a mapped city the blocks within reach, and the trees of the cells: the others stay)
+	// (of a mapped city the houses within reach: the ground under them may have changed; all: also the
+	// dressing and the trees of the cells, for ground cleared where a block is laid out)
 	struct Reach { std::shared_ptr<const OsmCity> c; double x, y; };
 	std::vector<Reach> rs (real.size ());
 	double la, lo;
@@ -344,13 +345,13 @@ void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_
 		const Reach &r = rs[i->first >> 40];
 		const uint32_t k = (uint32_t)(i->first >> 3);
 		bool drop = !r.c || k >= r.c->faces.size ();
-		if (!drop) {
+		if (!drop && (all || (i->first & 7) == 1)) {
 			const OsmCity::Face &F = r.c->faces[k];
 			drop = std::hypot (std::max ({ F.x0 - r.x, r.x - F.x1, 0.0 }), std::max ({ F.y0 - r.y, r.y - F.y1, 0.0 })) < 1.01 * radius;
 		}
 		if (drop) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
 	}
-	for (auto i = realTrees.begin (); i != realTrees.end (); )
+	if (all) for (auto i = realTrees.begin (); i != realTrees.end (); )
 		if (near.count (i->first & RC)) realTreeCount -= i->second->size (), i = realTrees.erase (i); else ++i;
 }
 
@@ -438,7 +439,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		if (!(what & 1) || o.w < 2.5 || o.d < 2.5) return;
 		double la, lo;
 		Vector up (dirOf (o.c, la, lo));
-		if (Clearance (up) < 0.5 || planet->Clearing ().Cleared (up) < CLEAR_MARGIN + 0.5 * std::hypot (o.w, o.d)) return;
+		if (Clearance (up) < 0.5) return; // (a player's base: Make, ClearProps; the block is the same with it and without)
 		Vector fx (East (lo) * o.u.x + North (la, lo) * o.u.y);
 		fx = (fx - up * dotp (fx, up)).unit ();
 		Vector fz (crossp (fx, up)), nh (0, 1, 0);
@@ -1048,7 +1049,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			double la, lo;
 			Vector up (dirOf (c, la, lo));
 			const Dist z = district (c);
-			if (z.clr < 0.5 || planet->Clearing ().Cleared (up) < CLEAR_MARGIN + 0.5 * std::hypot (lw, ld)) continue;
+			if (z.clr < 0.5) continue;
 			const bool town = z.core > 0.10 || z.dt > 0.4, lived = z.lit > 0.12 || town;
 			enum { LAWN, PARK, YARD, GRAVEL, PLAZA } use = LAWN;
 			const double x = r ();
@@ -1197,7 +1198,9 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			const OsmCity::Face &F = C.faces[k];
 			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
 			auto B = RealBlockOf (f, k, 1, etile);
-			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ())) out.push_back (b);
+			const GroundClearing &g = planet->Clearing ();
+			const bool bases = g.Any (); // [basebuilder] (none on a player's base)
+			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ()) && !(bases && g.Cleared (b.pos.unit ()) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
 		}
 		if (minHeight >= 12.0) continue;
 
@@ -1621,7 +1624,6 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> mk (makeMtx);
 	Props (row, col, 2, *t, etile);
-	ClearProps (*t);
 	t->shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
 	if (realTrees.size () > 3000 || realTreeCount > 700000) realTrees.clear (), realTreeCount = 0;
