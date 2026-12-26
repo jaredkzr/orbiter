@@ -3276,6 +3276,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		LightSource l{};
 		l.owner = id;
 		l.cabin = inCabin;
+		if (!inCabin && (spill || le->IsEnclosed ())) l.room = (uint64_t)id << 16 | (i + 1);
 		l.pos = gpos + mul (grot, le->GetPosition());
 		if (le->GetType() == LightEmitter::LT_POINT) {
 			const PointLight *pl = (const PointLight*)le;

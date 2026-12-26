@@ -21,7 +21,7 @@ struct LocalLight {
 	vec4 dir;    // view space direction (xyz), type (w: 1 point, 2 spot, 3 a star: directional, towards it)
 	vec4 col;    // colour times intensity
 	vec4 att;    // attenuation coefficients (xyz), cos(umbra/2) (w; a star: its angular radius; a point light: its source's radius [m])
-	vec4 spot;   // cos(penumbra/2) (x), id of the vessel carrying it (y), shadow rays start this far along dir (z)
+	vec4 spot;   // cos(penumbra/2) (x), id of the vessel carrying it (y), shadow rays start this far along dir (z; below 0: a room's lamp, -1 - its map: lights.glsl RoomVis)
 };
 
 layout(set = FRAME_SET, binding = 0) uniform Frame {

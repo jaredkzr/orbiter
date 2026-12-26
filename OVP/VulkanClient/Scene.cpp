@@ -11,6 +11,7 @@
 #include "SSR.h"
 #include "RayTracing.h"
 #include "RTLighting.h"
+#include "RoomLight.h"
 #include "TAA.h"
 #include "Fsr.h"
 #include "Clouds.h"
@@ -185,7 +186,7 @@ bool Scene::Init ()
 	tracks->Init (ctx);
 	waterFx = std::make_unique<WaterFx>();
 	crashFires = std::make_unique<CrashFires>();
-	VkDescriptorSetLayoutBinding b[14]{};
+	VkDescriptorSetLayoutBinding b[15]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
@@ -226,14 +227,16 @@ bool Scene::Init ()
 	b[12].binding = 13; // how sheltered the water is (shelter.glsl)
 	b[13] = b[10];
 	b[13].binding = 14; // the light of a base's lamps on the ground (lights.glsl LampLight)
+	b[14] = b[10];
+	b[14].binding = 15; // how far the light of lamps in rooms, bays and wells goes (lights.glsl RoomVis)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 14;
+	lci.bindingCount = 15;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &frameLayout));
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 13) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 14) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -247,6 +250,9 @@ bool Scene::Init ()
 	viewCam->Init (ctx);
 	if (const char *e = getenv ("ORBITER_VK_PROBE")) probeEnabled = atoi (e) != 0;
 	if (ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT) probeEnabled = false; // (pipelines are multisampled)
+
+	rooms = std::make_unique<RoomLight>();
+	rooms->Init (ctx);
 
 	// frame sets of the main view and of the environment probe
 	for (uint32_t j = 0; j < 2 * vkc::FRAMES_IN_FLIGHT; j++) {
@@ -273,7 +279,8 @@ bool Scene::Init ()
 		if (!lightTileBuf[i].buffer)
 			lightTileBuf[i] = ctx->CreateBuffer (LIGHT_TILES_MAX * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
 		VkDescriptorBufferInfo lbi{ lightTileBuf[i].buffer, 0, LIGHT_TILES_MAX * 16 };
-		VkWriteDescriptorSet wr[6]{};
+		VkDescriptorImageInfo rii{ rooms->Sampler(), rooms->View(), VK_IMAGE_LAYOUT_GENERAL };
+		VkWriteDescriptorSet wr[7]{};
 		for (auto &w : wr) w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w.dstSet = set;
 		wr[3].dstBinding = 8;
 		wr[3].descriptorCount = 1;
@@ -299,7 +306,11 @@ bool Scene::Init ()
 		wr[5].descriptorCount = 1;
 		wr[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		wr[5].pBufferInfo = &lbi;
-		vkUpdateDescriptorSets (ctx->device, 6, wr, 0, nullptr);
+		wr[6].dstBinding = 15;
+		wr[6].descriptorCount = 1;
+		wr[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		wr[6].pImageInfo = &rii;
+		vkUpdateDescriptorSets (ctx->device, 7, wr, 0, nullptr);
 	}
 	// the light tiles' pass: the frame set, and set 1 with the prepass
 	{
@@ -388,6 +399,7 @@ bool Scene::Init ()
 	// ray traced shadows, ambient occlusion and planet light
 	rtl = std::make_unique<RTLighting>();
 	if (rt->Enabled ()) rtl->Init (ctx, frameLayout, rt->SetLayout(), rt->TextureLayout());
+	if (rtl->Enabled ()) rooms->InitRT (frameLayout, rt->SetLayout(), rt->TextureLayout());
 	rtl->EnsureSize (ao->PrepassView (), ao->VelocityView (), ao->MaterialView ());
 	WriteRTLightDescriptors ();
 	CreatePipelines ();
@@ -589,6 +601,8 @@ void Scene::Shutdown ()
 	ao.reset();
 	if (rtl) rtl->Shutdown ();
 	rtl.reset();
+	if (rooms) rooms->Shutdown ();
+	rooms.reset();
 	if (gc->TexMgr()) gc->TexMgr()->onDestroy = nullptr;
 	if (rt) rt->Shutdown ();
 	rt.reset();
@@ -3201,6 +3215,10 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
+	// (those with maps of their own after the others: the rays per pixel are for the first four)
+	std::stable_partition (ls.begin(), ls.begin() + nl, [](const LightSource &l) { return !l.room; });
+	const bool roomView = !inProbe && !inView;
+	if (roomView) rooms->Begin ();
 	if (!inProbe && !inView) nLights = ls.size () + ne;
 	if (rtl && !inProbe && !inView) rtl->outside = false;
 	for (int i = 0; i < nl; i++) {
@@ -3214,9 +3232,10 @@ void Scene::FillFrameUniforms (void *pfu)
 		u.att[3] = l.spot ? (float)cos (0.5 * l.umbra) : (float)l.radius; // (a point light: its source's radius)
 		u.spot[0] = (float)cos (0.5 * l.penumbra);
 		u.spot[1] = (float)l.owner;
-		u.spot[2] = (float)l.shadowOfs;
+		const int slot = l.room && !relOn ? rooms->Slot (l.room, roomView ? ne + i : -1) : -1;
+		u.spot[2] = slot >= 0 ? -1.0f - slot : (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
-		if (rtl && !inProbe && !inView && !l.cabin && ne + i < RTLighting::SHADOWED_LIGHTS) rtl->outside = true;
+		if (rtl && !inProbe && !inView && !l.cabin && slot < 0 && ne + i < RTLighting::SHADOWED_LIGHTS) rtl->outside = true;
 	}
 	// the flames the smoke volume's light is occluded towards
 	// (smoke_resolve.comp): the brightest vessel's (its flames' points by
@@ -3388,6 +3407,8 @@ void Scene::RenderPrepass ()
 			if (hSun || !light.sun) // (the light's disc)
 				sunRadius = asin (std::min (1.0, light.radius / std::max (length (light.pos - camPos), 1.0)));
 			if (softSunRadius > sunRadius) sunRadius = softSunRadius; // (under an overcast: the light's apparent source, soft shadows)
+			rooms->Trace (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet ());
+			ctx->GpuMark ("room lamps");
 			rtl->exposure = plumes->exposure; // (the last frame's display exposure: VulkanClient)
 			rtl->inCabin = cabinDrawn && oapiCameraInternal (), cabinDrawn = false;
 			rtl->Compute (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), proj[0], -proj[5], jitter, (float)sunRadius, cameraCut);

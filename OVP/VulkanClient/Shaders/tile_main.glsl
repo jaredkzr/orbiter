@@ -618,6 +618,7 @@ void main()
 					a *= x * x;
 					if (l.dir.w > 1.5) a *= smoothstep(l.spot.x, l.att.w, dot(-Ll, l.dir.xyz));
 					if (i < 4) a *= lv[i];
+					if (l.spot.z < -0.5 && a > 0.0) a *= RoomVis(l, vPosView, N);
 					if (a < 1e-4) continue;
 					float srcTan = l.dir.w < 1.5 ? l.att.w / d : 0.0;
 					// (widened in the lobe's width - the roughness squared - by the source's size)
