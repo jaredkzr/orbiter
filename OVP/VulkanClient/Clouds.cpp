@@ -330,7 +330,7 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 		VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &weatherSet));
 		const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GE = VK_IMAGE_LAYOUT_GENERAL;
 		VkDescriptorImageInfo ii[8] = { { clampSampler, coverage.view, RO }, { mipSampler, shapeMipView, RO }, { mipSampler, detailMipView, RO },
-			{ clampSampler, weather.view, RO }, { VK_NULL_HANDLE, weather.view, GE }, { VK_NULL_HANDLE, skip.view, GE }, { VK_NULL_HANDLE, shadow.view, GE }, { clampSampler, relief.view, RO } };
+			{ clampSampler, weather.view, GE }, { VK_NULL_HANDLE, weather.view, GE }, { VK_NULL_HANDLE, skip.view, GE }, { VK_NULL_HANDLE, shadow.view, GE }, { clampSampler, relief.view, RO } };
 		VkWriteDescriptorSet wr[8]{};
 		for (uint32_t i = 0; i < 8; i++) {
 			wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -660,10 +660,11 @@ void VolumetricClouds::UpdateMaps (const Frame &f, double base, double top)
 		w.shell[3] = (float)pass;
 		vkCmdPushConstants (cmd, weatherLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(w), &w);
 		vkCmdDispatch (cmd, MAP_SIZE / 8, MAP_SIZE / 8, 1);
-		if (!pass) for (VkImage im : { weather.image, skip.image })
-			vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, GE, RO, CS, VK_ACCESS_2_SHADER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_READ_BIT);
+		// (the shadows read the weather: its layout stays, the set has it as a storage image too)
+		if (!pass) vkc::ImageBarrier (cmd, weather.image, VK_IMAGE_ASPECT_COLOR_BIT, GE, GE, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS, VK_ACCESS_2_SHADER_READ_BIT);
 	}
-	vkc::ImageBarrier (cmd, shadow.image, VK_IMAGE_ASPECT_COLOR_BIT, GE, RO, CS, VK_ACCESS_2_SHADER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_READ_BIT);
+	for (VkImage im : { weather.image, skip.image, shadow.image })
+		vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, GE, RO, CS, VK_ACCESS_2_SHADER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 void VolumetricClouds::Shell (double cloudAlt, double ground, double camAlt, double &base, double &top, double &layer, double &range)

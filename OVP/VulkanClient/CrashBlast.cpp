@@ -460,7 +460,7 @@ void CrashBlasts::CollectFireballs (Scene *scene, FireballRenderer &fr)
 			q.up = scene->ViewDir (b.ez), q.axis = scene->ViewDir (b.ex);
 			q.r = r, q.R = p.R, q.t = t, q.tf = p.tf, q.g = b.s.g;
 			q.lift = FireballRenderer::Lift (u), q.roll = FireballRenderer::RingTurn (u, p.tf, p.R, b.s.g);
-			q.end = p.End ();
+			q.end = p.End (), q.loose = b.s.height > 5.0 * b.s.R;
 			double h = b.floor - p.p.z - p.rise;
 			q.ground = b.floor > -1e8 && h > -4.0 * r ? h : -1e9;
 			q.seed = p.id * 2654435761u;
