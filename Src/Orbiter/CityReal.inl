@@ -350,7 +350,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	auto dirOf = [&](P2 p, double &la, double &lo) { C.ToLatLng (p.x, p.y, la, lo); return Dir (la, lo); };
 
 	// the walk's pieces
-	struct V { P2 p; double half, walk; uint8_t cls, flags; bool front; };
+	struct V { P2 p; double half, walk; uint8_t cls, flags; bool front, up; }; // (up: a bridge, a ramp: nothing at its kerb, the ground is lower)
 	std::vector<V> v;
 	double round = 0.0, about = 0.0; // [m] (of it a roundabout)
 	for (uint32_t k = F.h0; k < F.h0 + F.n; k++) {
@@ -362,7 +362,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		about += e.len, round += w.flags & WF_ROUND ? e.len : 0.0;
 		for (uint32_t i = 0; i + 1 < e.n; i++) {
 			PF p = h & 1 ? C.pts[e.p0 + e.n - 1 - i] : C.pts[e.p0 + i];
-			v.push_back ({ { p.x, p.y }, 0.5 * w.w, w.walk, w.cls, w.flags, front && !high && !(w.flags & WF_BRIDGE) });
+			v.push_back ({ { p.x, p.y }, 0.5 * w.w, w.walk, w.cls, w.flags, front && !high && !(w.flags & WF_BRIDGE), (w.flags & WF_BRIDGE) || (e.raised && std::max (e.ha, e.hb) > 0.15f) });
 		}
 	}
 	const int n = (int)v.size ();
@@ -587,7 +587,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		const bool arterial = q.cls <= W_TERTIARY || q.cls == W_LINK;
 
 		// the kerb: parked cars, trees along the avenues
-		if ((what & 6) && built > 0.2 && q.cls >= W_PRIMARY && q.cls <= W_LIVING && L > 26.0) {
+		if ((what & 6) && !q.up && built > 0.2 && q.cls >= W_PRIMARY && q.cls <= W_LIVING && L > 26.0) {
 			const double pc = st.paved ? 0.05 : us ? (z.core > 0.1 ? 0.35 : arterial ? 0.0 : 0.13) : q.cls <= W_PRIMARY ? 0.35 : 0.74;
 			const bool trees = !us && ((q.half >= 5.0 && q.cls <= W_TERTIARY) || (q.half + q.walk > 6.5 && rc () < 0.4)) && (z.lit > 0.3 || z.noise > 0.1);
 			const double tstep = rc (8.5, 11.5), th = rc (9.0, 13.0);
@@ -1215,10 +1215,10 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			if ((pa.x < bx[0] - far && pb.x < bx[0] - far) || (pa.x > bx[1] + far && pb.x > bx[1] + far) || (pa.y < bx[2] - far && pb.y < bx[2] - far) || (pa.y > bx[3] + far && pb.y > bx[3] + far)) continue;
 			const double wd = w.w + (bridge ? 2.0 * std::max (0.8, (double)w.walk) : 1.6);
 			auto end = [&](PF p) { double a, o; C.ToLatLng (p.x, p.y, a, o); const double g = emgr ? emgr->Elevation (a, o, 0, etile) : 0.0; return water ? DeckGround (a, o, g) : g + Carve (a, o); };
-			const double ea = end (pa), eb = end (pb), arch = DeckArch (C, e, ea, eb);
+			const Deck deck = DeckOf (C, e, end (pa), end (pb), [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return emgr ? emgr->Elevation (a, o, 0, etile) : 0.0; });
 			auto top = [&](double s, P2 p) {
 				double h = C.Height (e, s);
-				double g = bridge ? ea + (eb - ea) * s / e.len + 4.0 * arch * s * (e.len - s) / ((double)e.len * e.len) : elevAt (p.x, p.y); // (a bridge from bank to bank)
+				double g = bridge ? DeckAt (deck, s) : std::max (elevAt (p.x, p.y), DeckFloor (C, p.x, p.y)); // (a bridge from bank to bank)
 				double lie = !bridge ? -0.05 + 0.11 * std::min (1.0, h / 0.4) : h < 0.1 && (s < 0.1 || s > e.len - 0.1) ? 0.0 : 0.06; // (a ramp's foot runs into the ground)
 				return std::pair<double, double> (g + h + lie, h);
 			};
@@ -1321,10 +1321,14 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				P2 in = sl > 0.0f ? t : t * -1.0; // (to the land)
 				bool road = false;
 				C.SegsNear (c.x, c.y, 0.5 * l / m + 1.0, [&](const OsmCity::Seg &g, uint32_t) { if (C.ways[C.edges[g.edge].way].cls <= W_TRAM && BoxSeg ({ c, u, l / m, 2.0 }, { g.a.x, g.a.y }, { g.b.x, g.b.y }) < g.half + 0.8) road = true; return !road; });
-				P2 off = in * -0.55;
+				P2 off = in * -1.3; // (3.4 m thick: the ground's fall to the water, between the mesh's nodes, stays inside)
 				P2 la{ p.x + in.x * 2.0, p.y + in.y * 2.0 }, lb{ q.x + in.x * 2.0, q.y + in.y * 2.0 };
-				double up = road ? -0.04 : 0.95;
-				beam (p + off - u * 0.3, q + off + u * 0.3, elevAt (la.x, la.y) + up, elevAt (lb.x, lb.y) + up, 1.9, RIVER_DEPTH + 5.5, BRIDGE, 2, 0x90a1);
+				double up = road ? -0.04 : 0.45;
+				const double ta = elevAt (la.x, la.y) + up, tb = elevAt (lb.x, lb.y) + up;
+				double wa, wo, level, deep = RIVER_DEPTH + 5.5;
+				C.ToLatLng (c.x - in.x * 4.0, c.y - in.y * 4.0, wa, wo);
+				if (WaterLevel (wa, wo, level) > 0.0) deep = std::max (deep, std::max (ta, tb) - level + 2.0); // (down into the water)
+				beam (p + off - u * 0.3, q + off + u * 0.3, ta, tb, 3.4, deep, BRIDGE, 2, 0x90a1);
 			}
 		});
 	}
@@ -1368,14 +1372,14 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			const OsmCity::Edge &e = C.edges[s.edge];
 			const OsmCity::Way &w = C.ways[e.way];
 			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
-			double ea = 0.0, eb = 0.0, arch = 0.0; // (a bridge over water: as its deck, MakeReal)
+			Deck deck{}; // (a bridge over water: MakeReal's)
 			if (w.flags & WF_WATER) {
 				if (std::max (s.a.x, s.b.x) < bx[0] || std::min (s.a.x, s.b.x) >= bx[1] || std::max (s.a.y, s.b.y) < bx[2] || std::min (s.a.y, s.b.y) >= bx[3]) continue;
 				auto end = [&](PF p) { double la, lo; C.ToLatLng (p.x, p.y, la, lo); return DeckGround (la, lo, exact (p.x, p.y)); };
-				ea = end (C.pts[e.p0]), eb = end (C.pts[e.p0 + e.n - 1]), arch = DeckArch (C, e, ea, eb);
+				deck = DeckOf (C, e, end (C.pts[e.p0]), end (C.pts[e.p0 + e.n - 1]), exact);
 			}
 			// (long pieces, raised ones: in parts, each of the cell its middle is in)
-			const int m = std::max (1, (int)ceil (l / (e.raised ? 22.0 : 150.0)));
+			const int m = std::max (1, (int)ceil (l / (e.raised || (w.flags & WF_WATER) ? 22.0 : 150.0)));
 			for (int k = 0; k < m; k++) {
 			double mx = s.a.x + (s.b.x - s.a.x) * (k + 0.5) / m, my = s.a.y + (s.b.y - s.a.y) * (k + 0.5) / m;
 			if (mx < bx[0] || mx >= bx[1] || my < bx[2] || my >= bx[3]) continue;
@@ -1386,7 +1390,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			{
 				double t0 = (double)k / m, t1 = (double)(k + 1) / m, h = C.Height (e, s.s + l * 0.5 * (t0 + t1));
 				Street q;
-				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double d = s.s + l * t, g = C.Height (e, d); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? ea + (eb - ea) * d / e.len + 4.0 * arch * d * (e.len - d) / ((double)e.len * e.len) : elev (x, y))); };
+				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double d = s.s + l * t, g = C.Height (e, d); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? DeckAt (deck, d) : e.raised ? std::max (exact (x, y) + Carve (la, lo), DeckFloor (C, x, y)) : elev (x, y))); };
 				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
 				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
 				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0) | (paved ? STREET_PAVED : 0) | (unlit ? STREET_DARK : 0));

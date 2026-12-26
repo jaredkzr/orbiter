@@ -21,10 +21,11 @@
 
 namespace {
 	const double LOW = 0.5;                 // [m] (over the sea's surface, which would show in it)
-	const double QUAY_IN = 1.5, BANK_IN = 4.0, POND_IN = 2.5; // [m] from the edge to the level
+	const double QUAY_IN = 1.0, BANK_IN = 4.0, POND_IN = 2.5; // [m] from the edge to the level
 	const double BANK_DEPTH = 2.5;          // [m] a natural river below its banks
 	const double RIM = 0.3, RIM_WIDE = 6.0, RIM_SLOPE = 0.35; // [m] a dyke: its top over the water, its width, its slope outside
-	const double DECK_OVER = 2.6;           // [m] a bridge's deck over the water, at least
+	const double DECK_OVER = 2.6;           // [m] a bridge's deck over the water, where its length allows it
+	const double DECK_LEAST = 0.9;          // [m] ... and at least
 	const double SHORE_STEP = 40.0, LCELL = 100.0; // [m]
 }
 
@@ -174,23 +175,54 @@ double CityMap::DeckGround (double lat, double lng, double elev) const
 	return std::max (elev + over, level + w * (quay ? RIVER_DEPTH : DECK_OVER));
 }
 
-// How much higher than the line between its ends the middle of a bridge is, to
-// clear the water between low banks
-double CityMap::DeckArch (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb) const
+// The lowest a deck may be at a point: over the water there, the sea's too
+double CityMap::DeckFloor (const OsmCity &C, double x, double y) const
 {
-	if (e.span || !(C.ways[e.way].flags & cities::WF_WATER)) return 0.0;
-	double s = 0.5 * e.len;
+	float sd;
+	if (const uint8_t k = C.Land (x, y, &sd); sd >= 0.0f || !cities::LandWet (k)) return -1e30;
+	double la, lo, level;
+	C.ToLatLng (x, y, la, lo);
+	return (WaterLevel (la, lo, level) > 0.5 ? level : 0.0) + DECK_LEAST;
+}
+
+// A bridge's line from the ground at its ends (ea, eb), without its own height
+// (OsmCity::Height): how much its middle rises to clear the water between low banks
+template <class G> CityMap::Deck CityMap::DeckOf (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb, G ground) const
+{
+	Deck d{ ea, eb, 0.0, std::max (0.1, (double)e.len), 6.0, {} };
+	if (!(C.ways[e.way].flags & cities::WF_WATER)) return d;
+	double s0 = 0.0, next = 0.0;
 	for (uint32_t i = e.p0; i + 1 < e.p0 + e.n; i++) {
 		const PF a = C.pts[i], b = C.pts[i + 1];
 		const double l = std::hypot (b.x - a.x, b.y - a.y);
-		if (s > l && i + 2 < e.p0 + e.n) { s -= l; continue; }
-		const double t = l > 0.0 ? std::min (1.0, s / l) : 0.0;
-		double la, lo, level;
-		C.ToLatLng (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, la, lo);
-		if (!(WaterLevel (la, lo, level) > 0.5)) return 0.0;
-		return std::clamp (level + DECK_OVER - 0.5 * (ea + eb), 0.0, e.len / 48.0); // (no steeper than 1 in 12)
+		for (; next < s0 + l; next += d.step) {
+			const double t = (next - s0) / l, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+			double f = DeckFloor (C, x, y);
+			// (the sea of the height data reaches farther than the map's: Sea::At; not at the ends, on the ground)
+			if (f < -1e29 && std::min (next, d.len - next) > 3.0 && std::fabs (ground (x, y)) <= 0.5) f = DECK_LEAST;
+			d.floor.push_back ((float)f);
+		}
+		s0 += l;
 	}
-	return 0.0;
+	if (e.span) return d;
+	for (size_t k = 0; k < d.floor.size (); k++) {
+		const double u = std::min (1.0, k * d.step / d.len), bow = 4.0 * u * (1.0 - u), f = d.floor[k];
+		if (bow < 0.3 || f < -1e29) continue;
+		const double line = ea + (eb - ea) * u;
+		d.arch = std::max ({ d.arch, std::min (f - line, d.len / 16.0) / bow, std::min (f - DECK_LEAST + DECK_OVER - line, d.len / 48.0) });
+	}
+	return d;
+}
+
+// (pieces of a deck are up to 22 m long: the water between a piece's ends counts too, a little less with its distance)
+double CityMap::DeckAt (const Deck &d, double s)
+{
+	const double u = std::clamp (s / d.len, 0.0, 1.0);
+	double h = d.ea + (d.eb - d.ea) * u + 4.0 * d.arch * u * (1.0 - u);
+	const int n = (int)d.floor.size ();
+	for (int k = std::max (0, (int)((s - 12.0) / d.step)); k < n && k * d.step < s + 12.0; k++)
+		h = std::max (h, (double)d.floor[k] - 0.02 * std::fabs (k * d.step - s));
+	return h;
 }
 
 bool CityMap::MapWater (double lat, double lng, double &level, double &bed) const

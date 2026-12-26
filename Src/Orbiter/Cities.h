@@ -257,9 +257,13 @@ namespace cities {
 		/// level: its height over the datum [m]; depth: of the water there; over: how far that is below Ground;
 		/// rim: the ground beside it is no lower than this [m]
 		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr) const;
-		/// where a bridge's deck over water starts from at a point [rad] (elev: the ground's height there); how much its middle rises over the line between its ends [m]
+		/// where a bridge's deck over water starts from at a point [rad] (elev: the ground's height there)
 		double DeckGround (double lat, double lng, double elev) const;
-		double DeckArch (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb) const;
+		struct Deck { double ea, eb, arch, len, step; std::vector<float> floor; }; // (floor: the lowest it may be, every step [m]; -1e30: any)
+		/// ground(x, y): the ground's height in the map's plane
+		template <class G> Deck DeckOf (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb, G ground) const;
+		static double DeckAt (const Deck &d, double s); ///< its height s along it
+		double DeckFloor (const OsmCity &C, double x, double y) const;
 		/// the water of a city's map at a point [rad]: its level, its bed's height (Sea::At); false: none
 		bool MapWater (double lat, double lng, double &level, double &bed) const;
 		/// within a city's map? (quick; also in the holes for its bases)

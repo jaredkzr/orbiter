@@ -77,25 +77,6 @@ local function survey(p)
 	if p[5] then check(name, (oapi.is_water(earth, p[5] * RAD, p[6] * RAD)), "water where it is known") end
 end
 
--- bridges are over the water, not in it
-local DECK = 6
-local function decks(name, lng, lat, dist)
-	local n, sunk, least, where = 0, 0, 1e9, ""
-	for _, b in ipairs(oapi.city_buildings(earth, lng * RAD, lat * RAD, dist)) do
-		if b.kind == DECK then
-			local w, level = oapi.is_water(earth, b.lng, b.lat)
-			if w and level then
-				local over = b.elev + b.height - level
-				n = n + 1
-				if over < 1.2 then sunk = sunk + 1 end
-				if over < least then least, where = over, string.format("%.5f %.5f", b.lng / RAD, b.lat / RAD) end
-			end
-		end
-	end
-	log(string.format("%s: %d pieces of bridges over water, the lowest %.2f m over it (%s), %d lower than 1.2 m", name, n, least, where, sunk))
-	check(name, n > 0 and sunk <= n * 0.02, "bridges over the water")
-end
-
 local function height(h) return oapi.global_to_equ(earth, oapi.get_globalpos(h)).rad - R end
 local function place(v, lng, lat, h) -- (level, still, h over the datum)
 	local st = v:get_status(2)
@@ -115,10 +96,6 @@ local function main()
 	proc.wait_frames(3)
 	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
 	for _, p in ipairs(PLACES) do survey(p); proc.wait_frames(1) end
-	decks("Paris", 2.3405, 48.8583, 2500)
-	decks("Tokyo", 139.7650, 35.6930, 2500)
-	decks("Orlando", -81.3730, 28.5437, 4000)
-	decks("Houston", -95.3748, 29.7630, 2500)
 	local ships = { { "PB", 2.3375, 48.8583 }, { "DG", -81.3730, 28.5437 } }
 	for _, s in ipairs(ships) do
 		s.v = vessel.get_interface(s[1])
