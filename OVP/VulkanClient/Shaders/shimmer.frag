@@ -175,5 +175,5 @@ void main ()
 		}
 	}
 	if (dot (offset, offset) < 0.01) discard;
-	outColor = vec4 (textureLod (source, vUV + offset / pc.size, 0.0).rgb, 1.0);
+	outColor = textureLod (source, vUV + offset / pc.size, 0.0); // (alpha: light held back, for the meter)
 }

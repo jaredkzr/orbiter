@@ -431,8 +431,17 @@ void main()
 	if (frame.camera.w > 0.0 && tile.params.z < 0.5) irr += frame.sunColor.rgb * (frame.camera.w * 0.7 * ao * smoothstep(0.0, 0.15, dot(Ng, L)) * smoothstep(0.0, 0.15, dot(upV, L)));
 	vec3 col = base * irr;
 	// street lamps, lit when the sun is down
-	col += base * cityLight * smoothstep(0.05, -0.03, dot(Ng, L));
-	col += cityEmis * smoothstep(0.05, -0.03, dot(Ng, L));
+	float farD = length(vPosView), farT = tile.params.z < 0.5 && PartOn(32768) ? FarFlat(farD, dot(-vPosView, upV) / farD) : 0.0;
+	// (beyond the lamps drawn, CityField's LAMP_RANGE, a town's carpet of
+	// lights goes over to the points of NightFar)
+	float farOpen = smoothstep(1.0, 0.3, FarShare(2.0e-5, 2.0, farT)), farTown = farOpen * smoothstep(5000.0, 8000.0, farD);
+	vec3 farHeld = vec3(0.0); // (of towns far off, for the meter: frame.glsl FarFlat)
+	{
+		float dusk = smoothstep(0.05, -0.03, dot(Ng, L));
+		vec3 street = base * cityLight * dusk, carpet = cityEmis * dusk;
+		float ks = FarShare(6.0e-5, 0.2, farT) * (1.0 - 0.8 * farTown), kc = FarShare(2.0e-3, 2.0, farT) * (1.0 - farTown);
+		col += street * ks + carpet * kc, farHeld += street * (1.0 - ks) + carpet * (1.0 - kc);
+	}
 	// sunlight bounced by the ground around onto faces tilted away from the
 	// vertical (the shaded sides of stones and crater walls): a sunlit
 	// Lambertian half-space of the local albedo gives the irradiance
@@ -479,7 +488,10 @@ void main()
 		// (the cities' lights: of the buildings drawn, of all of them only so
 		// near as the small ones, building.vert's fade at 3 km, and of the
 		// roof carpet beyond; elsewhere the texture's)
-		night *= (1.0 - max(cityCover * (1.0 - smoothstep(1300.0, 2300.0, length(vPosView))), cityCarpet)) * mix(mix(0.15, 1.0, smoothstep(8000.0, 80000.0, length(vPosView))), 1.0, cityT);
+		float orbitK = mix(mix(0.15, 1.0, smoothstep(8000.0, 80000.0, length(vPosView))), 1.0, cityT);
+		night *= orbitK;
+		float nightP = night * farOpen * (1.0 - cityCarpet * (1.0 - farTown)); // (of the points far off, NightFar)
+		night *= 1.0 - max(cityCover * (1.0 - smoothstep(1300.0, 2300.0, length(vPosView))), cityCarpet);
 		// (the texture's lights are blurred averages of point sources: cores
 		// brightened, dim spill suppressed, so that cities stand out as in
 		// photographs; the finest levels' halftone of lit texels blurred
@@ -526,9 +538,25 @@ void main()
 			vec3 p1 = f > 0.0 ? NightPoints(gm, jx, jy, muv, mx, my, c1, log2(max(max(LIGHT_AVG, 4.0 * c1) / max(texL, 1e-3), 1.0)), hm, 29 + 8 * int(l0)) : vec3(0.0);
 			lights = mix(lights, mix(p0, p1, f), pts);
 		}
+		// (a town far off seen flat, the camera open: its points, NightFar; the
+		// texture there was long white streaks. 1.2e-4: a point of 8 at full
+		// strength, held at so many times white)
+		float farK = tile.params.y * 1.5e-5;
+		vec3 lightsM = lights * (night * farK);
+		lights = lightsM * (1.0 - farOpen);
+		vec3 dPx = dFdx(vPosView), dPy = dFdy(vPosView);
+		if (nightP > 0.0 && PartOn(512)) {
+			vec3 east = normalize(vec3(-nPl.z, 0.0, nPl.x)), north = normalize(vec3(0.0, 1.0, 0.0) - nPl * nPl.y);
+			mat3 v2p = mat3(atm.viewToPlanet);
+			vec3 a = v2p * vPosView, dx = v2p * dPx, dy = v2p * dPy;
+			float shear = -atan(nPl.z, nPl.x) * nPl.y; // (gm's east runs by the meridian's distance: change with the latitude)
+			vec2 ag = vec2(dot(a, east), dot(a, north)), gx = vec2(dot(dx, east), dot(dx, north)), gy = vec2(dot(dy, east), dot(dy, north));
+			ag.x += shear * ag.y, gx.x += shear * gx.y, gy.x += shear * gy.y;
+			lights += NightFar(gm, ag, gx, gy, muv, mx, my, LIGHT_CELL, LIGHT_AVG, texL, hm) * (nightP * farK * FarShare(1.2e-4 * tile.params.y * orbitK, 2.0, farT));
+		}
 		// (exposure plan M2: VIIRS bright city cores about 100-300 nW/cm^2/sr,
 		// 0.25-0.75 cd/m^2, the texture's brightest about 1)
-		col += lights * night * tile.params.y * 1.5e-5;
+		col += lights, farHeld += max(lightsM - lights, vec3(0.0));
 		// water (mask alpha 0): reflection of the sky and the sun's glitter,
 		// which spreads out when seen from afar
 		if (m.a < 0.5 && PartOn(1024)) {
@@ -649,5 +677,5 @@ void main()
 		vec3 L = Inscatter(dPlanet, length(vPosView), T);
 		col = col * T + AtmTonemap(L);
 	}
-	outColor = vec4(PreExp(col), 1.0); // (the camera: pre-exposed, M3)
+	outColor = vec4(PreExp(col), 1.0 + FarMeter(farHeld)); // (the camera: pre-exposed, M3)
 }

@@ -65,6 +65,7 @@
 #include "building.frag.h"
 #include "prepass_building.vert.h"
 #include "lamp.vert.h"
+#include "lamp.frag.h"
 #include "prepass.frag.h"
 #include "particle.vert.h"
 #include "particle.frag.h"
@@ -859,7 +860,8 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 {
 	VkShaderModule vs = lamps ? ctx->CreateShaderModule (spv_lamp_vert, spv_lamp_vert_size)
 	                          : ctx->CreateShaderModule (spv_particle_vert, spv_particle_vert_size);
-	VkShaderModule fs = ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
+	VkShaderModule fs = lamps ? ctx->CreateShaderModule (spv_lamp_frag, spv_lamp_frag_size)
+	                          : ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
 	VkPipelineShaderStageCreateInfo stages[2] = {
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main" },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main" }
@@ -901,10 +903,10 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
 	cba.blendEnable = VK_TRUE;
-	cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+	cba.srcColorBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
 	cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 	cba.colorBlendOp = VK_BLEND_OP_ADD;
-	cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+	cba.srcAlphaBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO; // (lamp.frag: for the meter)
 	cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 	cba.alphaBlendOp = VK_BLEND_OP_ADD;
 	VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -974,7 +976,9 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
 	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
-	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
+	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
+	const float open = std::clamp ((1.5f - std::log2 (8333.0f / std::max (OutP (), 1e-9f))) / 3.5f, 0.0f, 1.0f);
+	pc[47] = open * open * (3.0f - 2.0f * open); // (frame.glsl FarFlat)
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 6, count, 0, 0);
 }

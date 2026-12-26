@@ -79,6 +79,7 @@ const int WS_BANDS = 5, WS_CURTAIN = 6, WS_GRID = 7, WS_INDUSTRIAL = 8, WS_HANGA
 // lit rooms, as luminances seen from outside (the sun's illuminance on white: 1,
 // some 40,000 cd/m^2): offices some 16 cd/m^2, homes 8, shop windows 24
 // (their walls and ceilings, not their lamps)
+const float LUM_LIT = 2.4e-5, FAR_LIT = 0.2, FAR_WINDOW = 3.0; // (a wall in the street lamps' light; what it and the windows are held at in a town far off [white])
 const float LUM_OFFICE = 4.0e-4, LUM_HOME = 2.0e-4, LUM_SHOP = 6.0e-4;
 
 uint Hash (uint x)
@@ -637,6 +638,8 @@ void main()
 		outColor = vec4(PreExp(col), 1.0);
 		return;
 	}
+	float dist = length(vPosView), far_ = own ? 0.0 : FarFlat(dist, dot(-vPosView, vUpView) / dist);
+	vec3 held = vec3(0.0); // (of a town far off, for the meter: frame.glsl FarFlat)
 	if (!own) {
 		float y = part == P_ROAD ? 0.0 : vObj.y - sunk;
 		if (sf.refl > 0.0 && dot(vUpView, frame.sunDir.xyz) > -0.2) { // (later at night nothing to mirror)
@@ -644,14 +647,18 @@ void main()
 			vec3 F0 = mix(vec3(0.04), sf.base, sf.metal);
 			col += CityMirror(reflect(-V, sf.N), y, seed) * EnvBRDF(F0, mat.rough, max(dot(sf.N, V), 1e-4)) * (sf.refl * AmbientOcclusion());
 		}
-		col += sf.base * StreetLight(Ng, y);
+		vec3 street = sf.base * StreetLight(Ng, y);
 		// a tall tower's crown washed by floodlights, one in three
 		float H = vDim.z - sunk, rc = Rnd(ivec2(1), seed, 81u);
 		if (H > 70.0 && rc < 0.33 && part != P_ROOF_FLAT) {
 			vec3 cc = rc < 0.18 ? vec3(1.0, 0.80, 0.55) : rc < 0.27 ? vec3(0.85, 0.92, 1.0) : rc < 0.30 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.25, 0.15);
-			col += sf.base * cc * (4.0e-4 * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.35, smoothstep(0.90, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
+			street += sf.base * cc * (4.0e-4 * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.35, smoothstep(0.90, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
 		}
+		float k = FarShare(LUM_LIT, FAR_LIT, far_);
+		col += street * k, held += street * (1.0 - k);
 	}
-	col += sf.emis * HeldShare(LUM_OFFICE);
-	outColor = vec4(PreExp(AerialPerspective(col)), 1.0); // (the camera: pre-exposed, M3)
+	vec3 emis = sf.emis * HeldShare(LUM_OFFICE);
+	float ke = FarShare(LUM_OFFICE * HeldShare(LUM_OFFICE), FAR_WINDOW, far_);
+	col += emis * ke, held += emis * (1.0 - ke);
+	outColor = vec4(PreExp(AerialPerspective(col)), 1.0 + FarMeter(held)); // (the camera: pre-exposed, M3)
 }

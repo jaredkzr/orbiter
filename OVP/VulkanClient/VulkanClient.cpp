@@ -460,7 +460,7 @@ void VulkanClient::clbkRenderScene ()
 			fflush (f);
 		}
 	}
-	postfx->Apply (sceneImage, sceneSize);   // HDR scene -> backbuffer
+	postfx->Apply (sceneImage, sceneSize, ctx.SceneView ());   // HDR scene -> backbuffer
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD
 	ctx.CpuMark ("overlay");

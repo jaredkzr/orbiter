@@ -427,3 +427,42 @@ vec3 NightPoints(vec2 gm, vec2 jx, vec2 jy, vec2 muv, vec2 mx, vec2 my, float ce
 		}
 	return pl;
 }
+
+// The same for a town far off seen flat from the ground, where a pixel covers
+// tens of metres across the line of sight and kilometres along it (the grid
+// above has cells as wide as they are long: next to no points). Here the
+// points stand in rows on the ground, some 3 pixels apart, each row searched
+// where the pixel's line of sight crosses it. along: that line in gm's
+// coordinates; jx, jy: the ground a pixel; texL: the mask's texel [m]
+vec3 NightFar(vec2 gm, vec2 along, vec2 jx, vec2 jy, vec2 muv, vec2 mx, vec2 my, float cell, float avg, float texL, vec2 hm)
+{
+	if (abs(along.x) > abs(along.y)) gm = gm.yx, along = along.yx, jx = jx.yx, jy = jy.yx; // (rows across the longer way)
+	float detJ = jx.x * jy.y - jy.x * jx.y;
+	if (abs(detJ) < 1e-6) return vec3(0.0);
+	mat2 toPx = inverse(mat2(jx, jy)), pxToM = mat2(mx, my);
+	float s = along.x / along.y;
+	float lx = max(ceil(log2(4.0 * length(vec2(jx.x - s * jx.y, jy.x - s * jy.y)) / cell)), 0.0);
+	float ly = max(ceil(log2(3.0 * length(vec2(jx.y, jy.y)) / cell)), 0.0);
+	float cx = cell * exp2(lx), cy = cell * exp2(ly), lod = log2(max(max(avg, 2.0 * cx) / max(texL, 1e-3), 1.0));
+	int seed = 101 + 8 * int(lx) + 128 * int(ly), r0 = int(floor(gm.y / cy));
+	vec3 pl = vec3(0.0);
+	for (int j = -1; j <= 1; j++) {
+		int r = r0 + j;
+		float y = (float(r) + 0.15 + 0.7 * Hash(ivec3(r, 7, seed))) * cy;
+		int i0 = int(floor((gm.x + s * (y - gm.y)) / cx));
+		for (int i = -1; i <= 1; i++) {
+			ivec2 c = ivec2(i0 + i, r);
+			vec2 o = vec2((float(c.x) + 0.15 + 0.7 * Hash(ivec3(c, seed + 1))) * cx, y);
+			vec2 dp = toPx * (o - gm);
+			float d2 = dot(dp, dp);
+			if (d2 > 30.0) continue;
+			vec3 dn = textureLod(maskTex, clamp(muv + pxToM * dp, hm, 1.0 - hm), lod).rgb;
+			float dl = max(dn.r, max(dn.g, dn.b));
+			if (Hash(ivec3(c, seed + 2)) >= 0.8 * smoothstep(0.02, 0.45, dl)) continue; // (dark between, at the centre too)
+			float k = Hash(ivec3(c, seed + 3)), b = Hash(ivec3(c, seed + 4));
+			vec3 tint = k < 0.5 ? vec3(1.0, 0.62, 0.3) : k < 0.8 ? vec3(1.0, 0.86, 0.66) : vec3(0.86, 0.9, 1.0);
+			pl += tint * (8.0 * (0.15 + 0.85 * b * b)) * (exp(-d2 * 1.4) + 0.03 * exp(-d2 * 0.15));
+		}
+	}
+	return pl;
+}
