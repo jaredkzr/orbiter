@@ -122,6 +122,12 @@ public:
 		/// dust thrown up by a blow: its puffs without an edge (seen singly
 		/// against the sky they were balls of cotton)
 		bool soft = false;
+		/// a sheet of grains thrown from a point, with no air: over the angle
+		/// fanHalf [rad] to each side of fan (horizontal; its length: the cosine
+		/// of how steeply), v0 the fastest of them, most slower, in rays; dir:
+		/// down; spread: besides, at random
+		VECTOR3 fan = { 0, 0, 0 };
+		double fanHalf = 0.0;
 		static constexpr double JET_GROWTH = 0.65; ///< (particles.glsl)
 		/// its motion relative to the air drawn as a streak over this time
 		/// [s] (up to 0.5; brightness spread over the streak). 0: the

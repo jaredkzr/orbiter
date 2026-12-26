@@ -20,6 +20,7 @@
 #include "SkyAmbient.h"
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <map>
 #include <memory>
 #include <vector>
@@ -259,7 +260,12 @@ public:
 	/// for the ground itself)
 	double GroundFill (const VECTOR3 &gpos) const;
 	/// what TerrainSunVisibility keeps of a place between its searches
-	struct HillSight { OBJHANDLE body = nullptr; double time = -1.0, target = 1.0, seen = -1.0; };
+	struct HillSight {
+		OBJHANDLE body = nullptr;
+		double time = -1.0, target = 1.0, seen = -1.0;
+		std::shared_ptr<std::vector<ElevationTile>> tiles; // (its own: a search runs on a thread)
+		std::future<double> job; // (the next answer)
+	};
 	/// how much of the star's disc the terrain leaves to a place (0..1; its hills, not the body's sphere: SunVisibility)
 	double TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h);
 	/// how dark it is about the objects drawn next (0 day .. 1 night): night-only
@@ -492,10 +498,8 @@ public:
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
 	bool SunAtLens (float dir[3], double &irr);
-	/// (TerrainSunVisibility: at the camera; its elevation tiles)
+	/// (TerrainSunVisibility: at the camera)
 	HillSight camHills;
-	OBJHANDLE hillBody = nullptr;
-	std::vector<ElevationTile> *hillTiles = nullptr;
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a

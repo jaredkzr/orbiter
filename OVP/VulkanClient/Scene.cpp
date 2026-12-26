@@ -560,7 +560,8 @@ void Scene::Shutdown ()
 {
 	if (!ctx) return;
 	ctx->WaitIdle ();
-	if (hillTiles) ReleaseTileCache (hillTiles), hillTiles = nullptr, hillBody = nullptr;
+	if (camHills.job.valid ()) camHills.job.wait ();
+	camHills = HillSight ();
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
 	visuals.clear();
 	visualOrder.clear ();
@@ -1264,33 +1265,42 @@ void Scene::Update ()
 	// meanwhile), their meshes made before the first of them updates
 	//
 	// Where the vessel's skin is known (TornMap) nothing of the core is
-	// needed for it: they are made beside the frames, and until they are (a
-	// frame or two) the vessel is shown as before its break
+	// needed for it: they are made beside the frames, like what the break
+	// changes on the vessel, and until all of it is ready (a few frames) the
+	// vessel is shown as before its break. No frame waits for them
 	std::vector<std::future<void>> jobs;
 	if (!made.empty ()) fracture::CutTriangles (); // (its setting read once, here)
-	for (VDebris *d : made) d->WarmSource ();
+	std::map<OBJHANDLE, uint32_t> change; // (by vessel broken now)
+	for (auto &it : visuals)
+		if (VVessel *vv = dynamic_cast<VVessel*>(it.second.get ())) {
+			const uint32_t c = vv->FollowBreak ();
+			if (!vv->Shows (c)) change[it.first] = c;
+		}
+	for (VDebris *d : made) {
+		d->WarmSource ();
+		auto c = change.find (d->Source ());
+		if (c != change.end ()) d->with = c->second;
+		if (d->Free ()) d->Start ();
+	}
+	made.clear (); // (from here: those to be shown now)
 	std::map<OBJHANDLE, std::vector<VDebris*>> broken; // (by vessel: its pieces not shown yet)
 	for (auto &it : visuals)
 		if (VDebris *d = dynamic_cast<VDebris*>(it.second.get ()))
 			if (d->Pending () && debris.count (it.first)) broken[d->Source ()].push_back (d);
 	for (auto &it : visuals)
 		if (VVessel *vv = dynamic_cast<VVessel*>(it.second.get ()))
-			if (vv->HeldFrames () && !broken.count (it.first)) vv->Hold (false);
-	made.clear (); // (from here: those to be shown now)
+			if (vv->BreakReady ()) {
+				bool ready = true;
+				auto b = broken.find (it.first);
+				if (b != broken.end ())
+					for (VDebris *d : b->second)
+						if (d->Free () && d->with <= vv->BreaksShown () + 1) ready &= d->Ready ();
+				if (ready) vv->ShowBreak ();
+			}
 	for (auto &b : broken) {
 		VVessel *vv = b.first ? dynamic_cast<VVessel*>(GetVisual (b.first)) : nullptr;
-		bool wait = vv && vv->HeldFrames () < 6;
-		for (VDebris *d : b.second) wait &= d->Free ();
-		if (wait) {
-			bool ready = true;
-			for (VDebris *d : b.second) {
-				if (!d->Started ()) d->Start ();
-				ready &= d->Ready ();
-			}
-			wait = !ready;
-		}
-		if (vv) vv->Hold (wait);
-		if (!wait) made.insert (made.end (), b.second.begin (), b.second.end ());
+		for (VDebris *d : b.second)
+			if (!d->Free () || (d->Ready () && (!vv || vv->Shows (d->with)))) made.push_back (d);
 	}
 	for (VDebris *d : made) if (!d->Started ()) jobs.push_back (std::async (std::launch::async, [d] { d->Build (); }));
 	bool joined = made.empty ();
@@ -3563,7 +3573,9 @@ double Scene::TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h)
 	// (the ground's elevation along the line from the place to the star, at
 	// distances growing by a fifth, at a resolution falling with them - few
 	// tiles, kept; at most ten times a second, the answer eased over 0.1 s:
-	// the lens's stray light had shone through hills)
+	// the lens's stray light had shone through hills. On a thread: a tile not
+	// yet read took 4-7 ms of the frame; the first answer about a body, and
+	// all with a fixed frame time, waited for)
 	OBJHANDLE hp = oapiCameraProxyGbody ();
 	const double now = oapiGetSysTime ();
 	double seen = 1.0;
@@ -3576,27 +3588,30 @@ double Scene::TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h)
 		const VECTOR3 rel = gpos - pp, d = unit (light.pos - gpos);
 		const double r0 = length (rel), mu = dotp (rel, d) / r0;
 		if (top > 0.0 && r0 - R < top && mu < 0.8) {
-			if (hp == h.body && now >= h.time && now - h.time < 0.1) seen = h.target;
-			else {
-				if (hillTiles && hp != hillBody) ReleaseTileCache (hillTiles), hillTiles = nullptr;
-				if (!hillTiles) hillTiles = InitTileCache (8);
+			const bool known = hp == h.body;
+			if (h.job.valid () && (!known || h.job.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) h.target = h.job.get ();
+			if (!h.job.valid () && !(known && now >= h.time && now - h.time < 0.1)) {
+				if (!h.tiles || !known) h.tiles.reset (InitTileCache (8), ReleaseTileCache);
 				MATRIX3 rot;
 				oapiGetRotationMatrix (hp, &rot);
 				const VECTOR3 o = tmul (rot, rel), dl = tmul (rot, d);
-				hillBody = hp;
-				double clear = 1.0; // (the least angle over the ground)
-				for (double t = 30.0; t < 3e5; t *= 1.2) {
-					VECTOR3 p = o + dl * t;
-					double r = length (p);
-					if (r - R > top && dotp (p, dl) > 0.0) break;
-					int lvl = std::clamp ((int)std::log2 (PI * R / (0.1 * t * 256.0)) + 1, 1, 15); // (samples a tenth of the distance apart)
-					double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, hillTiles);
-					clear = std::min (clear, (r - R - e) / t);
-				}
-				double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - gpos))), 1e-4);
-				seen = std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
-				h.body = hp, h.time = now, h.target = seen;
+				const double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - gpos))), 1e-4);
+				h.job = std::async (std::launch::async, [hp, R, top, o, dl, rs, tiles = h.tiles] {
+					double clear = 1.0; // (the least angle over the ground)
+					for (double t = 30.0; t < 3e5; t *= 1.2) {
+						VECTOR3 p = o + dl * t;
+						double r = length (p);
+						if (r - R > top && dotp (p, dl) > 0.0) break;
+						int lvl = std::clamp ((int)std::log2 (PI * R / (0.1 * t * 256.0)) + 1, 1, 15); // (samples a tenth of the distance apart)
+						double e = oapiSurfaceElevationEx (hp, atan2 (p.z, p.x), asin (std::clamp (p.y / r, -1.0, 1.0)), lvl, tiles.get ());
+						clear = std::min (clear, (r - R - e) / t);
+					}
+					return std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
+				});
+				if (!known || vkc::FrameDt (-1.0) >= 0.0) h.target = h.job.get ();
+				h.body = hp, h.time = now;
 			}
+			seen = h.target;
 		}
 	}
 	if (h.seen < 0.0) h.seen = seen;

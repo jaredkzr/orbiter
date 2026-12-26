@@ -75,6 +75,24 @@ public:
 	};
 	/// Mesh from generated geometry (no template mesh)
 	VkMesh (vkc::Context *ctx, TextureManager *texmgr, const std::vector<Part> &parts);
+	/// Such parts in buffers of their own, made on any thread: all that is left for the frame that
+	/// shows them is a copy between buffers (look: the parts without their geometry; to be set until then)
+	struct Upload {
+		Upload (vkc::Context *ctx, std::vector<Part> &&parts);
+		~Upload ();
+		Upload (const Upload &) = delete;
+		Upload &operator= (const Upload &) = delete;
+		std::vector<Part> look;
+	private:
+		friend class VkMesh;
+		vkc::Context *ctx;
+		std::vector<Group> groups;
+		std::vector<NTVERTEX> vtx;
+		std::vector<uint16_t> idx;
+		vkc::Buffer from[2], to[2]; // (vertices, indices)
+		VkDeviceSize bytes[2] = { 0, 0 };
+	};
+	VkMesh (vkc::Context *ctx, TextureManager *texmgr, Upload &&up);
 	/// Mesh of one material from geometry made elsewhere (on a thread): its groups, and buffers that
 	/// hold it already, to copy from in this frame (taken; destroyed when the copies are done)
 	struct Range { uint32_t firstIndex, nIndex; int32_t vertexOffset; };

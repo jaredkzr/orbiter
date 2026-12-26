@@ -238,6 +238,7 @@ struct Emission { // must match ParticleSystem::GpuEmission
 	uvec4 misc;    // seed, flags (1: emissive, 2: reentry quadrant, 4: tinted (hot smoke), 8: spread along a surface,
 	               //   16: ballistic, 32: cold (tinted, not rising), 64: volumetric, 128: speck, 256: spherical spread,
 	               //   512: trail, 1024: temperature ramp, 2048: eroded), smoke colour (rgb8), class (bits 0-7) and streak (8-15)
+	vec4 fan;      // a sheet of grains: its middle's direction (its length: the cosine of its elevation), w: half its angle [rad] (0: none)
 };
 
 #ifndef PARTICLE_NO_POOL

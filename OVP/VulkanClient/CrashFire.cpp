@@ -38,6 +38,15 @@ void CrashFires::Add (OBJHANDLE hp, const VECTOR3 &gpos, const VECTOR3 &dir, dou
 		VECTOR3 cc = gpos + (h / lh) * (0.6 * (f.half - f.width));
 		oapiGlobalToEqu (hp, cc, &f.lng, &f.lat, &f.rad);
 	} else f.dirE = 1.0, f.dirN = 0.0, f.half = f.width;
+	// where the fuel lies deepest it burns on, pool by pool
+	f.tb = std::clamp (9.0 * tw, 15.0, 110.0);
+	auto H = [&](int k) { double x = std::sin (12.9898 * k + 0.731 * (f.seed % 1009)) * 43758.5453; return x - std::floor (x); };
+	static const double until[4] = { 1.0, 0.74, 0.52, 0.36 };
+	for (int i = 0; i < 4; i++) {
+		double a = 6.2831853 * (0.25 * i + 0.2 * H (60 + i)), r = i ? 0.45 + 0.35 * H (70 + i) : 0.15;
+		f.pool[i] = { r * std::cos (a), r * std::sin (a), 0.42 - 0.04 * i + 0.12 * H (80 + i), until[i] * f.tb };
+	}
+	f.id = 0x40000000u + ++nextId;
 	fires.push_back (f);
 	if (FireLog ()) oapiWriteLogV ("VulkanClient: crash fire at t %.2f: M %.0f kg, R %.1f m, %.0f x %.0f m, flames from +%.2f s for t_w %.1f s (%s)",
 		t0, M, R, 2.0 * f.half, 2.0 * f.width, start, tw, onWater ? "fuel slick on the water" : "on the ground");
@@ -46,13 +55,16 @@ void CrashFires::Add (OBJHANDLE hp, const VECTOR3 &gpos, const VECTOR3 &dir, dou
 void CrashFires::Strength (const Fire &f, double t, double &flames, double &smoke)
 {
 	// flames: rising as the fireball lifts off the spill, burning down a
-	// little over t_w, then dying to embers over half of it; smoke: as
-	// they burn, then a smoulder thinning over a minute
+	// little over t_w, then to its last pools and those out one by one;
+	// smoke: as they burn, then a smoulder thinning over a minute
 	double in = std::clamp ((t - f.start) / 0.4, 0.0, 1.0);
 	double tw = f.tw;
 	if (t < tw) flames = in * (1.0 - 0.3 * std::max (t, 0.0) / tw);
-	else flames = in * 0.7 * std::pow (std::max (1.0 - (t - tw) / (0.5 * tw), 0.0), 1.5);
-	smoke = in * (t < tw ? 1.0 : std::exp (-(t - tw) / 25.0));
+	else {
+		double x = std::clamp ((t - tw) / std::max (f.tb - tw, 1.0), 0.0, 1.0);
+		flames = in * (0.4 * std::exp (-(t - tw) / (0.6 * tw)) + 0.3 * std::pow (1.0 - x, 0.8));
+	}
+	smoke = in * (t < tw ? 1.0 : std::max (std::exp (-(t - tw) / 25.0), std::min (1.0, 2.2 * flames)));
 }
 
 void CrashFires::Frame (const Fire &f, VECTOR3 &c, VECTOR3 &up, VECTOR3 &east, VECTOR3 &north)
@@ -86,18 +98,25 @@ void CrashFires::Update (Scene *scene)
 		double fl, sm;
 		Strength (f, t, fl, sm);
 		// (gone: its smoke thinned out; or the time is before it - the replay)
-		if (t < -1.0 || (t > 1.5 * f.tw && sm < 0.04)) {
+		if (t < -1.0 || (t > f.tb && sm < 0.04)) {
 			if (FireLog ()) oapiWriteLogV ("VulkanClient: crash fire of t %.2f gone at +%.1f s", f.t0, t);
 			if (sys) for (Ring *r : { &f.flames, &f.stem, &f.embers }) if (r->sys == sys) sys->Release (*r);
+			if (FireballRenderer *fr = scene->Fireballs ()) fr->ReleaseColumn (f.id);
 			it = fires.erase (it);
 			continue;
 		}
 		++it;
 		if (FireLog ()) {
 			if (!f.logged && t >= f.start) f.logged = true, oapiWriteLogV ("VulkanClient: stage crash fire at +%.2f s: flames", t);
-			if (!f.loggedOut && t >= 1.5 * f.tw) f.loggedOut = true, oapiWriteLogV ("VulkanClient: stage crash fire at +%.2f s: flames out (smoulder)", t);
+			if (!f.loggedOut && t >= f.tb) f.loggedOut = true, oapiWriteLogV ("VulkanClient: stage crash fire at +%.2f s: flames out (smoulder)", t);
 		}
 		f.strength = fl, f.smoke = sm;
+		{
+			VECTOR3 c, up, east, north;
+			Frame (f, c, up, east, north);
+			FireballRenderer *fr = scene->Fireballs ();
+			f.volume = fr && t >= f.start && fr->WantsColumn (f.id, f.width, length (c - scene->CameraPos ()));
+		}
 		double dt = oapiGetPause () ? 0.0 : oapiGetSimStep ();
 		if (!sys || !sys->enabled || dt <= 0.0 || t < f.start) continue;
 		VECTOR3 c, up, east, north;
@@ -108,7 +127,14 @@ void CrashFires::Update (Scene *scene)
 		double D = sys->density, sz = std::pow (D, -1.0 / 3.0);
 		std::mt19937 rng (f.seed ^ (uint32_t)(simt * 1000.0));
 		std::uniform_real_distribution<double> U (0.0, 1.0);
-		auto spot = [&](double k) { // (a point of the spill, within k of it)
+		double shrunk = std::clamp ((t - f.tw) / f.tw, 0.0, 1.0); // (the whole spill's fire down to its pools)
+		auto spot = [&](double k) { // (a point of what burns of the spill, within k of it)
+			if (U (rng) < shrunk) {
+				int q = 0;
+				for (int i = 3; i > 0; i--) if (t < 0.85 * f.pool[i].end && U (rng) < 0.33) { q = i; break; }
+				double r = k * f.pool[q].r * f.width * std::sqrt (U (rng)), a = 6.2831853 * U (rng);
+				return c + ax * (f.pool[q].x * f.half + r * std::cos (a)) + ay * (f.pool[q].y * f.width + r * std::sin (a));
+			}
 			double r = k * std::sqrt (U (rng)), a = 6.2831853 * U (rng);
 			return c + ax * (r * f.half * std::cos (a)) + ay * (r * f.width * std::sin (a));
 		};
@@ -119,7 +145,7 @@ void CrashFires::Update (Scene *scene)
 			if (!f.flames.tex) f.flames.tex = scene->FireballTexture (4), f.flames.emissive = true;
 			double s0 = std::clamp (0.17 * f.R, 1.5, 9.0);
 			double rate = std::clamp (7.0 * f.R, 20.0, 500.0) * D;
-			f.flames.accum += rate * (0.3 + 0.7 * fl) * dt;
+			f.flames.accum += rate * (0.3 + 0.7 * fl) * (1.0 - 0.75 * shrunk) * dt;
 			uint32_t n = (uint32_t)f.flames.accum;
 			f.flames.accum -= n;
 			const int SEATS = 5, K = 16; // (emissions of a step)
@@ -132,7 +158,7 @@ void CrashFires::Update (Scene *scene)
 					ParticleSystem::Emission e{};
 					VECTOR3 at;
 					double h; // (its height, of the highest)
-					if (U (rng) < 0.62) {
+					if (U (rng) < 0.62 * (1.0 - shrunk)) {
 						int q = std::min ((int)(SEATS * U (rng) * (0.6 + 0.4 * U (rng))), SEATS - 1); // (the first ones the most)
 						double w = 0.45 + 0.55 * H (3 * q), r = 0.75 * std::sqrt (H (3 * q + 1)), a = 6.2831853 * H (3 * q + 2);
 						double flare = 0.75 + 0.25 * std::sin (t * (2.1 + 1.7 * H (q + 40)) + 9.0 * H (q + 50)) + 0.15 * std::sin (7.3 * t + q);
@@ -156,12 +182,12 @@ void CrashFires::Update (Scene *scene)
 				}
 			}
 		}
-		// embers (phase 5): glowing bits carried up over the spill as its
-		// flames die down, until they are out
-		if (t > f.tw - 2.0 && t < 1.5 * f.tw) {
+		// embers: glowing bits carried up over it, more as its flames die
+		// down, until the last pool is out
+		if (t > f.tw - 6.0 && t < f.tb) {
 			if (!f.embers.tex) f.embers.tex = scene->SparkTexture (), f.embers.emissive = true;
-			double k = std::clamp ((t - (f.tw - 2.0)) / 2.0, 0.0, 1.0) * std::clamp ((1.5 * f.tw - t) / (0.5 * f.tw), 0.0, 1.0);
-			double rate = std::clamp (4.0 * f.R, 20.0, 200.0) * D;
+			double k = std::clamp ((t - (f.tw - 6.0)) / 4.0, 0.0, 1.0) * std::clamp (fl / 0.35, 0.0, 1.0);
+			double rate = std::clamp (1.6 * f.R, 12.0, 70.0) * D;
 			f.embers.accum += rate * k * dt;
 			uint32_t n = (uint32_t)f.embers.accum;
 			f.embers.accum -= n;
@@ -174,13 +200,13 @@ void CrashFires::Update (Scene *scene)
 					ParticleSystem::Emission e{};
 					e.p1 = spot (1.0) + up * 0.5, e.p0 = e.p1 - gv * dt;
 					e.vel = gv, e.dir = -up, e.dt = dt;
-					e.v0 = 2.5, e.spread = 1.5;
-					e.lifetime = 1.5 + 1.0 * (1.0 - k);
-					e.size = 0.07 * sz, e.growth = 0.0;
-					e.alpha = 1.0, e.slowdown = 0.6;
+					e.v0 = 5.0, e.spread = 2.0;
+					e.lifetime = 3.0;
+					e.size = 0.05 * sz, e.growth = 0.0;
+					e.alpha = 0.5, e.slowdown = 0.6;
 					e.emissive = true, e.ramp = true, e.spherical = true, e.speck = true; // (a pixel at least: seen from afar)
-					e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.55f, e.albedo[2] = 0.2f;
-					e.streak = 0.04f;
+					e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.5f, e.albedo[2] = 0.08f;
+					e.streak = 0.04f, e.floats = true;
 					e.cls = ParticleSystem::Class::Spark;
 					sys->Emit (f.embers, e, m);
 				}
@@ -188,7 +214,8 @@ void CrashFires::Update (Scene *scene)
 		}
 		// its smoke: a black stem rising from it (burning fuel smokes black,
 		// on the water too), thinning as it smoulders and lightening to grey
-		if (sm > 0.03) {
+		// (drawn as a volume: CollectColumns)
+		if (sm > 0.03 && !f.volume) {
 			if (!f.stem.tex) f.stem.tex = sys->SmokeTexture ();
 			// (from about its middle, overlapping: one stem - puffs from all over
 			// it rose as a scatter of balls; phase 5: a few more, from a
@@ -228,12 +255,14 @@ void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 		Frame (f, c, up, east, north);
 		// (the burning spill: about the sun's light near it, flickering)
 		double flick = 0.8 + 0.12 * std::sin (simt * 21.0 + f.seed % 97) * std::sin (simt * 6.7) + 0.08 * std::sin (simt * 13.3 + f.seed % 31);
-		float I = (float)(std::min (1.0, f.R / 10.0) * 2.4 * f.strength * flick * G);
+		// (the fireball gone, it lights the ground about it: from the middle of its flames, further at night)
+		double late = std::clamp ((simt - f.t0 - 5.0) / 4.0, 0.0, 1.0), dark = std::clamp (std::log2 (std::max ((double)scene->displayExposure, 1.0)) / 6.0, 0.0, 1.0);
+		float I = (float)(std::min (1.0, f.R / 10.0) * 2.4 * f.strength * flick * G * (1.0 + 1.5 * late * dark));
 		LightSource l{};
-		l.pos = c + up * (0.15 * f.R), l.dir = _V(0, 0, 1);
+		l.pos = c + up * ((0.15 + 0.3 * late) * f.R), l.dir = _V(0, 0, 1);
 		l.col[0] = I, l.col[1] = 0.5f * I, l.col[2] = 0.17f * I;
-		l.range = std::max (4.0 * f.R, 30.0);
-		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / std::max (l.range * l.range * 0.01, 1.0);
+		l.range = std::max (4.0 * f.R * std::min (1.0, 0.4 + f.strength), 30.0);
+		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / std::max (l.range * l.range * (0.01 + 0.025 * late * dark), 1.0);
 		// (a small source radius: soft shadows near it; the spill's size made
 		// its RT shadow rays incoherent over the sea in its range for its whole
 		// t_w, rtl trace +2-3 ms)
@@ -261,8 +290,57 @@ double CrashFires::Below (const VECTOR3 &gpos, double reach, VECTOR3 &at, double
 	return best;
 }
 
+VECTOR3 CrashFires::Wind (OBJHANDLE hp, const VECTOR3 &gpos)
+{
+	Fire f;
+	f.hp = hp;
+	oapiGlobalToEqu (hp, gpos, &f.lng, &f.lat, &f.rad);
+	VECTOR3 c, up, east, north, w = oapiGetModelWind (hp, f.lng, f.lat, 60.0);
+	Frame (f, c, up, east, north);
+	return east * w.x + north * w.z;
+}
+
+bool CrashFires::Covers (const VECTOR3 &gpos, double reach) const
+{
+	for (const Fire &f : fires) {
+		if (oapiGetSimTime () - f.t0 >= f.start && (!f.volume || f.smoke < 0.1)) continue; // (its column about to rise, too)
+		VECTOR3 c, up, east, north;
+		Frame (f, c, up, east, north);
+		if (length (gpos - c) < 1.3 * f.half + reach) return true;
+	}
+	return false;
+}
+
+void CrashFires::CollectColumns (Scene *scene, FireballRenderer &fr)
+{
+	if (fr.frame == columnsFrame) return;
+	columnsFrame = fr.frame;
+	double simt = oapiGetSimTime ();
+	for (const Fire &f : fires) {
+		if (!f.volume) continue;
+		FireballRenderer::Column q;
+		VECTOR3 c, up, east, north;
+		Frame (f, c, up, east, north);
+		q.owner = f.id, q.seed = f.seed;
+		q.centre = scene->ViewPos (c), q.up = scene->ViewDir (up);
+		q.axis = scene->ViewDir (east * f.dirE + north * f.dirN);
+		q.wind = scene->ViewDir (Wind (f.hp, c));
+		q.half = f.half, q.width = f.width;
+		q.t = simt - f.t0, q.start = f.start, q.tw = f.tw, q.tb = f.tb;
+		double r = oapiGetSize (f.hp);
+		q.g = GGRAV * oapiGetMass (f.hp) / (r * r);
+		q.flames = f.strength;
+		// (its smoulder thinning, its last pool out)
+		// (while the fireball stands on the spill it is the fire there: the column comes in as it lifts off)
+		q.fade = std::clamp ((f.smoke - 0.04) / 0.25, 0.0, 1.0) * std::clamp ((q.t - 3.4) / 2.0, 0.0, 1.0);
+		for (int i = 0; i < 4; i++) q.pool[i] = { f.pool[i].x, f.pool[i].y, f.pool[i].r, f.pool[i].end };
+		fr.AddColumn (q);
+	}
+}
+
 void CrashFires::CollectHeat (Scene *scene, PlumeRenderer &pr)
 {
+	if (FireballRenderer *fr = scene->Fireballs ()) CollectColumns (scene, *fr); // (the wreck gone, no piece asked for them)
 	// the air over the burning spill shimmers: a dome of hot air over it
 	// and a column rising 1.5 R from it while its flames burn (fading with
 	// them; the fireball's own heat: VDebris::CollectHeat)

@@ -53,7 +53,7 @@ namespace vkc {
 		uint32_t texUploads = 0;  // textures made (uploads)
 		uint32_t blas = 0;        // ray tracing bottom-level structures built
 		uint64_t blasTris = 0;    // their triangles
-		uint32_t wallBuilds = 0;  // break walls made for damaged vessels (VVessel::BuildWalls)
+		uint32_t wallBuilds = 0;  // break walls made for damaged vessels (VVessel::MakeWalls)
 		double wallMs = 0.0;      // [ms] time in them
 		uint32_t tilesDrawn = 0, tilesNew = 0, tilesFreed = 0; // terrain tiles (all planets and cloud layers)
 		uint32_t meshPlain = 0, meshGpu = 0; // terrain meshes made on the CPU, on the GPU

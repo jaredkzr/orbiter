@@ -2,6 +2,8 @@
 // Licensed under the MIT License
 
 #include "CrashBlast.h"
+#include "CrashFire.h"
+#include "GroundStrike.h"
 #include "Fireball.h"
 #include "Scene.h"
 #include "SurfaceQuery.h"
@@ -183,6 +185,26 @@ void CrashBlasts::Burst (Scene *scene, Blast &b, double dt)
 	// bits of the ground thrown up with it
 	if (!b.clods.tex) b.clods.tex = scene->FragmentTexture ();
 	const int K = 12;
+	if (b.s.air <= 1e-3) {
+		// no air: the dust it blows off the ground, in sheets of grains on
+		// their arcs, a curtain round it that comes down all at once
+		const uint32_t ng = (uint32_t)(3000.0 * std::min (big, 1.5));
+		if (!b.earth.tex) b.earth.tex = sys->SmokeTexture ();
+		if (sys->Reserve (b.earth, 0.0, 20.0, PClass::Dust, 1.1 * ng * K, b.earth.tex, false))
+			for (int i = 0; i < K; i++) {
+				double a = TWOPI * (i + 0.5) / K, el = 0.78 + 0.08 * std::sin (2.4 * i + b.s.seed % 7);
+				VECTOR3 h = b.Dir (_V(cos (a), sin (a), 0.0));
+				ParticleSystem::Emission e{};
+				e.vel = b.cv, e.dt = dt, e.dir = -b.ez;
+				e.p1 = b.At (_V(0, 0, b.floor + 0.1)) + h * (0.2 * b.s.R * (0.7 + 0.6 * ((i * 5) % 3) / 2.0)), e.p0 = e.p1 - e.vel * dt;
+				e.fan = h * cos (el), e.fanHalf = 0.34;
+				e.v0 = 10.5 * std::sqrt (big) * (0.85 + 0.3 * ((i * 5) % 7) / 6.0), e.spread = 0.04 * e.v0;
+				GroundStrikes::Grains (e, e.v0 * sin (el), b.s.g);
+				for (int k = 0; k < 3; k++) e.albedo[k] = b.dust[k];
+				e.soft = true, e.cls = PClass::Dust;
+				sys->Emit (b.earth, e, ng);
+			}
+	}
 	uint32_t n = (uint32_t)(28.0 * std::min (big, 1.5));
 	if (!sys->Reserve (b.clods, 0.0, 3.5, PClass::Fragment, 1.3 * n * K, b.clods.tex, false)) return;
 	for (int i = 0; i < K; i++) {
@@ -296,6 +318,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	}
 	// a clod trailing dust, a jet of water its spray: thick at first, less as it goes
 	bool jet = f.kind == JET;
+	if (vac && !jet) return; // (no air to draw its dust off it)
 	Ring &r = jet ? b.spray : b.earth;
 	if (!r.tex) r.tex = sys->SmokeTexture ();
 	double fade = std::exp (-b.t / (jet ? 0.75 : 0.55));
@@ -308,7 +331,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	e.lifetime = jet ? 1.6 : 2.4;
 	e.size = (jet ? 2.0 : 1.7) * f.s * (jet ? 1.0 : 1.0 + 0.4 * std::sin (37.0 * b.t + 5.1 * f.s + 911.0 * f.s * f.s)), e.growth = (jet ? 2.6 : 2.6) * f.s;
 	e.alpha = (jet ? 0.6 : 0.075) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
-	e.tinted = e.cold = true, e.ballistic = jet || vac;
+	e.tinted = e.cold = true, e.ballistic = jet;
 	if (jet) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = PClass::Spray;
 	else {
 		for (int k = 0; k < 3; k++) e.albedo[k] = 0.8f * b.dust[k];
@@ -349,7 +372,15 @@ void CrashBlasts::Update (Scene *scene)
 				if (Log ()) oapiWriteLogV ("VulkanClient: stage blast at +%.2f s: a tank goes up (R %.1f m, %.0f m up)", b.t, p.R, b.floor > -1e8 ? p.p.z - b.floor : 0.0);
 			}
 			double u = tp / p.tf;
-			if (u > 1.8) { p.volume = false; continue; }
+			if (u > p.End ()) { p.volume = false; continue; }
+			// (its soot stays in the air: left behind by what falls on, carried off by the wind)
+			if (u > 0.5) {
+				VECTOR3 g = b.At (p.p), up = b.ez;
+				double lng, lat, rad;
+				oapiGlobalToEqu (b.s.hp, g, &lng, &lat, &rad);
+				VECTOR3 air = oapiGetGroundVector (b.s.hp, lng, lat, 3) + CrashFires::Wind (b.s.hp, g) - b.cv;
+				p.p += _V(dotp (air, b.ex), dotp (air, b.ey), dotp (air, up)) * ((1.0 - std::exp (-(u - 0.5) * p.tf / 1.5)) * dt);
+			}
 			p.rise += FireballRenderer::Rise (u, p.R, b.s.g) * dt;
 			p.volume = fr && fr->WantsVolume (p.id, p.R, length (b.At (p.p) - scene->CameraPos ()));
 		}
@@ -421,7 +452,7 @@ void CrashBlasts::CollectFireballs (Scene *scene, FireballRenderer &fr)
 	for (Blast &b : blasts)
 		for (Pop &p : b.pops) {
 			double t = simt - b.t0 - p.t, u = t / p.tf;
-			if (!p.volume || t < 0.0 || u > 1.8) continue;
+			if (!p.volume || t < 0.0 || u > p.End ()) continue;
 			FireballRenderer::Ball q;
 			q.owner = p.id;
 			double r = FireballRenderer::Radius (u, p.R, p.rise);
@@ -429,10 +460,15 @@ void CrashBlasts::CollectFireballs (Scene *scene, FireballRenderer &fr)
 			q.up = scene->ViewDir (b.ez), q.axis = scene->ViewDir (b.ex);
 			q.r = r, q.R = p.R, q.t = t, q.tf = p.tf, q.g = b.s.g;
 			q.lift = FireballRenderer::Lift (u), q.roll = FireballRenderer::RingTurn (u, p.tf, p.R, b.s.g);
-			q.end = 1.8;
+			q.end = p.End ();
 			double h = b.floor - p.p.z - p.rise;
 			q.ground = b.floor > -1e8 && h > -4.0 * r ? h : -1e9;
 			q.seed = p.id * 2654435761u;
+			if (scene->Fires ()) { // (its soot lit by the spill's fire beside it)
+				VECTOR3 at;
+				q.below = scene->Fires ()->Below (b.At (p.p), 4.0 * b.s.R, at, q.belowR);
+				if (q.below > 0.0) q.belowPos = scene->ViewPos (at);
+			}
 			fr.Add (q);
 		}
 }
