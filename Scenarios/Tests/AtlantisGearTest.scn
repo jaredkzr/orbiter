@@ -1,0 +1,51 @@
+BEGIN_HYPERDESC
+<h1>Atlantis on its landing gear</h1>
+Atlantis on the SLF runway: loaded with the gear down and up, set down at
+2 m/s, and one made by the script. The script checks that the wheels stand
+on the ground.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/AtlantisGearTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DOWN
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DOWN
+  MODE Extern
+  POS 4.0 -20.0 -30
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DOWN:Atlantis
+  STATUS Landed Earth
+  POS -80.6838740 28.5988713
+  HEADING 330.01
+  PRPLEVEL 0:0.050
+  CONFIGURATION 4
+  GEAR 1 1.0000
+END
+UP:Atlantis
+  STATUS Landed Earth
+  POS -80.6851539 28.6008186
+  HEADING 330.01
+  PRPLEVEL 0:0.050
+  CONFIGURATION 4
+  GEAR 0 0.0000
+END
+DROP:Atlantis
+  STATUS Landed Earth
+  POS -80.6864339 28.6027658
+  HEADING 330.01
+  PRPLEVEL 0:0.050
+  CONFIGURATION 4
+  GEAR 1 1.0000
+END
+END_SHIPS

@@ -1457,6 +1457,7 @@ void Atlantis::clbkSetClassCaps (FILEHANDLE cfg)
 	SetCrossSections (ORBITER_CS);
 	SetRotDrag (_V(0.43,0.43,0.29)); // angular drag
 	SetTrimScale (0.05);
+	SetGearParameters (gear_proc); // (a ship made without a scenario has these only)
 	launchelev = 0.0;
 
 	if (!oapiReadItem_bool (cfg, (char*)"RenderCockpit", render_cockpit))
@@ -1469,6 +1470,11 @@ void Atlantis::clbkSetClassCaps (FILEHANDLE cfg)
 void Atlantis::clbkSetStateEx (const void *status)
 {
 	// default parameter initialisation
+	// made standing on the ground: on its wheels
+	if (*(DWORD*)status == 2 && ((const VESSELSTATUS2*)status)->status == 1) {
+		gear_status = AnimState::OPEN, gear_proc = 1.0;
+		SetGearParameters (gear_proc);
+	}
 	VESSEL4::clbkSetStateEx (status);
 }
 
