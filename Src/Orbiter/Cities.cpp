@@ -398,6 +398,9 @@ void CityMap::Load ()
 				else if (k == "places") s.places = x;
 				else if (k == "boulevard") s.boulevard = x;
 				else if (k == "wings") s.houseWing = x;
+				else if (k == "rules") s.american = v == "american";
+				else if (k == "rows") range (s.rowStoreys);
+				else if (k == "courts") s.courts = x;
 			}
 			styles.push_back (s);
 		} else if (tok == "REGION") {

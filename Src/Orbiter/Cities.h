@@ -148,6 +148,10 @@ namespace cities {
 		double places = 0.0;    ///< share of the avenues' crossings that are places
 		double boulevard = 1.7; ///< width of the widest avenues (streets)
 		double houseWing = 0.0; ///< share of houses with a wing
+		// with a map (CityReal.inl)
+		bool american = false;  ///< wide streets with verges and yellow lines, towers and shops on lots of their own, car parks
+		double rowStoreys[2] = { 0, 0 }; ///< storeys of the closed fronts (0: as mid-rise)
+		double courts = 0.4;    ///< share of the blocks' courts with buildings in them
 	};
 
 	/// A city centre (catalogue)

@@ -135,7 +135,7 @@ const OsmCity *CityMap::Real (RealCity *f) const
 	if (!f->city && !f->bad) {
 		auto t0 = std::chrono::steady_clock::now ();
 		WayRules r;
-		r.us = styles[f->style].net == Style::GRID;
+		r.us = styles[f->style].american;
 		std::string err;
 		f->city = OsmCity::Load (f->path, r, err);
 		if (!f->city) { f->bad = true; LOGOUT_WARN ("Cities of %s: %s: %s", planet->Name (), f->path.c_str (), err.c_str ()); return nullptr; }
@@ -156,7 +156,7 @@ double CityMap::Carve (double lat, double lng) const
 	C->Land (x, y, &sd, &rd);
 	if (sd > 0.5f) return 0.0;
 	// (a river between quays; natural banks slope)
-	const bool quay = styles[f->style].net != Style::GRID;
+	const bool quay = !styles[f->style].american;
 	double r = quay ? RIVER_DEPTH * SmoothStep (0.3, -1.5, rd) : 3.2 * SmoothStep (0.5, -9.0, rd);
 	r = std::max (r, POND_DEPTH * SmoothStep (0.3, -2.0, sd));
 	if (r <= 0.0) return 0.0;
@@ -218,7 +218,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	const OsmCity &C = *f->city;
 	const OsmCity::Face &F = C.faces[face];
 	const Style &st = styles[f->style];
-	const bool us = st.net == Style::GRID, paris = st.name == "haussmann";
+	const bool us = st.american;
 	ElevationManager *emgr = planet->ElevMgr ();
 	const uint64_t bseed = Hash (Hash (seed, 0x05e0 + face), (uint64_t)(int64_t)F.x0 * 31 + (uint64_t)(int64_t)F.y0);
 	uint32_t nth = 0;
@@ -532,7 +532,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		if (Lf < 0.7 * fa) continue;
 		std::vector<double> cut{ x0 };
 		while (cut.back () < L - x1 - 1.0) { double w = rc (fa, fb); cut.push_back (cut.back () + w > L - x1 - 0.6 * fa ? L - x1 : cut.back () + w); }
-		const int base = type == ROW ? (int)floor (old ? rc (4.0, 5.99) : paris ? rc (5.0, 6.99) : rc (st.midStoreys[0], st.midStoreys[1] - 0.01)) : (int)floor (rc (st.lowStoreys[0], st.lowStoreys[1] + 0.3));
+		const int base = type == ROW ? (int)floor (old ? rc (4.0, 5.99) : st.rowStoreys[0] > 0.0 ? rc (st.rowStoreys[0], st.rowStoreys[1] + 0.99) : rc (st.midStoreys[0], st.midStoreys[1] - 0.01)) : (int)floor (rc (st.lowStoreys[0], st.lowStoreys[1] + 0.3));
 		const double pLot = std::min (1.0, built * 1.3);
 		const size_t nl = cut.size () - 1;
 		double fenceD = us ? 14.0 : 10.0;
@@ -750,7 +750,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			if (z.clr < 0.5 || r () > std::max (SmoothStep (0.05, 0.3, z.lit), z.dt)) continue;
 			if (court) {
 				if (z.dt < 0.4 && z.lit < 0.6) continue;
-				if (r () > (paris ? 0.85 : 0.4)) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
+				if (r () > st.courts) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
 				o.w = r (12.0, 26.0), o.d = r (8.0, 11.0);
 				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, -2.5, INT_MAX, 0); };
 				if (!fits ()) { o.w *= 0.6; if (!fits ()) { o.u = P2{ -o.u.y, o.u.x }; if (!fits ()) continue; } }
@@ -1090,7 +1090,7 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				s += l;
 			}
 		}
-		if (styles[f->style].net == Style::GRID) continue;
+		if (styles[f->style].american) continue;
 		const double X = C.hlng * C.kx - 60.0, Y = C.hlat * C.R - 60.0;
 		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t) {
 			P2 a{ pa.x, pa.y }, b{ pb.x, pb.y };
@@ -1166,7 +1166,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double g = C.Height (e, s.s + l * t); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? exact (x, y) + Carve (la, lo) : elev (x, y))); };
 				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
 				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
-				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].net == Style::GRID ? STREET_US : 0));
+				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0));
 				q.lanes = w.lanes;
 				const double s0 = s.s + l * t0, s1 = s.s + l * t1;
 				q.ja = e.ja >= 0.0f ? (float)(s0 - e.ja) : 1e4f, q.jb = e.jb >= 0.0f ? (float)(e.len - s1 - e.jb) : 1e4f; // (from its ends to the crossings)
@@ -1227,7 +1227,7 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 				add (PROP_LAMP, p, { cos (a), sin (a) }, 0.2, 0.2, 4.6, r.s);
 			}
 		}
-		if (styles[f->style].net == Style::GRID) { // (American streets: power lines' posts, trees on the medians: tilecity.glsl)
+		if (styles[f->style].american) { // (American streets: power lines' posts, trees on the medians: tilecity.glsl)
 			const P2 m{ 0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]) };
 			std::unordered_set<uint32_t> seen;
 			C.SegsNear (m.x, m.y, 0.5 * std::max (bx[1] - bx[0], bx[3] - bx[2]), [&](const OsmCity::Seg &s, uint32_t id) {
@@ -1282,7 +1282,7 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 			each ([&](P2 a, P2 b) { if (Len (b - a) > l) l = Len (b - a), ax = Unit (b - a); });
 			const P2 ay{ -ax.y, ax.x };
 			each ([&](P2 a, P2) { double u = Dot (a - o, ax), v = Dot (a - o, ay); u0 = std::min (u0, u), u1 = std::max (u1, u), v0 = std::min (v0, v), v1 = std::max (v1, v); });
-			CarPark (o + ax * u0 + ay * v0, ax, ay, u1 - u0, v1 - v0, styles[f->style].net == Style::GRID ? 0.55 : 0.6, Hash (0xca45, ai),
+			CarPark (o + ax * u0 + ay * v0, ax, ay, u1 - u0, v1 - v0, styles[f->style].american ? 0.55 : 0.6, Hash (0xca45, ai),
 				[&](P2 p) { return C.Land (p.x, p.y) == L_PARKING && !onWay (p, 0.6); },
 				[&](uint8_t kind, P2 p, P2 u, double l, double w, double h, uint64_t s) {
 					if ((kind == PROP_TREE ? 2 : 4) & what && p.x >= bx[0] && p.x < bx[1] && p.y >= bx[2] && p.y < bx[3]) add (kind, p, u, l, w, h, s);
