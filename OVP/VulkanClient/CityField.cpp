@@ -73,7 +73,7 @@ namespace {
 	// (LAMP_LUX, tilecity.glsl) on main and side streets and car parks, the
 	// limit of their sum [lx], and how far a side street's reaches [m] (its
 	// houses stand in the way: the courts behind are not lit by it)
-	const double LAMP_LUX = 28.6, LAMP_MAIN = 2.0, LAMP_SIDE = 0.8, LAMP_LOT = 0.4, LAMP_SUM = 18.0, LAMP_POOL_SIDE = 28.0; // (15 to 16 lx on the mean of a main street, 7 of a side street; at 20 and more its pavement was white from the air)
+	const double LAMP_LUX = 28.6, LAMP_MAIN = 1.3, LAMP_SIDE = 0.55, LAMP_LOT = 0.28, LAMP_SUM = 13.0, LAMP_POOL_SIDE = 28.0; // (some 11 lx on the mean of a main street, 5 of a side street; at 20 and more its pavement was white from the air)
 	const float LED_MAIN = 0.35f, LED_SIDE = 0.10f; // (its streets all warm, the main ones less orange: one colour along a street)
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double PROP_SHADOW = 260.0, PROP_CELLS = 1700.0; // [m] the dressing (cars, fences) casting shadows; the cells it is read from
@@ -1054,7 +1054,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					}
 					Pool pl{ foot - side * (sd * 2.5), led };
 					if (warm) pl.k = (float)(s.kind ? LAMP_MAIN : LAMP_SIDE), pl.rad = (float)(s.kind ? LAMP_POOL : LAMP_POOL_SIDE);
-					else if (s.cls >= 0) pl.k = (float)((s.cls < 2 ? 0.7 : s.kind ? 0.5 : 0.3) * (size + (1.0 - size) * (s.kind ? 0.5 : 0.4))); // (America: some 15 lx under a main street's lamps, 9 on a side street; in a small town 7 and 3.5)
+					else if (s.cls >= 0) pl.k = (float)((s.cls < 2 ? 0.45 : s.kind ? 0.32 : 0.22) * (size + (1.0 - size) * (s.kind ? 0.7 : 0.5))); // (America: some 10 lx under a main street's lamps, 6 on a side street; in a small town 7 and 3.5)
 					pools.push_back (pl);
 				}
 			}
@@ -1063,7 +1063,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			if (q.kind != CITYPROP_LAMP) continue;
 			VECTOR3 up = unit (q.pos), z = unit (q.fwd - up * dotp (q.fwd, up)), x = crossp (up, z), f = q.pos - rm.centre, r = f + up * q.height - z * 1.5;
 			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, warm ? LED_MAIN : 1.0f });
-			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : (float)(us ? 0.25 + 0.35 * townSize (q.pos) : 0.6) });
+			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : (float)(us ? 0.25 + 0.15 * townSize (q.pos) : 0.6) });
 			if (length (f) > POST_RANGE) continue;
 			BInst b{};
 			for (int i = 0; i < 3; i++) b.row[i*4] = (float)x.data[i], b.row[i*4+1] = (float)up.data[i], b.row[i*4+2] = (float)z.data[i], b.row[i*4+3] = (float)f.data[i];
@@ -1134,11 +1134,11 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						l[0] += f, l[1] += f * pl.led;
 					}
 			}
-			float most = 1e9f; // (of a small town: some 10 lx)
+			float most = 0.7f; // (the limit of their sum: 20 lx, of a small town 10)
 			for (size_t i = 0; i < NN; i++) {
 				if (us && i % 64 == 0) {
 					const double k = townSize (rm.centre + rm.X * (((double)(i % ROAD_N) + 32.0 - 0.5 * ROAD_N) * px) + rm.Y * (((double)(i / ROAD_N) - 0.5 * ROAD_N) * px));
-					most = k > 0.999 ? 1e9f : (float)(0.35 + 1.5 * k);
+					most = (float)(0.35 + 0.35 * k);
 				}
 				float l = light[i*2];
 				if (l <= 0.0f) continue;
