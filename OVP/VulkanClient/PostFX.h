@@ -94,7 +94,7 @@ public:
 	/// how far the rule for lit surfaces (look.litWhite) holds: outside, by night, near the ground; and outside in the sunlight, where most of the picture is dark
 	float litNight = 0.0f, litSun = 0.0f;
 	/// the brightest share of the picture that is taken for lamps, windows and glints there, not for lit surfaces
-	float litLamps = 0.003f;
+	float litLamps = 0.0025f;
 	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its

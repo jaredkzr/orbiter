@@ -60,15 +60,18 @@ float Top (float n)
 // picture (and the flames' share) are taken for lamps, windows and glints;
 // from LIT more on a surface counts in full, below that 2 stops less for each
 // halving: a lit building that enters the picture is counted by degrees. And
-// what is less than a fifth of all that is lit (down to 7 stops darker) - the
-// windows in a lit wall, the shops in a street - is excused 1.5 stops for
-// each halving (by night: in the sunlight it is the slopes that face it)
+// what is less than a fifth of all that lamps light (over 0.06 cd/m2: more
+// than moonlit ground has) - the windows in a lit wall, the shops in a
+// street, a city's towers - is excused 1.5 stops for each halving (by night:
+// in the sunlight it is the slopes that face it)
 // share: how much of the picture is lit so (down to 7 stops darker)
 float LitSurfaces (float all, out float share)
 {
-	const float LIT = 0.005, PART = 0.2;
+	const float LIT = mix (0.0025, 0.005, pc.litSun), PART = 0.2, LAMPLIT = -19.35; // (log2 of 0.06 cd/m2 in scene units)
 	const int NEAR = 26; // (7 stops in bins)
-	float acc = 0.0, near = 0.0, best = -99.0;
+	float acc = 0.0, near = 0.0, lamplit = 0.0, best = -99.0;
+	int from = clamp (int ((LAMPLIT - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2)) + 1, 1, HIST_BINS - 1);
+	for (int j = from; j < HIST_BINS; j++) lamplit += float (hist.bins[j]);
 	share = 1.0;
 	for (int j = HIST_BINS - 1; j > HIST_BINS - 1 - NEAR; j--) near += float (hist.bins[j]);
 	for (int i = HIST_BINS - 1; i > 0; i--) {
@@ -76,7 +79,7 @@ float LitSurfaces (float all, out float share)
 		near += float (hist.bins[max (i - NEAR, 0)]) * (i >= NEAR ? 1.0 : 0.0);
 		float a = acc / all - pc.litLamps - pc.flameFrac;
 		if (a <= 0.0) continue;
-		float excuse = 2.0 * min (log2 (a / LIT), 0.0) + 1.5 * (1.0 - pc.litSun) * min (log2 (acc / (near * PART)), 0.0);
+		float excuse = 2.0 * min (log2 (a / LIT), 0.0) + 1.5 * (1.0 - pc.litSun) * min (log2 (acc / (max (lamplit, acc) * PART)), 0.0);
 		float l = pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange + excuse;
 		if (l > best) best = l, share = near / all;
 	}
