@@ -105,26 +105,34 @@ namespace vkcity {
 		void Release (); // (far above the cities: all of it freed; rebuilt on the way down)
 
 		// the road map
-		struct Seg { VECTOR3 a, b; float width; int kind; };
+		struct Seg { VECTOR3 a, b; float width; int kind; int8_t cls; uint8_t flags, lanes; float walk, ja, jb, s; }; // (CITYSTREET)
 		struct RoadMap {
 			VECTOR3 centre{}, X{}, Y{};
 			std::vector<uint8_t> fine;   // the streets' geometry near the camera (StartRoads)
 			std::vector<uint8_t> coarse; // asphalt, pavement, the lamps' light, its LED share; below them (2nd half): the roofs' colour and cover
 			std::vector<uint8_t> far;    // the built-up share, the roofs' mean colour
-			std::vector<BInst> posts; // the posts of the lamps near
+			std::vector<uint8_t> ground; // a city's map near: the streets' kinds, water, green, paving (GroundMaps)
+			std::vector<uint8_t> wide;   // the same far: water, green, paving; whether there is a map
+			std::vector<BInst> posts; // the posts of the lamps near, the cars, the fences and hedges
+			uint32_t nPost = 0;
+			std::vector<Batch> dress; // the cars, fences and hedges among them (relative to centre)
+			uint32_t nShadow = 0;     // (bits: those that cast shadows)
 			std::vector<float> lamps; // street lamps: position relative to centre (planet frame), white LED (1) to sodium (0); 2: a tower's red light
 		};
 		std::unordered_map<uint64_t, std::vector<Seg>> streets; // per cell (row, column)
 		std::vector<Seg> roadSegs;          // of the set being built
 		std::future<RoadMap> roadJob;
-		VkTexture *roadTex[3] = {};         // fine, coarse, far
+		VkTexture *roadTex[5] = {};         // fine, coarse, far, ground, wide
 		std::unique_ptr<RoadMap> roadUp;    // being uploaded, a texture a frame
-		VkTexture *roadNew[3] = {};
-		vkc::Buffer lampBuf;                // the street lamps (RoadMap::lamps), then the posts
-		uint32_t lampCount = 0, postCount = 0;
+		VkTexture *roadNew[5] = {};
+		vkc::Buffer lampBuf;                // the street lamps (RoadMap::lamps), then the posts and the dressing
+		uint32_t lampCount = 0, postCount = 0, dressShadow = 0;
+		std::vector<Batch> dress;           // (RoadMap::dress)
 		VECTOR3 lampCentre{}, mapCentre{};
 		std::vector<CellPtr> roadCells;     // its cells (the roofs)
 		void StartRoads (const VECTOR3 &anchor);
+		static void FineMap (RoadMap &rm, const std::vector<Seg> &segs);
+		static void GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props);
 		void FinishRoads ();
 		void Fetch (uint64_t key, Cell &c);
 		VECTOR3 CellCentre (int row, int col) const;

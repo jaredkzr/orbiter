@@ -61,13 +61,17 @@ namespace vkcity {
 
 	/// parts of a shape (building.frag); P_CURVED: a cylinder's wall (windows
 	/// about its circumference)
-	enum Part { P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7 };
+	enum Part { P_FACADE = 0, P_WALL = 1, P_ROOF_FLAT = 2, P_ROOF = 3, P_TRIM = 4, P_SOFFIT = 5, P_CURVED = 6, P_POST = 7,
+		P_ROAD = 8, P_PAINT = 9, P_GLASS = 10 }; // (a bridge's road; plain colour: cars, fences, hedges; a car's windows)
 
 	/// shapes; S_BARREL, S_ARCH, S_CYL: the bases' (HANGAR: walls and a round
 	/// roof across x, along z; HANGAR3: an arch from the ground, along z; TANK);
 	/// S_LAMP: a street lamp's post, its arm of 1.5 m towards -z (CityField)
 	enum Shape { S_BOX, S_FLAT, S_PLANT, S_GABLE, S_HIP, S_MANSARD, S_SETBACK, S_SETBACK2, S_PYRAMID, S_SHED,
-		S_BARREL, S_ARCH, S_CYL, S_LAMP, NSHAPE };
+		S_BARREL, S_ARCH, S_CYL, S_LAMP, S_DECK, S_RAMP, S_CAR, S_PLAIN, NSHAPE };
+	/// (S_DECK: a road's deck along x, its parapets above it; S_RAMP: without them; S_CAR: along x; S_PLAIN: a box: fences, hedges)
+	// BInst::bits[0] >> 28 (decoration) 5: a deck (drawn far), 6: dressing (drawn near); a deck's prm[0]:
+	// half its asphalt's width, its storeys: CITY_DECK's
 
 	/// where a base stands, for its buildings' looks (Kit::MakeBase)
 	struct BaseEnv {
@@ -96,6 +100,8 @@ namespace vkcity {
 		/// A building's instance (its frame and looks; its position, relative
 		/// to an anchor, is the caller's) and its shape; far: a simpler one
 		int Make (const CITYBUILDING &b, BInst &inst, bool far) const;
+		/// a car, a fence, a hedge (CITYPROP); its shape; reach: how far it is drawn [m]
+		int MakeProp (const CITYPROP &p, BInst &inst, float &reach) const;
 		/// the simpler shape for far buildings
 		static int Far (int shape);
 		/// A base's generic building (BLOCK, HANGAR, HANGAR2, HANGAR3, TANK:

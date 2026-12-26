@@ -911,17 +911,19 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 	// roads and yards as the picture has them)
 	const int coverLevel = COVER_LEVEL + (L.range <= 100.0 ? 3 : L.range <= 500.0 ? 2 : 1);
 	const double rain = strcmp (planet->Name(), "Earth") ? 0.0 : SmoothStep (12.0, 7.0, fabs (lat0 + 0.5 * dth) * DEG);
-	for (int j = 0; j < ny; j++)
-		for (int i = 0; i < nx; i++) {
+	cities::CityMap *cmap = L.kind == TREE ? planet->Cities () : nullptr;
+	auto place = [&](int j, int i, const cities::Prop *tree) { // (tree: one of a city's map, where it says)
 			Rnd rnd (Hash (cs, (uint64_t)(j * nx + i)));
 			double u = rnd ();
-			if (u >= pmax) continue;
+			if (tree) u = 0.0;
+			if (u >= pmax) return;
 			double lat = lat0 + (j + 0.1 + 0.8 * rnd ()) / ny * dth;
 			double lng = lng0 + (i + 0.1 + 0.8 * rnd ()) / nx * dph;
+			if (tree) lat = asin (std::clamp (tree->pos.y, -1.0, 1.0)), lng = atan2 (tree->pos.z, tree->pos.x);
 			Vector dir (Dir (lat, lng));
 			double mown = 1.0;
 			double p = L.density * area * Clearance (L, dir, L.kind == GRASS ? &mown : nullptr);
-			if (u >= p * coverMax * rkMax) continue;
+			if (u >= p * coverMax * rkMax) return;
 
 			// the climate of a procedural world: none on water, ice floes and slush, fewer on snow
 			if (proc) {
@@ -934,7 +936,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 					std::lock_guard<std::mutex> sk (statMtx);
 					statSite += std::chrono::duration<double> (Clock::now() - t2).count();
 				}
-				if (u >= p * coverMax) continue;
+				if (u >= p * coverMax) return;
 			}
 
 			// ground cover
@@ -943,7 +945,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			bool have = false;
 			if (cover && L.cover != Layer::NONE && L.cover != Layer::SLOPE)
 				have = cover->Sample (lat, lng, rgb, water, coverLevel);
-			double cf = CoverFactor (L, rgb, water, have);
+			double cf = tree ? 1.0 : CoverFactor (L, rgb, water, have);
 			if (rain > 0.0 && L.cover == Layer::FOREST && have) { // (rain forest: green of any shade)
 				double sum = rgb.x + rgb.y + rgb.z + 1e-3;
 				if (water < 0.5) cf = std::max (cf, rain * SmoothStep (0.345, 0.375, rgb.y / sum) * SmoothStep (0.55, 0.42, sum / 3.0));
@@ -959,16 +961,23 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 				shade = std::max (wood, wet);
 			}
 			p *= cf;
-			if (u >= p * coverMax) continue;
+			if (u >= p * coverMax) return;
 
 			// cities: fewer plants on built-up ground; none in buildings
 			double urban = 0.0;
-			cities::CityMap *cm = (L.kind != ROCK || L.collide) ? planet->Cities () : nullptr;
-			if (cm) {
+			cities::CityMap *cm = planet->Cities ();
+			uint8_t land;
+			const bool mapped = cm && !tree && cm->Mapped (dir, &land);
+			if (mapped) { // (a city's map: its trees are placed one by one; the others on its green)
+				if (L.kind == TREE) return;
+				p *= land == cities::L_WOOD || land == cities::L_FARM ? 1.0 : L.kind != ROCK && (land == cities::L_PARK || land == cities::L_GRASS) ? 0.2 : 0.0; // (elsewhere mown or paved)
+				urban = 1.0;
+				if (u >= p * coverMax) return;
+			} else if (cm && !tree && (L.kind != ROCK || L.collide)) {
 				urban = cm->Urban (dir);
 				if (L.kind == GRASS) p *= 1.0 - SmoothStep (0.4, 0.9, urban); // (lawns, not between towers)
 				else if (L.kind != ROCK) p *= 1.0 - 0.75 * urban;
-				if (u >= p * coverMax) continue;
+				if (u >= p * coverMax) return;
 			}
 
 			// the ground: slope
@@ -979,7 +988,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			if (L.kind == TREE && cover && !proc) { // (the tree line)
 				double line = std::max (4000.0 - 70.0 * std::max (alat - 20.0, 0.0), 300.0);
 				p *= SmoothStep (line + 150.0, line - 150.0, elev);
-				if (u >= p * coverMax) continue;
+				if (u >= p * coverMax) return;
 			}
 
 			// the asset (plants: by latitude, longitude and elevation)
@@ -988,6 +997,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			std::vector<double> w (L.weight);
 			for (size_t k = 0; k < w.size(); k++) {
 				const Asset &a = assets[L.assets[k]];
+				if (tree && a.kind == TREE && (a.name == "spruce" || a.name == "fir" || (a.name == "pine" && alat > 40.0))) w[k] *= 0.06; // (towns plant broad leaves)
 				if (a.kind != ROCK) {
 					w[k] *= SmoothStep (a.lat0 - a.edge, a.lat0, alat) * SmoothStep (a.lat1 + a.edge, a.lat1, alat)
 						* SmoothStep (a.elev0 - 150.0, a.elev0, elev) * SmoothStep (a.elev1 + 150.0, a.elev1, elev);
@@ -1004,7 +1014,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 				}
 				wlat += w[k];
 			}
-			if (wlat <= 0.0) continue;
+			if (wlat <= 0.0) return;
 			if (L.kind != ROCK) p *= std::min (wlat, 1.0); // (one kind that grows there: as dense as a mixture)
 			pick *= wlat / wsum;
 			for (size_t k = 0; k < w.size(); k++) {
@@ -1012,21 +1022,21 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 				pick -= w[k];
 			}
 			if (asset < 0) asset = L.assets.back();
-			if (u >= p * coverMax) continue;
+			if (u >= p * coverMax) return;
 
 			// (slopes)
 			if (L.cover == Layer::SLOPE || L.cover == Layer::BARE)
 				p *= std::min (coverMax, 0.4 + 6.0 * slope);
 			else
 				p *= SmoothStep (0.3, 0.12, slope);  // (vegetation: none on steep slopes)
-			if (u >= p) continue;
+			if (u >= p) return;
 			// no boulders on dry lakes and salt flats (the terrain detail's playa rule: the
 			// fine sediment of a basin floor; rocks only roll onto its rim)
 			if (L.kind == ROCK && emgr) {
 				const TerrainDetail *det = emgr->Detail ();
 				if (det && det->Prm().playa > 0.0) {
 					p *= 1.0 - SmoothStep (0.1, 0.4, det->Playa (lat, lng, elev, 0.0));
-					if (u >= p) continue;
+					if (u >= p) return;
 				}
 			}
 
@@ -1046,6 +1056,7 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			in.asset = asset;
 			in.rot = Matrix (xr.x, up.x, zr.x, xr.y, up.y, zr.y, xr.z, up.z, zr.z);
 			in.scale = exp (log (0.75) + rnd () * (log (1.3) - log (0.75)));
+			if (tree) in.scale = std::clamp (tree->h / std::max (1.0, (double)assets[asset].height), 0.35, 1.5);
 			if (mown < 1.0) { // (cut short, as wide)
 				in.rot.m12 *= mown, in.rot.m22 *= mown, in.rot.m32 *= mown;
 			}
@@ -1054,7 +1065,24 @@ void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instan
 			// (in built-up ground: none in buildings, Finish)
 			inst.push_back (in);
 			occ.push_back (urban <= 0.0 ? -1.0 : L.kind == GRASS ? 0.4 : assets[asset].radius * in.scale + 1.0);
+		};
+	for (int j = 0; j < ny; j++)
+		for (int i = 0; i < nx; i++) place (j, i, nullptr);
+	if (L.kind == TREE && L.cover == Layer::FOREST && cmap && cmap->Mapped (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph))) {
+		std::vector<std::pair<int,int>> cl;
+		cmap->CellsNear (Dir (lat0 + 0.5 * dth, lng0 + 0.5 * dph) * R, 0.71 * std::max (wm, hm), cl);
+		int n = nx * ny;
+		for (auto &rc : cl) {
+			auto t = cmap->Trees (rc.first, rc.second, etile);
+			for (const cities::Prop &q : *t) {
+				double la = asin (std::clamp (q.pos.y, -1.0, 1.0)), lo = atan2 (q.pos.z, q.pos.x);
+				if (la < lat0 || la >= lat0 + dth) continue;
+				double x = lo - lng0;
+				if (x < 0.0) x += Pi2; else if (x >= Pi2) x -= Pi2;
+				if (x < dph) place (0, n + (int)(q.seed % 100000), &q);
+			}
 		}
+	}
 	if (proc) {
 		std::lock_guard<std::mutex> sk (statMtx);
 		statTotal += std::chrono::duration<double> (Clock::now() - t0).count();

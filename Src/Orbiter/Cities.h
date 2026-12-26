@@ -54,11 +54,14 @@
 
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
+#include "CityOsm.h"
 #include <cstdint>
 #include <functional>
 #include <future>
 #include <array>
 #include <map>
+#include <set>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -77,9 +80,9 @@ namespace scatter { class Cover; }
 
 namespace cities {
 
-	struct Grid; struct Zone; // (Cities.cpp)
+	struct Grid; struct Zone; struct NetSite; struct District; // (Cities.cpp, CityNet.inl)
 
-	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4 };
+	enum Kind { HOUSE = 0, LOWRISE = 1, MIDRISE = 2, TOWER = 3, INDUSTRIAL = 4, BRIDGE = 5, DECK = 6 }; // (BRIDGE: stone; storeys 1 a pier, 2 a quay's wall. DECK: a road on its top; storeys: its class, one-way, lanes)
 
 	/// A building: a box (later: the client's model of its kind and style)
 	struct Building {
@@ -99,6 +102,25 @@ namespace cities {
 		Vector a, b;    ///< [m]
 		float width;    ///< [m]
 		uint8_t kind;   ///< 0 street, 1 avenue
+		// (cities with a map file:)
+		uint8_t cls = 0xff;     ///< WayClass (0xff: made up, with neither of the following)
+		uint8_t flags = 0;      ///< WayFlag, STREET_RAISED
+		uint8_t lanes = 0;
+		float walk = 0.0f;      ///< the pavement's width [m]
+		float ja = 0.0f, jb = 0.0f; ///< from its ends on to the edge of the asphalt it meets [m] (< 0: within it)
+		float s = 0.0f;         ///< along its way at a [m]
+	};
+	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
+	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
+
+	/// The dressing of a city with a map file: small things about the lots, no obstacles
+	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5 };
+	struct Prop {
+		Vector pos;     ///< its middle on the ground (planet frame [m]; PROP_TREE: the direction)
+		Vector fwd;     ///< its length's direction
+		float l, w, h;  ///< length, width, height [m]
+		uint8_t kind;
+		uint32_t seed;
 	};
 
 	struct Style {
@@ -118,6 +140,13 @@ namespace cities {
 		double industrial = 0.08; ///< share of blocks on the urban fringe that are industrial
 		double park = 0.06;     ///< share of blocks without buildings
 		double towerScale = 1.0; ///< factor on tower heights
+		// the street network (net=radial:<m> or grid:<m>; none: the plain grid of blocks)
+		enum Net { NONE, RADIAL, GRID } net = NONE;
+		double netSize = 900.0; ///< size of its districts, the mesh of its avenues [m]
+		double oldTown = 0.0;   ///< radius of the old town: small blocks, narrow streets [m]
+		double places = 0.0;    ///< share of the avenues' crossings that are places
+		double boulevard = 1.7; ///< width of the widest avenues (streets)
+		double houseWing = 0.0; ///< share of houses with a wing
 	};
 
 	/// A city centre (catalogue)
@@ -196,6 +225,19 @@ namespace cities {
 		/// eighth of the data (sea level left out) within about 180 m, at
 		/// nodes 0.0025 deg apart, interpolated; NaN where there are none
 		double Ground (double lat, double lng);
+		/// How much lower the ground is at a point than the banks about it [m]:
+		/// in the rivers and ponds of a city's map (any thread)
+		double Carve (double lat, double lng) const;
+		/// The map's ground on n x n points step [m] apart about c (planet
+		/// frame), columns along X, rows along Y (unit vectors): its kind
+		/// (LandKind), the signed distance to the water (known within reach
+		/// [m]; > 0: land); false: no map there (any thread)
+		bool LandMap (const Vector &c, const Vector &X, const Vector &Y, int n, double step, double reach, uint8_t *kind, float *sd) const;
+		/// whether a city's map covers a point; the kind of its ground there (any thread)
+		bool Mapped (const Vector &dir, uint8_t *kind = nullptr) const;
+		/// The dressing of a cell without its trees (any thread, after PrepareThreads); its trees
+		void Dressing (int row, int col, std::vector<Prop> &out);
+		std::shared_ptr<const std::vector<Prop>> Trees (int row, int col, std::vector<ElevationTile> *etile);
 		/// whether a point (planet frame) is within margin [m] of a building's footprint
 		bool Occupied (const Vector &p, double margin);
 
@@ -236,6 +278,44 @@ namespace cities {
 		/// built-up share about downtowns (0-1, regardless of the lights)
 		void Core (const Vector &dir, double &core, double &hMax, double &built) const;
 		int StyleAt (double lat, double lng) const;
+		// street networks (CityNet.inl)
+		bool LoadGround (const char *path);
+		bool GroundAt (double lat, double lng, double &water, double &park, double &tone) const; // (any thread; false: outside its areas)
+		std::shared_ptr<const std::vector<NetSite>> Sites (int row, int col);
+		void SitesNear (const Vector &dir, double radius, std::vector<NetSite> &out);
+		double NetMaxHeight (const NetSite &s) const;
+		bool NetEstate (const NetSite &s, const Style &st) const;
+		std::shared_ptr<const District> NetDistrict (const NetSite &s);
+		void NetDistricts (int row, int col, double minHeight, std::vector<std::pair<NetSite, std::shared_ptr<const District>>> &out);
+		bool CellHas (int row, int col, const Vector &d) const;
+		void MakeNet (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void MakeNetStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
+		// cities with a map file (CityReal.inl)
+		struct RealBlock;
+		struct RealCity {
+			std::string path;
+			double lat, lng, hlat, hlng; // [rad]
+			int id = 0, style = 0;
+			std::mutex mtx;
+			std::shared_ptr<const OsmCity> city;
+			std::atomic<const OsmCity*> ready{ nullptr };
+			std::atomic<bool> bad{ false };
+		};
+		void LoadReal (const std::string &dir);
+		RealCity *RealAt (double lat, double lng) const;
+		const OsmCity *Real (RealCity *f) const; // (read on first use)
+		bool RealBox (const RealCity *f, int row, int col, double box[4]) const;
+		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
+		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
+		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void MakeRealStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
+		void Props (int row, int col, int what, std::vector<Prop> &out, std::vector<ElevationTile> *etile);
+		std::vector<std::unique_ptr<RealCity>> real;
+		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
+		std::set<uint64_t> realMaking;
+		size_t realCount = 0, realTreeCount = 0;
+		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
+		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);
 		void Near (const Vector &dir, double radius, std::vector<int> &out) const; // centres within radius [m]
 		void NearScan (const Vector &dir, double radius, std::vector<int> &out) const; // (Near: the bins' search)
@@ -260,6 +340,15 @@ namespace cities {
 		std::vector<Region> regions;
 		std::vector<Centre> centres;
 		int nDowntown = 0;
+		struct GroundArea { double top, left, dlat, dlng; int w, h; std::vector<uint8_t> px; };
+		std::vector<GroundArea> areas; // (what the ground shows: GROUND)
+		double netReach = 0.0; // [m] the largest districts' reach (0: no style has a network)
+		std::mutex netMtx;
+		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<NetSite>>> netSites; // by cell
+		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const District>, uint64_t>> netDistricts; // by site; last use
+		std::set<uint64_t> netMaking;         // (districts being made)
+		std::condition_variable netDone;
+		uint64_t netClock = 0;
 		std::map<int, std::vector<int>> bins; // centres by 1 deg bins (key: lat bin * 1000 + lng bin)
 		std::unique_ptr<Lights> lights;
 		std::unique_ptr<scatter::Cover> cover; // water
@@ -267,6 +356,7 @@ namespace cities {
 		struct StreetCell { std::vector<Street> s; uint64_t used = 0; };
 		std::map<uint64_t, StreetCell> streetCells;
 		uint64_t clock = 0;
+		unsigned cellInserts = 0, streetInserts = 0; // (DropOld)
 		std::unique_ptr<std::vector<ElevationTile>> etile;
 		struct Clearing { Vector dir; double r0, r1; };
 		std::vector<Clearing> clear;

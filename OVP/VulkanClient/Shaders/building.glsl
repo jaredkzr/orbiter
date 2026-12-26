@@ -37,13 +37,22 @@ float BuildingAltFade (float alt)
 	return 1.0 - (h < 35.0 ? smoothstep(3000.0, 6000.0, alt) : smoothstep(5000.0, 8000.0, alt));
 }
 
-/// passes without the colour pass's dithered fade (the prepass, shadow
-/// maps): a building is drawn while its fade exceeds its own threshold
-/// (stable, from its position), so that across the band they go one by one
-bool BuildingFadedOut (float fade)
+/// how far this building is drawn [m]: houses to 2.9 to 4.8 km, one by one
+/// (they thin out: no edge to the town; the roof carpet, tilecity.glsl,
+/// comes in over the same distances), higher ones farther; bridges
+/// and the dressing (cars, fences) carry their own (< 0 in instDim.w). Within
+/// what the set holds at any time (CityField TIERS, CityKit MakeProp)
+float BuildingReach (float cut)
 {
-	if (fade >= 1.0) return false;
-	vec3 o = vec3(inst0.w, inst1.w, inst2.w);
-	float cut = fract(sin(dot(floor(o), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-	return fade <= cut;
+	if (instDim.w < 0.0) return -instDim.w;
+	float h = instDim.z + instDim.w;
+	return h < 10.0 ? mix(2900.0, 4800.0, cut) : h < 35.0 ? mix(5200.0, 8200.0, cut) : mix(20000.0, 24000.0, cut);
+}
+/// gone at the distance d [m] from the camera at the altitude alt [m]: whole
+/// buildings, the same ones in every pass (a building's number: from its
+/// direction and size)
+bool BuildingGone (float d, float alt)
+{
+	float cut = fract(sin(dot(vec3(inst0.x, instDim.x, instDim.y), vec3(127.1, 311.7, 74.7))) * 43758.5453);
+	return d > BuildingReach(cut) || BuildingAltFade(alt) <= cut * 0.999;
 }

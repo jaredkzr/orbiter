@@ -53,16 +53,8 @@ void main()
 	vPrm = instPrm;
 	vBits = instBits;
 	vUpView = normalize(mat3(draw.modelView) * mat3(M)[1]);
-	// out by the end of its tier's range (CityField TIERS: the set holds a
-	// building at least this near, whatever the camera's move from the
-	// set's anchor and the cells' size), not all at once at a new set
-	float h = instDim.z + instDim.w;
-	float range = h < 10.0 ? 5500.0 : h < 35.0 ? 9000.0 : 25000.0;
-	float d = length((draw.modelView * vec4(M[3].xyz, 1.0)).xyz);
-	vFade = 1.0 - smoothstep(range - 1700.0, range - 700.0, d);
-	// the hand-off to the night light texture by the camera's altitude above
-	// the ground (building.glsl BuildingAltFade)
-	vFade *= BuildingAltFade(frame.city[3].w);
-	if (draw.specular.x > 0.5) vFade = 1.0; // (a base's buildings: drawn with it, no fade)
-	gl_Position = frame.proj * RelApparent (p); // (relativistic view: as seen)
+	// (gone beyond its reach and by the hand-off to the night light texture: one by one, as in the prepass)
+	vFade = 1.0;
+	bool gone = draw.specular.x < 0.5 && BuildingGone(length((draw.modelView * vec4(M[3].xyz, 1.0)).xyz), frame.city[3].w); // (a base's buildings: drawn with it)
+	gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : frame.proj * RelApparent (p); // (relativistic view: as seen)
 }

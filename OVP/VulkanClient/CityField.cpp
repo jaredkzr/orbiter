@@ -25,7 +25,7 @@ namespace {
 	const Tier TIERS[] = { { 0.0, 2500.0 }, { 0.0, 5500.0 }, { 10.0, 9000.0 }, { 35.0, 25000.0 } };
 	const int NTIER = 4;
 	const double NEAR_RANGE = 3500.0;   // [m] the first set after an arrival: only so far, the whole one follows
-	const unsigned WORKERS = 4;         // threads making cells in the core
+	const unsigned WORKERS = std::clamp (std::thread::hardware_concurrency () / 3, 4u, 8u); // threads making cells in the core
 	const double MOVE = 300.0;          // [m] new set when the camera has moved this far from the anchor
 	const double SHADOW_RANGE = 1500.0; // [m] buildings casting into the shadow maps
 	const double RT_RANGE = 800.0;      // [m] buildings in the ray tracing scene
@@ -69,6 +69,7 @@ namespace {
 	// [m] and brightness
 	const double LAMP_AVENUE = 30.0, LAMP_STREET = 36.0, LAMP_POOL = 32.0;
 	const double POST_RANGE = 700.0; // [m] lamps with posts
+	const double PROP_SHADOW = 260.0, PROP_CELLS = 1700.0; // [m] the dressing (cars, fences) casting shadows; the cells it is read from
 	const double WALK_AVENUE = 4.0, WALK_STREET = 2.5; // [m] the pavements (tilecity.glsl too)
 	const float LAMP_FADE = 5000.0f, LAMP_RANGE = 8000.0f, LAMP_SIZE = 0.45f, LAMP_GLOW = 8.0f;
 
@@ -159,10 +160,11 @@ Field::~Field ()
 	Cancel ();
 	for (auto &w : oldWork) for (auto &t : w->threads) t.wait ();
 	if (roadJob.valid()) roadJob.wait ();
-	scene->SetCityMap (nullptr, nullptr, nullptr, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
+	VkTexture *const none[5] = {};
+	scene->SetCityMap (none, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
 	TextureManager *tm = scene->Client()->TexMgr();
 	for (auto *tt : { roadTex, roadNew })
-		for (int i = 0; i < 3; i++)
+		for (int i = 0; i < 5; i++)
 			if (VkTexture *t = tt[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 	if (set.buf.buffer) {
 		vkc::Buffer bb = set.buf;
@@ -304,9 +306,10 @@ void Field::Release ()
 	Cancel ();
 	roadSegs.clear(), roadCells.clear(), cells.clear(), streets.clear();
 	if (roadJob.valid()) roadStale = true; // (finishes on its own; FinishRoads discards it)
-	scene->SetCityMap (nullptr, nullptr, nullptr, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
+	VkTexture *const none[5] = {};
+	scene->SetCityMap (none, nullptr, _V(0, 0, 0), _V(1, 0, 0), _V(0, 1, 0), 1.0, 1.0, 1.0);
 	for (auto *m : { roadTex, roadNew })
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 5; i++) {
 			if (VkTexture *t = m[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 			m[i] = nullptr;
 		}
@@ -316,7 +319,7 @@ void Field::Release ()
 		ctx->DeferDestroy ([ctx, lb]() mutable { ctx->DestroyBuffer (lb); });
 		lampBuf = {};
 	}
-	lampCount = postCount = 0;
+	lampCount = postCount = 0, dress.clear ();
 	rtThis.clear();
 }
 
@@ -422,7 +425,7 @@ void Field::Continue ()
 				int n = oapiCityStreets (hPlanet, row, col, nullptr, 0);
 				std::vector<CITYSTREET> in (n);
 				if (n) oapiCityStreets (hPlanet, row, col, in.data(), n);
-				for (const CITYSTREET &x : in) v.push_back ({ x.a, x.b, (float)x.width, x.kind });
+				for (const CITYSTREET &x : in) v.push_back ({ x.a, x.b, (float)x.width, x.kind, (int8_t)x.cls, (uint8_t)x.flags, (uint8_t)x.lanes, (float)x.walk, (float)x.ja, (float)x.jb, (float)x.s });
 				sit = streets.find (rk);
 			}
 			roadSegs.insert (roadSegs.end(), sit->second.begin(), sit->second.end());
@@ -461,6 +464,8 @@ void Field::Continue ()
 	for (auto it = cells.begin(); it != cells.end(); )
 		if (it->second->set != set.id) it = cells.erase (it); else ++it;
 	if (streets.size() > 12000) streets.clear(); // (read again as needed)
+	for (auto it = streets.begin(); it != streets.end(); ) // (a real city's are many: those left behind go)
+		if (!it->second.empty() && length (it->second.front().a - set.anchor) > ROAD_RANGE + 2000.0) it = streets.erase (it); else ++it;
 	StartRoads (set.anchor);
 
 	static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -513,6 +518,207 @@ Field::Set Field::Assemble (std::vector<CellPtr> cells, VECTOR3 anchor, BInst *d
 	return s;
 }
 
+/// how a street of a city's map is marked (tilecity.glsl CityStreets): 1 plain, 2 a middle line, 3 one-way
+/// lanes, 4 two-way lanes, 5 motorway, 6 rails, 7 a tram's rails in a street, 8 paved, 9 service; 0: made up
+int MarkCode (int cls, int flags, int lanes, double width)
+{
+	const bool oneway = flags & 1, us = flags & 32;
+	switch (cls) {
+	case -1: return 0;
+	case 0: case 9: return 5;
+	case 1: case 2: case 3: case 4: case 10:
+		if (oneway) return width >= 6.4 ? 3 : 1;
+		return width >= 12.0 || lanes >= 4 ? 4 : 2;
+	case 5: return us && !(flags & 8) && !oneway ? 2 : oneway && lanes >= 2 ? 3 : 1;
+	case 6: return 1;
+	case 7: return 8;
+	case 8: return 9;
+	case 12: case 13: return 6;
+	default: return 7;
+	}
+}
+
+/// The fine level of the road map: the streets' geometry (ROAD_FINE's
+/// comment), and their kinds in the ground map's first channel: bits 0-3
+/// MarkCode, 4-6 the pavement's width [0.6 m], 7 American rules
+void Field::FineMap (RoadMap &rm, const std::vector<Seg> &segs)
+{
+	const size_t NN = (size_t)ROAD_N * ROAD_N;
+	const double px = ROAD_FINE / ROAD_N;
+	// (the ends of the generator's streets near: nodes, shared by those that meet there)
+	struct Node { double x, y; int n = 0; double hw = 0.0, d = 1e9; bool junction = false; };
+	struct Near { double ax, ay, bx, by, hw, walk, ja, jb, s; int kind, na, nb, code; };
+	std::vector<Node> node;
+	std::vector<Near> near;
+	std::unordered_map<uint64_t, std::vector<int>> grid; // (cells of 2 m)
+	auto nodeAt = [&](double x, double y) {
+		int gx = (int)floor (x * 0.5), gy = (int)floor (y * 0.5);
+		for (int j = -1; j <= 1; j++)
+			for (int i = -1; i <= 1; i++) {
+				auto it = grid.find (((uint64_t)(uint32_t)(gx + i) << 32) | (uint32_t)(gy + j));
+				if (it != grid.end())
+					for (int k : it->second) if (std::hypot (node[k].x - x, node[k].y - y) < 1.0) return k;
+			}
+		node.push_back ({ x, y });
+		grid[((uint64_t)(uint32_t)gx << 32) | (uint32_t)gy].push_back ((int)node.size() - 1);
+		return (int)node.size() - 1;
+	};
+	const double REACH = 0.71 * ROAD_FINE + 300.0;
+	for (const Seg &s : segs) {
+		if (s.flags & 128) continue; // (a bridge: CITY_DECK)
+		VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
+		Near e = { dotp (da, rm.X), dotp (da, rm.Y), dotp (db, rm.X), dotp (db, rm.Y), 0.5 * s.width, s.walk, s.ja, s.jb, s.s, s.kind, -1, -1, MarkCode (s.cls, s.flags, s.lanes, s.width) };
+		if (std::hypot (e.ax, e.ay) > REACH) continue;
+		if (s.cls < 0) {
+			e.walk = s.kind ? WALK_AVENUE : WALK_STREET;
+			e.na = nodeAt (e.ax, e.ay), e.nb = nodeAt (e.bx, e.by);
+			for (int k : { e.na, e.nb }) node[k].n++, node[k].hw = std::max (node[k].hw, e.hw);
+		} else {
+			e.code |= std::clamp ((int)lround (s.walk / 0.6), 0, 7) << 4 | (s.flags & 32 ? 128 : 0);
+			if (e.code & 15 && (e.code & 15) == 6) e.walk = 0.0;
+		}
+		near.push_back (e);
+	}
+	for (Node &n : node) if (n.n > 2) n.junction = true, n.d = -n.hw; // (from the crossing street's edge)
+	for (int pass = 0; pass < 8; pass++)
+		for (const Near &e : near) if (e.na >= 0) {
+			double l = std::hypot (e.bx - e.ax, e.by - e.ay);
+			node[e.nb].d = std::min (node[e.nb].d, node[e.na].d + l);
+			node[e.na].d = std::min (node[e.na].d, node[e.nb].d + l);
+		}
+	for (Near &e : near) if (e.na >= 0) e.ja = node[e.na].d, e.jb = node[e.nb].d;
+	// (a tram's rails last: over the street they run in)
+	std::stable_partition (near.begin (), near.end (), [](const Near &e) { return (e.code & 15) != 7; });
+	rm.fine.assign (NN * 4, 0);
+	std::vector<float> in (NN, -4.0f);
+	auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
+	for (const Near &e : near) {
+		double ux = e.bx - e.ax, uy = e.by - e.ay, l2 = ux * ux + uy * uy, len = sqrt (l2);
+		const bool tram = (e.code & 15) == 7;
+		const double walk = e.code & 15 ? std::min (4.0, e.walk + 0.7) : 4.0; // (as far as its pavement: beside a wide one a narrow one's)
+		double ext = e.hw + walk + px, H = 0.5 * ROAD_FINE;
+		int x0 = std::max (0, (int)floor ((std::min (e.ax, e.bx) - ext + H) / px)), x1 = std::min (ROAD_N - 1, (int)ceil ((std::max (e.ax, e.bx) + ext + H) / px));
+		int y0 = std::max (0, (int)floor ((std::min (e.ay, e.by) - ext + H) / px)), y1 = std::min (ROAD_N - 1, (int)ceil ((std::max (e.ay, e.by) + ext + H) / px));
+		for (int y = y0; y <= y1; y++)
+			for (int x = x0; x <= x1; x++) {
+				double qx = (x + 0.5) * px - H - e.ax, qy = (y + 0.5) * px - H - e.ay;
+				double t = l2 > 0.0 ? std::clamp ((qx * ux + qy * uy) / l2, 0.0, 1.0) : 0.0;
+				double c = std::hypot (qx - t * ux, qy - t * uy), d = e.hw - c;
+				size_t i = (size_t)y * ROAD_N + x;
+				uint8_t *p = &rm.fine[i*4];
+				if (tram && c < 1.5 && in[i] > 0.0f) { // (r: 12 m less the distance from the rails' middle)
+					p[0] = b8 ((16.0 - c) / 16.0);
+					rm.ground[i*4] = (uint8_t)((rm.ground[i*4] & 0xf0) | 7);
+					continue;
+				}
+				if (d <= in[i] || d < -walk) continue;
+				in[i] = (float)d;
+				double al = std::clamp (std::min (e.ja + t * len, e.jb + (1.0 - t) * len), 0.0, 32.0);
+				double w = e.s + t * len;
+				if (!(e.code & 15)) w = std::min (e.ja + t * len, e.jb + (1.0 - t) * len);
+				w -= 12.0 * floor (w / 12.0);
+				p[0] = b8 ((d + 4.0) / 16.0);
+				p[1] = b8 (al / 32.0);
+				p[2] = b8 ((e.kind ? 0.5 : 0.0) + std::min (e.hw, 15.9) / 32.0);
+				p[3] = b8 (w < 6.0 ? w / 6.0 : 2.0 - w / 6.0);
+				rm.ground[i*4] = (uint8_t)(tram ? (e.code & 0xf0) | 6 : e.code);
+			}
+	}
+}
+
+/// The ground of a city's map (OpenStreetMap), near (GROUND: 1 m texels, as
+/// the fine road map) and wide (12 m, as the far one):
+///   near  r the streets' kinds (FineMap), g the distance from the water
+///         (-16 to 16 m, > 0: land), b green (lawns), a paved (car parks,
+///         yards, drives)
+///   wide  r the distance from the water (-128 to 128 m), g green, b paved,
+///         a 1 where there is a map
+void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPlanet, const std::vector<CITYPROP> &props)
+{
+	const int N = ROAD_N;
+	const size_t NN = (size_t)N * N;
+	rm.ground.assign (NN * 4, 0);
+	for (size_t i = 0; i < NN; i++) rm.ground[i*4+1] = 255;
+	rm.wide.clear ();
+	std::vector<uint8_t> kind (NN);
+	std::vector<float> sd (NN);
+	const double pw = ROAD_FAR / N;
+	const VECTOR3 up = unit (rm.centre);
+	if (!oapiCityLandMap (hPlanet, rm.centre + (rm.X + rm.Y) * (0.5 * pw), rm.X, rm.Y, N, pw, 128.0, kind.data (), sd.data ())) return;
+	// where people live: the share of the streets about that are residential (cells of 96 m, 3 x 3)
+	const int M = 256;
+	const double pm = ROAD_FAR / M;
+	std::vector<float> all (M * M, 0.0f), res (M * M, 0.0f);
+	bool us = false;
+	for (const Seg &s : segs) {
+		if (s.cls < 0 || s.cls > 6) continue;
+		us = us || (s.flags & 32);
+		VECTOR3 d = (s.a + s.b) * 0.5 - rm.centre;
+		int x = (int)floor (dotp (d, rm.X) / pm + 0.5 * M), y = (int)floor (dotp (d, rm.Y) / pm + 0.5 * M);
+		if (x < 0 || y < 0 || x >= M || y >= M) continue;
+		float l = (float)length (s.b - s.a);
+		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
+			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f;
+	}
+	auto lives = [&](double x, double y) { // (x, y: from the centre [m]; interpolated)
+		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
+		int i = (int)u, j = (int)v;
+		double f = u - i, g = v - j, s = 0.0;
+		for (int k = 0; k < 4; k++) {
+			size_t q = (size_t)(j + (k >> 1)) * M + i + (k & 1);
+			s += (k & 1 ? f : 1.0 - f) * (k & 2 ? g : 1.0 - g) * (all[q] > 0.0f ? res[q] / all[q] : 0.5);
+		}
+		return s;
+	};
+	auto share = [&](int k, double x, double y, float &green, float &hard) {
+		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
+		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
+		if (k == 0 || k == 5) {
+			double l = lives (x, y);
+			green = (float)(us ? 0.9 * Smooth (0.25, 0.6, l) : k == 5 ? 0.35 * Smooth (0.3, 0.8, l) : 0.15);
+			hard = us ? (float)(0.92 * (1.0 - Smooth (0.25, 0.6, l))) : 0.0f;
+		} else green = G[std::min (k, 20)], hard = H[std::min (k, 20)];
+	};
+	auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
+	rm.wide.assign (NN * 4, 0);
+	for (int y = 0; y < N; y++)
+		for (int x = 0; x < N; x++) {
+			size_t i = (size_t)y * N + x;
+			if (kind[i] == 255) continue; // (beyond the map)
+			float g, h;
+			share (kind[i], (x + 0.5) * pw - 0.5 * ROAD_FAR, (y + 0.5) * pw - 0.5 * ROAD_FAR, g, h);
+			uint8_t *p = &rm.wide[i*4];
+			p[0] = b8 (0.5 + sd[i] / 256.0), p[1] = b8 (g), p[2] = b8 (h), p[3] = 255;
+		}
+	const double pn = ROAD_FINE / N, H = 0.5 * ROAD_FINE;
+	if (!oapiCityLandMap (hPlanet, rm.centre + (rm.X + rm.Y) * (0.5 * pn), rm.X, rm.Y, N, pn, 16.0, kind.data (), sd.data ())) return;
+	for (int y = 0; y < N; y++)
+		for (int x = 0; x < N; x++) {
+			size_t i = (size_t)y * N + x;
+			if (kind[i] == 255) continue;
+			float g, h;
+			share (kind[i], (x + 0.5) * pn - H, (y + 0.5) * pn - H, g, h);
+			uint8_t *p = &rm.ground[i*4];
+			p[1] = b8 (0.5 + sd[i] / 32.0), p[2] = b8 (g), p[3] = b8 (h);
+		}
+	// drives and paths
+	for (const CITYPROP &q : props) {
+		if (q.kind != CITYPROP_DRIVE && q.kind != CITYPROP_PATH) continue;
+		VECTOR3 d = q.pos - rm.centre, f = unit (q.fwd - up * dotp (q.fwd, up));
+		double cx = dotp (d, rm.X) + H, cy = dotp (d, rm.Y) + H, fx = dotp (f, rm.X), fy = dotp (f, rm.Y), hl = 0.5 * q.length, hw = 0.5 * q.width, r = hl + hw + 1.0;
+		int x0 = std::max (0, (int)floor ((cx - r) / pn)), x1 = std::min (N - 1, (int)floor ((cx + r) / pn)), y0 = std::max (0, (int)floor ((cy - r) / pn)), y1 = std::min (N - 1, (int)floor ((cy + r) / pn));
+		for (int y = y0; y <= y1; y++)
+			for (int x = x0; x <= x1; x++) {
+				double qx = (x + 0.5) * pn - cx, qy = (y + 0.5) * pn - cy;
+				double c = std::min (hl - fabs (qx * fx + qy * fy), hw - fabs (qy * fx - qx * fy));
+				double t = std::clamp (c / pn + 0.5, 0.0, 1.0);
+				if (t <= 0.0) continue;
+				uint8_t *p = &rm.ground[((size_t)y * N + x) * 4];
+				p[2] = (uint8_t)(p[2] * (1.0 - t)), p[3] = std::max (p[3], b8 (t));
+			}
+	}
+}
+
 void Field::StartRoads (const VECTOR3 &anchor)
 {
 	roadWaiting = roadJob.valid();
@@ -534,31 +740,71 @@ void Field::StartRoads (const VECTOR3 &anchor)
 	segs.swap (roadSegs);
 	std::vector<CellPtr> cl;
 	cl.swap (roadCells);
-	roadJob = std::async (std::launch::async, [rm, segs, cl, kt = kit.get ()]() mutable {
+	// (the cells whose dressing is drawn or paved)
+	int np = oapiCityCells (hPlanet, anchor, PROP_CELLS, nullptr, 0);
+	std::vector<int> pc (2 * np);
+	if (np) oapiCityCells (hPlanet, anchor, PROP_CELLS, pc.data (), np);
+	roadJob = std::async (std::launch::async, [rm, segs, cl, pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
+		auto tj = std::chrono::steady_clock::now ();
+		std::vector<CITYPROP> props;
+		for (size_t i = 0; i + 1 < pc.size (); i += 2) {
+			std::vector<CITYPROP> v (4096);
+			int n = oapiCityProps (hp, pc[i], pc[i+1], v.data (), (int)v.size ());
+			if (n > (int)v.size ()) v.resize (n), n = oapiCityProps (hp, pc[i], pc[i+1], v.data (), n);
+			props.insert (props.end (), v.begin (), v.begin () + n);
+		}
 		// street lamps: along avenues on both sides, along streets on
 		// alternate sides; their light on the ground about the foot of the
 		// pole, towards the road
+		GroundMaps (rm, segs, hp, props);
+		FineMap (rm, segs);
+		auto onStreet = [&](const VECTOR3 &p) { // (a street of a city's map near)
+			VECTOR3 d = p - rm.centre;
+			int x = (int)floor ((dotp (d, rm.X) / ROAD_FINE + 0.5) * ROAD_N), y = (int)floor ((dotp (d, rm.Y) / ROAD_FINE + 0.5) * ROAD_N);
+			return x >= 0 && y >= 0 && x < ROAD_N && y < ROAD_N && rm.fine[((size_t)y * ROAD_N + x) * 4] > 66;
+		};
+		std::vector<const Seg*> high; // (raised streets near: no lamp of another street stands in one)
+		for (const Seg &s : segs) if (s.cls >= 0 && (s.flags & 128) && length (s.a - rm.centre) < POST_RANGE + 1000.0) high.push_back (&s);
+		auto inRaised = [&](const VECTOR3 &p) {
+			for (const Seg *s : high) {
+				VECTOR3 ab = s->b - s->a, d = p - s->a;
+				double l2 = dotp (ab, ab), t = l2 > 0.0 ? std::clamp (dotp (d, ab) / l2, 0.0, 1.0) : 0.0;
+				d -= ab * t;
+				VECTOR3 u = unit (s->a);
+				d -= u * dotp (d, u);
+				double r = 0.5 * s->width + 1.2;
+				if (dotp (d, d) < r * r) return true;
+			}
+			return false;
+		};
 		struct Pool { VECTOR3 p; float led; };
 		std::vector<Pool> pools;
 		for (const Seg &s : segs) {
 			VECTOR3 ab = s.b - s.a;
 			double len = length (ab);
-			if (len < 1.0 || length (s.a - rm.centre) > LAMP_SEG_RANGE) continue;
+			if (len < (s.cls < 0 ? 1.0 : 0.05) || length (s.a - rm.centre) > LAMP_SEG_RANGE) continue;
+			if (s.cls == 8 || s.cls >= 12) continue; // (service roads, rails)
 			double sp = s.kind ? LAMP_AVENUE : LAMP_STREET;
-			int n = std::max (1, (int)(len / sp));
+			int n = std::max (1, (int)(len / sp)), k0 = 0;
+			if (s.cls >= 0) k0 = (int)ceil (s.s / sp), n = (int)ceil ((s.s + len) / sp); // (a city's map: every so far along the way, over all its pieces)
+			if (n <= k0) continue;
 			VECTOR3 up = unit (s.a + s.b), side = unit (crossp (up, ab));
 			// (sodium or LED street by street, a district mostly one or the
 			// other; some lamps already replaced)
 			double share = Smooth (0.38, 0.62, Noise (s.a * (1.0 / 1700.0)));
 			uint32_t hs = Mix32 ((uint32_t)(int)floor (s.a.x / 90.0) * 73856093u ^ (uint32_t)(int)floor (s.a.y / 90.0) * 19349663u ^ (uint32_t)(int)floor (s.a.z / 90.0) * 83492791u);
 			double led0 = Smooth (-0.15, 0.15, share - 0.1 - 0.8 * (hs & 0xffffu) / 65535.0);
-			for (int k = 0; k < n; k++) {
-				VECTOR3 p = s.a + ab * ((k + 0.5) / n);
+			if (s.cls >= 0) hs = Mix32 ((uint32_t)k0 * 7919u + (uint32_t)(int)floor (s.a.y / 250.0));
+			for (int k = k0; k < n; k++) {
+				const double tk = s.cls < 0 ? (k + 0.5) / n : (k * sp - s.s) / len;
+				if (s.cls >= 0 && std::min (s.ja + tk * len, s.jb + (1.0 - tk) * len) < 1.0) continue; // (within a junction)
+				VECTOR3 p = s.a + ab * tk;
 				hs = Mix32 (hs + (uint32_t)k + 1u);
 				float led = (float)((hs & 0xffu) < 16u ? 1.0 - led0 : led0);
 				for (int sd = -1; sd <= 1; sd += 2) {
 					if (!s.kind && ((k & 1) ? sd < 0 : sd > 0)) continue;
 					VECTOR3 foot = p + side * (sd * (0.5 * s.width + 1.0));
+					if (s.cls >= 0 && !(s.flags & 128) && (onStreet (foot) || (length (foot - rm.centre) < POST_RANGE + 300.0 && inRaised (foot)))) continue;
 					VECTOR3 lamp = foot + up * (s.kind ? 11.0 : 8.5) - side * (sd * 1.5); // (on its arm over the road)
 					VECTOR3 r = lamp - rm.centre;
 					rm.lamps.insert (rm.lamps.end(), { (float)r.x, (float)r.y, (float)r.z, led });
@@ -600,7 +846,10 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
 				double ax = dotp (da, rm.X) / px + 0.5 * ROAD_N, ay = dotp (da, rm.Y) / px + 0.5 * ROAD_N;
 				double bx = dotp (db, rm.X) / px + 0.5 * ROAD_N, by = dotp (db, rm.Y) / px + 0.5 * ROAD_N;
-				double hw = 0.5 * s.width / px, walk = (s.kind ? WALK_AVENUE : WALK_STREET) / px;
+				// (bridges too: from high up their decks are gone)
+				const bool rail = s.cls >= 12;
+				if (s.cls == 14) continue;
+				double hw = 0.5 * s.width / px, walk = (s.cls >= 0 ? s.walk : s.kind ? WALK_AVENUE : WALK_STREET) / px;
 				double ext = hw + walk + 1.0;
 				int x0 = std::max (0, (int)floor (std::min (ax, bx) - ext)), x1 = std::min (ROAD_N - 1, (int)ceil (std::max (ax, bx) + ext));
 				int y0 = std::max (0, (int)floor (std::min (ay, by) - ext)), y1 = std::min (ROAD_N - 1, (int)ceil (std::max (ay, by) + ext));
@@ -613,6 +862,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						double dx = qx - t * ux, dy = qy - t * uy, d = sqrt (dx * dx + dy * dy);
 						uint8_t *p = &out[((size_t)y * ROAD_N + x) * 4];
 						double r = std::clamp (hw - d + 0.5, 0.0, 1.0), g = std::clamp (hw + walk - d + 0.5, 0.0, 1.0);
+						if (rail) g = 0.7 * r, r = 0.0;
 						p[0] = std::max (p[0], (uint8_t)(r * 255.0 + 0.5));
 						p[1] = std::max (p[1], (uint8_t)(g * 255.0 + 0.5));
 					}
@@ -670,69 +920,6 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						}
 				}
 		}
-		// the fine level: the streets' geometry (ROAD_FINE's comment)
-		{
-			double px = ROAD_FINE / ROAD_N;
-			// (the street ends near: nodes, shared by the streets that meet there)
-			struct Node { double x, y; int n = 0; double hw = 0.0, d = 1e9; bool junction = false; };
-			struct Near { double ax, ay, bx, by, hw; int kind, na, nb; };
-			std::vector<Node> node;
-			std::vector<Near> near;
-			std::unordered_map<uint64_t, std::vector<int>> grid; // (cells of 2 m)
-			auto nodeAt = [&](double x, double y) {
-				int gx = (int)floor (x * 0.5), gy = (int)floor (y * 0.5);
-				for (int j = -1; j <= 1; j++)
-					for (int i = -1; i <= 1; i++) {
-						auto it = grid.find (((uint64_t)(uint32_t)(gx + i) << 32) | (uint32_t)(gy + j));
-						if (it != grid.end())
-							for (int k : it->second) if (std::hypot (node[k].x - x, node[k].y - y) < 1.0) return k;
-					}
-				node.push_back ({ x, y });
-				grid[((uint64_t)(uint32_t)gx << 32) | (uint32_t)gy].push_back ((int)node.size() - 1);
-				return (int)node.size() - 1;
-			};
-			const double REACH = 0.71 * ROAD_FINE + 300.0;
-			for (const Seg &s : segs) {
-				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
-				Near e = { dotp (da, rm.X), dotp (da, rm.Y), dotp (db, rm.X), dotp (db, rm.Y), 0.5 * s.width, s.kind, 0, 0 };
-				if (std::hypot (e.ax, e.ay) > REACH) continue;
-				e.na = nodeAt (e.ax, e.ay), e.nb = nodeAt (e.bx, e.by);
-				for (int k : { e.na, e.nb }) node[k].n++, node[k].hw = std::max (node[k].hw, e.hw);
-				near.push_back (e);
-			}
-			for (Node &n : node) if (n.n > 2) n.junction = true, n.d = -n.hw; // (from the crossing street's edge)
-			for (int pass = 0; pass < 8; pass++)
-				for (const Near &e : near) {
-					double l = std::hypot (e.bx - e.ax, e.by - e.ay);
-					node[e.nb].d = std::min (node[e.nb].d, node[e.na].d + l);
-					node[e.na].d = std::min (node[e.na].d, node[e.nb].d + l);
-				}
-			rm.fine.assign (NN * 4, 0);
-			std::vector<float> in (NN, -4.0f);
-			for (const Near &e : near) {
-				double ux = e.bx - e.ax, uy = e.by - e.ay, l2 = ux * ux + uy * uy, len = sqrt (l2);
-				double ext = e.hw + 4.0 + px, H = 0.5 * ROAD_FINE;
-				int x0 = std::max (0, (int)floor ((std::min (e.ax, e.bx) - ext + H) / px)), x1 = std::min (ROAD_N - 1, (int)ceil ((std::max (e.ax, e.bx) + ext + H) / px));
-				int y0 = std::max (0, (int)floor ((std::min (e.ay, e.by) - ext + H) / px)), y1 = std::min (ROAD_N - 1, (int)ceil ((std::max (e.ay, e.by) + ext + H) / px));
-				for (int y = y0; y <= y1; y++)
-					for (int x = x0; x <= x1; x++) {
-						double qx = (x + 0.5) * px - H - e.ax, qy = (y + 0.5) * px - H - e.ay;
-						double t = l2 > 0.0 ? std::clamp ((qx * ux + qy * uy) / l2, 0.0, 1.0) : 0.0;
-						double d = e.hw - std::hypot (qx - t * ux, qy - t * uy);
-						size_t i = (size_t)y * ROAD_N + x;
-						if (d <= in[i]) continue;
-						in[i] = (float)d;
-						double al = std::min (node[e.na].d + t * len, node[e.nb].d + (1.0 - t) * len);
-						double w = al - 12.0 * floor (al / 12.0);
-						uint8_t *p = &rm.fine[i*4];
-						auto b8 = [](double v) { return (uint8_t)std::clamp ((int)lround (v * 255.0), 0, 255); };
-						p[0] = b8 ((d + 4.0) / 16.0);
-						p[1] = b8 (al / 32.0);
-						p[2] = b8 ((e.kind ? 0.5 : 0.0) + std::min (e.hw, 15.9) / 32.0);
-						p[3] = b8 (w < 6.0 ? w / 6.0 : 2.0 - w / 6.0);
-					}
-			}
-		}
 		// the far map: the streets a texel wide at least, then averaged over
 		// 5 x 5 texels (120 m): the share of streets about, built-up ground
 		{
@@ -740,6 +927,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			double px = ROAD_FAR / N;
 			std::vector<float> cov ((size_t)N * N, 0.0f);
 			for (const Seg &s : segs) {
+				if (s.cls >= 7) continue; // (not service roads, rails)
 				VECTOR3 da = s.a - rm.centre, db = s.b - rm.centre;
 				double ax = dotp (da, rm.X) / px + 0.5 * N, ay = dotp (da, rm.Y) / px + 0.5 * N;
 				double bx = dotp (db, rm.X) / px + 0.5 * N, by = dotp (db, rm.Y) / px + 0.5 * N;
@@ -773,6 +961,35 @@ void Field::StartRoads (const VECTOR3 &anchor)
 					for (int k = 0; k < 3; k++) p[k+1] = mean[k];
 				}
 		}
+		rm.nPost = (uint32_t)rm.posts.size ();
+		// the dressing: in batches, the near ones first (they cast shadows), farther ones by sectors
+		const int NS = 8;
+		std::vector<BInst> part[(NS + 1) * 2];
+		uint32_t nProp = 0;
+		for (const CITYPROP &q : props) {
+			if (q.kind > CITYPROP_HEDGE) continue;
+			const double d = length (q.pos - anchor);
+			BInst b{};
+			float reach;
+			const bool car = kt->MakeProp (q, b, reach) == S_CAR;
+			if (d > reach + MOVE) continue;
+			const VECTOR3 r = q.pos - rm.centre, ra = q.pos - anchor;
+			for (int i = 0; i < 3; i++) b.row[i*4+3] = (float)r.data[i] - b.row[i*4+1] * b.prm[1];
+			const int k = d < PROP_SHADOW ? 0 : 1 + std::min (NS - 1, (int)((atan2 (dotp (ra, rm.Y), dotp (ra, rm.X)) / PI2 + 0.5) * NS));
+			part[(car ? 0 : NS + 1) + k].push_back (b);
+			nProp++;
+		}
+		for (int k = 0; k < 2 * (NS + 1); k++) {
+			if (part[k].empty ()) continue;
+			VECTOR3 lo = _V(1e30, 1e30, 1e30), hi = lo * -1.0;
+			for (const BInst &b : part[k]) for (int i = 0; i < 3; i++) lo.data[i] = std::min (lo.data[i], (double)b.row[i*4+3]), hi.data[i] = std::max (hi.data[i], (double)b.row[i*4+3]);
+			rm.dress.push_back ({ (uint32_t)rm.posts.size (), (uint32_t)part[k].size (), k > NS ? S_PLAIN : S_CAR, (lo + hi) * 0.5, 0.5 * length (hi - lo) + 20.0 });
+			if (k % (NS + 1) == 0) rm.nShadow |= 1u << (rm.dress.size () - 1);
+			rm.posts.insert (rm.posts.end (), part[k].begin (), part[k].end ());
+		}
+		static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
+		if (profile) oapiWriteLogV ("VulkanClient: city maps: %zu streets, %zu lamps, %u posts, %u of %zu props, %.0f ms", segs.size (), rm.lamps.size () / 4, rm.nPost, nProp, props.size (),
+			std::chrono::duration<double> (std::chrono::steady_clock::now () - tj).count () * 1e3);
 		return rm;
 	});
 }
@@ -796,20 +1013,23 @@ void Field::FinishRoads ()
 	RoadMap &rm = *roadUp;
 	if (!roadNew[0]) { roadNew[0] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.fine.data()); return; }
 	if (!roadNew[1]) { roadNew[1] = tm->CreateRGBADeferred (ROAD_N, 2 * ROAD_N, rm.coarse.data()); return; }
+	if (!roadNew[3]) { roadNew[3] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.ground.data()); return; }
+	if (!roadNew[4] && !rm.wide.empty ()) { roadNew[4] = tm->CreateRGBADeferred (ROAD_N, ROAD_N, rm.wide.data()); return; }
 	roadNew[2] = tm->CreateRGBADeferred (FAR_N, FAR_N, rm.far.data());
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 5; i++) {
 		if (VkTexture *t = roadTex[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 		roadTex[i] = roadNew[i], roadNew[i] = nullptr;
 	}
-	scene->SetCityMap (roadTex[0], roadTex[1], roadTex[2], hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR);
+	scene->SetCityMap (roadTex, hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR);
 	// the lamps
 	if (lampBuf.buffer) {
 		vkc::Buffer old = lampBuf;
 		ctx->DeferDestroy ([ctx, old]() mutable { ctx->DestroyBuffer (old); });
 		lampBuf = {};
 	}
-	lampCount = (uint32_t)(rm.lamps.size() / 4), postCount = (uint32_t)rm.posts.size();
-	if (lampCount) {
+	lampCount = (uint32_t)(rm.lamps.size() / 4), postCount = rm.nPost;
+	dress = rm.dress, dressShadow = rm.nShadow;
+	if (lampCount || rm.posts.size ()) {
 		size_t nl = rm.lamps.size() * sizeof(float), np = rm.posts.size() * sizeof(BInst);
 		lampBuf = ctx->CreateBuffer (nl + np, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
 		memcpy (lampBuf.mapped, rm.lamps.data(), nl);
@@ -853,10 +1073,17 @@ void Field::Render (RenderPass pass)
 		scene->DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, set.buf.buffer,
 			(VkDeviceSize)b.first * Scene::BUILDING_INSTANCE, b.count, pass, fv, kit->Set(), (float)hour);
 	}
-	if (lampCount && postCount) {
+	// the lamps' posts, the cars, the fences and hedges
+	const VkDeviceSize ofs = (VkDeviceSize)lampCount * 4 * sizeof(float);
+	Mat4 lv = scene->View () * Mat4::FromRotTrans (Rp, gp + mul (Rp, lampCentre) - cam);
+	if (postCount) {
 		const Kit::Range &r = kit->Indices (S_LAMP);
-		scene->DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, lampBuf.buffer, (VkDeviceSize)lampCount * 4 * sizeof(float), postCount, pass,
-			scene->View () * Mat4::FromRotTrans (Rp, gp + mul (Rp, lampCentre) - cam), kit->Set(), (float)hour);
+		scene->DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, lampBuf.buffer, ofs, postCount, pass, lv, kit->Set(), (float)hour);
+	}
+	if (camAlt < 1500.0) for (const Batch &b : dress) {
+		if (!scene->SphereInView (gp + mul (Rp, lampCentre + b.centre) - cam, b.radius)) continue;
+		const Kit::Range &r = kit->Indices (b.shape);
+		scene->DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, lampBuf.buffer, ofs + (VkDeviceSize)b.first * sizeof(BInst), b.count, pass, lv, kit->Set(), (float)hour);
 	}
 	scene->SetObjectLight (before);
 	if (pass == RenderPass::Depth)
@@ -874,6 +1101,11 @@ void Field::RenderShadow (ShadowMap &sm)
 		const Kit::Range &r = kit->Indices (b.shape);
 		sm.DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, set.buf.buffer,
 			(VkDeviceSize)b.first * Scene::BUILDING_INSTANCE, b.count, Rp, gp + mul (Rp, set.anchor), (float)camAlt);
+	}
+	// (the dressing near)
+	for (size_t k = 0; k < dress.size (); k++) if (dressShadow >> k & 1) {
+		const Kit::Range &r = kit->Indices (dress[k].shape);
+		sm.DrawBuildings (kit->VertexBuffer(), kit->IndexBuffer(), r.first, r.count, lampBuf.buffer, (VkDeviceSize)lampCount * 4 * sizeof(float) + (VkDeviceSize)dress[k].first * sizeof(BInst), dress[k].count, Rp, gp + mul (Rp, lampCentre), (float)camAlt);
 	}
 }
 

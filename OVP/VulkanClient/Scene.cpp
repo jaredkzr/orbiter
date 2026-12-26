@@ -211,7 +211,7 @@ bool Scene::Init ()
 	b[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 	b[8] = b[2];
 	b[8].binding = 9; // the cities' road map: fine and coarse level, and the far built-up map (tile shading)
-	b[8].descriptorCount = 3;
+	b[8].descriptorCount = 5; // (and the ground of a city's map: near, wide)
 	b[9] = b[1];
 	b[9].binding = 10; // the shadow maps' depths (soft shadows: blocker search)
 	b[10] = b[2];
@@ -230,7 +230,7 @@ bool Scene::Init ()
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 10) * vkc::FRAMES_IN_FLIGHT }, // (+1: the cities' far map; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 12) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -348,7 +348,7 @@ bool Scene::Init ()
 		sci.anisotropyEnable = ctx->deviceFeatures.samplerAnisotropy;
 		sci.maxAnisotropy = 8.0f;
 		VK_CHECK(vkCreateSampler (ctx->device, &sci, nullptr, &citySampler));
-		for (auto &b : cityBound) b[0] = b[1] = b[2] = nullptr;
+		for (auto &b : cityBound) std::fill (std::begin (b), std::end (b), nullptr);
 	}
 
 	ao = std::make_unique<AmbientOcclusion>();
@@ -2480,10 +2480,10 @@ void Scene::WriteSSRDescriptors ()
 	}
 }
 
-void Scene::SetCityMap (VkTexture *fine, VkTexture *coarse, VkTexture *far, OBJHANDLE hPlanet, const VECTOR3 &centre,
+void Scene::SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
 	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize)
 {
-	cityMap[0] = fine, cityMap[1] = coarse, cityMap[2] = far;
+	for (int k = 0; k < 5; k++) cityMap[k] = map[k];
 	cityPlanet = hPlanet;
 	cityCentre = centre, cityX = X, cityY = Y;
 	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize;
@@ -2493,7 +2493,7 @@ void Scene::WriteCityDescriptors ()
 {
 	// (the sets of the current frame slot are not in use)
 	uint32_t fi = ctx->FrameIndex();
-	VkTexture *t[3];
+	VkTexture *t[5];
 	// (the water's shelter: its texture as FillSwell last made it)
 	VkTexture *ts = shelterTex ? shelterTex : cityNone;
 	if (shelterBound[fi] != ts) {
@@ -2509,16 +2509,16 @@ void Scene::WriteCityDescriptors ()
 			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
 		}
 	}
-	for (int k = 0; k < 3; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
-	if (cityBound[fi][0] == t[0] && cityBound[fi][1] == t[1] && cityBound[fi][2] == t[2]) return;
-	for (int k = 0; k < 3; k++) cityBound[fi][k] = t[k];
-	VkDescriptorImageInfo dii[3];
-	for (int k = 0; k < 3; k++) dii[k] = { citySampler, t[k]->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	for (int k = 0; k < 5; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
+	if (std::equal (t, t + 5, cityBound[fi])) return;
+	for (int k = 0; k < 5; k++) cityBound[fi][k] = t[k];
+	VkDescriptorImageInfo dii[5];
+	for (int k = 0; k < 5; k++) dii[k] = { citySampler, t[k]->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
 		VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 		wr.dstSet = set;
 		wr.dstBinding = 9;
-		wr.descriptorCount = 3;
+		wr.descriptorCount = 5;
 		wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		wr.pImageInfo = dii;
 		vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
