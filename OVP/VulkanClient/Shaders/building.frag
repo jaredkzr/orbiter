@@ -709,7 +709,8 @@ void main()
 		float H = vDim.z - sunk, rc = Rnd(ivec2(1), seed, 81u);
 		if (H > 70.0 && rc < 0.33 && part != P_ROOF_FLAT) {
 			vec3 cc = rc < 0.18 ? vec3(1.0, 0.80, 0.55) : rc < 0.27 ? vec3(0.85, 0.92, 1.0) : rc < 0.30 ? vec3(0.25, 0.45, 1.0) : vec3(1.0, 0.25, 0.15);
-			street += sf.base * cc * (4.0e-4 * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.35, smoothstep(0.90, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
+			// (some 6 to 14 lx at its foot: under white where the picture is a night's)
+			street += sf.base * cc * (mix(0.7e-4, 1.6e-4, Rnd(ivec2(2), seed, 81u)) * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.2, smoothstep(0.89, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
 		}
 		float k = FarShare(LUM_LIT, FAR_LIT, far_);
 		col += street * k, held += street * (1.0 - k);
