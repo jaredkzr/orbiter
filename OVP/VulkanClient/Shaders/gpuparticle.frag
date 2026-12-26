@@ -19,6 +19,7 @@
 #include "smokevol.glsl"
 #define PARTICLE_NO_POOL
 #include "particles.glsl"
+#include "firehue.glsl"
 layout(set = 1, binding = 3) uniform sampler3D detailNoise;
 layout(set = 1, binding = 4) uniform sampler2D prepass; // view depth (w; 0: none)
 layout(set = 1, binding = 23) uniform sampler3D volInteg; // smoke in front: light (rgb), transmittance (a)
@@ -64,6 +65,13 @@ void main ()
 	// noise and the light. All that follows only takes from its opacity; the
 	// noise has one level, no derivatives needed after a neighbour has left)
 	// (spray: a veil of droplets with a shape of its own, not the texture's puff)
+	// (grains thrown with no air to roll them: a thin sheet, no billows)
+	const bool grains = (vFlags & (PF_SOFT | PF_BALLISTIC)) == (PF_SOFT | PF_BALLISTIC);
+	if (grains) {
+		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
+		float rr = dot (q, q);
+		t = vec4 (0.5, 0.5, 0.8, exp (-3.5 * rr) * (1.0 - smoothstep (0.4, 1.0, rr)));
+	}
 	bool spray = (vInfo & 0x200u) != 0u && ParticleClass (vFlags) == PC_SPRAY;
 	if (spray) {
 		vec2 q = fract (vUV * 2.0) * 2.0 - 1.0;
@@ -114,11 +122,22 @@ void main ()
 		bool dust = cls == PC_DUST; // (thinning into haze: eroded to its thickest middle it ended as small white balls)
 		float e = 0.22 + 0.5 * (band ? min (vMisc.w, 0.2) : dust ? min (vMisc.w, 0.45) : vMisc.w);
 		float cov = smoothstep (e, e + 0.18, thick + 0.7 * (n - 0.5));
-		a = t.a * cov * vColor.a;
+		if ((vFlags & PF_SOFT) != 0u) {
+			float rr = length (lq * 2.0 - 1.0);
+			cov = grains ? 1.0
+				: smoothstep (e - 0.12, e + 0.6, thick + 0.9 * (n - 0.5)) * (1.0 - smoothstep (0.25, 0.95, rr)) * 1.3;
+		}
+		a = t.a * min (cov, 1.0) * vColor.a;
 		if (band) a *= mix (1.0, 0.5, smoothstep (0.3, 1.0, vMisc.w));
 		if (dust) a *= mix (1.0, 0.25, smoothstep (0.3, 0.9, vMisc.w));
 		// the billow's normal (sprite axes -> view: turned, facing the camera)
 		vec2 nn = t.rg * 2.0 - 1.0;
+		// (a puff without an edge: shaded as a ball where the texture's billows
+		// end - their outline was drawn in light and shade)
+		if ((vFlags & PF_SOFT) != 0u) {
+			float k = (vFlags & PF_BALLISTIC) != 0u ? 0.0 : 0.6 * smoothstep (0.2, 0.9, t.a);
+			nn = mix ((lq * 2.0 - 1.0) * 0.6, nn, k), thick = max (thick, 0.7);
+		}
 		vec2 nr = vec2 (vMisc.x * nn.x - vMisc.y * nn.y, vMisc.y * nn.x + vMisc.x * nn.y);
 		vec3 N = normalize (vec3 (nr, -sqrt (max (1.0 - dot (nn, nn), 0.0))));
 		vec3 L = frame.sunDir.xyz;
@@ -205,6 +224,20 @@ void main ()
 	} else {
 		outColor = vec4 (a * (c * fog.a + fog.rgb), a) * hide;
 		outReactive = clamp (a, 0.0, 0.9);
+	}
+	if (emissive && (ParticleClass (vFlags) == PC_FIRE || (vFlags & PF_BRIGHT) != 0u)) {
+		float disp = frame.camera.y * 4.0;
+		if ((vFlags & PF_BRIGHT) != 0u) outColor.rgb *= 26.0 * mix (1.0, 7.0, smoothstep (1.5, 20.0, disp)); // (sparks in the dark: brighter than what is about them)
+		outColor.rgb *= FireNightGain (disp);
+		if ((vFlags & PF_RAMP) != 0u) outColor.rgb = FireHue (outColor.rgb, disp); // (not a flash's white glow; at night the camera is not open for it: fireball.glsl)
+		// (a flame's hot middle held below a flat white)
+		if (ParticleClass (vFlags) == PC_FIRE) {
+			float m = max (outColor.r, outColor.g) * disp;
+			if (m > 0.5) outColor.rgb *= (0.5 + 0.28 * log (m / 0.5)) / m;
+		}
+		// (what it hides of the smoke in front of it, that smoke's light:
+		// a flame inside smoke was a black hole in it)
+		outColor.rgb += fog.rgb * outColor.a;
 	}
 	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under

@@ -203,6 +203,26 @@ DLLEXPORT bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info)
 	return true;
 }
 
+DLLEXPORT DWORD oapiGetSurfaceTouches (OBJHANDLE hObj, SURFACETOUCH *t, DWORD n)
+{
+	Body *b = (Body*)hObj;
+	if (!b || !t || (b->Type () != OBJTP_VESSEL && b->Type () != OBJTP_DEBRIS)) return 0;
+	DWORD k = 0;
+	auto V = [](const Vector &v) { return _V(v.x, v.y, v.z); };
+	for (const VesselBase::Touch &q : ((const VesselBase*)b)->Touches ()) {
+		if (k >= n) break;
+		t[k++] = { V (q.pos), V (q.n), V (q.slip), q.vn, q.J, q.Jt, q.m, q.id, q.gear };
+	}
+	return k;
+}
+
+DLLEXPORT int oapiGetSurfaceKind (OBJHANDLE hPlanet, double lng, double lat)
+{
+	Body *b = (Body*)hPlanet;
+	if (!b || b->Type () != OBJTP_PLANET) return SURFACE_ROCK;
+	return (int)Vessel::SurfaceAt ((const Planet*)b, lng, lat);
+}
+
 DLLEXPORT bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_t size)
 {
 	if (!ws || !g_psys->isDebris ((Body*)hDebris)) return false;

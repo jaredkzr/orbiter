@@ -2418,6 +2418,30 @@ struct WATERSTATE {
 	double speed = 0.0;       ///< speed through the water there [m/s]
 };
 
+/**
+ * \brief A point of a vessel or a piece of debris on the ground in the last
+ *   step (dust, sparks, gouges)
+ * \sa oapiGetSurfaceTouches
+ */
+typedef struct {
+	VECTOR3 pos;  ///< where (global frame) [m]
+	VECTOR3 n;    ///< the ground's normal there (global frame)
+	VECTOR3 slip; ///< its sliding velocity over the ground (global frame) [m/s]
+	double vn;    ///< its closing speed as it struck [m/s] (0: resting, sliding)
+	double J;     ///< the step's impulse along the normal [N s]
+	double Jt;    ///< ... of the friction [N s]
+	double m;     ///< the effective mass behind it [kg] (the blow's energy: m vn^2 / 2)
+	int id;       ///< the touchdown point's index (-1: none)
+	bool gear;    ///< a landing gear's point
+} SURFACETOUCH;
+
+#define SURFACE_PAVED    0 ///< runways, pads, decks
+#define SURFACE_SOIL     1 ///< green ground
+#define SURFACE_REGOLITH 2 ///< an airless body's
+#define SURFACE_ROCK     3 ///< bare ground, desert
+#define SURFACE_SNOW     4
+#define SURFACE_WATER    5
+
 #define PART_LOST   0x0001 ///< the part has broken off the vessel
 #define PART_HIDDEN 0x0002 ///< the part is not shown (broken off; in the instant replay: by the time shown)
 
@@ -3036,6 +3060,22 @@ OAPIFUNC OBJHANDLE oapiGetDebrisByIndex (DWORD index);
  * \return false if hDebris is not a piece of debris
  */
 OAPIFUNC bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info);
+
+/**
+ * \brief The points of a vessel or a piece of debris that touched the ground
+ *   in the last step, the strongest of them.
+ * \param hObj vessel or debris handle
+ * \param t array to fill
+ * \param n its length
+ * \return their number (0: none, or resting without motion)
+ */
+OAPIFUNC DWORD oapiGetSurfaceTouches (OBJHANDLE hObj, SURFACETOUCH *t, DWORD n);
+
+/**
+ * \brief The kind of a planet's ground at a longitude and latitude [rad]
+ * \return SURFACE_xxx
+ */
+OAPIFUNC int oapiGetSurfaceKind (OBJHANDLE hPlanet, double lng, double lat);
 
 /**
  * \brief The water state of a piece of debris (as VESSEL::GetWaterState).

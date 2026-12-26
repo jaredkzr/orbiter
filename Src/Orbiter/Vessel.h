@@ -1416,13 +1416,16 @@ private:
 	// (the part, then those above it) that is a part of the structure.
 	// Empty: by its position again
 	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
+	bool GearPoint (int id) const override;
 	/// What the step's contacts sound like (to the audio system)
 	void SoundContacts (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre) const;
 	/// The ground under it, as it sounds (paved, regolith, soil)
 	audio::SurfaceKind ContactSurface () const;
+public:
 	/// what the ground is at a point of its proxy planet (paved, regolith,
 	/// or by the surface texture: soil, rock, snow, water)
 	static audio::SurfaceKind SurfaceAt (const Planet *pl, double lng, double lat);
+private:
 	void UpdateStructuralLoads ();
 	void KeepImpulse (class Debris *d, const Vector &J);
 	Vector BoundKept (const std::vector<int> &parts, const Vector &dv) const;
@@ -1973,6 +1976,7 @@ private:
 	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
 	std::vector<double> part_temp;               // [K] temperature of each part
 	bool destroyed = false;
+	double prop_spilt = 0.0;                     // (0..1) the share of its propellant that burned with parts torn off (Destroy: the rest)
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
 	double step_groundspd = 0.0;                 // [impl13] the ground speed at the step's start (ImpactWords)
 	std::string destroy_reason;                  // (why: "broke up at 14 g ...")

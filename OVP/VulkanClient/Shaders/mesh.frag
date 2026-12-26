@@ -87,6 +87,46 @@ float GroundDetail (vec2 p, float fp, out float alb)
 #include "pad.glsl"
 #include "mark.glsl"
 
+// the marks on paved ground (GroundTracks::ForPaved): skids of tyres and of
+// hulls that slid on it, scorch marks
+struct TrackSeg { vec4 a, b, up; };
+layout(std430, set = 0, binding = 8) readonly buffer Tracks { TrackSeg seg[]; } tracks;
+
+void PavedMarks (vec3 P, inout vec3 base, inout float rough)
+{
+	vec4 all = tracks.seg[0].b;
+	int first = int (all.x), count = int (all.y);
+	if (count <= 0) return;
+	float dark = 0.0, burn = 0.0;
+	for (int r = first; r < first + count; r++) {
+		vec4 run = tracks.seg[r].a, rng = tracks.seg[r].b;
+		vec3 dr = P - run.xyz;
+		if (dot (dr, dr) > run.w * run.w) continue;
+		for (int i = int (rng.x), end = int (rng.x) + int (rng.y); i < end; i++) {
+			TrackSeg c = tracks.seg[i];
+			vec3 up = c.up.xyz, ab = c.b.xyz - c.a.xyz, ap = P - c.a.xyz;
+			ab -= up * dot (ab, up), ap -= up * dot (ap, up);
+			float L2 = dot (ab, ab), t = L2 > 1e-8 ? clamp (dot (ap, ab) / L2, 0.0, 1.0) : 0.0;
+			vec3 o = ap - ab * t;
+			float x = length (o) / c.a.w;
+			if (x >= 1.3) continue;
+			if (c.up.w < 3.5) { // (a scorch mark: as the terrain's, soft)
+				vec3 ref = normalize (abs (up.x) < 0.9 ? vec3 (1.0, 0.0, 0.0) : vec3 (0.0, 1.0, 0.0));
+				float ang = atan (dot (o, cross (up, ref)), dot (o, ref));
+				float rag = 0.12 * sin (ang * 2.0 + 1.7 * c.a.w) + 0.08 * sin (ang * 5.0 + 2.9 * c.a.w);
+				burn = max (burn, 1.0 - smoothstep (0.15 + rag, 1.0 + rag, x));
+				continue;
+			}
+			// (streaks along it, by the place across it)
+			float w = L2 > 1e-8 ? dot (o, cross (up, ab)) / sqrt (L2) / c.a.w : 0.0;
+			float streak = 0.6 + 0.22 * sin (w * 9.0 + 2.0) + 0.18 * sin (w * 23.0 + 5.0);
+			dark = max (dark, c.b.w * streak * (1.0 - smoothstep (0.65, 1.0, x)));
+		}
+	}
+	base *= (1.0 - 0.82 * dark) * mix (1.0, 0.12, burn);
+	rough = mix (rough, 0.95, burn);
+}
+
 void main()
 {
 	// a base's runway or pad group (draw.maps.w = -1 - (first + 512 count +
@@ -157,6 +197,7 @@ void main()
 			return;
 		}
 		if (onMark) MarkShade (dpx.xz, dpy.xz, mhit, base, mat.rough);
+		if (!lakebed) PavedMarks (vPosView, base, mat.rough);
 		float alb;
 		float h = GroundDetail (vPosObj.xz, fp, alb);
 		if (onRw && !lakebed) h += RunwayGrooves (hit, dpx.xz, dpy.xz);

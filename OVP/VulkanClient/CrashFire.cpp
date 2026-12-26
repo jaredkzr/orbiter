@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "CrashFire.h"
+#include "Fireball.h"
 #include "Scene.h"
 #include <algorithm>
 #include <cmath>
@@ -70,6 +71,15 @@ void CrashFires::Update (Scene *scene)
 {
 	ParticleSystem *sys = scene->Particles ();
 	double simt = oapiGetSimTime ();
+	static bool warm = false;
+	if (!warm) warm = true, CrashBlasts::Warm (scene); // (its textures: not made at a crash)
+	if (FireLog () && !fires.empty ()) {
+		static double last = 0.0;
+		if (std::fabs (simt - last) > 0.2) last = simt, oapiWriteLogV ("VulkanClient: display exposure %.4g, a fire's gain %.4g (%.3g together)",
+			scene->displayExposure, FireballRenderer::NightGain (scene->displayExposure), scene->displayExposure * FireballRenderer::NightGain (scene->displayExposure));
+	}
+	blasts.Update (scene);
+	strikes.Update (scene);
 	for (auto it = fires.begin(); it != fires.end(); ) {
 		Fire &f = *it;
 		double t = simt - f.t0;
@@ -102,31 +112,44 @@ void CrashFires::Update (Scene *scene)
 			double r = k * std::sqrt (U (rng)), a = 6.2831853 * U (rng);
 			return c + ax * (r * f.half * std::cos (a)) + ay * (r * f.width * std::sin (a));
 		};
-		// its flames: tongues of a few metres over the spill (lower as they die down)
+		// its flames: a few seats that burn high, wandering a little and
+		// flaring, and low flames between them (all of one size and spread
+		// evenly they were a row of candles)
 		if (fl > 0.01) {
 			if (!f.flames.tex) f.flames.tex = scene->FireballTexture (4), f.flames.emissive = true;
-			double s0 = std::clamp (0.16 * f.R, 1.5, 8.0);
-			double rate = std::clamp (3.0 * f.R, 10.0, 300.0) * D;
+			double s0 = std::clamp (0.17 * f.R, 1.5, 9.0);
+			double rate = std::clamp (7.0 * f.R, 20.0, 500.0) * D;
 			f.flames.accum += rate * (0.3 + 0.7 * fl) * dt;
 			uint32_t n = (uint32_t)f.flames.accum;
 			f.flames.accum -= n;
-			const int K = 6; // (emissions at points over the spill)
-			if (n && sys->Reserve (f.flames, rate, 1.0, ParticleSystem::Class::Fire, 0.0, f.flames.tex, true)) {
+			const int SEATS = 5, K = 16; // (emissions of a step)
+			auto H = [&](int k) { double x = std::sin (12.9898 * k + 0.731 * (f.seed % 1009)) * 43758.5453; return x - std::floor (x); }; // (the seat's own numbers)
+			if (n && sys->Reserve (f.flames, rate, 1.3, ParticleSystem::Class::Fire, 0.0, f.flames.tex, true)) {
 				for (int k = 0; k < K && n; k++) {
 					uint32_t m = (n + (K - 1 - k)) / (K - k);
 					n -= m;
 					if (!m) continue;
 					ParticleSystem::Emission e{};
-					e.p1 = spot (1.0) + up * (0.3 * s0), e.p0 = e.p1 - gv * dt;
+					VECTOR3 at;
+					double h; // (its height, of the highest)
+					if (U (rng) < 0.62) {
+						int q = std::min ((int)(SEATS * U (rng) * (0.6 + 0.4 * U (rng))), SEATS - 1); // (the first ones the most)
+						double w = 0.45 + 0.55 * H (3 * q), r = 0.75 * std::sqrt (H (3 * q + 1)), a = 6.2831853 * H (3 * q + 2);
+						double flare = 0.75 + 0.25 * std::sin (t * (2.1 + 1.7 * H (q + 40)) + 9.0 * H (q + 50)) + 0.15 * std::sin (7.3 * t + q);
+						double g = 0.11 * (U (rng) + U (rng) - U (rng) - U (rng)), g2 = 0.16 * (U (rng) + U (rng) - U (rng) - U (rng));
+						at = c + ax * (f.half * (r * std::cos (a) + g * w)) + ay * (f.width * (r * std::sin (a) + g2 * w));
+						h = w * flare * (1.0 - 1.3 * std::hypot (g, g2));
+					} else at = spot (1.0), h = 0.22 + 0.25 * U (rng) * U (rng);
+					h = std::max (h, 0.15);
+					double s = s0 * (0.45 + 0.75 * h) * (0.6 + 0.6 * U (rng));
+					e.p1 = at + up * (0.35 * s + 0.5 * s0 * h * U (rng) * U (rng)), e.p0 = e.p1 - gv * dt;
 					e.vel = gv, e.dir = -up, e.dt = dt;
-					e.v0 = 1.5 + 3.0 * fl, e.spread = 0.6 + 0.4 * fl;
-					e.lifetime = 0.6 + 0.4 * fl;
-					e.size = 0.8 * s0 * sz * (0.5 + 0.5 * fl), e.growth = 0.6 * s0 * sz;
-					e.alpha = 0.12 + 0.4 * fl, e.slowdown = 1.0;
+					e.v0 = 1.5 + 2.4 * s0 * h * (0.4 + 0.6 * fl), e.spread = 0.6 + 0.12 * e.v0;
+					e.lifetime = (0.45 + 0.55 * h) * (0.7 + 0.5 * U (rng)) * (0.6 + 0.4 * fl);
+					e.size = 0.85 * s * sz * (0.5 + 0.5 * fl), e.growth = 0.8 * s * sz;
+					e.alpha = 0.07 + 0.2 * fl, e.slowdown = 0.5;
 					e.emissive = true, e.ramp = true, e.erode = true;
-					// (tongues: each flame drawn as a streak along its rise, of
-					// varying length - phase 5; a row of round puffs before)
-					e.streak = (float)(0.12 + 0.3 * U (rng));
+					e.streak = (float)(0.05 + 0.13 * U (rng)); // (drawn along its rise)
 					e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.72f, e.albedo[2] = 0.38f;
 					e.cls = ParticleSystem::Class::Fire;
 					sys->Emit (f.flames, e, m);
@@ -177,7 +200,7 @@ void CrashFires::Update (Scene *scene)
 			f.stem.accum -= n;
 			if (n && sys->Reserve (f.stem, rate, 30.0, ParticleSystem::Class::WreckSmoke, 0.0, f.stem.tex, false)) {
 				ParticleSystem::Emission e{};
-				e.p1 = spot (0.3) + up * (0.5 * Rc), e.p0 = e.p1 - gv * dt;
+				e.p1 = spot (0.35) + up * (0.5 * Rc + 0.22 * f.R * fl), e.p0 = e.p1 - gv * dt;
 				e.vel = gv, e.dir = -up, e.dt = dt;
 				e.v0 = 2.5 + 2.5 * fl, e.spread = 1.0;
 				e.lifetime = 30.0;
@@ -196,13 +219,16 @@ void CrashFires::Update (Scene *scene)
 void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 {
 	double simt = oapiGetSimTime ();
+	double G = FireballRenderer::NightGain (scene->displayExposure);
+	blasts.CollectLights (scene, lights);
+	strikes.CollectLights (scene, lights);
 	for (const Fire &f : fires) {
 		if (f.strength <= 0.02) continue;
 		VECTOR3 c, up, east, north;
 		Frame (f, c, up, east, north);
 		// (the burning spill: about the sun's light near it, flickering)
-		double flick = 0.85 + 0.15 * std::sin (simt * 21.0 + f.seed) * std::sin (simt * 6.7);
-		float I = (float)(std::min (1.0, f.R / 10.0) * 1.6 * f.strength * flick);
+		double flick = 0.8 + 0.12 * std::sin (simt * 21.0 + f.seed % 97) * std::sin (simt * 6.7) + 0.08 * std::sin (simt * 13.3 + f.seed % 31);
+		float I = (float)(std::min (1.0, f.R / 10.0) * 2.4 * f.strength * flick * G);
 		LightSource l{};
 		l.pos = c + up * (0.15 * f.R), l.dir = _V(0, 0, 1);
 		l.col[0] = I, l.col[1] = 0.5f * I, l.col[2] = 0.17f * I;
@@ -213,10 +239,26 @@ void CrashFires::CollectLights (Scene *scene, std::vector<LightSource> &lights)
 		// t_w, rtl trace +2-3 ms)
 		l.radius = std::min (0.1 * f.width, 2.0);
 		l.spot = false;
+		// (its smoke drawn over it by the wind glows from below: at night it was a black bank)
+		l.smoke = (float)(1.0 + 4.0 * std::clamp (std::log2 (std::max ((double)scene->displayExposure, 1.0)) / 14.0, 0.0, 1.0));
 		l.owner = 0;
 		l.shadowOfs = 0.0;
 		lights.push_back (l);
 	}
+}
+
+double CrashFires::Below (const VECTOR3 &gpos, double reach, VECTOR3 &at, double &size) const
+{
+	double best = 0.0;
+	for (const Fire &f : fires) {
+		if (f.strength <= 0.02) continue;
+		VECTOR3 c, up, east, north;
+		Frame (f, c, up, east, north);
+		double d = length (gpos - c), I = 7.0 * f.strength;
+		if (d > reach + f.R || I <= best) continue;
+		best = I, at = c + up * (0.2 * f.R), size = std::sqrt (f.half * f.width);
+	}
+	return best;
 }
 
 void CrashFires::CollectHeat (Scene *scene, PlumeRenderer &pr)
@@ -247,6 +289,8 @@ void CrashFires::DrawParticles (Scene *scene)
 	ParticleSystem *sys = scene->Particles ();
 	if (!sys) return;
 	double simt = oapiGetSimTime ();
+	blasts.DrawParticles (scene);
+	strikes.DrawParticles (scene);
 	for (const Fire &f : fires)
 		for (const Ring *r : { &f.stem, &f.flames, &f.embers })
 			if (r->sys == sys && simt - r->lastEmit < 1.5 * r->life + 0.1)
@@ -255,6 +299,8 @@ void CrashFires::DrawParticles (Scene *scene)
 
 void CrashFires::Release (ParticleSystem *sys)
 {
+	blasts.Release (sys);
+	strikes.Release (sys);
 	for (Fire &f : fires)
 		for (Ring *r : { &f.flames, &f.stem, &f.embers })
 			if (sys && r->sys == sys) sys->Release (*r);

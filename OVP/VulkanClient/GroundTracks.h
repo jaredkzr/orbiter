@@ -29,7 +29,7 @@ public:
 	struct GpuSeg {
 		float a[4];  // start; w: half width [m]
 		float b[4];  // end; w: depth [m]
-		float up[4]; // surface normal; w: 0 track, 1 imprint, 2 scorch mark, 3 blast halo
+		float up[4]; // surface normal; w: 0 track, 1 imprint, 2 scorch mark, 3 blast halo, 4 skid mark (paved)
 	};
 	static constexpr uint32_t MAX_GPU = 16384; // entries per frame (heads and segments per tile, repeated)
 	static constexpr size_t MAX_SEGS = 4096;   // recorded segments (the oldest go first)
@@ -42,6 +42,8 @@ public:
 	/// Touchdown point idx of a vessel on the ground at gpos (global), on bare
 	/// terrain with normal gnormal; halfWidth, depth of the track [m]
 	void Contact (OBJHANDLE vessel, int idx, OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double halfWidth, double depth);
+	/// ... sliding on paved ground: a dark mark, no groove; dark: 0..1
+	void Skid (OBJHANDLE vessel, int idx, OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double halfWidth, double dark);
 	/// ... not on the ground (or on a base)
 	void NoContact (OBJHANDLE vessel, int idx);
 	/// A scorch mark (a fireball on the ground, a crash): radius, depth of
@@ -53,6 +55,11 @@ public:
 
 	/// Start a frame (camera position and rotation, global frame)
 	void BeginFrame (uint32_t frame, const VECTOR3 &camPos, const MATRIX3 &camRot);
+	/// The marks on paved ground near the camera (skids, scorch marks), for the
+	/// runways', pads' and roads' meshes (mesh.frag PavedMarks): the buffer's
+	/// first entry (b: the first head, their number), then their runs as a
+	/// tile's. From BeginFrame
+	void ForPaved ();
 	/// The segments on a tile of body (position ppos, rotation prot): the
 	/// tile's centre direction (planet frame, unit) and angular radius
 	/// [rad]; out: first head and number of heads (as floats, for the push constants)
