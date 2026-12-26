@@ -1201,8 +1201,9 @@ void Scene::OrderVisuals ()
 
 void Scene::Update ()
 {
-	madeOne = false;
 	UpdateCamera ();
+	madeOne = length (camPos - updatePos) > 1e6; // (at another body: much is new already, its base a frame later)
+	updatePos = camPos;
 
 	DWORD n = oapiGetObjectCount();
 	for (DWORD i = 0; i < n; i++) {
@@ -1217,7 +1218,7 @@ void Scene::Update ()
 			double range = std::max (VESSEL_VIS_MIN, oapiGetSize (h) * VESSEL_VIS_RANGE);
 			double d = length (p - camPos);
 			bool have = visuals.count (h) != 0;
-			want = have ? d < range * 1.2 : d < range; // hysteresis
+			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range; // hysteresis (the ship flown: kept while its pilot looks at the world map)
 		} else {
 			want = false;
 		}
@@ -1225,7 +1226,7 @@ void Scene::Update ()
 		if (want && !have) {
 			std::unique_ptr<VObject> vo;
 			if (type == OBJTP_VESSEL) vo = std::make_unique<VVessel> (h, this);
-			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR), madeOne = true; // (its base in the next frame)
+			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR);
 			VObject *raw = vo.get();
 			visuals[h] = std::move (vo);
 			gc->RegisterVisObject (h, (VISHANDLE)raw);

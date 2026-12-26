@@ -131,6 +131,7 @@ public:
 	}
 	bool madeOne = false;
 	int held = 0;
+	VECTOR3 updatePos{};
 	/// [s] since the last frame was rendered: this frame so far
 	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
 	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
