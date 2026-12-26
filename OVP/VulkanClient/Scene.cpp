@@ -3824,6 +3824,7 @@ void Scene::RenderVolumetricClouds ()
 	f.range = cloudRange = (float)range;
 	vp->CloudLayer ()->drawScale = (R + f.layerAlt) / (R + vp->CloudAlt ());
 	if (camAlt > VolumetricClouds::MAX_CAM_ALT) return;
+	f.hPlanet = hp;
 	f.clouds = vp->CloudLayer ();
 	f.atmSet = a->Set ();
 	f.camPlanet = cam;
