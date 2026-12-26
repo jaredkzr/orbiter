@@ -267,6 +267,11 @@ def main ():
 		if sea or land:
 			if not sea: sea = [[(box[0], box[2]), (box[1], box[2]), (box[1], box[3]), (box[0], box[3])]] # (islands only)
 			ar.append ((SEA, sea + land))
+	seen, shared = {}, set () # (places where two waters meet: both keep them, so that no strip of land comes between)
+	for i, (k, rs) in enumerate (ar):
+		if k in (WATER, SEA, RIVER):
+			for q in { p for r in rs for p in r }:
+				if seen.setdefault (q, i) != i: shared.add (q)
 	area = lambda r: abs (sum (a[1] * b[0] - b[1] * a[0] for a, b in zip (r, r[1:] + r[:1]))) * .5 * kx * K
 	small = { WATER: 120, RIVER: 120, GRASS: 500, PARKING: 300, PARK: 250, WOOD: 400, SQUARE: 150, PITCH: 250 }
 	pla = pln = 0; na = nap = 0; tot = {}
@@ -276,7 +281,7 @@ def main ():
 		for r in rs:
 			r = clip_ring (r, box)
 			if len (r) < 3: continue
-			r = simplify (r + r[:1], [len (r) // 2], .5 if k in (WATER, SEA, RIVER) else 1., kx)[:-1]
+			r = simplify (r + r[:1], [len (r) // 2] + ([i for i, q in enumerate (r) if q in shared] if k in (WATER, SEA, RIVER) else []), .5 if k in (WATER, SEA, RIVER) else 1., kx)[:-1]
 			if len (r) >= 3 and area (r) >= small.get (k, 800) * (.5 if o else 1.): o.append (r)
 		if o: big.append ((max (map (area, o)), k, o))
 	for A, k, o in sorted (big, key=lambda x: -x[0]): # (the largest first: smaller ones lie on them)

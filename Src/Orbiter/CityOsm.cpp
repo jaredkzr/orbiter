@@ -240,6 +240,22 @@ void OsmCity::Index ()
 	std::vector<uint32_t> at (cellStart.begin (), cellStart.end () - 1);
 	each ([&](size_t c, uint32_t i) { cellSeg[at[c]++] = i; });
 
+	// lines between two waters (a river's mouth in the sea)
+	inner.assign (apts.size (), 0);
+	{
+		std::unordered_map<uint64_t, uint32_t> line; // (a line's ends: the point it ends in)
+		auto bits = [](PF p) { uint32_t u[2]; memcpy (u, &p, 8); return ((uint64_t)u[0] << 32 | u[1]) * 0x9e3779b97f4a7c15ull; };
+		for (const Area &a : areas) if (LandWet (a.kind)) for (uint32_t r = a.r0; r < a.r0 + a.nr; r++) {
+			uint32_t p = rings[r].p0 + rings[r].n - 1;
+			for (uint32_t i = rings[r].p0; i < rings[r].p0 + rings[r].n; p = i++) {
+				uint64_t u = bits (apts[p]), v = bits (apts[i]);
+				u ^= u >> 29, v ^= v >> 29;
+				auto [it, fresh] = line.try_emplace ((u + v) ^ (u ^ v) * 0xbf58476d1ce4e5b9ull, i);
+				if (!fresh) inner[i] = inner[it->second] = 1;
+			}
+		}
+	}
+
 	// the areas' edges by rows of tiles
 	std::vector<std::vector<std::pair<uint32_t, uint32_t>>> rows;
 	for (Area &a : areas) {
@@ -636,6 +652,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 			paint (a, 0.0, M, st, [&](int i) { in[i] = 1; });
 			for (int row = std::max (0, tj - 1 - a.j0); row <= std::min (a.nj - 1, tj + 1 - a.j0); row++) {
 				for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
+					if (inner[rowEdge[i].second]) continue;
 					PF s = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
 					double rx0 = std::min (s.x, q.x) - LAND_FAR - ox, rx1 = std::max (s.x, q.x) + LAND_FAR - ox, ry0 = std::min (s.y, q.y) - LAND_FAR - oy, ry1 = std::max (s.y, q.y) + LAND_FAR - oy;
 					if (rx1 < 0.0 || ry1 < 0.0 || rx0 > LTILE || ry0 > LTILE) continue;
@@ -715,6 +732,7 @@ void OsmCity::LandMap (int n, double step, const std::function<void(double, doub
 			if (wet != (pass == 1) || A.x1 < x0 || A.x0 > x1 || A.y1 < y0 || A.y0 > y1) continue;
 			if (A.x1 - A.x0 < small * 0.25 && A.y1 - A.y0 < small * 0.25) continue;
 			q.clear (), start.clear ();
+			const uint32_t p0 = rings[A.r0].p0; // (an area's rings follow each other)
 			double lo = 1e30, hi = -1e30;
 			for (uint32_t r = A.r0; r < A.r0 + A.nr; r++) {
 				start.push_back ((uint32_t)q.size ());
@@ -745,6 +763,7 @@ void OsmCity::LandMap (int n, double step, const std::function<void(double, doub
 				for (uint32_t i = start[r]; i < start[r + 1]; i++) {
 					PF s = p, e = q[i];
 					p = e;
+					if (inner[p0 + i]) continue;
 					float dx = e.x - s.x, dy = e.y - s.y, l2 = std::max (1e-9f, dx * dx + dy * dy);
 					int ya = std::max (0, (int)(std::min (s.y, e.y) - rp)), yb = std::min (n - 1, (int)(std::max (s.y, e.y) + rp)), xa = std::max (0, (int)(std::min (s.x, e.x) - rp)), xb = std::min (n - 1, (int)(std::max (s.x, e.x) + rp));
 					for (int y = ya; y <= yb; y++)
@@ -772,7 +791,7 @@ void OsmCity::Banks (double x0, double x1, double y0, double y1, const std::func
 				PF s = p, e = apts[g.p0 + i];
 				p = e;
 				double mx = 0.5 * (s.x + e.x), my = 0.5 * (s.y + e.y);
-				if (mx < x0 || mx >= x1 || my < y0 || my >= y1 || Hole (mx, my)) continue;
+				if (mx < x0 || mx >= x1 || my < y0 || my >= y1 || inner[g.p0 + i] || Hole (mx, my)) continue;
 				fn (s, e, k);
 			}
 		}

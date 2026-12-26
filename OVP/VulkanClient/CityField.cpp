@@ -745,7 +745,9 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
 		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
 		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
-		if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
+		const bool closed = us && paved[cell] > 0.5f * all[cell]; // (closed fronts: no grass between the kerb and the walk)
+		if (closed && (k == 0 || (k >= 5 && k <= 8) || k == 11)) green = 0.0f, hard = 0.85f;
+		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);
 			hard = k ? 0.0f : (float)(0.9 * Smooth (900.0, 1700.0, t));

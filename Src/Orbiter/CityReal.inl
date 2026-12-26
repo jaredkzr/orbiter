@@ -1335,6 +1335,8 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			const OsmCity::Edge &e = C.edges[s.edge];
 			const OsmCity::Way &w = C.ways[e.way];
 			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
+			bool paved = styles[f->style].paved; // (no grass beside the walks)
+			if (!paved && styles[f->style].american) { double la, lo; C.ToLatLng (mx, my, la, lo); const Quarter *Q = f->At (la, lo); paved = Q && (Q->kind == Q_ROWS || Q->kind == Q_OFFICES); }
 			// (long pieces, raised ones: in parts)
 			const int m = e.raised ? std::max (1, (int)ceil (l / 22.0)) : 1;
 			for (int k = 0; k < m; k++) {
@@ -1343,7 +1345,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double g = C.Height (e, s.s + l * t); return Dir (la, lo) * (R + g + (w.flags & WF_WATER ? exact (x, y) + Carve (la, lo) : elev (x, y))); };
 				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
 				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
-				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0) | (styles[f->style].paved ? STREET_PAVED : 0));
+				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0) | (paved ? STREET_PAVED : 0));
 				q.lanes = w.lanes;
 				const double s0 = s.s + l * t0, s1 = s.s + l * t1;
 				q.ja = e.ja >= 0.0f ? (float)(s0 - e.ja) : 1e4f, q.jb = e.jb >= 0.0f ? (float)(e.len - s1 - e.jb) : 1e4f; // (from its ends to the crossings)

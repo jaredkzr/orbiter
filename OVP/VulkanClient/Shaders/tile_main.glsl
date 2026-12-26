@@ -528,6 +528,7 @@ void main()
 		}
 		// (exposure plan M2: VIIRS bright city cores about 100-300 nW/cm^2/sr,
 		// 0.25-0.75 cd/m^2, the texture's brightest about 1)
+		if (cityMapS > 0.0) lights *= 1.0 - cityMapS * smoothstep(30.0, -10.0, citySdW); // (none on a city's rivers and harbours)
 		col += lights * night * tile.params.y * 1.5e-5;
 		// water (mask alpha 0): reflection of the sky and the sun's glitter,
 		// which spreads out when seen from afar

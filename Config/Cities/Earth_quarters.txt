@@ -18,6 +18,9 @@
 40.723  -73.982  1100 rows      5:6  newyork    East Village
 40.714  -73.990   700 rows      5:6  newyork    Lower East Side
 40.763  -73.992   900 rows      5:7  newyork    Hell's Kitchen
+40.755  -73.980  1300 offices   8:24 newyork    Midtown
+40.708  -74.010  1000 offices   8:22 newyork    Lower Manhattan
+40.717  -74.007   700 rows      5:9  newyork    Tribeca
 40.826  -73.920  1900 rows      5:6  newyork    South Bronx
 40.850  -73.905  1700 rows      5:6  newyork    Fordham
 40.838  -73.880  1700 terraces  2:4  newyork    West Farms

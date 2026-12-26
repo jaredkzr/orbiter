@@ -109,6 +109,7 @@ namespace cities {
 		std::vector<Area> areas;
 		std::vector<Ring> rings;
 		std::vector<PF> apts;          // the areas' points
+		std::vector<uint8_t> inner;    // (a point: the line that ends in it lies between two waters: no shore)
 		std::vector<uint32_t> walk;    // the faces' half edges
 		std::vector<Face> faces;
 		std::vector<uint32_t> decks;   // the edges that are bridges or raised
