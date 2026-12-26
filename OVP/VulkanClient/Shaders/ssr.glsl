@@ -15,7 +15,13 @@ layout(push_constant) uniform Params {
 	float plumeSlot; // frame slot of the engine plumes (plume.glsl)
 	float colScale;  // the camera's pre-exposure (M3): the last frame's image and the history to this frame's, P / P of the last frame
 	float preExp;    //   light found here (ray traced surfaces, plumes) to this frame's: P (1: none)
+	float cityPass;  // the trace: 0 all but a city's water, 1 that, a ray for every 2 x 2 pixels
 } pc;
+
+// A city's water (a map's: prepass_tile.frag) is smooth as a mirror and seen
+// through its waves: a ray for every 2 x 2 pixels, another of them each frame
+bool CityWater (vec4 m) { return m.z < 0.0 && m.w > 0.0 && m.w < 0.9; }
+ivec2 CityPick () { int f = int (pc.frame) & 3; return ivec2 (f == 1 || f == 2, f == 1 || f == 3); }
 
 const float PI = 3.14159265;
 

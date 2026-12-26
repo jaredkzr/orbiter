@@ -68,8 +68,9 @@ namespace vkcity {
 	/// roof across x, along z; HANGAR3: an arch from the ground, along z; TANK);
 	/// S_LAMP: a street lamp's post, its arm of 1.5 m towards -z (CityField)
 	enum Shape { S_BOX, S_FLAT, S_PLANT, S_GABLE, S_HIP, S_MANSARD, S_SETBACK, S_SETBACK2, S_PYRAMID, S_SHED,
-		S_BARREL, S_ARCH, S_CYL, S_LAMP, S_DECK, S_RAMP, S_CAR, S_PLAIN, NSHAPE };
-	/// (S_DECK: a road's deck along x, its parapets above it; S_RAMP: without them; S_CAR: along x; S_PLAIN: a box: fences, hedges)
+		S_BARREL, S_ARCH, S_CYL, S_LAMP, S_DECK, S_RAMP, S_CAR, S_PLAIN, S_TRUCK, S_SIGN, S_POLE, NSHAPE };
+	/// (S_DECK: a road's deck along x, its parapets above it; S_RAMP: without them; S_CAR: along x; S_PLAIN: a box: fences, hedges, containers; S_TRUCK: along x; S_SIGN: a board across x on
+	/// its post; S_POLE: a post, its arm across z)
 	// BInst::bits[0] >> 28 (decoration) 5: a deck (drawn far), 6: dressing (drawn near); a deck's prm[0]:
 	// half its asphalt's width, its storeys: CITY_DECK's
 

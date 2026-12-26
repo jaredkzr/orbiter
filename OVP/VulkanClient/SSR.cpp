@@ -17,6 +17,7 @@ namespace {
 		float focal[2], size[2], jitter[2];
 		float frame, levels, thickness, maxRough, reset, plumeSlot;
 		float colScale, preExp; // (the camera's pre-exposure, M3)
+		float cityPass;
 	};
 	constexpr VkFormat HIZ_FORMAT = VK_FORMAT_R32_SFLOAT;
 	constexpr VkFormat HIT_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
@@ -349,7 +350,7 @@ void ScreenReflections::Compute (float fx, float fy, const float jitter[2], bool
 	if (!valid) return;
 	VkCommandBuffer cmd = ctx->Cmd();
 	SSRParams p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
-		(float)(frameNo++ & 0xffff), (float)hizLevels, thickness, maxRough, (reset || !historyValid) ? 1.0f : 0.0f, (float)plumeSlot, colScale, preExp };
+		(float)(frameNo++ & 0xffff), (float)hizLevels, thickness, maxRough, (reset || !historyValid) ? 1.0f : 0.0f, (float)plumeSlot, colScale, preExp, 0.0f };
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 	// the previous frame's passes and scene shaders are done with the images
 	MemoryBarrier (cmd, CS | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, RW, CS, RW);
@@ -375,6 +376,13 @@ void ScreenReflections::Compute (float fx, float fy, const float jitter[2], bool
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
 		vkCmdPushConstants (cmd, l, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
 		vkCmdDispatch (cmd, gx, gy, 1);
+		if (cityWater && (pipe == traceRTPipe || pipe == tracePipe)) { // (a city's water apart: a ray for 2 x 2 pixels)
+			MemoryBarrier (cmd, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS, VK_ACCESS_2_SHADER_WRITE_BIT);
+			SSRParams c = p;
+			c.cityPass = 1.0f;
+			vkCmdPushConstants (cmd, l, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(c), &c);
+			vkCmdDispatch (cmd, (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
+		}
 		MemoryBarrier (cmd, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	}
 	for (auto &s : rtSets) s = VK_NULL_HANDLE;

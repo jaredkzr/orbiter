@@ -202,6 +202,9 @@ namespace vkc {
 		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
+		/// Memory to upload from that is written and read by the CPU at any place (cached), kept by the caller
+		/// until the frames that copy from it are done
+		Buffer CreateStagingBuffer (VkDeviceSize size);
 		void DestroyBuffer (Buffer &buf);
 		Buffer CreateDeviceBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage, bool shared = false);
 		/// The same, filled by the frame's commands (the queue is not waited

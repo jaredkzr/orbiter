@@ -1650,6 +1650,22 @@ Buffer Context::CreateReadbackBuffer (VkDeviceSize size)
 	return buf;
 }
 
+Buffer Context::CreateStagingBuffer (VkDeviceSize size)
+{
+	Buffer buf;
+	buf.size = size;
+	VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	bci.size = size;
+	bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+	VmaAllocationCreateInfo aci{};
+	aci.usage = VMA_MEMORY_USAGE_AUTO;
+	aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+	VmaAllocationInfo info{};
+	VK_CHECK(vmaCreateBuffer (allocator, &bci, &aci, &buf.buffer, &buf.alloc, &info));
+	buf.mapped = info.pMappedData;
+	return buf;
+}
+
 VkDeviceAddress Context::BufferAddress (VkBuffer buf) const
 {
 	VkBufferDeviceAddressInfo ai{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};

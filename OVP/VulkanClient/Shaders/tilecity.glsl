@@ -80,10 +80,79 @@ float CityWater (vec3 posView, out float sd)
 // pavement's width, CityField FineMap), drawn over base: asphalt with its
 // wear and markings, the kerb and gutter, a paved walk; px: a pixel on the
 // ground [m]
+// The ground of a lot (CityField LotMap: f the fine map, code its kind; hard: the paving's cover)
+void CityLot (vec2 p, vec4 f, int code, float hard, float px, float share, inout vec3 base)
+{
+	float w = clamp(0.5 * px, 0.06, 0.5), on = smoothstep(0.5 - w, 0.5 + w, hard) * share, e = 0.5 * px + 0.01;
+	float n1 = CityNoise(p, 3.2, 1.0), n2 = CityNoise(p, 16.0, 2.0), n3 = CityNoise(p, 0.375, 3.0);
+	float fine = 1.0 - smoothstep(0.02, 0.12, px), mid = 1.0 - smoothstep(0.15, 0.8, px);
+	vec3 c;
+	if (code == 12) { // gravel, tracks in it, weeds
+		c = vec3(0.235, 0.215, 0.185) * (0.68 + 0.30 * n2 + 0.22 * n1 + 0.22 * n3 * fine);
+		c = mix(c, vec3(0.075, 0.085, 0.035), 0.55 * smoothstep(0.62, 0.85, CityNoise(p, 9.6, 71.0) * 0.6 + 0.4 * n1));
+	} else if (code == 11 || code == 13) { // slabs: a yard's of 6 m, a plaza's of 1.2 m
+		float cell = code == 11 ? 6.0 : 1.2;
+		vec2 q = f.ba * 6.0 / cell, j = abs(fract(q + (code == 11 ? 0.0 : 0.5)) - 0.5) * cell;
+		float tone = CityHash(p / 6.0, 6.0, 72);
+		c = (code == 11 ? vec3(0.215, 0.208, 0.195) : vec3(0.26, 0.245, 0.225)) * (0.72 + 0.22 * n2 + 0.16 * n1 + 0.10 * n3 * fine + 0.10 * tone);
+		float jw = code == 11 ? 0.03 : 0.012;
+		c *= 1.0 - 0.45 * smoothstep(jw + e, jw - e, min(j.x, j.y)) * min(1.0, 2.0 * jw / px) * (code == 11 ? 1.0 : fine);
+		if (code == 11) c *= 1.0 - 0.45 * mid * smoothstep(0.66, 0.9, CityNoise(p, 4.8, 73.0)); // (oil, rust)
+	} else { // asphalt: greyer than a street's, patches, sealed cracks; the bays' lines, oil within them
+		c = vec3(0.092, 0.091, 0.089) * (0.74 + 0.30 * n2 + 0.16 * n1 + 0.10 * n3 * fine);
+		vec2 pl = abs(fract(p / 9.6) - 0.5) * 9.6 - vec2(1.2, 0.9) - 2.4 * vec2(CityHash(p / 9.6, 9.6, 74), CityHash(p / 9.6, 9.6, 75));
+		if (CityHash(p / 9.6, 9.6, 76) < 0.22) c *= 1.0 - 0.28 * mid * (1.0 - smoothstep(-e, e, max(pl.x, pl.y)));
+		float cr = abs(CityNoise(p, 4.8, 77.0) - 0.5);
+		c *= 1.0 - 0.40 * fine * smoothstep(0.012, 0.004, cr);
+		if (code >= 14) {
+			float half_ = code == 14 ? 5.2 : 2.6, v = (f.b - 0.5) * 16.0, u = abs(abs(f.a - 0.5) - 0.25) * 5.3; // [m] (from a line; two bays = the range)
+			float in_ = smoothstep(0.4, 0.6, f.g) * smoothstep(half_ + e, half_ - e, abs(v)), l = 0.055;
+			float line = smoothstep(l + e, l - e, u);
+			if (code == 14) line = max(line, smoothstep(l + e, l - e, abs(v)));
+			float wear = 0.45 + 0.45 * n1;
+			float bay = code == 14 ? abs(abs(v) - 2.6) : abs(v);
+			c *= 1.0 - 0.30 * mid * in_ * exp(-bay * bay * 0.8) * smoothstep(0.35, 1.2, u); // (oil)
+			c = mix(c, vec3(0.60, 0.59, 0.56), line * in_ * wear * min(1.0, 2.0 * l / px));
+		}
+	}
+	base = mix(base, c, 0.96 * on);
+	// (kerbs round the islands)
+	if (code == 10 || code >= 13) base = mix(base, vec3(0.34, 0.33, 0.315), 0.8 * share * mid * smoothstep(0.16, 0.24, hard) * smoothstep(0.52, 0.44, hard));
+}
+
+vec4 cityNear = vec4(0.0); // (CityGround: the ground map here)
+
+// How far the middle of the street is: the map's distances have a crease there that a texel's
+// four corners cut off; their signs are found again (a plane of slope 1 through them).
+// same: 0 where the corners belong to streets of other kinds or widths
+float CityMiddle (vec2 uf, float hw, float c0, out float same)
+{
+	ivec2 sz = textureSize(cityMap[0], 0);
+	vec2 t = uf * vec2(sz) - 0.5, q = fract(t);
+	ivec2 i = ivec2(floor(t));
+	vec4 a = texelFetch(cityMap[0], i, 0), b = texelFetch(cityMap[0], i + ivec2(1, 0), 0), c = texelFetch(cityMap[0], i + ivec2(0, 1), 0), d = texelFetch(cityMap[0], i + 1, 0);
+	same = max(max(abs(a.b - b.b), abs(a.b - c.b)), abs(a.b - d.b)) < 0.002 ? 1.0 : 0.0;
+	if (same < 0.5) return c0;
+	vec4 v = hw - (vec4(a.r, b.r, c.r, d.r) * 16.0 - 4.0);
+	vec2 v2 = hw - (vec2(texelFetch(cityMap[0], i + ivec2(2, 0), 0).r, texelFetch(cityMap[0], i + ivec2(0, 2), 0).r) * 16.0 - 4.0); // (the next ones: which way it runs)
+	float best = 0.7, m = c0;
+	for (int k = 0; k < 8; k++) {
+		vec4 w = v * vec4(1.0, (k & 1) != 0 ? -1.0 : 1.0, (k & 2) != 0 ? -1.0 : 1.0, (k & 4) != 0 ? -1.0 : 1.0);
+		vec2 g = 0.5 * vec2(w.y - w.x + w.w - w.z, w.z - w.x + w.w - w.y);
+		float r = abs(w.x + w.w - w.y - w.z) + abs(length(g) - 1.0) + 0.5 * (abs(abs(2.0 * w.y - w.x) - v2.x) + abs(abs(2.0 * w.z - w.x) - v2.y));
+		if (r < best) best = r, m = abs(mix(mix(w.x, w.y, q.x), mix(w.z, w.w, q.x), q.y));
+	}
+	return m;
+}
+
 void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 {
 	vec4 f = texture(cityMap[0], uf);
-	if (f.r <= 0.0) return;
+	if (f.r <= 0.0) {
+		int c = int(texelFetch(cityMap[3], ivec2(uf * vec2(textureSize(cityMap[3], 0))), 0).r * 255.0 + 0.5);
+		if (c >= 10 && c < 16) CityLot(p, f, c, cityNear.a, px, share, base);
+		return;
+	}
 	cityFlat = max(cityFlat, share * smoothstep(0.0, 0.15, f.r));
 	ivec2 it = ivec2(uf * vec2(textureSize(cityMap[0], 0)));
 	float b = texelFetch(cityMap[0], it, 0).b;
@@ -119,11 +188,19 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 		base = mix(base, slab, max(road, pave) * share);
 		return;
 	}
+	// (an American street's verge: grass between the kerb and the walk, but for the drives)
+	float verge = 0.0;
+	if (us && kind >= 1 && kind <= 4 && walk > 2.9) {
+		verge = smoothstep(1.5 - walk - e, 1.5 - walk + e, d) * smoothstep(-0.30 + e, -0.30 - e, d) * smoothstep(0.35, 0.6, cityNear.b) * smoothstep(2.0, 2.0 + e, along);
+	}
+	vec3 turf = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), n2) * (0.7 + 0.35 * n1 + 0.25 * n3 * fine);
+	slab = mix(slab, turf, verge);
 	float kerb = smoothstep(-0.30 - e, -0.30 + e, d) * mid;
 	slab = mix(slab, vec3(0.38, 0.37, 0.355) * (0.9 + 0.2 * n3), kerb);
 	// asphalt: coarse grain, patches, the wheels' tracks polished lighter, oil
 	// between them, a dark gutter by the kerb
-	float c = hw - d; // (from the middle)
+	float c = hw - d, same = 1.0; // (from the middle)
+	if (px < 0.6 && road > 0.0 && kind != 7) c = CityMiddle(uf, hw, c, same);
 	vec3 asph = vec3(0.078, 0.077, 0.076) * (0.90 + 0.10 * n2 + 0.10 * n1) * (0.97 + 0.06 * n3);
 	float gr = 1.0 - smoothstep(0.004, 0.03, px);
 	if (gr > 0.0) asph *= 1.0 + gr * 0.5 * (CityNoise(p, 0.025, 34.0) - 0.5); // (its stones)
@@ -135,7 +212,7 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	float lc = abs(fract(ph) - 0.5) * lane; // (0: the middle of a lane)
 	asph *= 1.0 + mid * (0.22 * exp(-(lc - 0.8) * (lc - 0.8) * 9.0) - 0.15 * exp(-lc * lc * 7.0));
 	vec2 pl = abs(fract(p / 4.8) - 0.5) * 4.8 - vec2(0.5, 0.4) - 1.2 * vec2(CityHash(p / 4.8, 4.8, 21), CityHash(p / 4.8, 4.8, 22));
-	if (CityHash(p / 4.8, 4.8, 23) < 0.18) asph *= 1.0 - 0.3 * mid * (1.0 - smoothstep(-e, e, max(pl.x, pl.y))); // (repairs)
+	if (CityHash(p / 4.8, 4.8, 23) < 0.18) asph *= 1.0 - (us ? 0.13 : 0.3) * mid * (1.0 - smoothstep(-e, e, max(pl.x, pl.y))); // (repairs)
 	asph *= 1.0 - 0.45 * mid * exp(-max(d, 0.0) * 5.0);
 	// markings (worn): crossings and stop lines at the junctions, lanes between
 	float mark = 0.0, yellow = 0.0;
@@ -158,10 +235,15 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 		line *= open * min(1.0, w * 2.0 / px);
 		if (us && (kind == 2 || kind == 4) && c < 0.5) yellow = step(mark, line);
 		mark = max(mark, line);
-		mark *= (0.45 + 0.5 * n1) * mix(1.0, 0.55 + 0.6 * n3, fine);
+		mark *= same * (0.45 + 0.5 * n1) * mix(1.0, 0.55 + 0.6 * n3, fine);
 	}
 	asph = mix(asph, mix(vec3(0.62, 0.61, 0.58), vec3(0.58, 0.40, 0.07), yellow), clamp(mark, 0.0, 1.0));
 	asph = mix(asph, vec3(0.36, 0.35, 0.34), clamp(tram, 0.0, 1.0));
+	if (us && kind == 4 && hw > 9.0) { // (a median: grass within a kerb, up to the turning lanes)
+		float end = smoothstep(16.0, 16.0 + e, along + (c - 0.9) * 1.2);
+		asph = mix(asph, vec3(0.38, 0.37, 0.355), end * smoothstep(1.70 + e, 1.70 - e, c));
+		asph = mix(asph, turf, end * smoothstep(1.50 + e, 1.50 - e, c));
+	}
 	base = mix(base, slab, pave * share);
 	base = mix(base, asph, road * share);
 }
@@ -206,7 +288,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	cityHere = smoothstep(0.5, 0.45, ed) * cityP;
 	cityCarpet = wc * built;
 	// the ground between the houses: yards and car parks in the dense parts
-	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP, lit0 = dens;
+	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP, lit0 = 1.8 * dens; // (courts: their windows' light too)
 	// (with a map of the ground: its lawns and paving; nothing on its water)
 	vec2 uf = p * frame.city[3].x + 0.5;
 	float ef = max(abs(uf.x - 0.5), abs(uf.y - 0.5));
@@ -216,11 +298,13 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		green = gw.g, hard = gw.b;
 		if (near > 0.0) {
 			vec4 g1 = texture(cityMap[3], uf);
+			cityNear = g1;
 			green = mix(green, g1.b, near), hard = mix(hard, g1.a, near);
 		}
 		dry = mix(1.0, smoothstep(-0.5 - px, 0.5 + px, cityWaterSd), mapped);
 		dens *= mix(1.0, max(1.0 - green - hard, 0.0), mapped) * dry;
 		lit0 = max(lit0, mapped * max(hard, smoothstep(0.05, 0.25, far.r))) * dry * (1.0 - 0.7 * green * mapped); // (courts are lit as the yards)
+		lit0 = max(lit0, 0.3 * mapped * dry * smoothstep(0.02, 0.15, max(far.r, green))); // (parks: some of the glow about them)
 	}
 	// (from afar the photograph's own town), near by its paving: slabs with
 	// joints, stains, courses of setts between
