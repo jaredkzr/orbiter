@@ -48,13 +48,25 @@ namespace cities {
 	inline bool LandOpen (uint8_t k) { return LandGreen (k) || LandWet (k) || k == L_PARKING || k == L_SQUARE || k == L_SAND || k == L_RAILWAY || k == L_AIRPORT; } ///< (no buildings)
 
 	/// how wide the ways are, what crosses over what (a style's)
-	struct WayRules { bool us = false; };
+	struct WayRules {
+		bool us = false;
+		double lane = 0.0, walk = 0.0; ///< width of the side streets, of their pavements [m] (0: the usual)
+		double spans = 0.0;            ///< how high big bridges rise over the water at most [m] (0: level with the banks)
+		struct Hole { double lat0, lng0, lat1, lng1, r; }; ///< within r [m] of a line [rad]: a base's ground, nothing of the map there
+		std::vector<Hole> holes;
+	};
 
 	class OsmCity {
 	public:
 		struct Way { uint8_t cls, flags; int8_t layer; uint8_t lanes; float w, walk; uint32_t p0, n; }; ///< w: its width, walk: the pavement's [m]
-		struct Edge { uint32_t way, p0, n; int a, b; float len, s0; float ja, jb; float ha, hb; uint8_t raised; };
+		struct Edge { uint32_t way, p0, n; int a, b; float len, s0; float ja, jb; float ha, hb; uint8_t raised; uint16_t span = 0; };
 			///< points p0 .. p0+n-1 of Points; nodes a, b; s0: along its way [m]; ja, jb: how far past its end the crossing's asphalt reaches (< 0: nothing crosses it); ha, hb: heights over the ground
+		/// a big bridge over water: its line from the first of its pieces to the last (len [m]), how high its middle is over the water, its main span
+		struct Span {
+			float len, high, rise, main, wide, cx, cy; ///< rise: over what length it climbs; wide: its decks' width; cx, cy: its middle
+			std::vector<PF> line; std::vector<float> at;
+			double High (double d) const { double x = (d < 0.5 * len ? d : len - d) / rise; x = x < 0.0 ? 0.0 : x > 1.0 ? 1.0 : x; return high * x * x * (3.0 - 2.0 * x); }
+		};
 		struct Seg { PF a, b; float half, walk; uint32_t edge; float s; }; ///< a straight piece (s: along its edge)
 		struct Area { uint8_t kind; float x0, x1, y0, y1; uint32_t r0, nr, row0; int j0, nj; }; ///< (row0, j0, nj: its edges by the rows of tiles they pass)
 		struct Ring { uint32_t p0, n; };
@@ -70,9 +82,34 @@ namespace cities {
 		std::vector<Way> ways;
 		std::vector<Edge> edges;
 		std::vector<Seg> segs;
+		std::vector<Span> spans;
+		struct OnSpan { uint16_t span; bool back; float d0; }; ///< a piece of one: its start (back: its end) d0 along it
+		std::vector<OnSpan> onSpan;    // (Edge::span - 1)
+		/// a place d along a big bridge, its direction
+		template <class V> V Along (const Span &s, double d, V &u) const
+		{
+			size_t k = 1;
+			while (k + 1 < s.at.size () && s.at[k] < d) k++;
+			PF a = s.line[k - 1], b = s.line[k];
+			double l = s.at[k] - s.at[k - 1], t = l > 1e-3 ? (d - s.at[k - 1]) / l : 0.0;
+			u = V{ (b.x - a.x) / (l > 1e-3 ? l : 1.0), (b.y - a.y) / (l > 1e-3 ? l : 1.0) };
+			return V{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t };
+		}
+		/// between a big bridge's towers (no piers)
+		bool MainSpan (const Edge &e, double s) const
+		{
+			if (!e.span) return false;
+			const OnSpan &o = onSpan[e.span - 1];
+			const Span &S = spans[o.span];
+			double d = o.back ? o.d0 - s : o.d0 + s;
+			d -= 0.5 * S.len;
+			const double m = S.main < 0.0f ? -S.main : S.main;
+			return m > 0.0 && (d < 0.0 ? -d : d) < 0.5 * m + 8.0;
+		}
 		std::vector<Area> areas;
 		std::vector<Ring> rings;
 		std::vector<PF> apts;          // the areas' points
+		std::vector<uint8_t> inner;    // (a point: the line that ends in it lies between two waters: no shore)
 		std::vector<uint32_t> walk;    // the faces' half edges
 		std::vector<Face> faces;
 		std::vector<uint32_t> decks;   // the edges that are bridges or raised
@@ -102,13 +139,29 @@ namespace cities {
 		/// pieces of the banks of rivers within a box: fn (a, b) with the land on the left
 		void Banks (double x0, double x1, double y0, double y1, const std::function<void(PF, PF, uint32_t area)> &fn) const;
 
+		/// in one of the rules' holes
+		bool Hole (double x, double y) const
+		{
+			for (const Gap &g : gaps) {
+				double dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, px = x - g.a.x, py = y - g.a.y, l2 = dx * dx + dy * dy;
+				double t = l2 > 1.0 ? (px * dx + py * dy) / l2 : 0.0;
+				t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+				px -= t * dx, py -= t * dy;
+				if (px * px + py * py < (double)g.r * g.r) return true;
+			}
+			return false;
+		}
 		size_t Bytes () const;
 		void ToLatLng (double x, double y, double &lat, double &lng) const { lat = lat0 + y / R, lng = lng0 + x / kx; }
 		void ToPlane (double lat, double lng, double &x, double &y) const { x = (lng - lng0) * kx, y = (lat - lat0) * R; }
 
 	private:
+		struct Gap { PF a, b; float r; };
+		std::vector<Gap> gaps;
+		void Cut ();
 		void Graph (const WayRules &rules);
 		void Lift (const WayRules &rules);
+		void Spans (const WayRules &rules, const std::vector<float> &wet, std::vector<float> &H);
 		void Junctions (const WayRules &rules);
 		void Walks ();
 		void Index ();

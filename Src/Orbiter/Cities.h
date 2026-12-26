@@ -55,6 +55,9 @@
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
 #include "CityOsm.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -68,6 +71,7 @@
 #include <atomic>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <deque>
 #include <vector>
 
@@ -111,7 +115,9 @@ namespace cities {
 		float s = 0.0f;         ///< along its way at a [m]
 	};
 	const uint8_t STREET_RAISED = 128; ///< on a bridge or its ramp (a DECK), not on the ground
+	const uint8_t STREET_DARK = 16;    ///< no lamps: out of the town, dark on the night lights
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
+	const uint8_t STREET_PAVED = 64;   ///< little green about the houses
 
 	/// The dressing of a city with a map file: small things about the lots, no obstacles
 	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5,
@@ -152,6 +158,17 @@ namespace cities {
 		bool american = false;  ///< wide streets with verges and yellow lines, towers and shops on lots of their own, car parks
 		double rowStoreys[2] = { 0, 0 }; ///< storeys of the closed fronts (0: as mid-rise)
 		double courts = 0.4;    ///< share of the blocks' courts with buildings in them
+		enum Fronts { MIXED, ROWS, TERRACES, HOUSES } fronts = MIXED; ///< what the side streets of dense places are lined with
+		double avenue[2] = { 0, 0 };  ///< storeys of the closed fronts along main streets (0: as the others)
+		double rowLot[2] = { 0, 0 }, terraceLot[2] = { 0, 0 }; ///< widths of the houses in a row [m] (0: the usual)
+		double setback[2] = { 0, 0 }; ///< the front gardens of houses [m] (0: the usual)
+		bool even = false;      ///< the houses of a row alike
+		double uneven = 0.0;    ///< share of a closed row's houses with storeys of their own
+		double trees = 1.0;     ///< how many trees about the houses
+		bool paved = false;     ///< little green about the houses
+		bool left = false;      ///< traffic on the left
+		double lane = 0.0, walk = 0.0; ///< width of side streets, of their pavements [m] (0: the usual)
+		double spans = 0.0;     ///< how high big bridges rise over the water [m] (0: level with the banks)
 	};
 
 	/// A city centre (catalogue)
@@ -215,6 +232,8 @@ namespace cities {
 		/// for Cell and Streets (on the main thread) to take: the same ones.
 		/// PrepareThreads first (on the main thread: what they set up on first use)
 		void Prefetch (int row, int col, double minHeight, bool streets);
+		/// the buildings and streets about a point made ahead (any thread)
+		void PrefetchNear (const Vector &p, double radius);
 		void PrepareThreads () const;
 		/// The obstacles within radius [m] of a point (planet frame)
 		void Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out);
@@ -256,6 +275,11 @@ namespace cities {
 		/// the areas changed after generation `since` (oldest first); false: the
 		/// history (CHANGE_HISTORY) no longer reaches back to it
 		bool Changes (unsigned since, std::vector<Change> &out) const;
+		/// Once a frame (main thread) with the camera's place (planet frame): the
+		/// maps of cities left behind are given up, read again when needed
+		void Age (const Vector &cam);
+		/// (test hook) maps held now
+		int Maps () const;
 		/// (test hook) cells made and kept
 		int CachedCells () const { return (int)cells.size (); }
 
@@ -297,19 +321,50 @@ namespace cities {
 		void MakeNetStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		// cities with a map file (CityReal.inl)
 		struct RealBlock;
+		struct Quarter { double lat, lng, r; int kind; double s[2]; int style; }; ///< a part of a city by hand: about (lat, lng) [rad], radius [m], storeys (0: the style's)
+		enum QuarterKind { Q_ROWS = 1, Q_TERRACES, Q_BLOCKS, Q_HOUSES, Q_OFFICES };
+		std::vector<Quarter> quarters;
+		std::vector<std::pair<std::string, int>> mapStyles; ///< map (its file's stem), style
 		struct RealCity {
+			std::vector<Quarter> quarters;
+			const Quarter *At (double la, double lo) const ///< (the nearest by its radius; null: none)
+			{
+				const Quarter *q = nullptr;
+				double best = 1.0;
+				for (const Quarter &x : quarters) {
+					double d = std::hypot ((la - x.lat) * 6.371e6, std::remainder (lo - x.lng, 6.283185307179586) * 6.371e6 * cos (x.lat)) / x.r;
+					if (d < best) best = d, q = &x;
+				}
+				return q;
+			}
 			std::string path;
 			double lat, lng, hlat, hlng; // [rad]
 			int id = 0, style = 0;
 			std::mutex mtx;
-			std::shared_ptr<const OsmCity> city;
-			std::atomic<const OsmCity*> ready{ nullptr };
+			uint64_t uid = 0;                    // (for the threads' holds)
+			std::vector<WayRules::Hole> holes;   // the bases in it
+			std::shared_ptr<const OsmCity> city; // (null: not read yet, or left behind)
+			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
+			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			bool Hole (double la, double lo) const // (a base's ground)
+			{
+				for (const WayRules::Hole &h : holes) {
+					const double kx = 6.371e6 * cos (lat), ky = 6.371e6;
+					double dx = (h.lng1 - h.lng0) * kx, dy = (h.lat1 - h.lat0) * ky, px = std::remainder (lo - h.lng0, 6.283185307179586) * kx, py = (la - h.lat0) * ky, l2 = dx * dx + dy * dy;
+					double t = l2 > 1.0 ? std::clamp ((px * dx + py * dy) / l2, 0.0, 1.0) : 0.0;
+					if (std::hypot (px - t * dx, py - t * dy) < h.r) return true;
+				}
+				return false;
+			}
 		};
 		void LoadReal (const std::string &dir);
+		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;
-		const OsmCity *Real (RealCity *f) const; // (read on first use)
-		bool RealBox (const RealCity *f, int row, int col, double box[4]) const;
+		/// The map, read on first use. The thread holds it until it asks for the
+		/// next one: who keeps it longer copies the pointer
+		const std::shared_ptr<const OsmCity> &Real (RealCity *f) const;
+		bool RealBox (const RealCity *f, int row, int col, double box[4], std::shared_ptr<const OsmCity> &C) const;
 		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
 		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
 		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
@@ -320,6 +375,9 @@ namespace cities {
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
 		std::future<void> gone; // (what the caches dropped, being freed)
+		std::future<void> away; // (a map given up)
+		std::atomic<uint32_t> tick{ 1 }; // [s] (Age)
+		std::chrono::steady_clock::time_point tick0;
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
 		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);
@@ -381,6 +439,9 @@ namespace cities {
 		// for those being made and drops them)
 		std::map<uint64_t, std::vector<Building>> prefCells;
 		std::map<uint64_t, std::vector<Street>> prefStreets;
+		std::unordered_set<uint64_t> had[2];  // (keys in cells, streetCells: not made ahead again)
+		std::set<uint64_t> prefMaking[2];     // (being made ahead: others that want them wait)
+		std::condition_variable prefDone;
 		std::mutex prefMtx;
 		mutable std::shared_mutex makeMtx;
 		mutable std::atomic<int> makeWait{ 0 }; // (writers waiting: the threads let them go first, the mutex alone would not)

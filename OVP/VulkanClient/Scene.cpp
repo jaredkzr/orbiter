@@ -3324,14 +3324,16 @@ void Scene::RenderPrepass ()
 	// prepass's (invariant positions; the same transforms and meshes), so
 	// that what is seen passes its depth test as before. The prepass draws
 	// into the scene's depth buffer itself (a copy cost 0.1 ms). The cities'
-	// buildings are drawn into the prepass after it, with a copy of their
-	// own: those fading out are dithered in the colour pass, the ground
-	// behind seen between.
+	// buildings are in it too, so that the ground they hide is not shaded
+	// (they go one by one, building.vert, nothing dithered).
+	// (ORBITER_VK_CITY_DEPTH=0: into a copy of their own after it, as before)
 	// (ORBITER_VK_DEPTH_REUSE=0: the scene's depth cleared, as before)
 	static const bool depthReuse = [] { const char *e = getenv ("ORBITER_VK_DEPTH_REUSE"); return !e || atoi (e) != 0; }();
 	bool reuse = depthReuse && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT
 		&& ao->Extent ().width == ctx->RenderExtent ().width && ao->Extent ().height == ctx->RenderExtent ().height;
-	deferBuildings = depthKept = reuse;
+	static const bool cityDepth = [] { const char *e = getenv ("ORBITER_VK_CITY_DEPTH"); return !e || atoi (e) != 0; }();
+	depthKept = reuse;
+	deferBuildings = reuse && !cityDepth;
 	deferredBuildings.clear ();
 	// (planet surfaces were prepared before the shadow maps)
 	vkc::Target sd = ctx->SceneDepthTarget ();

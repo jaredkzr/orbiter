@@ -63,6 +63,7 @@ void main()
 		}
 		if (a < 0.5) {
 			refl = ofMap; // (a city's: ssr.glsl CityWater)
+			if (ofMap < 1.0) n = normalize(cross(frame.city[1].xyz, frame.city[2].xyz)), n *= dot(n, vPosView) > 0.0 ? -1.0 : 1.0; // (level)
 			rough = mix(0.05, 0.3, smoothstep(2e3, 3e5, dist));
 		}
 	}

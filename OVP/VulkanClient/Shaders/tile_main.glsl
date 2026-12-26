@@ -529,6 +529,7 @@ void main()
 		}
 		// (exposure plan M2: VIIRS bright city cores about 100-300 nW/cm^2/sr,
 		// 0.25-0.75 cd/m^2, the texture's brightest about 1)
+		if (cityMapS > 0.0) lights *= 1.0 - cityMapS * smoothstep(30.0, -10.0, citySdW); // (none on a city's rivers and harbours)
 		col += lights * night * tile.params.y * 1.5e-5;
 		// water (mask alpha 0): reflection of the sky and the sun's glitter,
 		// which spreads out when seen from afar
@@ -538,7 +539,8 @@ void main()
 			float fxVar, fxFoam, waveVar;
 			float fl;
 			waterShare = SeaShelter(vPosView);
-			vec3 Nw = WaterNormal(Ng, vPosView, dist, fxVar, fxFoam, waveVar, fl);
+			vec3 Nw = WaterNormal(cityMapS > 0.5 ? nPl * mat3(atm.viewToPlanet) : Ng, vPosView, // (a city's waters: level)
+				 dist, fxVar, fxFoam, waveVar, fl);
 			// whitecaps and shore foam join the jets' foam
 			float capVar = 0.0, g3 = 0.0, fxJet = fxFoam;
 			if (atm.seaPrm.w > 0.0 || atm.shorePrm.x > 0.0) {

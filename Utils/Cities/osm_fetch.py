@@ -8,12 +8,13 @@ railways, water, coast, parks, land use. No buildings.
     osm_fetch.py <name> <lat> <lng> <km> <raw folder> [tiles a side, default 3]
 
 One request at a time, some seconds apart; every answer is kept (gzip) and
-never asked for twice. The data are (c) OpenStreetMap contributors, Open
+never asked for twice. Asked for: tags and each line's points (no node
+numbers, no metadata), compressed. The data are (c) OpenStreetMap contributors, Open
 Database License 1.0 (https://www.openstreetmap.org/copyright). Service rules:
 https://dev.overpass-api.de/overpass-doc/en/preface/commons.html (some 10000
 requests and 1 GB a day at most; for many cities take a regional extract).
 """
-import gzip, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
+import gzip, http.client, json, math, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 URL = 'https://overpass-api.de/api/interpreter'
 WAYS = [
@@ -38,21 +39,21 @@ def main ():
 			path = '%s/%s_%dx%d_%d_%d.json.gz' % (out, name, n, n, i, j)
 			if os.path.exists (path): continue
 			b = '(%.5f,%.5f,%.5f,%.5f)' % (lat - h + 2 * h * i / n, lng - w + 2 * w * j / n, lat - h + 2 * h * (i + 1) / n, lng - w + 2 * w * (j + 1) / n)
-			q = '[out:json][timeout:300][maxsize:1000000000];(' + ''.join ('way%s%s;' % (f, b) for f in WAYS + AREAS) + ''.join ('relation["type"="multipolygon"]%s%s;' % (f, b) for f in AREAS) + ');out body qt;>;out skel qt;'
+			q = '[out:json][timeout:300][maxsize:1000000000];(' + ''.join ('way%s%s;' % (f, b) for f in WAYS + AREAS) + ');out tags geom qt;(' + ''.join ('relation["type"="multipolygon"]%s%s;' % (f, b) for f in AREAS) + ');out body geom qt;'
 			for attempt in range (6):
 				try:
 					t = time.time ()
 					r = urllib.request.Request (URL, urllib.parse.urlencode ({ 'data': q }).encode (), { 'User-Agent': 'city-map-tool/1.0', 'Accept-Encoding': 'gzip' })
-					with urllib.request.urlopen (r, timeout=400) as f: d = f.read (); gz = f.headers.get ('Content-Encoding') == 'gzip'
+					with urllib.request.urlopen (r, timeout=400) as f: d = f.read (); hd = f.headers; gz = hd.get ('Content-Encoding') == 'gzip'
 					raw = gzip.decompress (d) if gz else d
 					e = json.loads (raw)
 					if 'remark' in e and 'error' in e['remark']: raise RuntimeError (e['remark'])
 					with open (path + '.part', 'wb') as f: f.write (gzip.compress (raw, 6))
 					os.replace (path + '.part', path)
-					print ('%s: %d elements, %.1f MB, %.0f s, data of %s' % (path, len (e['elements']), len (d) / 1e6, time.time () - t, e['osm3s']['timestamp_osm_base']), flush=True)
+					print ('%s: %d elements, %.1f MB, %s (%.1f), %.0f s, data of %s' % (path, len (e['elements']), len (d) / 1e6, 'compressed' if gz else 'not compressed: ' + str (hd.get ('Content-Encoding')), len (raw) / 1e6, time.time () - t, e['osm3s']['timestamp_osm_base']), flush=True)
 					break
-				except (urllib.error.HTTPError, urllib.error.URLError, RuntimeError, TimeoutError, ConnectionError) as x:
-					print ('%s: %s, again later' % (path, x), flush=True); time.sleep (60 * (attempt + 1))
+				except (http.client.IncompleteRead, urllib.error.HTTPError, urllib.error.URLError, RuntimeError, TimeoutError, ConnectionError) as x:
+					print ('%s: %s, again later' % (path, x), flush=True); time.sleep ((300 if isinstance (x, http.client.IncompleteRead) else 60) * (attempt + 1))
 			else: sys.exit ('giving up: ' + path)
 			time.sleep (5)
 main ()
