@@ -326,7 +326,17 @@ void Field::Prepare ()
 		for (Listing &ls : listing) ls = Listing();
 	};
 	if (alt > maxRange + 10e3) { // (far above: nothing to draw; cells kept a while)
-		if (!cells.empty() && alt > maxRange + 100e3) clear ();
+		// (and those about the ship flown, while its pilot looks at the world
+		// map: there at once on stepping back in)
+		auto atShip = [&] {
+			OBJHANDLE hv = oapiGetFocusObject ();
+			if (!hv || listing.empty () || !listing[0].valid) return false;
+			VECTOR3 g, p;
+			oapiGetGlobalPos (hv, &g);
+			oapiGlobalToLocal (hPlanet, &g, &p);
+			return length (p - listing[0].P) < maxRange;
+		};
+		if (!cells.empty() && alt > maxRange + 100e3 && !atShip ()) clear ();
 		return;
 	}
 	unsigned gen = oapiScatterGeneration (hPlanet);
