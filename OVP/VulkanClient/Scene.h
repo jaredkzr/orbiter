@@ -19,6 +19,7 @@
 #include "SkySettings.h"
 #include "FrameState.h"
 #include "SkyAmbient.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <atomic>
@@ -121,6 +122,22 @@ public:
 	/// still coming
 	bool WarmUpStep (bool report = false);
 	bool warmingUp = false; // (the loading's hold: streaming budgets raised)
+	/// whether something that takes a good part of a frame (a base's visual,
+	/// a planet's plants) may be made now: one a frame
+	bool MayMake ()
+	{
+		if (!shown || warmingUp || vkc::FixedFrames ()) return true;
+		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
+		held = 0;
+		return madeOne = true;
+	}
+	bool madeOne = false;
+	bool shown = false; // (a picture shown: until then all that is new is the loading's)
+	int held = 0;
+	VECTOR3 updatePos{};
+	/// [s] since the last frame was rendered: this frame so far
+	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
+	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
 
 	VObject *GetVisual (OBJHANDLE hObj);
 	void DeleteVisual (OBJHANDLE hObj);
@@ -526,6 +543,19 @@ public:
 	/// I [cd]: its integral over the sprite I / (0.1374 h^2) cd/m^2 (the
 	/// texture's profile integrates to 0.1374 h^2)
 	static float PointGlow (double candela, double h) { return (float)(candela / (0.1374 * std::max (h * h, 1e-6) * 4.0e4)); }
+	/// A lamp or a lit room of radiance r (scene units): the share of it that is
+	/// drawn. shown: how bright it would be shown (1: white); up to free all of
+	/// it, beyond by the power 0.1. With the camera open for the night (EV100
+	/// -8) each lamp within a kilometre was drawn at the image's limit, 1.3e5
+	/// times white, and its glare as wide as that makes it: a disc 240 pixels
+	/// in radius at 2560 across. The lamp is white either way, the nearer one's
+	/// glare still the wider. Not in the reflections' probe. (Shaders: HeldShare)
+	static constexpr double HELD_LAMP = 100.0, HELD_ROOM = 4.0;
+	float Held (double r, double free) const
+	{
+		double shown = r * displayExposure;
+		return !inProbe && shown > free ? (float)std::pow (shown / free, -0.9) : 1.0f;
+	}
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)

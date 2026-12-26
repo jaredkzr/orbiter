@@ -2180,7 +2180,7 @@ void VDebris::Effects ()
 				e.alpha = 1.0, e.slowdown = std::max (drag, 0.6);
 				e.emissive = true, e.ramp = true, e.spherical = true, e.speck = true; // (a pixel at least: seen from afar)
 				e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.55f, e.albedo[2] = 0.2f;
-				e.streak = 0.04f;
+				e.streak = 0.04f, e.floats = true;
 				e.cls = ParticleSystem::Class::Spark;
 				Emit (embers, e, n, 2.0);
 			}
@@ -3076,7 +3076,7 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 	b.ext = 1.0 / pow (fbThin, 1.5); // (thin air: spread wider, thinner - VACUUM_PLAN V5)
 	b.blend = fbConf; // (and its share of the burst: the rest a free cloud)
 	b.lean = scene->ViewDir (fbLean); // (phase 4b meant to pass it and did not: no lean was drawn - phase 4c)
-	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9;
+	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9, b.loose = fbGround <= -1e8;
 	b.seed = serial * 2654435761u;
 	if (scene->Fires ()) {
 		VECTOR3 at;
@@ -3264,6 +3264,13 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		// (a cabin seen through its windows: its lamps held as its walls, a metre
+		// away and 0.3 bright, would be shown - DeltaGlider V's light the cockpit
+		// and the outside; engines' lights and floodlights the outside only)
+		if (!internal && (spill || ((vis & LightEmitter::VIS_COCKPIT) && le->GetType () == LightEmitter::LT_POINT))) {
+			const COLOUR4 &c = le->GetDiffuseColour ();
+			in *= scene->Held (0.3 * in * std::max ({c.r, c.g, c.b}), Scene::HELD_ROOM);
+		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
 		LightSource l{};
@@ -4164,7 +4171,8 @@ void VVessel::RenderExhaust ()
 		float h = (float)std::max (bs->size, vp.z * 0.002);
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
-		const float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		bg *= scene->Held (bg, Scene::HELD_LAMP);
 		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -4572,22 +4580,6 @@ namespace {
 	// angles 0.0015 and 0.004 rad). As angles they grew with the zoom: at a
 	// 1 degree aperture runway lights 45 pixels across, a string of pearls.
 	constexpr double LIGHT_GLOW_MIN_NDC = 0.0015 * 2.1445, LIGHT_GLOW_MAX_NDC = 0.004 * 2.1445;
-	// the lamps of runways, taxiways and pads: how much of their light is
-	// drawn. shown: how bright it would be shown (1: white). With the camera
-	// open for the night (EV100 -8) each lamp within a kilometre was drawn at
-	// the image's limit, 1.3e5 times white, and its glare as wide as that
-	// makes it: a disc 230 pixels in radius at 2560 across, the threshold's
-	// lamps in one green cloud. Up to HALO_FREE it counts in full (at EV100 -8
-	// from 80 km on; at EV100 3, a floodlit base's, from 2 km on), beyond by
-	// the power HALO_POWER: the lamp itself is white either way, the nearer
-	// one's glare still the wider
-	constexpr double HALO_FREE = 100.0, HALO_POWER = 0.1;
-	double HaloShare (double shown)
-	{
-		static const char *e = getenv ("ORBITER_VK_LAMP_HALO"); // (0: all of it)
-		static const bool on = !e || atoi (e);
-		return on && shown > HALO_FREE ? std::pow (shown / HALO_FREE, HALO_POWER - 1.0) : 1.0;
-	}
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
 	// is its irradiance [units of sunlight, 1.27e5 lux] up to a fifth of its
@@ -5169,7 +5161,21 @@ void VBase::MakeLamps ()
 	for (auto &m : structures) s.push_back ({ m.get (), nullptr });
 	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
 	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
-	vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
+	// (the survey's rays through the base's meshes: 10 ms and more. Kept for
+	// when the base comes into view again, unless it or its ground was edited)
+	struct Surveyed { std::string name; DWORD revision, ground; std::vector<vklamps::Lamp> asked, lamps; };
+	static std::map<OBJHANDLE, Surveyed> known;
+	Surveyed &k = known[hBase];
+	const DWORD tg = oapiGetTerrainEditGeneration (oapiGetBasePlanet (hBase));
+	const bool same = k.name == name && k.revision == revision && k.ground == tg && k.asked.size () == l.size () &&
+		std::equal (l.begin (), l.end (), k.asked.begin (), [](const vklamps::Lamp &a, const vklamps::Lamp &b) {
+			return a.kind == b.kind && a.pos.x == b.pos.x && a.pos.y == b.pos.y && a.pos.z == b.pos.z && !memcmp (a.col, b.col, sizeof(a.col)); });
+	if (same) l = k.lamps;
+	else {
+		k = { name, revision, tg, l, {} };
+		vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
+		k.lamps = l;
+	}
 	std::vector<VkMesh::Part> parts = vklamps::Build (l, lampSeen);
 	const size_t nl = lights.size (), nf = floods.size ();
 	std::vector<Light> li;
@@ -5178,8 +5184,6 @@ void VBase::MakeLamps ()
 		li.back ().low = vklamps::Enabled () && l[i].pos.y - l[i].top < 1.5 ? (float)std::max (l[i].pos.y - l[i].top, 0.05) : 0.0f;
 	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
 	lights.swap (li), floods.swap (fl);
-	lampGlass.clear ();
-	for (const VkMesh::Part &p : parts) lampGlass.push_back (p.mat.emissive);
 	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
 	vklamps::Log (name, l);
 }
@@ -5344,13 +5348,7 @@ void VBase::Render (RenderPass pass)
 	scene->SetObjectNight (1.0f);
 	// (its lamps' posts and masts: thinner than a pixel far off)
 	std::vector<uint8_t> lampVis;
-	if (LampsShown (lampVis)) {
-		// (a runway's or pad's lamp near by: its glass, 300 cd/m^2, many pixels wide)
-		const float share = scene->InProbe () ? 1.0f : (float)HaloShare (7.5e-3 * scene->displayExposure);
-		for (size_t i = 0; i < lampGlass.size (); i++)
-			if (lampSeen[i].field) lampMesh->SetEmissive ((DWORD)i, lampGlass[i].r * share, lampGlass[i].g * share, lampGlass[i].b * share);
-		scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
-	}
+	if (LampsShown (lampVis)) scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
 	scene->SetBaseObject (false);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
@@ -5366,7 +5364,7 @@ void VBase::Render (RenderPass pass)
 	// lights at night: glows (floodlights larger, and brighter towards their beam)
 	if (pass == RenderPass::Transparent && (!lights.empty () || !floods.empty ()) && Night ()) {
 		std::vector<PVtx> v;
-		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0, bool halo = false) {
+		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0) {
 			VECTOR3 vp = scene->ViewPos (gpos + mul (grot, bp));
 			if (pull > 0.0) vp = vp * (1.0 - std::min (pull / std::max (length (vp), 1e-3), 0.5));
 			if (vp.z <= 0.0) return;
@@ -5381,7 +5379,7 @@ void VBase::Render (RenderPass pass)
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 			// (bright is the lamp's intensity [cd], the glow its point spread)
 			bright = Scene::PointGlow (bright, h);
-			if (halo) bright *= (float)HaloShare (bright * scene->displayExposure);
+			bright *= scene->Held (bright, Scene::HELD_LAMP);
 			float r = c[0] * bright, g = c[1] * bright, b = c[2] * bright;
 			PVtx q[4] = {
 				{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -5403,7 +5401,7 @@ void VBase::Render (RenderPass pass)
 			VECTOR3 p = l.pos;
 			if (l.low > 0.0f)
 				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
-			glow (p, l.col, l.size, 2000.0f, l.pull, l.low, !scene->InProbe () && (l.kind == vklamps::RUNWAY || l.kind == vklamps::BEACON || l.kind == vklamps::PAD));
+			glow (p, l.col, l.size, 2000.0f, l.pull, l.low);
 		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
@@ -5506,7 +5504,7 @@ void VPlanet::UpdateBases ()
 		double d = length (bp - scene->CameraPos());
 		auto it = std::find_if (bases.begin(), bases.end(), [hb](const auto &b) { return b->Handle() == hb; });
 		bool have = it != bases.end();
-		if (!have && d < BASE_VIS_RANGE) {
+		if (!have && d < BASE_VIS_RANGE && scene->MayMake ()) {
 			bases.push_back (std::make_unique<VBase> (hb, scene));
 			if (!rebuiltBases.empty ()) { // [basebuilder]
 				char name[256];
@@ -5631,7 +5629,7 @@ void VPlanet::PrepareFrame ()
 	if (surface) surface->Prepare ();
 	part (0);
 	// the ground scatter: made when the camera comes near the surface
-	if (surface && !fieldInit && camDist < size + 20e3) {
+	if (surface && !fieldInit && camDist < size + 20e3 && scene->MayMake ()) {
 		fieldInit = true;
 		field = std::make_unique<vkscatter::Field> (scene, hObj);
 		if (!field->Active ()) field.reset ();

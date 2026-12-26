@@ -2454,7 +2454,7 @@ typedef struct {
 	char source[64];   ///< name of the vessel it broke off
 	double mass;       ///< mass [kg]
 	double size;       ///< bounding radius [m]
-	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN
+	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN, DEBRIS_FAR
 	DWORD serial;      ///< unique number of the piece (handles of deleted pieces may be reused)
 	DWORD ngroup;      ///< number of groups of triangles (oapiGetDebrisGroup)
 	double created;    ///< simulation time it broke off [s]
@@ -2488,6 +2488,7 @@ typedef struct {
 
 #define DEBRIS_ATREST 0x0001 ///< at rest on the ground
 #define DEBRIS_HIDDEN 0x0002 ///< not shown (in the instant replay: not broken off by the time shown)
+#define DEBRIS_FAR    0x0004 ///< old wreckage out of sight, soon taken away: its graphics need not be kept
 
 /**
  * \brief A manoeuvre node: a planned (impulsive) velocity change of a vessel
@@ -5858,7 +5859,13 @@ struct CITYSTREET {
 };
 
 /// Small things about the lots of a city with a map: no obstacles
-enum CITYPROPKIND { CITYPROP_CAR = 0, CITYPROP_FENCE = 1, CITYPROP_HEDGE = 2, CITYPROP_DRIVE = 3, CITYPROP_PATH = 4 };
+enum CITYPROPKIND { CITYPROP_CAR = 0, CITYPROP_FENCE = 1, CITYPROP_HEDGE = 2, CITYPROP_DRIVE = 3, CITYPROP_PATH = 4,
+	// ground of a lot (flat): asphalt, a yard of concrete slabs, gravel, slabs of a plaza; on it a row of
+	// parking bays (each CITYPARK_BAY m of its length; two rows head to head if wider than 8 m), a kerbed island
+	CITYPROP_ASPHALT = 6, CITYPROP_YARD = 7, CITYPROP_GRAVEL = 8, CITYPROP_PLAZA = 9, CITYPROP_BAYS = 10, CITYPROP_ISLAND = 11,
+	// a container, a lorry, a sign on its post, a post with power lines' insulators, a car park's lamp
+	CITYPROP_CONTAINER = 12, CITYPROP_TRUCK = 13, CITYPROP_SIGN = 14, CITYPROP_POLE = 15, CITYPROP_LAMP = 16 };
+const double CITYPARK_BAY = 2.65; ///< [m]
 struct CITYPROP {
 	VECTOR3 pos;        ///< its middle on the ground [m] (planet frame)
 	VECTOR3 fwd;        ///< its length's direction

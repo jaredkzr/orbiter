@@ -957,7 +957,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
-	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = 0.0f;
+	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
@@ -1204,6 +1204,8 @@ void Scene::OrderVisuals ()
 void Scene::Update ()
 {
 	UpdateCamera ();
+	madeOne = length (camPos - updatePos) > 1e6; // (at another body: much is new already, its base a frame later)
+	updatePos = camPos;
 
 	DWORD n = oapiGetObjectCount();
 	for (DWORD i = 0; i < n; i++) {
@@ -1218,7 +1220,7 @@ void Scene::Update ()
 			double range = std::max (VESSEL_VIS_MIN, oapiGetSize (h) * VESSEL_VIS_RANGE);
 			double d = length (p - camPos);
 			bool have = visuals.count (h) != 0;
-			want = have ? d < range * 1.2 : d < range; // hysteresis
+			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range; // hysteresis (the ship flown: kept while its pilot looks at the world map)
 		} else {
 			want = false;
 		}
@@ -1252,7 +1254,7 @@ void Scene::Update ()
 		VDebris *vd = it != visuals.end() ? dynamic_cast<VDebris*>(it->second.get()) : nullptr;
 		if (vd && vd->Serial() != info.serial) visuals.erase (it), vd = nullptr;
 		double d = length (p - camPos);
-		bool want = vd ? d < range * 1.2 : d < range;
+		bool want = (vd ? d < range * 1.2 : d < range) && !(info.flags & DEBRIS_FAR);
 		if (want && !vd) {
 			auto nd = std::make_unique<VDebris> (h, this, info.serial, true);
 			made.push_back (nd.get ());
@@ -2632,7 +2634,7 @@ void Scene::BeginFrame ()
 	plasma->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
-	if (rt) rt->BeginFrame ();
+	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
 	ctx->GpuMark ("begin");
 	if (galaxy) {
 		// (a star's ring of dust within 2000 AU: the nearest; ecliptic,
@@ -3393,6 +3395,7 @@ void Scene::RenderPrepass ()
 		ssr->SetRTSets (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), camAtmSet);
 	}
 	ssr->colScale = preExp / preExpLast, ssr->preExp = preExp;
+	ssr->cityWater = cityMap[4] != nullptr;
 	if (!relOn) ssr->Compute (proj[0], -proj[5], jitter, cameraCut);
 	ctx->GpuMark ("ssr");
 	{
@@ -4067,9 +4070,7 @@ void Scene::Render ()
 		pl->Begin (FrameSet (), oapiGetSimTime ());
 		for (auto *vo : list) vo->DrawPlasma (*pl);
 	}
-	bool plasmaPrep = pl && pl->Pending ();
-	if (fireballs->Count () || plasmaPrep) ctx->EndTarget ();
-	if (plasmaPrep) pl->Prepare ();
+	if (pl && pl->Pending ()) ctx->EndTarget (), pl->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();

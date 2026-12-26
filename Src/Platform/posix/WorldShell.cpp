@@ -173,7 +173,7 @@ void WorldShell::Step ()
 			// (left from a flight: a picture of it, without the dialogs, then the save)
 			auto *gc = orbiter->GetGraphicsClient ();
 			std::string next = worlds::NextSavePath (orbiter->World ().Dir (), "autosave"), pic = playerui::SavePicture (next);
-			if (gc && gc->clbkSaveFrameScaled (pic.c_str (), 480, 270, 0.85f)) {
+			if (gc && gc->clbkSaveFrameScaled (pic.c_str (), 480, 270, 0.85f, !td.FixedStep ())) {
 				orbiter->Render3DEnvironment (true);
 				pics.Release ();
 				picture = pic;
@@ -204,6 +204,12 @@ void WorldShell::Step ()
 		cover = 3;
 		orbiter->RequestRelaunch (to);
 		return;
+	}
+	if (!boarding.empty ()) {
+		Vessel *v = g_psys->GetVessel (boarding.c_str (), true);
+		if (!v) boarding.clear ();
+		else if (v != g_focusobj) { orbiter->SetFocusObject (v, false); return; } // (a frame of its own: its panel is made)
+		else if (v->StructureReady ()) { StepIn (v, false); return; }
 	}
 	// the time stands, but for a few steps for what has just been put
 	if (settle > 0) {
@@ -258,6 +264,7 @@ void WorldShell::TurnOff ()
 void WorldShell::StepIn (Vessel *v, bool asLeft)
 {
 	if (!v) return;
+	boarding.clear ();
 	TurnOff ();
 	orbiter->SetFocusObject (v, false);
 	if (asLeft && camShip == v->Name ()) g_camera->Restore (camText, v);
@@ -286,7 +293,7 @@ void WorldShell::Leave (const std::string &save)
 
 void WorldShell::Do (const std::string &f)
 {
-	if (cover > 0) return;
+	if (cover > 0 || !boarding.empty ()) return;
 	if (f == "save") {
 		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Not saved: " + orbiter->World ().SaveError (), true);
 		else Tell ("Saved.");
@@ -605,13 +612,14 @@ void WorldShell::ChooseFirstFree (const Base *b)
 void WorldShell::Put (bool getIn)
 {
 	Planet *pl = Body ();
-	if (!pl || shipSel >= (int)ships.size () || site.kind == Site::NONE) return;
+	if (!pl || shipSel >= (int)ships.size () || site.kind == Site::NONE || !boarding.empty ()) return;
 	const shiplist::Ship &k = ships[shipSel];
 	std::vector<std::string> taken;
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) taken.push_back (g_psys->GetVessel (i)->Name ());
 	const std::string name = worldstart::ShipName (k.prefix.empty () ? k.title : k.prefix, taken);
 	Vessel *before = g_focusobj;
 	launch::Result r;
+	launch::focusNow = !getIn || td.FixedStep ();
 	switch (site.kind) {
 	case Site::PAD: r = launch::OnPad (pl, base, site.index, k.cls, name); break;
 	case Site::RUNWAY: r = launch::OnRunway (pl, base, site.index, site.end, k.cls, name); break;
@@ -621,13 +629,19 @@ void WorldShell::Put (bool getIn)
 		q.altKm = altKm, q.incDeg = incDeg;
 		r = launch::ToOrbit (pl, q, k.cls, name);
 	} break;
-	default: return;
+	default: break;
 	}
+	launch::focusNow = true;
 	if (!r.v) { error = Capital (r.err.empty () ? "the ship could not be made" : r.err) + "."; return; }
 	error.clear ();
 	orbiter->World ().SetChanged ();
 	settle = 5;
-	if (getIn) { StepIn (r.v, false); return; }
+	if (getIn && (td.FixedStep () || r.v->StructureReady ())) { StepIn (r.v, false); return; }
+	if (getIn) { // (its parts being made on a thread: a few frames more of the map, the time standing)
+		boarding = r.v->Name (), settle = 0;
+		orbiter->Pause (true);
+		return;
+	}
 	if (before && !before->Destroyed () && !before->KillPending ()) orbiter->SetFocusObject (before, false);
 	if (const Base *b = TheBase ()) ChooseFirstFree (b);
 	else ship = name, card = SHIP;
@@ -648,6 +662,7 @@ void WorldShell::BuildBase ()
 
 void WorldShell::Back ()
 {
+	if (!boarding.empty ()) return;
 	if (page == WORLDS && worldsWin && worldsWin->Back ()) return;
 	if (page != MAP) { page = MAP; return; }
 	if (ground) { ToGlobe (); return; }

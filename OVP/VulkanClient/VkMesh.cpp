@@ -357,38 +357,54 @@ double VkMesh::RayExit (const VECTOR3 &o, const VECTOR3 &d, double maxDist) cons
 	return last;
 }
 
-void VkMesh::BuildBvh () const
+bool VkMesh::BuildBvh () const
 {
-	bvhTris.clear ();
-	for (const Group &g : groups) {
-		if (g.usrFlag & GRP_HIDDEN) continue;
-		for (uint32_t k = 0; k + 2 < g.nIndex; k += 3) {
-			BvhTri t;
-			for (int j = 0; j < 3; j++) {
-				const NTVERTEX &v = vtx[g.vertexOffset + idx[g.firstIndex + k + j]];
-				t.v[j][0] = v.x, t.v[j][1] = v.y, t.v[j][2] = v.z;
+	if (!bvhJob) {
+		Bvh b;
+		for (const Group &g : groups) {
+			if (g.usrFlag & GRP_HIDDEN) continue;
+			for (uint32_t k = 0; k + 2 < g.nIndex; k += 3) {
+				BvhTri t;
+				for (int j = 0; j < 3; j++) {
+					const NTVERTEX &v = vtx[g.vertexOffset + idx[g.firstIndex + k + j]];
+					t.v[j][0] = v.x, t.v[j][1] = v.y, t.v[j][2] = v.z;
+				}
+				b.tri.push_back (t);
 			}
-			bvhTris.push_back (t);
 		}
+		if (b.tri.size () < 2000 || vkc::FixedFrames ()) {
+			b.Build ();
+			bvh = std::move (b);
+			return haveBvh = true;
+		}
+		// (a base's meshes: 10 ms in the first frame its ground is asked for)
+		bvhJob = std::make_shared<std::future<Bvh>> (std::async (std::launch::async, [b = std::move (b)] () mutable { b.Build (); return std::move (b); }));
 	}
-	bvh.clear ();
-	haveBvh = true;
-	if (bvhTris.empty()) return;
+	if (bvhJob->wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	bvh = bvhJob->get ();
+	bvhJob.reset ();
+	return haveBvh = true;
+}
+
+void VkMesh::Bvh::Build ()
+{
+	node.clear ();
+	if (tri.empty()) return;
 	// top-down, split at the median of the longest axis of the centroids
 	struct Item { uint32_t node, first, count; };
-	std::vector<Item> stack{ { 0, 0, (uint32_t)bvhTris.size() } };
-	bvh.push_back ({});
-	auto centre = [this](uint32_t i, int ax) { const BvhTri &t = bvhTris[i]; return t.v[0][ax] + t.v[1][ax] + t.v[2][ax]; };
+	std::vector<Item> stack{ { 0, 0, (uint32_t)tri.size() } };
+	node.push_back ({});
+	auto centre = [this](uint32_t i, int ax) { const BvhTri &t = tri[i]; return t.v[0][ax] + t.v[1][ax] + t.v[2][ax]; };
 	while (!stack.empty()) {
 		Item it = stack.back();
 		stack.pop_back ();
-		BvhNode &n = bvh[it.node];
+		BvhNode &n = node[it.node];
 		for (int ax = 0; ax < 3; ax++) n.lo[ax] = 1e30f, n.hi[ax] = -1e30f;
 		float clo[3] = { 1e30f, 1e30f, 1e30f }, chi[3] = { -1e30f, -1e30f, -1e30f };
 		for (uint32_t i = it.first; i < it.first + it.count; i++)
 			for (int ax = 0; ax < 3; ax++) {
 				for (int j = 0; j < 3; j++)
-					n.lo[ax] = std::min (n.lo[ax], bvhTris[i].v[j][ax]), n.hi[ax] = std::max (n.hi[ax], bvhTris[i].v[j][ax]);
+					n.lo[ax] = std::min (n.lo[ax], tri[i].v[j][ax]), n.hi[ax] = std::max (n.hi[ax], tri[i].v[j][ax]);
 				float c = centre (i, ax);
 				clo[ax] = std::min (clo[ax], c), chi[ax] = std::max (chi[ax], c);
 			}
@@ -396,14 +412,14 @@ void VkMesh::BuildBvh () const
 		int ax = 0;
 		for (int k = 1; k < 3; k++) if (chi[k] - clo[k] > chi[ax] - clo[ax]) ax = k;
 		uint32_t mid = it.first + it.count / 2;
-		std::nth_element (bvhTris.begin() + it.first, bvhTris.begin() + mid, bvhTris.begin() + it.first + it.count,
+		std::nth_element (tri.begin() + it.first, tri.begin() + mid, tri.begin() + it.first + it.count,
 			[&](const BvhTri &a, const BvhTri &b) {
 				return a.v[0][ax] + a.v[1][ax] + a.v[2][ax] < b.v[0][ax] + b.v[1][ax] + b.v[2][ax];
 			});
-		uint32_t child = (uint32_t)bvh.size();
-		bvh[it.node].first = child, bvh[it.node].count = 0;
-		bvh.push_back ({});
-		bvh.push_back ({});
+		uint32_t child = (uint32_t)node.size();
+		node[it.node].first = child, node[it.node].count = 0;
+		node.push_back ({});
+		node.push_back ({});
 		stack.push_back ({ child, it.first, mid - it.first });
 		stack.push_back ({ child + 1, mid, it.first + it.count - mid });
 	}
@@ -493,8 +509,7 @@ bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
 
 bool VkMesh::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const
 {
-	if (!haveBvh) BuildBvh ();
-	if (bvh.empty()) return false;
+	if ((!haveBvh && !BuildBvh ()) || bvh.node.empty()) return false;
 	double inv[3];
 	for (int k = 0; k < 3; k++) {
 		double dk = (&d.x)[k];
@@ -517,14 +532,14 @@ bool VkMesh::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double 
 	int sp = 0;
 	stack[sp++] = 0;
 	while (sp) {
-		const BvhNode &b = bvh[stack[--sp]];
+		const BvhNode &b = bvh.node[stack[--sp]];
 		if (!boxHit (b, t)) continue;
 		if (b.count == 0) {
 			if (sp + 2 <= 64) stack[sp++] = b.first, stack[sp++] = b.first + 1;
 			continue;
 		}
 		for (uint32_t i = b.first; i < b.first + b.count; i++) {
-			const BvhTri &tr = bvhTris[i];
+			const BvhTri &tr = bvh.tri[i];
 			VECTOR3 p0 = _V(tr.v[0][0], tr.v[0][1], tr.v[0][2]);
 			VECTOR3 e1 = _V(tr.v[1][0], tr.v[1][1], tr.v[1][2]) - p0, e2 = _V(tr.v[2][0], tr.v[2][1], tr.v[2][2]) - p0;
 			// Moeller-Trumbore
@@ -610,7 +625,7 @@ void VkMesh::SetMirrored (bool on)
 			for (const Group &g : groups)
 				for (uint32_t k = g.firstIndex; k + 2 < g.firstIndex + g.nIndex && k + 2 < v->size(); k += 3)
 					std::swap ((*v)[k + 1], (*v)[k + 2]);
-	haveBvh = false;
+	haveBvh = false, bvhJob.reset ();
 	geomVersion++;
 	if (ibuf.buffer && !idx.empty())
 		ctx->UpdateBuffer (ibuf.buffer, 0, idx.data(), idx.size() * sizeof(uint16_t));

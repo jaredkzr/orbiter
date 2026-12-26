@@ -21,6 +21,8 @@ extern Orbiter *g_pOrbiter;
 extern PlanetarySystem *g_psys;
 
 namespace launch {
+
+bool focusNow = true;
 namespace {
 
 std::map<std::string, double> sizes;
@@ -102,7 +104,7 @@ Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 	if (!lines.empty ()) r.v = FromLines (n, cls, vs, lines);
 	else { r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW }
 	g_pOrbiter->InsertVessel (r.v);
-	g_pOrbiter->SetFocusObject (r.v);
+	if (focusNow) g_pOrbiter->SetFocusObject (r.v);
 	LOGOUT ("Launch: %s (%s)", n.c_str (), cls.c_str ());
 	g_pOrbiter->LaunchDone ();
 	return r;

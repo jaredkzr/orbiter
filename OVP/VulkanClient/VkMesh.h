@@ -135,7 +135,7 @@ public:
 	void AddUserFlagWhere (DWORD has, DWORD add)
 	{
 		for (auto &g : groups) if (g.usrFlag & has) g.usrFlag |= add;
-		haveBvh = false;
+		haveBvh = false, bvhJob.reset ();
 	}
 	/// groups that were ever drawn with an animation transform (separate
 	/// ray tracing instances)
@@ -163,8 +163,6 @@ public:
 	/// step: a virtual cockpit's displays), at the start of the frame
 	static void FlushEdits ();
 	int SetMaterial (DWORD matidx, const MATERIAL *mat);
-	/// a material's own light alone (the rest, its roughness too, as it is)
-	void SetEmissive (DWORD matidx, float r, float g, float b) { if (matidx + 1 < materials.size ()) materials[matidx + 1].emissive.r = r, materials[matidx + 1].emissive.g = g, materials[matidx + 1].emissive.b = b; }
 	int GetMaterial (DWORD matidx, MATERIAL *mat) const;
 
 private:
@@ -188,14 +186,19 @@ private:
 	// triangle hierarchy for RayHit (built when first needed; static geometry)
 	struct BvhNode { float lo[3], hi[3]; uint32_t first, count; }; // count 0: children at first, first + 1
 	struct BvhTri { float v[3][3]; };
-	mutable std::vector<BvhNode> bvh;
-	mutable std::vector<BvhTri> bvhTris;
+	struct Bvh {
+		std::vector<BvhNode> node;
+		std::vector<BvhTri> tri;
+		void Build ();                               // (node, of tri)
+	};
+	mutable Bvh bvh;
 	mutable bool haveBvh = false;
+	mutable std::shared_ptr<std::future<Bvh>> bvhJob; // (being made on a thread: no hits until it is)
 	struct GroupBox { float lo[3], hi[3]; };
 	mutable std::vector<GroupBox> boxes;           // the groups' bounds for GroupBlocks, as of boxVersion
 	mutable uint32_t boxVersion = 0;
 	void UpdateBoxes () const;
-	void BuildBvh () const;
+	bool BuildBvh () const;                        // (false: being made)
 	std::vector<uint16_t> idx;
 	std::vector<uint16_t> idx0;                    // (the indices before triangles were hidden)
 	bool mirrored = false;                         // [parts] (SetMirrored)

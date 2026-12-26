@@ -855,6 +855,36 @@ void Kit::MakeShapes ()
 			B.Walls (0, 1, 0.5f, P_PAINT);
 			B.Poly ({ Pt (-0.5f, 1, -0.5f), Pt (0.5f, 1, -0.5f), Pt (0.5f, 1, 0.5f), Pt (-0.5f, 1, 0.5f) }, P_PAINT, 1, 0, 1, 0);
 			break;
+		case S_TRUCK: case S_SIGN: case S_POLE: {
+			auto box = [&](float x0, float x1, float y0, float y1, float z, int part, float mx = 0.0f, float mz = 0.0f) { // (shares; mx, mz: half its size [m] in their place)
+				auto c = [&](int i, int j, int k) { return Pt (mx > 0.0f ? 0.0f : i ? x1 : x0, j ? y1 : y0, mz > 0.0f ? 0.0f : k ? z : -z, i ? mx : -mx, 0, k ? mz : -mz); };
+				B.Poly ({ c (0, 1, 0), c (1, 1, 0), c (1, 1, 1), c (0, 1, 1) }, part, 1, 0, 1, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 0, 1), c (0, 0, 1) }, part, 1, 0, -1, 0);
+				B.Poly ({ c (0, 0, 0), c (0, 1, 0), c (0, 1, 1), c (0, 0, 1) }, part, 1, -1, 0, 0);
+				B.Poly ({ c (1, 0, 0), c (1, 1, 0), c (1, 1, 1), c (1, 0, 1) }, part, 1, 1, 0, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 1, 0), c (0, 1, 0) }, part, 1, 0, 0, -1);
+				B.Poly ({ c (0, 0, 1), c (1, 0, 1), c (1, 1, 1), c (0, 1, 1) }, part, 1, 0, 0, 1);
+			};
+			if (s == S_SIGN) {
+				box (0, 0, 0, 0.7f, 0, P_POST, 0.11f, 0.11f);
+				box (-0.5f, 0.5f, 0.66f, 1.0f, 0.5f, P_PAINT);
+			} else if (s == S_POLE) {
+				box (0, 0, 0, 1.0f, 0, P_PAINT, 0.14f, 0.14f);
+				box (0, 0, 0.930f, 0.942f, 0.5f, P_PAINT, 0.06f);
+				box (0, 0, 0.855f, 0.866f, 0.38f, P_PAINT, 0.06f);
+			} else {
+				box (-0.5f, 0.27f, 0.29f, 1.0f, 0.5f, P_PAINT);   // the trailer
+				box (-0.46f, 0.44f, 0.16f, 0.29f, 0.2f, P_POST);  // the frame
+				box (0.31f, 0.47f, 0.13f, 0.86f, 0.46f, P_PAINT); // the cab
+				box (0.4705f, 0.472f, 0.50f, 0.76f, 0.41f, P_GLASS);
+				box (0.37f, 0.45f, 0.50f, 0.76f, 0.465f, P_GLASS);
+				for (float x : { -0.42f, -0.35f, 0.25f, 0.41f }) for (int k = -1; k <= 1; k += 2) {
+					P e[8];
+					for (int i = 0; i < 8; i++) { float a = 6.2831853f * (i + 0.5f) / 8; e[i] = Pt (x, 0, 0.485f * k, 0.5f * std::cos (a), 0.5f + 0.5f * std::sin (a), 0.0f); }
+					B.Poly ({ e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7] }, P_POST, 1, 0, 0, (float)k);
+				}
+			}
+			break; }
 		case S_LAMP: { // a tapered post of six sides, an arm, the lamp's head
 			auto ring = [&](float y, float my, float r, int k) { float a = 6.2831853f * k / 6; return Pt (0, y, 0, r * std::cos (a), my, r * std::sin (a)); };
 			const float Y[3] = { 0, 0, 1 }, M[3] = { 0, 1.1f, -0.15f }, R0[3] = { 0.13f, 0.12f, 0.045f }; // (a wider foot)
@@ -1003,7 +1033,8 @@ int Kit::MakeProp (const CITYPROP &p, BInst &inst, float &reach) const
 	Rnd r (p.seed);
 	VECTOR3 up = unit (p.pos), x = unit (p.fwd - up * dotp (p.fwd, up)), z = crossp (x, up);
 	const VECTOR3 *ax[3] = { &x, &up, &z };
-	const double sink = p.kind == CITYPROP_CAR ? 0.0 : 0.5;
+	const bool wheels = p.kind == CITYPROP_CAR || p.kind == CITYPROP_TRUCK, box = p.kind == CITYPROP_CONTAINER;
+	const double sink = wheels || box ? 0.0 : 0.5;
 	for (int i = 0; i < 3; i++) {
 		for (int j = 0; j < 3; j++) inst.row[i*4+j] = (float)ax[j]->data[i];
 		inst.row[i*4+3] = 0.0f;
@@ -1012,12 +1043,16 @@ int Kit::MakeProp (const CITYPROP &p, BInst &inst, float &reach) const
 	// how far it is drawn (building.glsl BuildingReach): few of them far
 	float a = r ();
 	reach = p.kind == CITYPROP_CAR ? 320.0f + 1050.0f * a * a : p.kind == CITYPROP_FENCE ? 250.0f + 300.0f * a : 350.0f + 350.0f * a;
+	if (box) reach = 1100.0f + 400.0f * a; else if (p.kind == CITYPROP_TRUCK) reach = 800.0f + 600.0f * a; else if (p.kind >= CITYPROP_SIGN) reach = 500.0f + 400.0f * a;
 	inst.dim[3] = -reach;
 	inst.prm[0] = 3.0f, inst.prm[1] = (float)sink;
 	Col c = p.kind == CITYPROP_CAR ? PAINT[std::min (11, (int)(std::pow (r (), 1.3f) * 12.0f))] : p.kind == CITYPROP_HEDGE ? Col{ 0.045f, 0.075f, 0.022f } : r () < 0.75f ? Col{ 0.27f, 0.20f, 0.14f } : Col{ 0.55f, 0.55f, 0.52f };
+	if (p.kind == CITYPROP_POLE) c = { 0.16f, 0.12f, 0.085f };
+	else if (p.kind == CITYPROP_TRUCK) c = r () < 0.7f ? Col{ 0.62f, 0.62f, 0.60f } : Col{ 0.40f, 0.41f, 0.42f };
+	else if (p.kind == CITYPROP_SIGN) { static const Col SIGN[] = { { 0.45f, 0.04f, 0.03f }, { 0.03f, 0.10f, 0.35f }, { 0.55f, 0.36f, 0.03f }, { 0.03f, 0.20f, 0.09f }, { 0.60f, 0.60f, 0.58f }, { 0.05f, 0.05f, 0.055f } }; c = SIGN[std::min (5, (int)(r () * 6.0f))]; }
 	inst.bits[0] = 1u | ((uint32_t)p.kind << 16) | (6u << 28);
 	inst.bits[1] = Pack565 (c, 1.0f) | ((p.seed & 0xffffu) << 16);
-	return p.kind == CITYPROP_CAR ? S_CAR : S_PLAIN;
+	return p.kind == CITYPROP_CAR ? S_CAR : p.kind == CITYPROP_TRUCK ? S_TRUCK : p.kind == CITYPROP_SIGN ? S_SIGN : p.kind == CITYPROP_POLE ? S_POLE : S_PLAIN;
 }
 
 // =======================================================================

@@ -834,6 +834,7 @@ const std::vector<int> &TerrainDetail::FlatsNear (const FlatSet &fs, const Vecto
 double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 {
 	double w = 0.0;
+	g = 0.0; // (it goes into the sum below with no weight where only a road reaches: what the caller's variable held could be NaN)
 	double wm = 0.0, gm = 0.0; // ([basebuilder] M8: the roads' and patches' ground)
 	const FlatSet &fs = Flats ();
 	for (int i : FlatsNear (fs, dir)) {
