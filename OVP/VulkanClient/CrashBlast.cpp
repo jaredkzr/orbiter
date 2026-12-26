@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "CrashBlast.h"
+#include "GroundStrike.h"
 #include "Fireball.h"
 #include "Scene.h"
 #include "SurfaceQuery.h"
@@ -183,6 +184,26 @@ void CrashBlasts::Burst (Scene *scene, Blast &b, double dt)
 	// bits of the ground thrown up with it
 	if (!b.clods.tex) b.clods.tex = scene->FragmentTexture ();
 	const int K = 12;
+	if (b.s.air <= 1e-3) {
+		// no air: the dust it blows off the ground, in sheets of grains on
+		// their arcs, a curtain round it that comes down all at once
+		const uint32_t ng = (uint32_t)(1500.0 * std::min (big, 1.5));
+		if (!b.earth.tex) b.earth.tex = sys->SmokeTexture ();
+		if (sys->Reserve (b.earth, 0.0, 20.0, PClass::Dust, 1.1 * ng * K, b.earth.tex, false))
+			for (int i = 0; i < K; i++) {
+				double a = TWOPI * (i + 0.5) / K, el = 0.6 + 0.3 * ((i * 7) % 5) / 4.0;
+				VECTOR3 h = b.Dir (_V(cos (a), sin (a), 0.0));
+				ParticleSystem::Emission e{};
+				e.vel = b.cv, e.dt = dt, e.dir = -b.ez;
+				e.p1 = b.At (_V(0, 0, b.floor + 0.1)) + h * (0.2 * b.s.R * (0.7 + 0.6 * ((i * 5) % 3) / 2.0)), e.p0 = e.p1 - e.vel * dt;
+				e.fan = h * cos (el), e.fanHalf = 0.42;
+				e.v0 = 17.0 * std::sqrt (big) * (0.8 + 0.4 * ((i * 5) % 7) / 6.0), e.spread = 0.04 * e.v0;
+				GroundStrikes::Grains (e, e.v0 * sin (el), b.s.g);
+				for (int k = 0; k < 3; k++) e.albedo[k] = b.dust[k];
+				e.soft = true, e.cls = PClass::Dust;
+				sys->Emit (b.earth, e, ng);
+			}
+	}
 	uint32_t n = (uint32_t)(28.0 * std::min (big, 1.5));
 	if (!sys->Reserve (b.clods, 0.0, 3.5, PClass::Fragment, 1.3 * n * K, b.clods.tex, false)) return;
 	for (int i = 0; i < K; i++) {
@@ -296,6 +317,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	}
 	// a clod trailing dust, a jet of water its spray: thick at first, less as it goes
 	bool jet = f.kind == JET;
+	if (vac && !jet) return; // (no air to draw its dust off it)
 	Ring &r = jet ? b.spray : b.earth;
 	if (!r.tex) r.tex = sys->SmokeTexture ();
 	double fade = std::exp (-b.t / (jet ? 0.75 : 0.55));
@@ -308,7 +330,7 @@ void CrashBlasts::Trail (Scene *scene, Blast &b, Frag &f, double dt)
 	e.lifetime = jet ? 1.6 : 2.4;
 	e.size = (jet ? 2.0 : 1.7) * f.s * (jet ? 1.0 : 1.0 + 0.4 * std::sin (37.0 * b.t + 5.1 * f.s + 911.0 * f.s * f.s)), e.growth = (jet ? 2.6 : 2.6) * f.s;
 	e.alpha = (jet ? 0.6 : 0.075) * std::min (1.0, 0.25 + fade), e.slowdown = (jet ? 0.6 : 1.8) * air;
-	e.tinted = e.cold = true, e.ballistic = jet || vac;
+	e.tinted = e.cold = true, e.ballistic = jet;
 	if (jet) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = PClass::Spray;
 	else {
 		for (int k = 0; k < 3; k++) e.albedo[k] = 0.8f * b.dust[k];

@@ -123,6 +123,7 @@ namespace {
 struct ParticleSystem::GpuEmission { // particles.glsl
 	float p0[4], p1[4], vel[4], dir[4], shape[4];
 	uint32_t slab[4], misc[4];
+	float fan[4];
 };
 
 struct ParticleSystem::UpdateParams { // particle_common.glsl
@@ -1849,6 +1850,7 @@ void ParticleSystem::Simulate (const vkframe::Snapshot &now, const VECTOR3 &sunD
 			for (int k = 0; k < 3; k++) rgb |= (uint32_t)std::lround (std::clamp (e.albedo[k], 0.0f, 1.0f) * 255.0f) << (8 * k);
 			// (streak: 0 the class's, 255 none, else 2 ms units: particles.glsl ParticleStreak)
 			uint32_t streak = e.streak < 0.0f ? 255u : e.streak > 0.0f ? (uint32_t)std::clamp (std::lround (e.streak / 0.002f), 1l, 254l) : 0u;
+			g.fan[0] = (float)e.fan.x, g.fan[1] = (float)e.fan.y, g.fan[2] = (float)e.fan.z, g.fan[3] = (float)e.fanHalf;
 			g.misc[2] = rgb, g.misc[3] = (uint32_t)Resolve (e) | (streak << 8);
 			maxCount = std::max (maxCount, count);
 		}

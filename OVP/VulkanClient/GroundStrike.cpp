@@ -45,6 +45,17 @@ namespace {
 	}
 }
 
+void GroundStrikes::Grains (ParticleSystem::Emission &e, double vz, double g)
+{
+	// fine grains, near one another as they leave, further apart as they
+	// go: in flight until the ground stops them (particle_update.glsl)
+	double T = 2.0 * vz / std::max (g, 0.1);
+	e.lifetime = std::clamp (2.2 * T, 1.5, 20.0);
+	e.size = 0.1, e.growth = 0.05 * e.v0, e.alpha = 0.34;
+	e.slowdown = 0.001; // (over 0: not faded near the camera)
+	e.ballistic = e.tinted = e.cold = true;
+}
+
 bool GroundStrikes::Emit (Scene *scene, int r, ParticleSystem::Emission &e, double n, double rate, int parts)
 {
 	static const PClass CLS[NRING] = { PClass::Dust, PClass::Dust, PClass::Fragment, PClass::Fragment, PClass::Spark, PClass::Dust };
@@ -59,7 +70,7 @@ bool GroundStrikes::Emit (Scene *scene, int r, ParticleSystem::Emission &e, doub
 	}
 	e.cls = CLS[r];
 	e.soft = r == DUST || r == FINE || r == SMOKE;
-	if (!sys->Reserve (q, rate, LIFE[r], e.cls, rate > 0.0 ? 0.0 : 1.3 * k * parts, q.tex, q.emissive)) return false;
+	if (!sys->Reserve (q, rate, std::max (LIFE[r], e.fanHalf > 0.0 ? e.lifetime : 0.0), e.cls, rate > 0.0 ? 0.0 : 1.3 * k * parts, q.tex, q.emissive)) return false;
 	sys->Emit (q, e, k);
 	return true;
 }
@@ -82,17 +93,20 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 	// drifting off with the wind; without air thrown in clean arcs
 	double dust = G.dust * (gear ? 0.5 : 1.0);
 	if (vac) {
+		// (sheets of grains, each on its arc: a curtain round it, further
+		// ahead along its path, that comes down all at once)
 		ParticleSystem::Emission e (b);
-		const int K = 10;
+		const int K = 7;
 		for (int i = 0; i < K; i++) {
-			double a = TWOPI * (i + U ()) / K;
-			VECTOR3 ex = fwd, ey = crossp (up, fwd), d = unit (ex * cos (a) + ey * sin (a) + up * U (0.08, 0.4));
-			place (e, at + up * 0.1, gv + slip * 0.3);
-			e.dir = -d;
-			e.v0 = 2.6 * rs * U (0.3, 1.4), e.spread = 0.9 * rs, e.lifetime = 7.0;
-			e.size = (0.5 + 0.6 * s) * U (0.6, 1.4), e.growth = 0.2 * e.size, e.alpha = 0.13, e.slowdown = 0.001, /* (over 0: not faded near the camera) */ e.ballistic = true;
+			double a = TWOPI * (i + 0.6 * U ()) / K, el = U (0.5, 0.95);
+			VECTOR3 h = fwd * cos (a) + crossp (up, fwd) * sin (a);
+			double ahead = std::max (cos (a), 0.0) * std::min (0.12 * v, 7.0);
+			place (e, at + h * (0.25 * size) + up * 0.05, gv + slip * 0.1);
+			e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.62;
+			e.v0 = 3.6 * rs * U (0.7, 1.2) + ahead, e.spread = 0.05 * e.v0;
+			Grains (e, e.v0 * sin (el), g);
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (100.0 * s * dust + 3.0, 350.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (420.0 * s * dust + 20.0, 1600.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -145,7 +159,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 		Emit (scene, SPARKS, e, 70.0 * G.sparks * std::min (s, 4.0), 0.0);
 	}
 	// a hard one: jets of earth ahead along its path, trailing dust
-	if (s > 1.0 && dust > 0.3 && !gear) {
+	if (s > 1.0 && dust > 0.3 && !gear && !vac) {
 		int n = std::min ((int)(1.0 + 2.6 * s * std::min (dust, 1.0)), 12);
 		VECTOR3 r = at;
 		double lng, lat, rad;
@@ -157,7 +171,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			VECTOR3 h = fwd * cos (a) + crossp (up, fwd) * sin (a);
 			// (kept as global directions now: the planet turns by nothing in its second or two)
 			j.p = _V(0, 0, 0), j.v = slip * U (0.15, 0.5) + h * (5.0 * rs * U (0.4, 1.2)) + up * (8.0 * rs * U (0.5, 1.25));
-			j.s = U (0.3, 0.75) * std::sqrt (s), j.life = U (0.8, 1.6) * rs, j.air = !vac;
+			j.s = U (0.3, 0.75) * std::sqrt (s), j.life = U (0.8, 1.6) * rs;
 			for (int k = 0; k < 3; k++) j.col[k] = 0.8f * st.g.dust[k];
 			jets.push_back (j);
 		}
@@ -260,17 +274,33 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 				Emit (scene, SPARKS, e, share (nSpark, 0.5 * f), std::max (rs, 500.0));
 			}
 			// its wake of dust, wider the more it works
-			if (nDust > 0.0) {
+			if (nDust > 0.0 && vac) {
+				// (no air: a sheet of grains to each side, as off a bow)
+				st.fan += dt;
+				for (int m = -1; m < 2; m += 2) {
+					ParticleSystem::Emission e (b);
+					from (e, 0.12, 0.05);
+					VECTOR3 h = unit (fwd * 0.75 + crossp (up, fwd) * (double)m);
+					double el = 0.6 + 0.14 * std::sin (9.0 * st.fan + 2.0 * m);
+					e.dir = -up, e.fan = h * cos (el), e.fanHalf = 0.4;
+					e.v0 = (0.16 * v + 1.2) * (0.8 + 0.25 * std::sin (23.0 * st.fan + m) * std::sin (7.0 * st.fan)), e.spread = 0.06 * e.v0;
+					Grains (e, e.v0 * sin (el), g);
+					e.lifetime = std::min (e.lifetime, 9.0);
+					for (int k = 0; k < 3; k++) e.albedo[k] = st.g.dust[k];
+					Emit (scene, FINE, e, share (nDust * 5.0, f), 3000.0);
+				}
+			}
+			if (nDust > 0.0 && !vac) {
 				ParticleSystem::Emission e (b);
 				from (e, 0.25, 0.3 * w);
-				e.dir = vac ? -unit (up * 0.7 + fwd) : -up;
-				e.v0 = vac ? (0.12 * v + 0.8) * U (0.5, 1.2) : (0.6 + 1.7 * w) * U (0.3, 1.4), e.spread = vac ? 0.05 * v + 0.3 : 0.09 * v + 1.5 * w;
-				e.tinted = e.cold = true, e.ballistic = vac, e.volumetric = big;
-				e.lifetime = vac ? 4.0 : (3.0 + 2.5 * w) * U (0.7, 1.2);
-				e.size = vac ? (0.3 + 0.35 * w) * U (0.6, 1.4) : (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = vac ? 0.1 + 0.1 * w : 0.4 + 1.4 * w;
-				e.alpha = big ? 0.5 : vac ? 0.12 : 0.55, e.slowdown = vac ? 0.001 : 1.6 * std::min (air, 1.0);
+				e.dir = -up;
+				e.v0 = (0.6 + 1.7 * w) * U (0.3, 1.4), e.spread = 0.09 * v + 1.5 * w;
+				e.tinted = e.cold = true, e.volumetric = big;
+				e.lifetime = (3.0 + 2.5 * w) * U (0.7, 1.2);
+				e.size = (0.4 + 1.2 * w) * U (0.7, 1.3), e.growth = 0.4 + 1.4 * w;
+				e.alpha = big ? 0.5 : 0.55, e.slowdown = 1.6 * std::min (air, 1.0);
 				for (int k = 0; k < 3; k++) e.albedo[k] = 0.9f * st.g.dust[k];
-				Emit (scene, big ? DUST : FINE, e, share (nDust * (vac ? 10.0 : 1.0), f), vac ? 4500.0 : 600.0);
+				Emit (scene, big ? DUST : FINE, e, share (nDust, f), 600.0);
 			}
 			// on pavement: smoke of what is ground off the hull, grey, drifting up behind it
 			if (nSmoke > 0.0) {
@@ -366,18 +396,18 @@ void GroundStrikes::Update (Scene *scene)
 		double R = oapiGetSize (j.hp), g = GGRAV * oapiGetMass (j.hp) / (R * R), v = length (j.v);
 		j.t += dt;
 		if (j.t > j.life || (dotp (j.p, up) < 0.0 && dotp (j.v, up) < 0.0)) { jets[i] = jets.back (), jets.pop_back (); continue; }
-		j.v = j.v / (1.0 + (j.air ? 0.012 : 0.0) * v * dt) - up * (g * dt);
+		j.v = j.v / (1.0 + 0.012 * v * dt) - up * (g * dt);
 		j.p += j.v * dt;
 		j.acc += v * dt / (0.09 * j.s);
 		double left = 1.0 - j.t / j.life;
 		if (j.acc >= 1.0) {
 			ParticleSystem::Emission e{};
-			e.dt = dt, e.vel = oapiGetGroundVector (j.hp, j.lng, j.lat, 3) + j.v * (j.air ? 0.6 : 1.0);
+			e.dt = dt, e.vel = oapiGetGroundVector (j.hp, j.lng, j.lat, 3) + j.v * 0.6;
 			e.p1 = c + j.p, e.p0 = e.p1 - e.vel * dt;
 			e.dir = -up, e.spread = 1.6;
-			e.lifetime = (j.air ? 2.8 : 3.0) * U (0.6, 1.2), e.size = 1.3 * j.s * U (0.7, 1.3), e.growth = j.air ? 2.4 * j.s : 0.0;
-			e.alpha = 0.09 * (0.3 + 0.7 * left), e.slowdown = j.air ? 2.0 : 0.0;
-			e.tinted = e.cold = true, e.ballistic = !j.air;
+			e.lifetime = 2.8 * U (0.6, 1.2), e.size = 1.3 * j.s * U (0.7, 1.3), e.growth = 2.4 * j.s;
+			e.alpha = 0.09 * (0.3 + 0.7 * left), e.slowdown = 2.0;
+			e.tinted = e.cold = true;
 			for (int k = 0; k < 3; k++) e.albedo[k] = j.col[k];
 			Emit (scene, FINE, e, std::min (j.acc, 60.0), 900.0);
 			j.acc -= std::floor (j.acc);
