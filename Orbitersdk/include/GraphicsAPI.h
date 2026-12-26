@@ -573,11 +573,13 @@ public:
 	 * \param width, height the picture's size [pixels]; the frame is cropped to
 	 *   its aspect ratio (about its centre) and filtered down
 	 * \param quality JPEG quality (0-1)
+	 * \param later written on a thread a few frames later, without a wait for
+	 *   the frame (it appears under its name when it is whole)
 	 * \return true if the picture will be written (after the frame is presented)
 	 * \default Nothing, returns false
 	 * \note [creator] The hangar's ship pictures (Vessels/<Class>/thumbnail.jpg).
 	 */
-	virtual bool clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality = 0.85f)
+	virtual bool clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality = 0.85f, bool later = false)
 	{ return false; }
 
 	/**

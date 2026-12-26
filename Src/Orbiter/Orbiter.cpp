@@ -2057,7 +2057,7 @@ VOID Orbiter::Quicksave ()
 	if (world.Active ()) { // [basebuilder] into the world
 		std::string path = SaveWorld ("quick");
 		if (!path.empty ()) {
-			if (gclient) gclient->clbkSaveFrameScaled ((path.substr (0, path.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f);
+			if (gclient) gclient->clbkSaveFrameScaled ((path.substr (0, path.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f, !td.FixedStep ());
 			oapiAddNotification (OAPINOTIF_SUCCESS, "Saved", std::filesystem::path (path).stem ().string ().c_str ());
 		} else oapiAddNotification (OAPINOTIF_ERROR, "Failed to save", world.Name ().c_str ());
 		return;
