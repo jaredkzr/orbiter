@@ -406,6 +406,7 @@ void Vessel::SetDefaultState ()
 		wbrake[i] = wbrake_permanent[i] = wbrake_override[i] = 0.0;
 	nosesteering        = false;
 	nosewheeldir        = 0.0;
+	nosewheelkey        = 0.0;
 	bGroundProximity    = false;
 	sp.is_in_atm        = false;
 	m_bThrustEngaged    = false;
@@ -2203,6 +2204,8 @@ void Vessel::ApplyUserAttitudeControls (DWORD *ctrl, bool both)
 		if (ctrlsurfmode & 2) SetControlSurfaceLevel (AIRCTRL_RUDDER,   0.001*ctrl[THGROUP_ATT_YAWRIGHT]-0.001*ctrl[THGROUP_ATT_YAWLEFT],true);
 		if (ctrlsurfmode & 4) SetControlSurfaceLevel (AIRCTRL_AILERON,  0.001*ctrl[THGROUP_ATT_BANKRIGHT]-0.001*ctrl[THGROUP_ATT_BANKLEFT],true);
 	}
+	// the nose wheel goes with the rudder: with the rudder switched off, by the same keys
+	if (!(ctrlsurfmode & 2)) nosewheelkey = 0.001*ctrl[THGROUP_ATT_YAWRIGHT]-0.001*ctrl[THGROUP_ATT_YAWLEFT];
 }
 
 // ==============================================================
@@ -4251,6 +4254,11 @@ void Vessel::UpdateBodyForces ()
 
 	if (m_thruster.size()) UpdateThrustForces ();
 	if (CtrlSurfSyncMode) ApplyControlSurfaceLevels ();
+	if (nosewheelkey != nosewheeldir) { // (full over in half a second; let go, or another ship flown: straight again)
+		const double d = 2.0*td.SimDT;
+		nosewheeldir = max (nosewheeldir-d, min (nosewheeldir+d, nosewheelkey));
+	}
+	nosewheelkey = 0.0;
 	if (fstatus != FLIGHTSTATUS_LANDED) {
 		if (sp.is_in_atm) UpdateAerodynamicForces ();
 		if (rpressure) UpdateRadiationForces ();
@@ -4840,7 +4848,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows
 	Vector dnose (d1);
 	if (nosesteering) {
-		double nwd = ctrlsurf_level[AIRCTRL_RUDDER].curr * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
+		double nwd = max (-1.0, min (1.0, ctrlsurf_level[AIRCTRL_RUDDER].curr + nosewheeldir)) * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
 		if (nwd) {
 			double c = cos (nwd), sn = sin (nwd);
 			dnose = Vector (d1.x*c + d1.z*sn, d1.y, d1.z*c - d1.x*sn);

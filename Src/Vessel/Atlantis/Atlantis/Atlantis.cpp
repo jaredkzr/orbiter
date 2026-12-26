@@ -1255,6 +1255,7 @@ void Atlantis::SetGearParameters (double state)
 		memcpy (tdvtx, geardn_vtx, 3*sizeof(TOUCHDOWNVTX));
 		SetTouchdownPoints (tdvtx, 14);
 		SetSurfaceFrictionCoeff (0.05, 0.4);
+		SetNosewheelSteering (true);
 	} else {
 		static TOUCHDOWNVTX gearup_vtx[3] = {
 			{_V( 0,    -2.2,16.75), 1e8, 1e6, 3},
@@ -1264,6 +1265,7 @@ void Atlantis::SetGearParameters (double state)
 		memcpy (tdvtx, gearup_vtx, 3*sizeof(TOUCHDOWNVTX));
 		SetTouchdownPoints (tdvtx, 14);
 		SetSurfaceFrictionCoeff (0.4, 0.4);
+		SetNosewheelSteering (false);
 	}
 }
 
