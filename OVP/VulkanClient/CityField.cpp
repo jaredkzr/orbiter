@@ -68,6 +68,12 @@ namespace {
 	// they are drawn to (fading out from LAMP_FADE) [m], their glows' size
 	// [m] and brightness
 	const double LAMP_AVENUE = 30.0, LAMP_STREET = 36.0, LAMP_POOL = 32.0;
+	// a mapped city outside America: a lamp's light against the full one's
+	// (LAMP_LUX, tilecity.glsl) on main and side streets and car parks, the
+	// limit of their sum [lx], and how far a side street's reaches [m] (its
+	// houses stand in the way: the courts behind are not lit by it)
+	const double LAMP_LUX = 28.6, LAMP_MAIN = 0.75, LAMP_SIDE = 0.35, LAMP_LOT = 0.3, LAMP_SUM = 20.0, LAMP_POOL_SIDE = 20.0;
+	const float LED_MAIN = 0.35f, LED_SIDE = 0.10f; // (its streets all warm, the main ones less orange: one colour along a street)
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double PROP_SHADOW = 260.0, PROP_CELLS = 1700.0; // [m] the dressing (cars, fences) casting shadows; the cells it is read from
 	const double WALK_AVENUE = 4.0, WALK_STREET = 2.5; // [m] the pavements (tilecity.glsl too)
@@ -950,7 +956,10 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			}
 			return false;
 		};
-		struct Pool { VECTOR3 p; float led; };
+		struct Pool { VECTOR3 p; float led, k = 1.0f, rad = (float)LAMP_POOL; };
+		bool warm = false, us = false; // (a mapped city's own lamps)
+		for (const Seg &s : segs) if (s.cls >= 0) (s.flags & 32 ? us : warm) = true;
+		if (us) warm = false;
 		std::vector<Pool> pools;
 		for (const Seg &s : segs) {
 			VECTOR3 ab = s.b - s.a;
@@ -974,6 +983,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				VECTOR3 p = s.a + ab * tk;
 				hs = Mix32 (hs + (uint32_t)k + 1u);
 				float led = (float)((hs & 0xffu) < 16u ? 1.0 - led0 : led0);
+				if (warm) led = s.kind ? LED_MAIN : LED_SIDE;
 				for (int sd = -1; sd <= 1; sd += 2) {
 					if (!s.kind && ((k & 1) ? sd < 0 : sd > 0)) continue;
 					VECTOR3 foot = p + side * (sd * (0.5 * s.width + 1.0));
@@ -990,19 +1000,21 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						b.bits[0] = 1u, b.bits[1] = (uint32_t)(led * 255.0f);
 						rm.posts.push_back (b);
 					}
-					pools.push_back ({ foot - side * (sd * 2.5), led });
+					Pool pl{ foot - side * (sd * 2.5), led };
+					if (warm) pl.k = (float)(s.kind ? LAMP_MAIN : LAMP_SIDE), pl.rad = (float)(s.kind ? LAMP_POOL : LAMP_POOL_SIDE);
+					pools.push_back (pl);
 				}
 			}
 		}
 		for (const CITYPROP &q : props) { // the car parks' lamps
 			if (q.kind != CITYPROP_LAMP) continue;
 			VECTOR3 up = unit (q.pos), z = unit (q.fwd - up * dotp (q.fwd, up)), x = crossp (up, z), f = q.pos - rm.centre, r = f + up * q.height - z * 1.5;
-			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, 1.0f });
-			pools.push_back ({ q.pos - z * 1.5, 1.0f });
+			rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, warm ? LED_MAIN : 1.0f });
+			pools.push_back ({ q.pos - z * 1.5, warm ? LED_MAIN : 1.0f, warm ? (float)LAMP_LOT : 1.0f });
 			if (length (f) > POST_RANGE) continue;
 			BInst b{};
 			for (int i = 0; i < 3; i++) b.row[i*4] = (float)x.data[i], b.row[i*4+1] = (float)up.data[i], b.row[i*4+2] = (float)z.data[i], b.row[i*4+3] = (float)f.data[i];
-			b.dim[0] = b.dim[1] = 0.2f, b.dim[2] = (float)q.height, b.prm[0] = 3.0f, b.bits[0] = 1u, b.bits[1] = 255u;
+			b.dim[0] = b.dim[1] = 0.2f, b.dim[2] = (float)q.height, b.prm[0] = 3.0f, b.bits[0] = 1u, b.bits[1] = warm ? (uint32_t)(LED_MAIN * 255.0f) : 255u;
 			rm.posts.push_back (b);
 		}
 		// the towers' red lights: on two corners of the roof
@@ -1053,8 +1065,8 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			}
 			// pools of light
 			std::vector<float> light (NN * 2, 0.0f);
-			double rad = LAMP_POOL / px;
 			for (const Pool &pl : pools) {
+				const double rad = pl.rad / px;
 				VECTOR3 d = pl.p - rm.centre;
 				double cx = dotp (d, rm.X) / px + 0.5 * ROAD_N, cy = dotp (d, rm.Y) / px + 0.5 * ROAD_N;
 				int x0 = std::max (0, (int)floor (cx - rad)), x1 = std::min (ROAD_N - 1, (int)ceil (cx + rad));
@@ -1064,14 +1076,15 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						double qx = (x + 0.5 - cx) / rad, qy = (y + 0.5 - cy) / rad, q2 = qx * qx + qy * qy;
 						if (q2 >= 1.0) continue;
 						double b = 1.0 + q2 * 6.0; // (12 m: a quarter)
-						float f = (float)((1.0 - q2) / (b * b)), *l = &light[((size_t)y * ROAD_N + x) * 2];
+						float f = pl.k * (float)((1.0 - q2) / (b * b)), *l = &light[((size_t)y * ROAD_N + x) * 2];
 						l[0] += f, l[1] += f * pl.led;
 					}
 			}
 			for (size_t i = 0; i < NN; i++) {
 				float l = light[i*2];
 				if (l <= 0.0f) continue;
-				out[i*4+2] = (uint8_t)(std::min (1.0f, l) * 255.0f + 0.5f);
+				const float sum = warm ? l / sqrtf (1.0f + l * l * (float)(LAMP_LUX * LAMP_LUX / (LAMP_SUM * LAMP_SUM))) : std::min (1.0f, l);
+				out[i*4+2] = (uint8_t)(sum * 255.0f + 0.5f);
 				out[i*4+3] = (uint8_t)(light[i*2+1] / l * 255.0f + 0.5f);
 			}
 			// the roofs (colour times cover, cover): each texel by 3 x 3 points
