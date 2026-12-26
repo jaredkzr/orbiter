@@ -555,7 +555,7 @@ void VulkanClient::CameraExposure ()
 	// readable, and without one the ground (adapt.comp SunLimit;
 	// ORBITER_VK_SUN_SHUT=stops,open with a ship, stops,open without)
 	static const std::array<float, 4> shut = [] {
-		std::array<float, 4> s = { 2.0f, 5.0f, 3.0f, 3.5f };
+		std::array<float, 4> s = { 2.0f, 7.0f, 3.0f, 3.5f };
 		if (const char *e = getenv ("ORBITER_VK_SUN_SHUT")) sscanf (e, "%f,%f,%f,%f", &s[0], &s[1], &s[2], &s[3]);
 		return s;
 	} ();
