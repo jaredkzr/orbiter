@@ -125,12 +125,13 @@ public:
 	/// a planet's plants) may be made now: one a frame
 	bool MayMake ()
 	{
-		if (warmingUp || vkc::FixedFrames ()) return true;
+		if (!shown || warmingUp || vkc::FixedFrames ()) return true;
 		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
 		held = 0;
 		return madeOne = true;
 	}
 	bool madeOne = false;
+	bool shown = false; // (a picture shown: until then all that is new is the loading's)
 	int held = 0;
 	VECTOR3 updatePos{};
 	/// [s] since the last frame was rendered: this frame so far

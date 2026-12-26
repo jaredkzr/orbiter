@@ -396,6 +396,7 @@ void VulkanClient::clbkRenderScene ()
 		return;
 	}
 	if (!warmedUp) WarmUp ();
+	scene->shown = true;
 	if (Timing ()) {
 		renderStart = WallNow ();
 		if (updateEnd > 0.0) ctx.CpuAdd ("core input", ctx.SectionMs () - updateEnd * 1e3); // (user input, the dialogs' frame)
