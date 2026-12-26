@@ -12,6 +12,8 @@
 // the data's roofs and trees. No water stands lower than LOW: waters about
 // the sea's level are level.
 //
+// Where the ground beside a water is lower than it, a low dyke holds it (Rim).
+//
 // From the bank's edge the ground goes down to the level within some metres
 // (steep at a quay); what lies beyond them is water. TerrainDetail draws the
 // ground at that level, Sea::At tells the physics, both from here.
@@ -21,6 +23,8 @@ namespace {
 	const double LOW = 0.5;                 // [m] (over the sea's surface, which would show in it)
 	const double QUAY_IN = 1.5, BANK_IN = 4.0, POND_IN = 2.5; // [m] from the edge to the level
 	const double BANK_DEPTH = 2.5;          // [m] a natural river below its banks
+	const double RIM = 0.3, RIM_WIDE = 6.0, RIM_SLOPE = 0.35; // [m] a dyke: its top over the water, its width, its slope outside
+	const double DECK_OVER = 2.6;           // [m] a bridge's deck over the water, at least
 	const double SHORE_STEP = 40.0, LCELL = 100.0; // [m]
 }
 
@@ -111,8 +115,9 @@ const CityMap::WaterLevels &CityMap::Levels (const OsmCity &C, bool quay) const
 	return *std::static_pointer_cast<const WaterLevels> (C.levels);
 }
 
-double CityMap::WaterLevel (double lat, double lng, double &level, double *depth, double *over) const
+double CityMap::WaterLevel (double lat, double lng, double &level, double *depth, double *over, double *rim) const
 {
+	if (rim) *rim = -1e30;
 	RealCity *f = active ? RealAt (lat, lng) : nullptr;
 	const OsmCity *C = Real (f).get ();
 	if (!C) return 0.0;
@@ -121,8 +126,10 @@ double CityMap::WaterLevel (double lat, double lng, double &level, double *depth
 	float sd, rd;
 	uint16_t k;
 	C->Land (x, y, &sd, &rd, &k);
-	if (sd > 0.5f) return 0.0;
 	const bool quay = !styles[f->style].american;
+	if (rim && k && sd > 0.0f && sd < OsmCity::LAND_FAR - 0.5f)
+		if (const double l = Levels (*C, quay).At (k, x, y); !std::isnan (l)) *rim = l + RIM * SmoothStep (0.0, 1.0, sd) - RIM_SLOPE * std::max (0.0, sd - RIM_WIDE);
+	if (sd > 0.5f) return 0.0;
 	const double g = ground->Ground (lat, lng);
 	double w;
 	if (!k) { // (the sea, wherever the elevations put their own shore; where they have it too it is the planet's)
@@ -146,6 +153,44 @@ double CityMap::Carve (double lat, double lng) const
 {
 	double level, over = 0.0;
 	return WaterLevel (lat, lng, level, nullptr, &over) > 0.0 ? over : 0.0;
+}
+
+// The height a bridge's deck starts from at a point: the ground, over a water
+// at least as high over it as banks are (the data's ground in the middle of a
+// river is lower than its banks, and may be lower than its level).
+double CityMap::DeckGround (double lat, double lng, double elev) const
+{
+	double level, over = 0.0;
+	const double w = WaterLevel (lat, lng, level, nullptr, &over);
+	if (!(w > 0.0)) return elev;
+	bool quay = false;
+	if (RealCity *f = RealAt (lat, lng); const OsmCity *C = Real (f).get ()) {
+		double x, y;
+		uint16_t k;
+		C->ToPlane (lat, lng, x, y);
+		C->Land (x, y, nullptr, nullptr, &k);
+		quay = k && C->waters[k].river && !styles[f->style].american;
+	}
+	return std::max (elev + over, level + w * (quay ? RIVER_DEPTH : DECK_OVER));
+}
+
+// How much higher than the line between its ends the middle of a bridge is, to
+// clear the water between low banks
+double CityMap::DeckArch (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb) const
+{
+	if (e.span || !(C.ways[e.way].flags & cities::WF_WATER)) return 0.0;
+	double s = 0.5 * e.len;
+	for (uint32_t i = e.p0; i + 1 < e.p0 + e.n; i++) {
+		const PF a = C.pts[i], b = C.pts[i + 1];
+		const double l = std::hypot (b.x - a.x, b.y - a.y);
+		if (s > l && i + 2 < e.p0 + e.n) { s -= l; continue; }
+		const double t = l > 0.0 ? std::min (1.0, s / l) : 0.0;
+		double la, lo, level;
+		C.ToLatLng (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, la, lo);
+		if (!(WaterLevel (la, lo, level) > 0.5)) return 0.0;
+		return std::clamp (level + DECK_OVER - 0.5 * (ea + eb), 0.0, e.len / 48.0); // (no steeper than 1 in 12)
+	}
+	return 0.0;
 }
 
 bool CityMap::MapWater (double lat, double lng, double &level, double &bed) const

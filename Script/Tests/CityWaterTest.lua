@@ -40,7 +40,7 @@ local function survey(p)
 		end
 		rows[j] = row
 	end
-	local big, where = 0, ""
+	local big, where, low = 0, "", ""
 	for j = -n, n - 1 do for i = -n, n - 1 do
 		local a = rows[j][i]
 		for _, b in ipairs{ rows[j][i + 1], rows[j + 1][i] } do
@@ -57,7 +57,8 @@ local function survey(p)
 				end
 			elseif a[2] and b[2] and (a[1] or b[1]) then
 				local h = a[1] and b[2] - a[1] or a[2] - b[1]
-				nb = nb + 1; bank = math.min(bank, h)
+				nb = nb + 1
+				if h < bank then bank, low = h, string.format("%.6f %.6f, water %.2f, ground %.2f", (lng + i * dlo) / RAD, (lat + j * dla) / RAD, a[1] or b[1], a[1] and b[2] or a[2]) end
 				-- (lowlands at the sea's level: the water is held 0.5 m over it)
 				if h < -0.1 and (a[1] or b[1]) > 0.51 then
 					high = high + 1
@@ -67,13 +68,32 @@ local function survey(p)
 		end
 	end end
 	log(string.format("%s: %d points of %g m wet (%d the sea's); levels %.1f to %.1f m; %d not at the ground's level (by %.2f m at most)", name, wet, STEP, sea, lo, hi, off, worst))
-	log(string.format("%s: steps over 60 cm: %d (largest %.2f m: %s); depth %.1f to %.1f m; banks: %d looked at, %d lower than the water (lowest %.2f m)", name, steps, big, where, shallow, deep, nb, high, bank))
+	log(string.format("%s: steps over 60 cm: %d (largest %.2f m: %s); depth %.1f to %.1f m; banks: %d looked at, %d lower than the water (lowest %.2f m: %s)", name, steps, big, where, shallow, deep, nb, high, bank, low))
 	check(name, wet > 0, "has waters")
 	check(name, off <= wet * 0.002, "the ground drawn is at the water's level")
 	check(name, steps <= wet * 0.002, "no steps in a water")
 	check(name, shallow > 0.3 and deep < 10.1, "beds at a plausible depth")
 	check(name, high <= nb * 0.02, "stands under its banks")
 	if p[5] then check(name, (oapi.is_water(earth, p[5] * RAD, p[6] * RAD)), "water where it is known") end
+end
+
+-- bridges are over the water, not in it
+local DECK = 6
+local function decks(name, lng, lat, dist)
+	local n, sunk, least, where = 0, 0, 1e9, ""
+	for _, b in ipairs(oapi.city_buildings(earth, lng * RAD, lat * RAD, dist)) do
+		if b.kind == DECK then
+			local w, level = oapi.is_water(earth, b.lng, b.lat)
+			if w and level then
+				local over = b.elev + b.height - level
+				n = n + 1
+				if over < 1.2 then sunk = sunk + 1 end
+				if over < least then least, where = over, string.format("%.5f %.5f", b.lng / RAD, b.lat / RAD) end
+			end
+		end
+	end
+	log(string.format("%s: %d pieces of bridges over water, the lowest %.2f m over it (%s), %d lower than 1.2 m", name, n, least, where, sunk))
+	check(name, n > 0 and sunk <= n * 0.02, "bridges over the water")
 end
 
 local function height(h) return oapi.global_to_equ(earth, oapi.get_globalpos(h)).rad - R end
@@ -95,6 +115,10 @@ local function main()
 	proc.wait_frames(3)
 	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
 	for _, p in ipairs(PLACES) do survey(p); proc.wait_frames(1) end
+	decks("Paris", 2.3405, 48.8583, 2500)
+	decks("Tokyo", 139.7650, 35.6930, 2500)
+	decks("Orlando", -81.3730, 28.5437, 4000)
+	decks("Houston", -95.3748, 29.7630, 2500)
 	local ships = { { "PB", 2.3375, 48.8583 }, { "DG", -81.3730, 28.5437 } }
 	for _, s in ipairs(ships) do
 		s.v = vessel.get_interface(s[1])
