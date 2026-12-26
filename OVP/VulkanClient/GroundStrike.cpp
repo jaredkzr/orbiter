@@ -106,7 +106,7 @@ void GroundStrikes::Strike (Scene *scene, State &st, OBJHANDLE hp, const VECTOR3
 			e.v0 = 3.6 * rs * U (0.7, 1.2) + ahead, e.spread = 0.05 * e.v0;
 			Grains (e, e.v0 * sin (el), g);
 			albedo (e, 1.0);
-			Emit (scene, FINE, e, std::min (700.0 * s * dust + 30.0, 2200.0), 0.0, K);
+			Emit (scene, FINE, e, std::min (1600.0 * s * dust + 60.0, 3000.0), 0.0, K);
 		}
 	} else {
 		ParticleSystem::Emission e (b);
@@ -287,7 +287,7 @@ bool GroundStrikes::Touch (Scene *scene, OBJHANDLE hObj, OBJHANDLE hp, double si
 					Grains (e, e.v0 * sin (el), g);
 					e.lifetime = std::min (e.lifetime, 9.0);
 					for (int k = 0; k < 3; k++) e.albedo[k] = st.g.dust[k];
-					Emit (scene, FINE, e, share (nDust * 8.0, f), 4000.0);
+					Emit (scene, FINE, e, share (nDust * 18.0, f), 8000.0);
 				}
 			}
 			if (nDust > 0.0 && !vac) {
