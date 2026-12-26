@@ -114,7 +114,8 @@ namespace cities {
 	const uint8_t STREET_US = 32;      ///< American rules: yellow lines
 
 	/// The dressing of a city with a map file: small things about the lots, no obstacles
-	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5 };
+	enum PropKind : uint8_t { PROP_CAR = 0, PROP_FENCE = 1, PROP_HEDGE = 2, PROP_DRIVE = 3, PROP_PATH = 4, PROP_TREE = 5,
+		PROP_ASPHALT = 6, PROP_YARD = 7, PROP_GRAVEL = 8, PROP_PLAZA = 9, PROP_BAYS = 10, PROP_ISLAND = 11, PROP_CONTAINER = 12, PROP_TRUCK = 13, PROP_SIGN = 14, PROP_POLE = 15, PROP_LAMP = 16 }; // (CITYPROPKIND)
 	struct Prop {
 		Vector pos;     ///< its middle on the ground (planet frame [m]; PROP_TREE: the direction)
 		Vector fwd;     ///< its length's direction
@@ -314,6 +315,7 @@ namespace cities {
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
+		std::future<void> gone; // (what the caches dropped, being freed)
 		std::unordered_map<uint64_t, std::shared_ptr<const std::vector<Prop>>> realTrees; // by cell
 		std::vector<ElevationTile> *ThreadTiles () const;
 		bool Water (double lat, double lng);

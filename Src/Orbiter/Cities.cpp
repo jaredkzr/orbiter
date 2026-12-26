@@ -26,6 +26,7 @@
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 
 extern Orbiter *g_pOrbiter;
 
@@ -1082,7 +1083,7 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 
 /// The cells used longest ago go when there are more than MAX_CELLS, or (looked
 /// at now and then) more than most things in them: down to half
-template<class Map, class Count> static void DropOld (Map &m, size_t most, unsigned &inserts, Count count)
+template<class Map, class Count> static void DropOld (Map &m, size_t most, unsigned &inserts, std::future<void> &gone, Count count)
 {
 	if (m.size () <= MAX_CELLS && ++inserts % 512) return;
 	std::vector<std::pair<uint64_t, size_t>> u; // (last use, things)
@@ -1094,8 +1095,10 @@ template<class Map, class Count> static void DropOld (Map &m, size_t most, unsig
 	while (k < u.size () && k < MAX_CELLS / 2 && (k < 64 || n + u[k].second <= most / 2)) n += u[k++].second; // (the latest stay: they may be in use)
 	if (k == u.size ()) return;
 	const uint64_t limit = u[k].first;
+	std::vector<typename Map::mapped_type> old;
 	for (auto i = m.begin (); i != m.end (); )
-		if (i->second.used <= limit) i = m.erase (i); else ++i;
+		if (i->second.used <= limit) old.push_back (std::move (i->second)), i = m.erase (i); else ++i;
+	gone = std::async (std::launch::async, [o = std::move (old)]() mutable { o.clear (); }); // (thousands of blocks freed: not in a frame)
 }
 
 const std::vector<Street> &CityMap::Streets (int row, int col)
@@ -1110,7 +1113,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		it->second.used = ++clock;
 		return it->second.s;
 	}
-	DropOld (streetCells, MAX_STREETS, streetInserts, [](const StreetCell &c) { return c.s.size (); });
+	DropOld (streetCells, MAX_STREETS, streetInserts, gone, [](const StreetCell &c) { return c.s.size (); });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
@@ -1169,7 +1172,7 @@ void CityMap::MakeStreets (int row, int col, std::vector<Street> &out, std::vect
 
 void CityMap::Trim ()
 {
-	DropOld (cells, MAX_BUILDINGS, cellInserts, [](const CellData &c) { return c.b.size (); });
+	DropOld (cells, MAX_BUILDINGS, cellInserts, gone, [](const CellData &c) { return c.b.size (); });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)

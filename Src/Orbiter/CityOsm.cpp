@@ -114,14 +114,14 @@ void OsmCity::Graph (const WayRules &rules)
 	for (Way &w : ways) {
 		int l = w.lanes;
 		const bool one = w.flags & WF_ONEWAY, us = rules.us;
-		double x = 6.0, walk = us ? 1.8 : 2.4;
+		double x = 6.0, walk = us ? 3.0 : 2.4;
 		switch (w.cls) {
 		case W_MOTORWAY: x = us ? (l ? l : 4) * 3.7 + 5.0 : (l ? l : 3) * 3.5 + 4.0, walk = 0.6; break;
 		case W_TRUNK: x = (l ? l : 2) * 3.5 + 2.0, walk = 1.0; break;
 		case W_RAMP: x = (l ? l : 1) * 3.7 + 2.2, walk = 0.6; break;
-		case W_PRIMARY: x = us ? (l ? l : one ? 3 : 5) * 3.5 + 1.0 : (l ? l : one ? 2 : 3) * 3.3 + 2.5, walk = us ? 2.6 : 4.5; break;
-		case W_SECONDARY: x = us ? (l ? l : one ? 2 : 4) * 3.4 + 1.0 : (l ? l : one ? 2 : 2) * 3.2 + 2.8, walk = us ? 2.4 : 4.0; break;
-		case W_TERTIARY: x = us ? std::max ((l ? l : one ? 2 : 3) * 3.4, 8.5) : (l ? l : one ? 1 : 2) * 3.1 + 3.0, walk = us ? 2.2 : 3.2; break;
+		case W_PRIMARY: x = us ? (l ? l : one ? 3 : 5) * 3.5 + 1.0 : (l ? l : one ? 2 : 3) * 3.3 + 2.5, walk = us ? 3.6 : 4.5; break; // (US: a verge between the kerb and the pavement)
+		case W_SECONDARY: x = us ? (l ? l : one ? 2 : 4) * 3.4 + 1.0 : (l ? l : one ? 2 : 2) * 3.2 + 2.8, walk = us ? 3.6 : 4.0; break;
+		case W_TERTIARY: x = us ? std::max ((l ? l : one ? 2 : 3) * 3.4, 8.5) : (l ? l : one ? 1 : 2) * 3.1 + 3.0, walk = us ? 3.0 : 3.2; break;
 		case W_LINK: x = (l ? l : 1) * 3.5 + 1.5, walk = 1.5; break;
 		case W_STREET: x = us ? (w.flags & WF_RESIDENTIAL ? 8.4 : 8.0) : (one ? 6.0 : l >= 2 ? 7.6 : 6.6); break;
 		case W_LIVING: x = 5.0, walk = 1.4; break;
@@ -480,7 +480,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
 	}
 	std::lock_guard<std::mutex> lk (tileMtx);
-	if (tiles.size () > 12000) tiles.clear ();
+	if (tiles.size () > 3000) tiles.clear (); // (some 40 MB)
 	return tiles.emplace (key, T).first->second;
 }
 

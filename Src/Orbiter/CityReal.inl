@@ -54,6 +54,54 @@ namespace {
 	}
 }
 
+namespace {
+	/// A car park from o along ax (l) and ay (w): rows of bays head to head, 6.6 m between them, planted islands
+	/// at the rows' ends and every so often. ok (p): cars may stand there; prop (kind, p, u, l, w, h, seed)
+	template <class Ok, class Put> void CarPark (P2 o, P2 ax, P2 ay, double l, double w, double fill, uint64_t s, Ok ok, Put prop)
+	{
+		const double BAY = CITYPARK_BAY, DEEP = 5.2, MODULE = 17.0;
+		if (w < 12.0 || l < 8.0) return;
+		const int nm = (int)((w + 0.3) / MODULE); // (0: one row and its aisle)
+		const double v0 = nm ? 0.5 * (w - nm * MODULE) : 0.5, end = l > 34.0 ? 6.4 : 0.8;
+		const int n = (int)((l - 2.0 * end) / BAY);
+		if (n < 2) return;
+		const double x0 = 0.5 * (l - n * BAY);
+		Rnd rp (Hash (s, 0x9a7c));
+		const int every = 11 + (int)rp (0.0, 5.0);
+		for (int row = 0; row <= nm; row++) {
+			const bool two = nm && row > 0 && row < nm;
+			if (!nm && row) break;
+			const double head = v0 + row * MODULE, wide = two ? 2.0 * DEEP : DEEP, vc = two ? head : row == 0 ? head + 0.5 * DEEP : head - 0.5 * DEEP;
+			auto at = [&](double i, double v) { return o + ax * (x0 + i * BAY) + ay * v; };
+			int from = -1;
+			for (int i = 0; i <= n; i++) {
+				const bool isle = i < n && n >= 9 && (i == 0 || i == n - 1 || (n - i > 5 && i % every == 0));
+				bool in = i < n && !isle;
+				for (double e : { -0.42, 0.42 }) in = in && ok (at (i + 0.5, vc + e * wide));
+				if (in && from < 0) from = i;
+				if (!in && from >= 0) { prop (PROP_BAYS, at (0.5 * (from + i), vc), ax, (i - from) * BAY, wide, 0.0, Hash (s, row * 1000 + from)); from = -1; }
+				Rnd r (Hash (Hash (s, 0x15 + row), i));
+				if (isle && ok (at (i + 0.5, vc - 0.42 * wide)) && ok (at (i + 0.5, vc + 0.42 * wide))) {
+					prop (PROP_ISLAND, at (i + 0.5, vc), ax, BAY - 0.5, wide - 0.7, 0.0, r.s);
+					const bool lamp = two && (i / every) % 2 == (row & 1);
+					if (lamp) prop (PROP_LAMP, at (i + 0.5, vc), row & 2 ? ax : ax * -1.0, 0.2, 0.2, 9.5, r.s);
+					for (int k = 0; k < (two ? 2 : 1); k++) if (r () < 0.75) prop (PROP_TREE, at (i + 0.5, two ? vc + (k ? 0.27 : -0.27) * wide : vc), ax, 0.0, 0.0, r (4.0, 8.0), Hash (r.s, k));
+				}
+				if (!in) continue;
+				for (int k = 0; k < (two ? 2 : 1); k++) {
+					const double near = 0.7 + 0.6 * (double)i / n; // (fuller towards one end)
+					if (r () > fill * near) { r (), r (), r (), r (), r (); continue; }
+					double v = two ? vc + (k ? 0.5 : -0.5) * DEEP : vc;
+					P2 p = at (i + 0.5 + r (-0.05, 0.05), v + r (-0.25, 0.25));
+					P2 f = r () < 0.7 ? ay : ay * -1.0;
+					double cl = r (3.9, 5.2), cw = r (1.74, 1.95);
+					prop (PROP_CAR, p, f, cl, cw, 1.42 + 0.35 * (cl - 3.9) / 1.3, Hash (r.s, 0xca4 + k));
+				}
+			}
+		}
+	}
+}
+
 void CityMap::LoadReal (const std::string &dir)
 {
 	if (const char *e = getenv ("ORBITER_NO_CITYMAPS")) if (*e && *e != '0') return; // (tests: the generator everywhere)
@@ -193,6 +241,10 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		}
 	}
 	const int n = (int)v.size ();
+	std::vector<P2> poly;
+	for (auto &p : v) poly.push_back (p.p);
+	std::vector<Obb> used; // (ground taken by a lot's own car park)
+	bool houses = false, shops = false;
 	if (n < 2 || (round > 0.6 * about && F.area < 60000.0)) return; // (nothing on a roundabout's island)
 	auto P = [&](int i) { return v[((i % n) + n) % n].p; };
 	auto dirn = [&](int i) { return Unit (P (i + 1) - P (i)); };
@@ -457,6 +509,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		default: { double lot = st.houseLot * rc (0.9, 1.15); depth = us ? 17.0 : 11.0, set = us ? rc (6.5, 8.5) : rc (3.5, 7.0), fa = lot * 0.92, fb = lot * 1.12; }
 		}
 		const bool closed = type == ROW || type == TERRACE;
+		houses = houses || type == HOUSES, shops = shops || type == STORES;
 		// from corner to corner of the building line
 		const double off = kerb + set;
 		P2 u0 = dirn (i0), u1 = dirn (i1 - 1);
@@ -530,11 +583,11 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				tower (o, z, r);
 				break; }
 			case OFFICES: {
-				double full = std::clamp (0.45 + 1.1 * z.core, 0.0, 0.92);
+				double full = std::clamp ((us ? 0.66 : 0.45) + (us ? 0.7 : 1.1) * z.core, 0.0, 0.92);
 				if (r () > full) { nth++; break; }
 				double x = r ();
 				int s = (int)floor (x < 0.5 ? r (1.0, 3.9) : r (st.midStoreys[0], st.midStoreys[1] + 0.99));
-				o.w *= r (0.8, 1.0);
+				o.w *= us ? r (0.88, 1.0) : r (0.8, 1.0);
 				if (!place (o, depth * r (0.75, 1.0), 1.0, true)) { nth++; break; }
 				put (o), emit (o, s * 3.6 + 1.0, s < 4 ? LOWRISE : MIDRISE, s, 3.6);
 				break; }
@@ -567,7 +620,14 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				o.w = w * r (0.55, 0.9);
 				if (!place (o, depth, 0.0, true)) { nth++; break; }
 				put (o), emit (o, r (5.0, 7.5), us ? LOWRISE : INDUSTRIAL, 1, 4.4);
-				if (set > 14.0) { // (its car park: asphalt, rows of cars)
+				if (us) {
+					Obb lot{ m - t * (0.5 * (set - 1.0)), u, w * 0.96, set - 1.0 };
+					used.push_back (lot);
+					prop (PROP_ASPHALT, lot.c, u, lot.w, lot.d, 0, r.s);
+					CarPark (lot.c - u * (0.5 * lot.w) - t * (0.5 * lot.d), u, t, lot.w, lot.d, 0.55, r.s, [&](P2) { return true; }, prop);
+					for (int e = -1; e <= 1; e += 2) prop (PROP_DRIVE, m + u * (e * (0.5 * lot.w - 3.4)) - t * (set + 0.5 * q.walk), t, q.walk + 2.0, 6.0, 0, r.s); // (in and out)
+					if (r () < 0.65) prop (PROP_SIGN, m - t * (set + 0.9) + u * (r (-0.25, 0.25) * w), t, r (2.0, 3.6), 0.35, r (4.5, 9.0), r.s);
+				} else if (set > 14.0) { // (its car park: asphalt, rows of cars)
 					prop (PROP_DRIVE, m - t * (0.5 * (set - 1.5)), u, w * 0.94, set - 1.5, 0, r.s);
 					if (what & 4) for (int row = 0; row < 2; row++) for (double x = -0.44 * w; x < 0.44 * w; x += 2.75) {
 						Rnd rr (Hash (r.s, (uint64_t)((x + 200.0) * 8.0) * 2 + row));
@@ -634,30 +694,58 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	}
 
 	touch = 0;
+	auto inside = [&](P2 p) {
+		bool in = false;
+		for (size_t i = 0, j = poly.size () - 1; i < poly.size (); j = i++)
+			if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < poly[j].x + (poly[i].x - poly[j].x) * (p.y - poly[j].y) / (poly[i].y - poly[j].y)) in = !in;
+		return in;
+	};
+	if (us) for (size_t ai = 0; ai < C.areas.size (); ai++) { // (what a car park leaves out in its middle is mostly a building)
+		const OsmCity::Area &A = C.areas[ai];
+		if (A.kind != L_PARKING || A.nr < 2 || A.x1 < F.x0 || A.x0 > F.x1 || A.y1 < F.y0 || A.y0 > F.y1) continue;
+		for (uint32_t k = A.r0; k < A.r0 + A.nr; k++) {
+			const OsmCity::Ring &g = C.rings[k];
+			if (g.n < 3) continue;
+			auto at = [&](uint32_t i) { PF p = C.apts[g.p0 + i % g.n]; return P2{ p.x, p.y }; };
+			P2 e{ 1, 0 }, o0 = at (0);
+			double ll = 0.0, u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+			for (uint32_t i = 0; i < g.n; i++) if (P2 d = at (i + 1) - at (i); Len (d) > ll) ll = Len (d), e = Unit (d);
+			const P2 z{ -e.y, e.x };
+			for (uint32_t i = 0; i < g.n; i++) { P2 d = at (i) - o0; double a = Dot (d, e), b = Dot (d, z); u0 = std::min (u0, a), u1 = std::max (u1, a), v0 = std::min (v0, b), v1 = std::max (v1, b); }
+			Obb o{ o0 + e * (0.5 * (u0 + u1)) + z * (0.5 * (v0 + v1)), e, u1 - u0 - 5.0, v1 - v0 - 5.0 };
+			if (o.w < 11.0 || o.d < 9.0 || o.w > 160.0 || o.d > 120.0 || !inside (o.c)) continue;
+			const Dist zz = district (o.c);
+			if (zz.clr < 0.5) continue;
+			auto free = [&] { // (none of it on the car park)
+				for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { P2 q = o.c + e * (0.25 * i * o.w) + z * (0.25 * j * o.d); if (C.Land (q.x, q.y) == L_PARKING) return false; }
+				return onLand (o) && clearWays (o, true) && clearOf (o, -1.0, INT_MAX, 0);
+			};
+			bool ok = false;
+			for (int t = 0; t < 4 && !(ok = free ()); t++) o.w *= 0.84, o.d *= 0.84;
+			if (!ok || o.w < 8.0 || o.d < 8.0) continue;
+			Rnd r (Hash (0xca46, (uint64_t)k));
+			const uint8_t kd = C.Land (o.c.x, o.c.y);
+			put (o);
+			if (kd == L_INDUSTRY || kd == L_RETAIL || o.w * o.d > 2600.0) { double h = r (6.5, 10.0); emit (o, h, INDUSTRIAL, 1, h - 1.0); }
+			else { int s = 1 + (int)(r () * (zz.dt > 0.3 ? 5.0 : 3.0)); emit (o, s * 3.8 + 0.8, s < 4 ? LOWRISE : MIDRISE, s, 3.8); }
+		}
+	}
 	// inside large blocks: what does not front a street (schools, works, malls; the courts of Paris)
 	if (F.area > 1500.0 && F.area < 3e6 && !v.empty ()) {
-		std::vector<P2> poly;
-		for (auto &p : v) poly.push_back (p.p);
-		auto inside = [&](P2 p) {
-			bool in = false;
-			for (size_t i = 0, j = poly.size () - 1; i < poly.size (); j = i++)
-				if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < poly[j].x + (poly[i].x - poly[j].x) * (p.y - poly[j].y) / (poly[i].y - poly[j].y)) in = !in;
-			return in;
-		};
 		P2 ax{ 1, 0 };
 		double l = 0.0;
 		for (int i = 0; i < n; i++) if (Len (P (i + 1) - P (i)) > l) l = Len (P (i + 1) - P (i)), ax = dirn (i);
 		P2 ay{ -ax.y, ax.x };
 		const double hw = 0.5 * (F.x1 - F.x0), hh = 0.5 * (F.y1 - F.y0), ext = std::hypot (hw, hh);
 		const bool court = !us && F.area < 160000.0;
-		const double step = court ? 19.0 : 62.0;
+		const double step = court ? 19.0 : us ? 84.0 : 62.0, loose = us ? 0.05 : 0.25; // (US: in rows, car parks between)
 		const int m = (int)(ext / step) + 1;
 		if (m < 60) for (int j = -m; j <= m; j++) for (int i = -m; i <= m; i++) {
 			Rnd r (Hash (Hash (bseed, 0x1157), (uint64_t)((j + 100) * 256 + i + 100)));
-			P2 p = mid + ax * ((i + r (-0.25, 0.25)) * step) + ay * ((j + r (-0.25, 0.25)) * step);
+			P2 p = mid + ax * ((i + r (-loose, loose)) * step) + ay * ((j + r (-loose, loose)) * step);
 			if (p.x < F.x0 || p.x > F.x1 || p.y < F.y0 || p.y > F.y1 || !inside (p)) continue;
 			const uint8_t k = C.Land (p.x, p.y);
-			Obb o{ p, r () < 0.5 ? ax : ay, 0, 0 };
+			Obb o{ p, r () < 0.5 || us ? ax : ay, 0, 0 };
 			const Dist z = district (p);
 			if (z.clr < 0.5 || r () > std::max (SmoothStep (0.05, 0.3, z.lit), z.dt)) continue;
 			if (court) {
@@ -671,11 +759,182 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			} else {
 				if (k != L_INDUSTRY && k != L_RETAIL && k != L_COMMERCE && k != L_SCHOOL) continue;
 				const bool sh = k == L_INDUSTRY || k == L_RETAIL;
-				o.w = sh ? r (34.0, 56.0) : r (28.0, 55.0), o.d = sh ? r (22.0, 44.0) : r (13.0, 20.0);
+				o.w = us ? r (46.0, 76.0) : sh ? r (34.0, 56.0) : r (28.0, 55.0), o.d = sh ? r (22.0, 44.0) : r (13.0, 20.0);
 				if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -6.0, INT_MAX, 0)) { o.w *= 0.55, o.d *= 0.6; if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -5.0, INT_MAX, 0)) continue; }
 				put (o);
 				if (sh) { double h = r (6.5, 12.0); emit (o, h, INDUSTRIAL, 1, h - 1.0); }
 				else { int s = (int)floor (k == L_COMMERCE ? r (2.0, us ? 6.0 : 7.0) : r (1.0, 4.0)); emit (o, s * 3.6 + 1.0, s < 4 ? LOWRISE : MIDRISE, s, 3.6); }
+			}
+		}
+	}
+	// the ground left free in an American block: cut into lots, each with a use by the map's land and the
+	// district (car parks, yards, lawns); strips of grass between them
+	if (!us || !(what & 6) || F.area < 900.0 || F.area > 3e6 || poly.size () < 3) return;
+	{
+		P2 ax{ 1, 0 };
+		double l = 0.0;
+		for (size_t i = 0; i < poly.size (); i++) { P2 d = poly[(i + 1) % poly.size ()] - poly[i]; if (Len (d) > l) l = Len (d), ax = Unit (d); }
+		const P2 ay{ -ax.y, ax.x };
+		double u0 = 1e30, u1 = -1e30, v0 = 1e30, v1 = -1e30;
+		for (P2 p : poly) { double u = Dot (p - mid, ax), w = Dot (p - mid, ay); u0 = std::min (u0, u), u1 = std::max (u1, u), v0 = std::min (v0, w), v1 = std::max (v1, w); }
+		const double g = F.area < 2.5e5 ? 2.5 : 5.0;
+		const int nx = (int)ceil ((u1 - u0) / g), ny = (int)ceil ((v1 - v0) / g);
+		if (nx < 4 || ny < 4 || (double)nx * ny > 6e5) return;
+		std::vector<uint8_t> free ((size_t)nx * ny, 0);
+		std::vector<double> xs;
+		for (int j = 0; j < ny; j++) { // (within the block)
+			const double y = v0 + (j + 0.5) * g;
+			xs.clear ();
+			for (size_t i = 0, k = poly.size () - 1; i < poly.size (); k = i++) {
+				double ya = Dot (poly[k] - mid, ay), yb = Dot (poly[i] - mid, ay);
+				if ((ya > y) != (yb > y)) { double xa = Dot (poly[k] - mid, ax), xb = Dot (poly[i] - mid, ax); xs.push_back (xa + (xb - xa) * (y - ya) / (yb - ya)); }
+			}
+			std::sort (xs.begin (), xs.end ());
+			for (size_t k = 0; k + 1 < xs.size (); k += 2)
+				for (int i = std::max (0, (int)ceil ((xs[k] - u0) / g - 0.5)); i < nx && u0 + (i + 0.5) * g < xs[k+1]; i++) free[(size_t)j * nx + i] = 1;
+		}
+		auto place = [&](int i, int j) { return mid + ax * (u0 + (i + 0.5) * g) + ay * (v0 + (j + 0.5) * g); };
+		auto take = [&](P2 a, P2 b, double r) { // (all within r of a line)
+			double xa = (Dot (a - mid, ax) - u0) / g, ya = (Dot (a - mid, ay) - v0) / g, xb = (Dot (b - mid, ax) - u0) / g, yb = (Dot (b - mid, ay) - v0) / g, rr = r / g;
+			int i0 = std::max (0, (int)floor (std::min (xa, xb) - rr)), i1 = std::min (nx - 1, (int)ceil (std::max (xa, xb) + rr)), j0 = std::max (0, (int)floor (std::min (ya, yb) - rr)), j1 = std::min (ny - 1, (int)ceil (std::max (ya, yb) + rr));
+			double dx = xb - xa, dy = yb - ya, l2 = std::max (1e-9, dx * dx + dy * dy);
+			for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+				double px = i + 0.5 - xa, py = j + 0.5 - ya, t = std::clamp ((px * dx + py * dy) / l2, 0.0, 1.0);
+				px -= t * dx, py -= t * dy;
+				if (px * px + py * py < rr * rr) free[(size_t)j * nx + i] = 0;
+			}
+		};
+		std::unordered_set<uint32_t> seen;
+		C.SegsNear (mid.x, mid.y, 0.5 * std::max (F.x1 - F.x0, F.y1 - F.y0) + 20.0, [&](const OsmCity::Seg &s, uint32_t id) {
+			if (std::max (s.a.x, s.b.x) < F.x0 - 40.0f || std::min (s.a.x, s.b.x) > F.x1 + 40.0f || std::max (s.a.y, s.b.y) < F.y0 - 40.0f || std::min (s.a.y, s.b.y) > F.y1 + 40.0f || !seen.insert (id).second) return true;
+			const uint8_t cls = C.ways[C.edges[s.edge].way].cls;
+			take ({ s.a.x, s.a.y }, { s.b.x, s.b.y }, s.half + (cls == W_SERVICE ? 1.4 : s.walk + 1.6));
+			return true;
+		});
+		auto takeBox = [&](const Obb &o, double m) { // (along its middle, as thick as it is)
+			double lo = std::min (o.w, o.d), hi = std::max (o.w, o.d);
+			P2 d = o.w >= o.d ? o.u : P2{ -o.u.y, o.u.x }, z{ -d.y, d.x };
+			const int k = std::max (1, (int)ceil (lo / g));
+			for (int i = 0; i < k; i++) { P2 c = o.c + z * (((i + 0.5) / k - 0.5) * lo); take (c - d * (0.5 * hi), c + d * (0.5 * hi), std::max (0.75 * g, 0.5 * lo / k) + m); }
+		};
+		for (const Obb &o : box) takeBox (o, houses ? 5.0 : 2.4);
+		for (const Obb &o : used) takeBox (o, 1.6);
+		std::vector<uint8_t> land ((size_t)nx * ny, 0);
+		for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+			uint8_t &f = free[(size_t)j * nx + i];
+			if (!f) continue;
+			P2 p = place (i, j);
+			float sd;
+			const uint8_t k = land[(size_t)j * nx + i] = C.Land (p.x, p.y, &sd);
+			if (sd < 5.0f || !(k == L_NONE || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS || k == L_SCHOOL) || (houses && k == L_NONE)) f = 0;
+		}
+		auto taken = [&](P2) { return true; };
+		std::vector<int> high (nx), st_;
+		const int capW = (int)(96.0 / g), capH = (int)(73.0 / g), least = std::max (3, (int)ceil (13.0 / g));
+		for (int lot = 0; lot < 90; lot++) {
+			// the largest free rectangle (no larger than a lot)
+			int best = 0, bi = 0, bj = 0, bw = 0, bh = 0;
+			std::fill (high.begin (), high.end (), 0);
+			for (int j = 0; j < ny; j++) {
+				st_.clear ();
+				for (int i = 0; i <= nx; i++) {
+					const int h = i < nx ? (high[i] = free[(size_t)j * nx + i] ? high[i] + 1 : 0) : 0;
+					while (!st_.empty () && high[st_.back ()] >= h) {
+						const int hh = high[st_.back ()];
+						st_.pop_back ();
+						const int left = st_.empty () ? 0 : st_.back () + 1, w = i - left;
+						if (w < least || hh < least) continue;
+						const int cw = std::min (w, capW), ch = std::min (hh, capH);
+						if (cw * ch > best) best = cw * ch, bi = left, bj = j - hh + 1, bw = cw, bh = ch;
+					}
+					if (i < nx) st_.push_back (i);
+				}
+			}
+			if (best * g * g < 330.0) break;
+			for (int j = bj; j < bj + bh; j++) for (int i = std::max (0, bi - 1); i < std::min (nx, bi + bw + 1); i++) free[(size_t)j * nx + i] = 0;
+			for (int j : { bj - 1, bj + bh }) if (j >= 0 && j < ny) for (int i = bi; i < bi + bw; i++) free[(size_t)j * nx + i] = 0;
+			Rnd r (Hash (bseed, 0x107000 + lot));
+			const uint8_t k = land[(size_t)(bj + bh / 2) * nx + bi + bw / 2];
+			// (its long side along a)
+			P2 a = ax, b = ay, c = mid + ax * (u0 + (bi + 0.5 * bw) * g) + ay * (v0 + (bj + 0.5 * bh) * g);
+			double lw = bw * g, ld = bh * g;
+			if (ld > lw) { std::swap (lw, ld); a = ay, b = ax * -1.0; }
+			double la, lo;
+			Vector up (dirOf (c, la, lo));
+			const Dist z = district (c);
+			if (z.clr < 0.5 || planet->Clearing ().Distance (up) < CLEAR_MARGIN + 0.5 * std::hypot (lw, ld)) continue;
+			const bool town = z.core > 0.10 || z.dt > 0.4, lived = z.lit > 0.12 || town;
+			enum { LAWN, PARK, YARD, GRAVEL, PLAZA } use = LAWN;
+			const double x = r ();
+			if (!lived) use = k == L_INDUSTRY && x < 0.5 ? GRAVEL : LAWN;
+			else if (k == L_RETAIL) use = x < 0.88 ? PARK : LAWN;
+			else if (k == L_COMMERCE) use = x < 0.66 ? PARK : x < 0.76 && town ? PLAZA : LAWN;
+			else if (k == L_INDUSTRY) use = x < 0.22 ? PARK : x < 0.68 ? YARD : x < 0.86 ? GRAVEL : LAWN;
+			else if (k == L_WORKS) use = x < 0.8 ? GRAVEL : LAWN;
+			else if (k == L_SCHOOL) use = x < 0.35 && lot > 0 ? PARK : LAWN;
+			else if (town) use = x < 0.70 ? PARK : x < 0.80 ? PLAZA : LAWN;
+			else if (shops) use = x < 0.45 ? PARK : LAWN;
+			if (use == PARK && ld < 12.5) use = LAWN;
+			const P2 corner = c - a * (0.5 * lw) - b * (0.5 * ld);
+			if (use != LAWN) { // the way in: from the nearest street
+				double least_ = 70.0;
+				P2 from, d;
+				for (int e = 0; e < 4; e++) {
+					P2 dd = e < 2 ? b * (e ? 1.0 : -1.0) : a * (e & 1 ? 1.0 : -1.0), ff = c + dd * (0.5 * (e < 2 ? ld : lw)) + (e < 2 ? a : b) * (r (-0.3, 0.3) * (e < 2 ? lw : ld));
+					double t = room (ff, dd, 70.0);
+					if (t < least_ && clearOf ({ ff + dd * (0.5 * t), dd, std::max (1.0, t), 6.0 }, 0.0, INT_MAX, 0)) least_ = t, from = ff, d = dd;
+				}
+				if (least_ < 69.0) prop (PROP_DRIVE, from + d * (0.5 * (least_ + 3.0)), d, least_ + 5.0, 6.5, 0, r.s);
+			}
+			switch (use) {
+			case PARK:
+				prop (PROP_ASPHALT, c, a, lw, ld, 0, r.s);
+				CarPark (corner, a, b, lw, ld, town ? r (0.45, 0.85) : k == L_RETAIL ? r (0.3, 0.7) : r (0.2, 0.6), r.s, taken, prop);
+				break;
+			case YARD: case GRAVEL: {
+				prop (use == YARD ? PROP_YARD : PROP_GRAVEL, c, a, lw, ld, 0, r.s);
+				if (ld > 20.0 && r () < 0.8) // a fence about it, a gate
+					for (int e = 0; e < 4; e++) {
+						const bool lng = e < 2;
+						P2 s = lng ? b * (e ? 1.0 : -1.0) : a * (e & 1 ? 1.0 : -1.0), f = lng ? a : b;
+						const double len = lng ? lw : ld, off = 0.5 * (lng ? ld : lw) - 0.4;
+						for (int h = -1; h <= 1; h += 2) prop (PROP_FENCE, c + s * off + f * (h * (0.25 * len + 2.2)), f, 0.5 * len - 4.4, 0.06, 2.3, Hash (r.s, e * 2 + h));
+					}
+				// lorries backed to one side, rows of containers, cars of those who work there
+				const double hw = 0.5 * lw - 3.0, hd = 0.5 * ld - 3.0;
+				double at = -hd;
+				if (ld > 24.0 && r () < 0.8) {
+					for (double s = -hw + 2.0; s < hw - 2.0; s += 4.2) { Rnd q (Hash (r.s, 0x7c + (uint64_t)((s + 200.0) * 10.0))); if (q () < 0.42) prop (PROP_TRUCK, c + a * s + b * (at + 8.6), q () < 0.8 ? b : b * -1.0, q () < 0.75 ? 16.2 : 9.5, 2.55, 4.05, q.s); }
+					at += 28.0;
+				}
+				const double most = r (0.35, 0.85);
+				for (; at + 2.6 < hd; at += r (0.0, 1.0) < 0.5 ? 2.75 : 11.5) {
+					Rnd q (Hash (r.s, 0xb0c5 + (uint64_t)((at + 200.0) * 10.0)));
+					for (double s = -hw + 6.5; s < hw - 6.2; s += 12.7) {
+						if (q () > most) continue;
+						const bool half = q () < 0.25;
+						const int up_ = q () < 0.45 ? 1 : q () < 0.7 ? 2 : 3;
+						prop (PROP_CONTAINER, c + a * (s + (half ? 3.0 : 0.0)) + b * (at + 1.3), a, half ? 6.06 : 12.19, 2.44, 2.59 * up_, q.s);
+					}
+				}
+				break; }
+			case PLAZA:
+				prop (PROP_PLAZA, c, a, lw, ld, 0, r.s);
+				for (double s = 6.0; s < lw - 5.0; s += 9.0) for (int e = -1; e <= 1; e += 2) {
+					P2 p = corner + a * s + b * (0.5 * ld + e * (0.5 * ld - 4.5));
+					prop (PROP_ISLAND, p, a, 2.4, 2.4, 0, r.s), prop (PROP_TREE, p, a, 0, 0, r (6.0, 10.0), Hash (r.s, (uint64_t)(s * 4.0) + e));
+				}
+				break;
+			default: { // grass: trees along its edges and in clumps
+				const double per = town ? 130.0 : 210.0;
+				const int m = std::min (60, (int)(lw * ld / per));
+				for (int i = 0; i < m; i++) {
+					double s = r (-0.5, 0.5), t = r (-0.5, 0.5);
+					if (r () < 0.6) (r () < 0.5 ? s : t) = r () < 0.5 ? r (-0.5, -0.4) : r (0.4, 0.5);
+					prop (PROP_TREE, c + a * (s * lw) + b * (t * ld), a, 0, 0, r (6.0, 13.0), Hash (r.s, i));
+				}
+				if (town && ld > 18.0) prop (PROP_PATH, c, Unit (a * lw + b * (r () < 0.5 ? ld : -ld)), std::hypot (lw, ld), 2.0, 0, r.s);
+				break; }
 			}
 		}
 	}
@@ -955,27 +1214,79 @@ void CityMap::Props (int row, int col, int what, std::vector<Prop> &out, std::ve
 				add (PROP_TREE, p, { 1, 0 }, 0, 0, k == L_WOOD ? r (9.0, 17.0) : r (7.0, 14.0), r.s);
 			}
 		}
+		if (what & 4) { // (parks and squares: lamps along their paths)
+			const double g = 52.0;
+			for (int64_t j = (int64_t)floor (bx[2] / g); j * g < bx[3]; j++) for (int64_t i = (int64_t)floor (bx[0] / g); i * g < bx[1]; i++) {
+				Rnd r (Hash (Hash (seed ^ 0x1a39, (uint64_t)i), (uint64_t)j));
+				P2 p{ (i + r (0.2, 0.8)) * g, (j + r (0.2, 0.8)) * g };
+				if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+				float sd;
+				const uint8_t k = C.Land (p.x, p.y, &sd);
+				if ((k != L_PARK && k != L_SQUARE) || sd < 3.0f || r () > 0.6 || onWay (p, 3.0)) continue;
+				const double a = r (0.0, Pi2);
+				add (PROP_LAMP, p, { cos (a), sin (a) }, 0.2, 0.2, 4.6, r.s);
+			}
+		}
+		if (styles[f->style].net == Style::GRID) { // (American streets: power lines' posts, trees on the medians: tilecity.glsl)
+			const P2 m{ 0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]) };
+			std::unordered_set<uint32_t> seen;
+			C.SegsNear (m.x, m.y, 0.5 * std::max (bx[1] - bx[0], bx[3] - bx[2]), [&](const OsmCity::Seg &s, uint32_t id) {
+				const OsmCity::Edge &e = C.edges[s.edge];
+				const OsmCity::Way &w = C.ways[e.way];
+				if (w.cls > W_STREET || e.raised || (w.flags & (WF_BRIDGE | WF_ROUND)) || !seen.insert (id).second) return true;
+				const P2 a{ s.a.x, s.a.y }, b{ s.b.x, s.b.y }, u = Unit (b - a), t{ -u.y, u.x };
+				const double l = Len (b - a), s0 = e.s0 + s.s;
+				auto along = [&](double step, double off, auto fn) {
+					for (double k = ceil ((s0 - off) / step) * step + off; k < s0 + l; k += step) {
+						P2 p = a + u * (k - s0);
+						if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
+						const double z = k - e.s0, ja = e.ja >= 0.0f ? z - e.ja : 1e4, jb = e.jb >= 0.0f ? e.len - z - e.jb : 1e4;
+						fn (p, std::min (ja, jb), Hash (Hash (0x9017, e.way), (uint64_t)(int64_t)llround (k * 4.0)));
+					}
+				};
+				if (w.cls < W_PRIMARY) { // (a motorway: clumps of trees on the grass beside it)
+					if (what & 2) along (9.0, 3.0, [&](P2 p, double, uint64_t h) {
+						Rnd r (h);
+						const double d = SmoothStep (0.35, 0.6, Noise (seed ^ 0x7a30, p.x / 90.0, p.y / 90.0));
+						for (int i = -1; i <= 1; i += 2) {
+							const double off = r (6.0, 24.0), h_ = r (6.0, 12.0);
+							P2 q = p + t * (i * (s.half + off)) + u * r (-4.0, 4.0);
+							if (r () > 0.7 * d) continue;
+							const uint8_t k = C.Land (q.x, q.y);
+							if ((k == L_NONE || k == L_GRASS || k == L_COMMERCE || k == L_INDUSTRY) && !onWay (q, 4.5)) add (PROP_TREE, q, u, 0, 0, h_, r.s);
+						}
+					});
+					return true;
+				}
+				if (what & 2 && s.half > 9.0f && !(w.flags & WF_ONEWAY)) along (13.0, 4.0, [&](P2 p, double j, uint64_t h) {
+					Rnd r (h);
+					if (j > 20.0 && r () < 0.7) add (PROP_TREE, p + t * r (-0.2, 0.2), u, 0, 0, r (5.0, 9.0), r.s);
+				});
+				const uint64_t hw = Hash (0x90f3, e.way);
+				if (what & 4 && (w.cls < W_STREET || (hw & 3) == 0)) along (44.0, 21.0, [&](P2 p, double j, uint64_t h) {
+					P2 q = p + t * ((hw & 4 ? 1.0 : -1.0) * (s.half + s.walk - 0.35));
+					double la, lo, core, hMax, dt;
+					C.ToLatLng (q.x, q.y, la, lo);
+					Core (Dir (la, lo), core, hMax, dt);
+					if (j > 2.0 && core < 0.08 && dt < 0.35 && !onWay (q, 0.3)) add (PROP_POLE, q, u, 0.3, 2.4, 11.5, h);
+				});
+				return true;
+			});
+		}
 		if (what & 4) for (size_t ai = 0; ai < C.areas.size (); ai++) { // (car parks)
 			const OsmCity::Area &A = C.areas[ai];
 			if (A.kind != L_PARKING || A.x1 < bx[0] || A.x0 > bx[1] || A.y1 < bx[2] || A.y0 > bx[3] || A.x1 - A.x0 > 900.0f) continue;
-			const OsmCity::Ring &g = C.rings[A.r0];
-			P2 ax{ 1, 0 }; double l = 0.0;
-			for (uint32_t i = 0; i < g.n; i++) { PF a = C.apts[g.p0 + i], b = C.apts[g.p0 + (i + 1) % g.n]; P2 d{ b.x - a.x, b.y - a.y }; if (Len (d) > l) l = Len (d), ax = Unit (d); }
-			P2 ay{ -ax.y, ax.x }, o{ C.apts[g.p0].x, C.apts[g.p0].y };
-			double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-			for (uint32_t i = 0; i < g.n; i++) { P2 q = P2{ C.apts[g.p0 + i].x, C.apts[g.p0 + i].y } - o; double u = Dot (q, ax), v = Dot (q, ay); u0 = std::min (u0, u), u1 = std::max (u1, u), v0 = std::min (v0, v), v1 = std::max (v1, v); }
-			int row_ = 0;
-			for (double y = v0 + 3.2; y < v1 - 2.0; y += row_++ & 1 ? 5.2 : 11.4)
-				for (double x = u0 + 2.0; x < u1 - 1.5; x += 2.65) {
-					P2 p = o + ax * x + ay * y;
-					if (p.x < bx[0] || p.x >= bx[1] || p.y < bx[2] || p.y >= bx[3]) continue;
-					Rnd r (Hash (Hash (0xca45 + ai, (uint64_t)row_), (uint64_t)((x - u0) * 10.0)));
-					if (r () > 0.5) continue;
-					bool in = true;
-					for (double e : { -2.4, 2.4 }) in &= C.Land (p.x + ay.x * e, p.y + ay.y * e) == L_PARKING;
-					if (!in || onWay (p, 1.6)) continue;
-					add (PROP_CAR, p, r () < 0.5 ? ay : ay * -1.0, r (3.9, 4.9), r (1.72, 1.9), r (1.42, 1.75), r.s);
-				}
+			P2 ax{ 1, 0 }, o{ C.apts[C.rings[A.r0].p0].x, C.apts[C.rings[A.r0].p0].y };
+			double l = 0.0, u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+			auto each = [&](auto fn) { for (uint32_t k = A.r0; k < A.r0 + A.nr; k++) { const OsmCity::Ring &g = C.rings[k]; for (uint32_t i = 0; i < g.n; i++) { PF a = C.apts[g.p0 + i], b = C.apts[g.p0 + (i + 1) % g.n]; fn (P2{ a.x, a.y }, P2{ b.x, b.y }); } } };
+			each ([&](P2 a, P2 b) { if (Len (b - a) > l) l = Len (b - a), ax = Unit (b - a); });
+			const P2 ay{ -ax.y, ax.x };
+			each ([&](P2 a, P2) { double u = Dot (a - o, ax), v = Dot (a - o, ay); u0 = std::min (u0, u), u1 = std::max (u1, u), v0 = std::min (v0, v), v1 = std::max (v1, v); });
+			CarPark (o + ax * u0 + ay * v0, ax, ay, u1 - u0, v1 - v0, styles[f->style].net == Style::GRID ? 0.55 : 0.6, Hash (0xca45, ai),
+				[&](P2 p) { return C.Land (p.x, p.y) == L_PARKING && !onWay (p, 0.6); },
+				[&](uint8_t kind, P2 p, P2 u, double l, double w, double h, uint64_t s) {
+					if ((kind == PROP_TREE ? 2 : 4) & what && p.x >= bx[0] && p.x < bx[1] && p.y >= bx[2] && p.y < bx[3]) add (kind, p, u, l, w, h, s);
+				});
 		}
 	}
 }
