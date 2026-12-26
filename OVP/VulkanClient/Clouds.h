@@ -16,6 +16,7 @@
 #include "VkContext.h"
 #include "VkMath.h"
 #include <algorithm>
+#include <future>
 #include <vector>
 #include <map>
 
@@ -31,6 +32,7 @@ public:
 	void Shutdown ();
 
 	struct Frame {
+		OBJHANDLE hPlanet;
 		PlanetSurface *clouds;      // the planet's cloud layer
 		VkDescriptorSet atmSet;     // the planet's atmosphere
 		VECTOR3 camPlanet;          // camera position, planet frame
@@ -139,6 +141,8 @@ public:
 private:
 	void CreateOutput (VkImageView prepass);
 	void UpdateMaps (const Frame &f, double base, double top);
+	bool UpdateRelief (const Frame &f); // (true: a new one, or its weight changed)
+	void DropRelief ();
 	vkc::Image CreateImage (VkImageType type, VkFormat fmt, VkExtent3D e, VkImageUsageFlags usage, uint32_t mips = 1);
 
 	vkc::Context *ctx = nullptr;
@@ -177,6 +181,20 @@ private:
 	VkPipelineLayout weatherLayout = VK_NULL_HANDLE;
 	VkPipeline weatherPipe = VK_NULL_HANDLE;
 	int earthStill = 0;
+	// The high ground about the camera that may reach into the clouds: the
+	// envelope of its summits (CloudRelief), +-RELIEF_RANGE, read from the
+	// elevation tiles on a thread
+	static constexpr int RELIEF_SIZE = 256;
+	static constexpr double RELIEF_RANGE = 112e3, RELIEF_MOVE = 8e3; // [m]
+	struct Relief { VECTOR3 c, e, n; std::vector<float> h; }; // (centre's direction, axes, altitudes [m])
+	vkc::Image relief;
+	bool reliefInit = false;
+	OBJHANDLE reliefPlanet = nullptr;
+	VECTOR3 reliefC{}, reliefE{}, reliefN{};
+	double reliefWeight = 0.0; // (0: none yet)
+	std::future<Relief> reliefJob;
+	OBJHANDLE reliefJobPlanet = nullptr;
+	std::vector<ElevationTile> *reliefTiles = nullptr; // (the job's)
 	std::vector<Flash> flashes;
 	std::map<uint64_t, double> heardFlashes; // (flashes posted for their thunder: by tower and slot, when)
 	float ggOpacity = 1.0f;
