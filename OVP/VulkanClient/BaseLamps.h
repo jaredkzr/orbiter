@@ -61,7 +61,7 @@ namespace vklamps {
 	void Survey (std::vector<Lamp> &lamps, const std::vector<Solid> &solids, const std::function<double (double, double)> &groundY);
 
 	/// Where a part of the models is seen from: within r of c, base frame [m] (r 0: from everywhere)
-	struct Extent { VECTOR3 c{ 0, 0, 0 }; double r = 0.0; bool field = false; /* lamps of runways, taxiways and pads */ };
+	struct Extent { VECTOR3 c{ 0, 0, 0 }; double r = 0.0; };
 
 	/// The models holding the lamps (empty: none needed). The small ones (insets, stakes, lamps on
 	/// walls) are apart, by squares of the ground, to be drawn near them only: seen (one for each part)

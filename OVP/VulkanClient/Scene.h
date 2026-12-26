@@ -511,6 +511,19 @@ public:
 	/// I [cd]: its integral over the sprite I / (0.1374 h^2) cd/m^2 (the
 	/// texture's profile integrates to 0.1374 h^2)
 	static float PointGlow (double candela, double h) { return (float)(candela / (0.1374 * std::max (h * h, 1e-6) * 4.0e4)); }
+	/// A lamp or a lit room of radiance r (scene units): the share of it that is
+	/// drawn. shown: how bright it would be shown (1: white); up to free all of
+	/// it, beyond by the power 0.1. With the camera open for the night (EV100
+	/// -8) each lamp within a kilometre was drawn at the image's limit, 1.3e5
+	/// times white, and its glare as wide as that makes it: a disc 240 pixels
+	/// in radius at 2560 across. The lamp is white either way, the nearer one's
+	/// glare still the wider. Not in the reflections' probe. (Shaders: HeldShare)
+	static constexpr double HELD_LAMP = 100.0, HELD_ROOM = 4.0;
+	float Held (double r, double free) const
+	{
+		double shown = r * displayExposure;
+		return !inProbe && shown > free ? (float)std::pow (shown / free, -0.9) : 1.0f;
+	}
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)

@@ -163,8 +163,6 @@ public:
 	/// step: a virtual cockpit's displays), at the start of the frame
 	static void FlushEdits ();
 	int SetMaterial (DWORD matidx, const MATERIAL *mat);
-	/// a material's own light alone (the rest, its roughness too, as it is)
-	void SetEmissive (DWORD matidx, float r, float g, float b) { if (matidx + 1 < materials.size ()) materials[matidx + 1].emissive.r = r, materials[matidx + 1].emissive.g = g, materials[matidx + 1].emissive.b = b; }
 	int GetMaterial (DWORD matidx, MATERIAL *mat) const;
 
 private:

@@ -612,6 +612,6 @@ void main()
 			col += sf.base * cc * (4.0e-4 * smoothstep(0.86, 0.90, y / H) * mix(1.0, 0.35, smoothstep(0.90, 1.0, y / H)) * smoothstep(0.05, -0.03, dot(vUpView, frame.sunDir.xyz)));
 		}
 	}
-	col += sf.emis;
+	col += sf.emis * HeldShare(LUM_OFFICE);
 	outColor = vec4(PreExp(AerialPerspective(col)), 1.0); // (the camera: pre-exposed, M3)
 }

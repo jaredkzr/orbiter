@@ -18,7 +18,7 @@ layout(push_constant) uniform Lamps {
 	mat4 proj;
 	vec4 centre;  // xyz: origin of the frame of the transforms (planet frame), w: smallest half size per view depth
 	vec4 sun;     // xyz: direction to the sun (planet frame), w: brightness
-	vec4 range;   // x: fading out from, y: to [m], z: half size [m]
+	vec4 range;   // x: fading out from, y: to [m], z: half size [m], w: how bright (1: white) what is written as 1 is shown (0: not the camera's picture)
 	vec4 relBeta; // relativistic view: the camera's velocity (view space, units of c; 0: at rest)
 } pc;          // (sun.w: the brightness pre-exposed, M3)
 
@@ -44,7 +44,11 @@ void main()
 	vec2 c = C[gl_VertexIndex % 6];
 	vec3 col = red ? vec3(0.4, 0.024, 0.012) : mix(vec3(1.0, 0.58, 0.2), vec3(0.95, 0.95, 0.95), inLamp.w);
 	float lum = mix(mix(e, 1.0, 0.4), red ? 0.4 : 1.5 * e * e, smoothstep(700.0, 3500.0, length(v.xyz))); // (thousands on one line of sight far off: a carpet, not a white band)
-	vColor = vec4(PreExpCap(col * (pc.sun.w * fade * lum)), 1.0);
+	col *= pc.sun.w * fade * lum;
+	float shown = max(col.r, max(col.g, col.b)) * pc.range.w; // (its glare kept short: Scene::Held)
+	// (near by only: of a whole city from the air the camera makes its picture, as it was)
+	if (shown > 100.0) col *= mix(pow(shown / 100.0, -0.9), 1.0, smoothstep(150.0, 400.0, length(v.xyz)));
+	vColor = vec4(PreExpCap(col), 1.0);
 	vUV = c * 0.5 + 0.5;
 	vec3 a = RelApparentPos (v.xyz, pc.relBeta.xyz); // (relativistic view: where the lamp is seen)
 	gl_Position = pc.proj * vec4(a.xy + c * h * (a.z / v.z), a.z, 1.0);

@@ -3264,6 +3264,13 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		// (a cabin seen through its windows: its lamps held as its walls, a metre
+		// away and 0.3 bright, would be shown - DeltaGlider V's light the cockpit
+		// and the outside; engines' lights and floodlights the outside only)
+		if (!internal && (spill || ((vis & LightEmitter::VIS_COCKPIT) && le->GetType () == LightEmitter::LT_POINT))) {
+			const COLOUR4 &c = le->GetDiffuseColour ();
+			in *= scene->Held (0.3 * in * std::max ({c.r, c.g, c.b}), Scene::HELD_ROOM);
+		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
 		LightSource l{};
@@ -4164,7 +4171,8 @@ void VVessel::RenderExhaust ()
 		float h = (float)std::max (bs->size, vp.z * 0.002);
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
-		const float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		bg *= scene->Held (bg, Scene::HELD_LAMP);
 		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -4572,22 +4580,6 @@ namespace {
 	// angles 0.0015 and 0.004 rad). As angles they grew with the zoom: at a
 	// 1 degree aperture runway lights 45 pixels across, a string of pearls.
 	constexpr double LIGHT_GLOW_MIN_NDC = 0.0015 * 2.1445, LIGHT_GLOW_MAX_NDC = 0.004 * 2.1445;
-	// the lamps of runways, taxiways and pads: how much of their light is
-	// drawn. shown: how bright it would be shown (1: white). With the camera
-	// open for the night (EV100 -8) each lamp within a kilometre was drawn at
-	// the image's limit, 1.3e5 times white, and its glare as wide as that
-	// makes it: a disc 230 pixels in radius at 2560 across, the threshold's
-	// lamps in one green cloud. Up to HALO_FREE it counts in full (at EV100 -8
-	// from 80 km on; at EV100 3, a floodlit base's, from 2 km on), beyond by
-	// the power HALO_POWER: the lamp itself is white either way, the nearer
-	// one's glare still the wider
-	constexpr double HALO_FREE = 100.0, HALO_POWER = 0.1;
-	double HaloShare (double shown)
-	{
-		static const char *e = getenv ("ORBITER_VK_LAMP_HALO"); // (0: all of it)
-		static const bool on = !e || atoi (e);
-		return on && shown > HALO_FREE ? std::pow (shown / HALO_FREE, HALO_POWER - 1.0) : 1.0;
-	}
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
 	// is its irradiance [units of sunlight, 1.27e5 lux] up to a fifth of its
@@ -5178,8 +5170,6 @@ void VBase::MakeLamps ()
 		li.back ().low = vklamps::Enabled () && l[i].pos.y - l[i].top < 1.5 ? (float)std::max (l[i].pos.y - l[i].top, 0.05) : 0.0f;
 	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
 	lights.swap (li), floods.swap (fl);
-	lampGlass.clear ();
-	for (const VkMesh::Part &p : parts) lampGlass.push_back (p.mat.emissive);
 	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
 	vklamps::Log (name, l);
 }
@@ -5344,13 +5334,7 @@ void VBase::Render (RenderPass pass)
 	scene->SetObjectNight (1.0f);
 	// (its lamps' posts and masts: thinner than a pixel far off)
 	std::vector<uint8_t> lampVis;
-	if (LampsShown (lampVis)) {
-		// (a runway's or pad's lamp near by: its glass, 300 cd/m^2, many pixels wide)
-		const float share = scene->InProbe () ? 1.0f : (float)HaloShare (7.5e-3 * scene->displayExposure);
-		for (size_t i = 0; i < lampGlass.size (); i++)
-			if (lampSeen[i].field) lampMesh->SetEmissive ((DWORD)i, lampGlass[i].r * share, lampGlass[i].g * share, lampGlass[i].b * share);
-		scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
-	}
+	if (LampsShown (lampVis)) scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
 	scene->SetBaseObject (false);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
@@ -5366,7 +5350,7 @@ void VBase::Render (RenderPass pass)
 	// lights at night: glows (floodlights larger, and brighter towards their beam)
 	if (pass == RenderPass::Transparent && (!lights.empty () || !floods.empty ()) && Night ()) {
 		std::vector<PVtx> v;
-		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0, bool halo = false) {
+		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0) {
 			VECTOR3 vp = scene->ViewPos (gpos + mul (grot, bp));
 			if (pull > 0.0) vp = vp * (1.0 - std::min (pull / std::max (length (vp), 1e-3), 0.5));
 			if (vp.z <= 0.0) return;
@@ -5381,7 +5365,7 @@ void VBase::Render (RenderPass pass)
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 			// (bright is the lamp's intensity [cd], the glow its point spread)
 			bright = Scene::PointGlow (bright, h);
-			if (halo) bright *= (float)HaloShare (bright * scene->displayExposure);
+			bright *= scene->Held (bright, Scene::HELD_LAMP);
 			float r = c[0] * bright, g = c[1] * bright, b = c[2] * bright;
 			PVtx q[4] = {
 				{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -5403,7 +5387,7 @@ void VBase::Render (RenderPass pass)
 			VECTOR3 p = l.pos;
 			if (l.low > 0.0f)
 				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
-			glow (p, l.col, l.size, 2000.0f, l.pull, l.low, !scene->InProbe () && (l.kind == vklamps::RUNWAY || l.kind == vklamps::BEACON || l.kind == vklamps::PAD));
+			glow (p, l.col, l.size, 2000.0f, l.pull, l.low);
 		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
