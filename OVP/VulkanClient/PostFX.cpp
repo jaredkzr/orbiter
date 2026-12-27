@@ -537,7 +537,7 @@ void PostFX::LocalGrid ()
 	if (!autoExposure) pc.logScale -= ((const float*)stateBuf.mapped)[0];
 	VkExtent2D e = ctx->Extent();
 	vkCmdPushConstants (cmd, gridLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-	vkCmdDispatch (cmd, (e.width / 4 + 8) / 8, (e.height / 4 + 8) / 8, 1);
+	vkCmdDispatch (cmd, (e.width / 6 + 8) / 8, (e.height / 6 + 8) / 8, 1);
 	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	pc.mode = 1;
 	vkCmdPushConstants (cmd, gridLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
