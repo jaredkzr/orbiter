@@ -111,7 +111,7 @@ void FarField::Clear ()
 	}
 	for (auto &t : tiles) Drop (t.second);
 	tiles.clear ();
-	stale = true;
+	stale = true, epoch++;
 }
 
 void FarField::Hold (bool h)
@@ -123,6 +123,11 @@ void FarField::Hold (bool h)
 
 void FarField::Changed (const std::vector<VECTOR3> &p, const std::vector<double> &r)
 {
+	{ // (those not in yet too: they may be of the ground as it was)
+		std::lock_guard<std::mutex> lk (mtx);
+		for (uint64_t k : making) tiles.try_emplace (k);
+		for (const Done &d : done) tiles.try_emplace (d.job.key);
+	}
 	for (auto &t : tiles)
 		for (size_t i = 0; i < p.size (); i++)
 			if (length (Centre (t.first) - p[i]) < r[i] + 0.8 * SIDE * cell) { t.second.version++, t.second.redo = true, stale = true; break; }
@@ -243,7 +248,7 @@ void FarField::Plan (const VECTOR3 &P)
 			auto it = tiles.find (key);
 			const unsigned v = it == tiles.end () ? 0 : it->second.version;
 			if (it != tiles.end () && it->second.kind >= 0 && it->second.kind <= kind && !it->second.redo) continue;
-			j.push_back ({ key, kind, v, d < 3000.0 || dotp (to, ahead) > 0.7 * d ? d : 3.0 * d }); // (what is in view first)
+			j.push_back ({ key, kind, v, epoch, d < 3000.0 || dotp (to, ahead) > 0.7 * d ? d : 3.0 * d }); // (what is in view first)
 		}
 	}
 	std::sort (j.begin (), j.end (), [](const Job &a, const Job &b) { return a.d > b.d; });
@@ -260,7 +265,12 @@ void FarField::Prepare (const VECTOR3 &P_, double alt_, const VECTOR3 &look)
 	VECTOR3 a = look - unit (P) * dotp (look, unit (P)); // (along the ground)
 	a = length (a) > 0.05 ? unit (a) : _V(0, 0, 0);
 	if (dotp (a, ahead) < 0.8 * length (ahead) || (length (a) > 0.0 && length (ahead) == 0.0)) ahead = a, turned = true;
-	if (alt > GONE_HI + 3000.0) { if (!tiles.empty ()) Clear (); return; }
+	if (alt > GONE_HI + 3000.0) {
+		bool any = !tiles.empty ();
+		{ std::lock_guard<std::mutex> lk (mtx); any = any || !jobs.empty () || !done.empty (); } // (left again before the first were in: hundreds would be made for nothing)
+		if (any) Clear ();
+		return;
+	}
 	std::vector<Done> d;
 	bool idle;
 	{
@@ -269,6 +279,7 @@ void FarField::Prepare (const VECTOR3 &P_, double alt_, const VECTOR3 &look)
 		idle = jobs.empty () && making.empty ();
 	}
 	for (Done &x : d) {
+		if (x.job.epoch != epoch) { Drop (x.tile), stale = true; continue; }
 		Tile &t = tiles[x.job.key];
 		const unsigned v = t.version;
 		Drop (t);
