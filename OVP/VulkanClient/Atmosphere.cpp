@@ -722,7 +722,11 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 		char name[64];
 		oapiGetObjectName (hPlanet, name, 64);
 		if (!strcmp (name, "Earth")) {
-			ozone[0] = 0.650e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			// (at 610, 550 and 440 nm: a display's red lies where it absorbs
+			// most. With 680 nm's 0.65e-6 for the red too much of it was left
+			// beside the blue: a purple dusk. ORBITER_VK_OZONE=r,g,b: others, 1e-6)
+			ozone[0] = 2.310e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			if (const char *e = getenv ("ORBITER_VK_OZONE")) sscanf (e, "%f,%f,%f", ozone, ozone + 1, ozone + 2), ozone[0] *= 1e-6f, ozone[1] *= 1e-6f, ozone[2] *= 1e-6f;
 			airglow = 1.0f; // (the green oxygen line at about 95 km)
 			// aurora about the geomagnetic poles (north pole near 80.7 N, 72.7 W)
 			double plat = 80.7 * RAD, plng = -72.7 * RAD;
