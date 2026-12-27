@@ -969,6 +969,11 @@ void VVessel::Render (RenderPass pass)
 		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); scene->SetMoved (&rec.prevXf, &rec.xf); } // (VESSEL::SetMeshTransform each frame)
 		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
+		// (the hull's heat not on what is only inside: at night a cabin's walls glowed like its nose)
+		if (internal) {
+			if (rec.visMode & MESHVIS_EXTERNAL) SetHeating ();
+			else scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
+		}
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
