@@ -27,7 +27,7 @@ layout(set = 1, binding = 22, std430) readonly buffer RingInfo { uint ringInfo[]
 layout(push_constant) uniform Draw {
 	uint count;   // the sorted list's size (entries beyond: not sorted, not drawn)
 	uint flags;   // 8: volumetric particles drawn otherwise (smoke volume, screen-space smoke), 16: only volumetric particles,
-	              // unregistered rings too (screen-space smoke), 32: sprites fogged by the smoke volume
+	              // unregistered rings too (screen-space smoke), 32: sprites fogged by the smoke volume, 256: the camera is in a cockpit
 	float alpha;  // opacity factor
 	float pad;
 	vec4 bodyPos; // the planet nearby (camera-relative), w: present
@@ -65,6 +65,8 @@ void main ()
 	vInfo = info;
 	vFlags = pt.flags;
 	vec4 posAge = pt.posAge, velLife = pt.velLife, shape = pt.shape;
+	// (the camera in a cockpit: no chip or fleck in there with it)
+	if ((pc.flags & 256u) != 0u && ParticleClass (pt.flags) == PC_FRAGMENT && dot (posAge.xyz, posAge.xyz) < 2.5 * 2.5) { gl_Position = vec4 (0.0, 0.0, -2.0, 1.0); return; }
 	float age = posAge.w, life = velLife.w;
 	float tl = life > 0.0 ? age / life : 1.0;
 	float a = life > 0.0 ? pc.alpha * min (ParticleAlpha (pt), 1.0) : 0.0; // (a narrow jet's smoke: over 1)
@@ -225,6 +227,7 @@ void main ()
 	float ext2 = h * h / 3.0;
 	for (int k = 0; k < nl; k++) {
 		LocalLight l = frame.lights[k];
+		if (l.dir.w > 2.5 && l.spot.w < -0.5) continue; // (outside a cabin's windows)
 		if (l.dir.w > 2.5) { amb += l.col.rgb * 0.8; continue; } // (a star: from afar)
 		float la = LightReach (l, pos, ext2);
 		if (la <= 0.0) continue;

@@ -1024,9 +1024,6 @@ void VVessel::SetHeating ()
 
 void VVessel::DrawPlasma (PlasmaRenderer &pr)
 {
-	// (the shell around the hull seen from outside; from the cockpit the
-	// hull is not drawn to hide it)
-	if (oapiCameraInternal () && oapiCameraTarget () == hObj) return;
 	if (reentryLegacy < 0) {
 		PlumeRenderer *plumes = scene->Plumes ();
 		reentryLegacy = plumes && plumes->config.ReentryLegacy (vessel) ? 1 : 0;
@@ -1034,6 +1031,7 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	if (reentryLegacy) return;
 	SheathState s;
 	if (!Sheath (s)) return;
+	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
 	if (i < 0) return;
@@ -3240,6 +3238,7 @@ namespace {
 	constexpr double INTERIOR_SPILL = 0.5;
 	constexpr double INTERIOR_SPILL_REACH = 4.0;
 	constexpr float INTERIOR_GLASS_GLOW = 0.6f;
+	constexpr double CABIN_GAS_LIGHT = 25.0; // the reentry plasma's light on its ship's cabin, by the gas's radiance (more than the little its windows let in, or a lit cabin shows none of it)
 	// beacons at their real intensity (exposure plan M2) - navigation
 	// lights about 40-100 cd, anti-collision strobes 400-2e4 cd at their
 	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
@@ -3448,6 +3447,18 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 			l.range *= 0.8;
 			for (int k = 0; k < 3; k++) l.col[k] *= 0.6f;
 			lights.push_back (l);
+		}
+		// (its own cabin, through the windows: the gas past them, brightest where it comes from; flickering a little)
+		if (cabin && !scene->InProbe () && !scene->InView () && scene->RaysInCabin ()) {
+			const double t = oapiGetSimTime (), flicker = 1.0 + 0.06 * sin (17.0 * t) * sin (3.1 * t) + 0.05 * sin (29.0 * t + 1.0) * sin (4.7 * t) + 0.05 * sin (7.3 * t);
+			LightSource w{};
+			w.owner = id, w.cabin = w.window = true;
+			w.pos = cam, w.range = 1e6;
+			w.dir = sh.dirGlobal;
+			w.att[0] = 1.0;
+			const double shown = CABIN_GAS_LIGHT * L * SheathState::Hold (scene->displayExposure, sh.glow) * flicker;
+			for (int k = 0; k < 3; k++) w.col[k] = (float)(shown * rgb[k]);
+			lights.push_back (w);
 		}
 	}
 

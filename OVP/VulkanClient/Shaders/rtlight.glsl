@@ -34,7 +34,7 @@ layout(push_constant) uniform Params {
 	float shadowCut;  // a local light bringing less light than this (scene units): no shadow ray (0: always one)
 	float share;      // 1: inside a cabin: a pixel has one ray per frame at most (rays shared: rtlight_trace.comp)
 	float nMoving;    // (share) things moving in the cabin in this frame, below
-	float pad_;
+	float glow;       // (share) the local light, 1 .. 4, that is the glow outside the windows (rtlight_trace.comp WindowGlow); 0: none
 	vec4 moving[4];   // their centre (view space) and reach [m]
 } pc;
 

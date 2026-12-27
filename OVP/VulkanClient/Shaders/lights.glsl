@@ -193,9 +193,9 @@ vec3 LocalLighting (vec3 posView, vec3 N, vec4 vis, bool cabin)
 	for (int i = 0; i < n; i++) {
 		if ((mask[i >> 5] & (1u << (i & 31))) == 0u) continue; // (beyond its range)
 		LocalLight l = frame.lights[i];
-		if (l.dir.w < 2.5 && (l.spot.w < -0.5) != cabin) continue;
+		if (l.spot.w < -0.5 ? !cabin : cabin && l.dir.w < 2.5) continue;
 		if (l.dir.w > 2.5) { // a star: from its direction, unattenuated
-			sum += l.col.rgb * (i < 4 ? vis[i] : 1.0) * max (dot (N, l.dir.xyz), 0.0);
+			sum += l.col.rgb * (i < 4 ? vis[i] : 1.0) * (l.spot.w < -0.5 ? 1.0 : max (dot (N, l.dir.xyz), 0.0));
 			continue;
 		}
 		vec3 L = l.pos.xyz - posView;

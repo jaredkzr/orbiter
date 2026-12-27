@@ -20,7 +20,7 @@ namespace {
 		float frame, reset, aoRadius, aoMaxDist, sunRadius, nLights;
 		float shadowCut; // (a light's displayed light below which its shadow ray is left out; 0: none)
 		float share;     // (1: the signals share a ray)
-		float nMoving, pad;
+		float nMoving, glow;
 		float moving[4][4];
 	};
 	constexpr VkAccessFlags2 RW = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -260,7 +260,7 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	const bool lamps = lightPeak > 0.0f && lightPeak >= cut;
 	Params p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
 		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, lamps ? (float)SHADOWED_LIGHTS : 0.0f,
-		cut, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, 0.0f, {} };
+		cut, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, inCabin ? (float)glow : 0.0f, {} };
 	memcpy (p.moving, moving, sizeof(p.moving));
 	nMoving = 0;
 	historyValid = true;

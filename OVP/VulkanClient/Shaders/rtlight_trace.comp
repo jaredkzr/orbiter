@@ -130,13 +130,26 @@ vec3 InCone (vec3 a, float s, vec2 u)
 	return normalize (a + (t * cos (ph) + b * sin (ph)) * r);
 }
 
+// The glow outside a cabin's windows (LightSource::window; axis: where it is
+// brightest): a way about the normal, as often as its cosine, and whether
+// there is light that way - by chance, as much as is seen there
+// (plasma_vol.frag PastWindows): the signal is 0 or 1.
+bool WindowGlow (vec3 N, vec3 axis, vec3 r, out vec3 dir)
+{
+	vec3 t = normalize (abs (N.z) < 0.999 ? cross (vec3 (0, 0, 1), N) : cross (vec3 (1, 0, 0), N));
+	vec3 b = cross (N, t);
+	float sr = sqrt (r.x), ph = 2.0 * PI * r.y;
+	dir = normalize (t * sr * cos (ph) + b * sr * sin (ph) + N * sqrt (max (0.0, 1.0 - r.x)));
+	return r.z < 0.3 + exp ((0.35 - acos (clamp (dot (dir, axis), -1.0, 1.0))) / 0.31);
+}
+
 layout(constant_id = 0) const bool SHARE = false;
 layout(constant_id = 1) const bool OUTSIDE = false; // (SHARE: there are lights but the cabin's lamps among the shadowed ones)
 
 // whether a local light reaches a surface point, so that its shadow matters (as main's tests below)
 bool Reaches (LocalLight l, vec3 o, vec3 N)
 {
-	if (l.dir.w > 2.5) return dot (N, l.dir.xyz) > 0.0;
+	if (l.dir.w > 2.5) return l.spot.w < -0.5 || dot (N, l.dir.xyz) > 0.0;
 	if (l.spot.z < -0.5) return false; // (a room's lamp: by its map, lights.glsl)
 	vec3 Lv = l.pos.xyz - o;
 	float dist = length (Lv), rad = l.dir.w < 1.5 ? l.att.w : 0.0;
@@ -216,7 +229,10 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 			else {
 				LocalLight l = frame.lights[s - 2];
 				vec4 r = Rand (p, uint (s - 2) + 101u);
-				if (l.dir.w > 2.5) dir = InCone (l.dir.xyz, sin (l.att.w), r.xy);
+				if (l.dir.w > 2.5 && l.spot.w < -0.5) {
+					if (!WindowGlow (N, l.dir.xyz, r.xyz, dir)) { lv[s - 2] = 0.0; continue; }
+				}
+				else if (l.dir.w > 2.5) dir = InCone (l.dir.xyz, sin (l.att.w), r.xy);
 				else {
 					vec3 lp = l.pos.xyz + (l.dir.w > 1.5 ? l.dir.xyz * l.spot.z : vec3 (0.0)) + (r.xyz * 2.0 - 1.0) * 0.15;
 					if (OUTSIDE && l.spot.w >= -0.5) { // (not a cabin's lamp: from inside its hull, traced from the light)
@@ -351,8 +367,13 @@ void main ()
 			}
 		}
 		if (l.dir.w > 2.5) { // a star: towards it over its disc (soft), objects only, far
-			if (dot (N, l.dir.xyz) <= 0.0) continue;
 			vec4 rs = Rand (p, uint (i) + 101u);
+			if (l.spot.w < -0.5) {
+				vec3 dir;
+				lv[i] = WindowGlow (N, l.dir.xyz, rs.xyz, dir) && !Occluded (o, dir, 1e6, MASK_OBJECTS) ? 1.0 : 0.0;
+				continue;
+			}
+			if (dot (N, l.dir.xyz) <= 0.0) continue;
 			lv[i] = Occluded (o, InCone (l.dir.xyz, sin (l.att.w), rs.xy), 1e6, MASK_OBJECTS) ? 0.0 : 1.0;
 			continue;
 		}

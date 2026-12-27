@@ -316,7 +316,13 @@ bool PlasmaRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, V
 		g.pVertexInputState = &viNone;
 		g.pDepthStencilState = &dsNone; // (none: the march stops at the prepass depth)
 		g.layout = volLayout;
-		VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &volPipe));
+		// (constant 0: INSIDE)
+		const VkSpecializationMapEntry se{ 0, 0, sizeof (VkBool32) };
+		for (VkBool32 in = 0; in < 2; in++) {
+			const VkSpecializationInfo si{ 1, &se, sizeof (in), &in };
+			stages[1].pSpecializationInfo = &si;
+			VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &volPipe[in]));
+		}
 		for (VkShaderModule m : mods) vkDestroyShaderModule (ctx->device, m, nullptr);
 	}
 	return true;
@@ -326,12 +332,12 @@ void PlasmaRenderer::Shutdown ()
 {
 	if (!ctx) return;
 	FreeAtlas ();
-	for (VkPipeline p : { pipe, flowPipe, jfaPipe, volPipe }) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
+	for (VkPipeline p : { pipe, flowPipe, jfaPipe, volPipe[0], volPipe[1] }) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	for (VkPipelineLayout l : { layout, flowLayout, jfaLayout, volLayout }) if (l) vkDestroyPipelineLayout (ctx->device, l, nullptr);
 	for (VkDescriptorSetLayout l : { jfaSetLayout, volSetLayout }) if (l) vkDestroyDescriptorSetLayout (ctx->device, l, nullptr);
 	if (pool) vkDestroyDescriptorPool (ctx->device, pool, nullptr);
 	for (VkSampler s : { linearClamp, nearestClamp, repeatSampler }) if (s) vkDestroySampler (ctx->device, s, nullptr);
-	pipe = flowPipe = jfaPipe = volPipe = VK_NULL_HANDLE;
+	pipe = flowPipe = jfaPipe = volPipe[0] = volPipe[1] = VK_NULL_HANDLE;
 	layout = flowLayout = jfaLayout = volLayout = VK_NULL_HANDLE;
 	ctx = nullptr;
 }
@@ -460,9 +466,12 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 		double B = Vg * T / size;             // [sizes] moved over the exposure
 		double g = 1.0 / (1.0 + B / 4.0);    // (the finer layer's period 4 sizes)
 		Flow &fl = flows[key];
+		// (past the windows, a metre away, slower: at that rate all the window changed every few frames, a flicker.
+		// Its wisps climb a window in about a third of a second)
+		fl.past = std::fmod (fl.past + 0.15 * 0.10 * g * Vg * stepDt / size, 2.0);
 		fl.phase = std::fmod (fl.phase + 0.10 * g * Vg * stepDt / size, 2.0); // (the coarse layer's frequency 0.10/size; mod 2: the fine layer's 2.5 times it whole)
 		fl.seen = lastSimT;
-		sh.phase = (float)fl.phase, sh.stretch = (float)g;
+		sh.phase = (float)(s.inside ? fl.past : fl.phase), sh.stretch = (float)g;
 	}
 	sh.px = size / std::max (length (centreView), 1.0);
 	// the flow's frame: s downstream (against the motion through the air),
@@ -622,19 +631,19 @@ void PlasmaRenderer::Draw ()
 {
 	if (!enabled || sheaths.empty ()) return;
 	VkCommandBuffer cmd = ctx->Cmd ();
-	bool bound = false;
+	int bound = -1; // (volPipe's)
 	for (const Sheath &sh : sheaths) {
 		if (sh.meshes.empty ()) continue;
 		if (sh.tile < 0 || !prepared) {
 			// (the shell: the level's cubed glow, as before the volume)
-			if (sh.s.level > 0.0f) DrawShell (sh), bound = false, count++;
+			if (sh.s.level > 0.0f && !sh.s.inside) DrawShell (sh), bound = -1, count++;
 			continue;
 		}
-		if (!bound) {
-			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volPipe);
+		if (bound != (int)sh.s.inside) {
+			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volPipe[sh.s.inside]);
 			VkDescriptorSet s[2] = { frameSet, volSet };
 			vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volLayout, 0, 2, s, 0, nullptr);
-			bound = true;
+			bound = sh.s.inside;
 		}
 		const float g = sh.s.glow;
 		VolPC p{};
