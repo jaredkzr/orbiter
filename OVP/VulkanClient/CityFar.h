@@ -74,7 +74,7 @@ namespace vkcity {
 			double radius = 0.0;
 			float top = 0.0f;              // its highest [m]
 		};
-		struct Job { uint64_t key; int kind; unsigned version; double d; };
+		struct Job { uint64_t key; int kind; unsigned version, epoch; double d; };
 		struct Done { Job job; Tile tile; double ms; };
 		void Work ();
 		void Make (const Job &j, Tile &t) const;
@@ -95,6 +95,7 @@ namespace vkcity {
 		VECTOR3 planned{}, P{}, ahead{};   // (ahead: where the camera looked, along the ground)
 		double alt = 0.0;
 		bool stale = true, turned = false;
+		unsigned epoch = 0;                // (Clear: what was being made then is not taken)
 		std::vector<std::thread> threads;
 		std::mutex mtx;
 		std::condition_variable cv;
