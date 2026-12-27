@@ -41,13 +41,6 @@ layout(location = 0) in vec3 vPos;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out float outReactive;
 
-float Hash (uvec3 v)
-{
-	uint h = v.x * 0x8da6b343u ^ v.y * 0xd8163841u ^ v.z * 0xcb1ab31fu;
-	h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
-	return float (h) / 4294967296.0;
-}
-
 vec4 Field (vec2 xy)
 {
 	const float H = 0.5 / 256.0;
@@ -82,8 +75,8 @@ float Streaks (vec3 q)
 	float n = textureLod (detailNoise, vec3 (q.xy * 1.6, q.z * 0.04 - P), 0.0).r - MEAN;
 	// (less themselves a streak to the side: over the gas as a whole it
 	// cancels, its light stays calm)
-	vec3 r = vec3 (q.xy * 2.3 + 0.37 + 0.3 * n, q.z * 0.16 - 3.0 * P);
-	float m = 0.8 * (textureLod (detailNoise, r, 0.0).r - textureLod (detailNoise, r + vec3 (0.21, 0.13, 0.0), 0.0).r);
+	vec3 r = vec3 (q.xy * 1.8 + 0.37 + 0.3 * n, q.z * 0.16 - 3.0 * P);
+	float m = 0.8 * (textureLod (detailNoise, r, 0.0).r - textureLod (detailNoise, r + vec3 (0.24, 0.15, 0.0), 0.0).r);
 	return clamp (1.0 + 1.6 * n, 0.45, 1.7) * clamp (1.0 + 3.5 * Followed (12.0 * dP) * m, 0.45, 1.8);
 }
 
@@ -221,7 +214,8 @@ void main ()
 	float a0, a1, b0, b1;
 	if (dq.z >= 0.0) a0 = t0, a1 = min (t1, ts), b0 = max (t0, ts), b1 = t1;
 	else a0 = max (t0, ts), a1 = t1, b0 = t0, b1 = min (t1, ts);
-	float jit = Hash (uvec3 (uvec2 (gl_FragCoord.xy), uint (pc.misc.x)));
+	// (evenly spread between neighbours: at this speed there is no history to average a random one over)
+	float jit = fract (52.9829189 * fract (dot (gl_FragCoord.xy + mod (pc.misc.x, 64.0) * 5.588238, vec2 (0.06711056, 0.00583715))));
 	float size = pc.look.w;
 	vec3 L = vec3 (0.0);
 	if (INSIDE) {
@@ -235,7 +229,7 @@ void main ()
 		}
 		b1 = b0;
 	} else if (a1 > a0) {
-		int n = clamp (int (ceil ((a1 - a0) / size / 0.045)), 4, 48);
+		int n = clamp (int (ceil ((a1 - a0) / size / 0.048)), 4, 48);
 		float dt = (a1 - a0) / float (n);
 		vec3 acc = vec3 (0.0);
 		for (int i = 0; i < n; i++) acc += Emit (o + dq * (a0 + (float (i) + jit) * dt));
