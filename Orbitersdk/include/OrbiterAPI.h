@@ -5761,6 +5761,13 @@ struct SCATTERINSTANCE {
  * \return number of assets of the planet (0: it has no ground scatter)
  */
 OAPIFUNC int oapiScatterAssetCount (OBJHANDLE hPlanet);
+
+/**
+ * \brief Read a planet's ground scatter ahead, on a thread. The other
+ *   oapiScatter functions wait for it while this returns false.
+ * \return true: read (or the planet has none)
+ */
+OAPIFUNC bool oapiScatterReady (OBJHANDLE hPlanet);
 OAPIFUNC bool oapiScatterAsset (OBJHANDLE hPlanet, int idx, SCATTERASSET *asset);
 OAPIFUNC int oapiScatterLayerCount (OBJHANDLE hPlanet);
 OAPIFUNC bool oapiScatterLayer (OBJHANDLE hPlanet, int layer, SCATTERLAYER *prm);
@@ -6042,6 +6049,17 @@ OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 	* \return the text (valid while the base exists)
 	*/
 OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
+
+/**
+	* \brief Read the mesh files of a base's objects, for some time at a time (a
+	*   graphics client, over some frames, before GraphicsClient::GetBaseStructures).
+	* \param hBase base handle
+	* \param ms time after which no more object is begun [ms]
+	* \param laid also make the objects without a file (runways, blocks: laid on
+	*   the ground, whose heights the client may have asked for ahead on a thread)
+	* \return true: all are there (never without laid)
+	*/
+OAPIFUNC bool oapiReadBaseMeshes (OBJHANDLE hBase, double ms, bool laid);
 
 /**
  * \brief [basebuilder] The session's world: its folder ("" when the session

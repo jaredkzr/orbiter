@@ -78,6 +78,8 @@
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
 #include "BaseKit.h"
+#include <array>
+#include <future>
 #include <atomic>
 #include <cstdint>
 #include <map>
@@ -180,7 +182,14 @@ namespace scatter {
 
 	class GroundScatter {
 	public:
-		GroundScatter (const Planet *planet);
+		/// A stock base's text and place, copied for the thread that reads them
+		struct BaseText { const Base *base; double lng, lat; std::string text; };
+		static std::vector<BaseText> StockBases (const Planet *planet); // (main thread)
+		/// Any thread (Planet::ScatterAhead): reads the planet's assets and
+		/// works out what the bases have built (their generation then)
+		GroundScatter (const Planet *planet, const std::vector<BaseText> &bases, uint32_t baseGeneration);
+		/// writes to the log what was noted meanwhile (main thread)
+		void LogNotes ();
 		~GroundScatter ();
 
 		/// On for this planet: configuration found, enabled, supported
@@ -200,8 +209,9 @@ namespace scatter {
 		/// thread: what it needs set up). Nothing if the cell is made already
 		void Prefetch (int layer, int row, int col);
 		/// The obstacles of colliding layers within radius [m] of a point
-		/// (planet frame)
-		void Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out);
+		/// (planet frame). wait false: only of cells that are made; the others
+		/// are begun on a thread, for a later call
+		void Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out, bool wait = true);
 
 		/// Clear the ground of objects within radius [m] of a point (planet
 		/// frame), e.g. under a vessel placed there; cells already made are
@@ -225,6 +235,8 @@ namespace scatter {
 			bool obstDone = false;
 			uint64_t used = 0;
 		};
+		std::vector<std::string> notes;
+		void Note (const char *format, ...);
 		void Load ();
 		/// (included: listed by ASSETS; only assets of sizes sizeMin to sizeMax); false: cannot read
 		bool LoadAssets (const std::string &file, bool included = false, double sizeMin = 0.0, double sizeMax = 1e30);
@@ -287,7 +299,7 @@ namespace scatter {
 		};
 		std::vector<std::shared_ptr<const Built>> built;
 		uint32_t builtGeneration = 0;               // (Planet::BaseGeneration they were made for)
-		std::shared_ptr<const Built> MakeBuilt (const Base *b) const;
+		static std::shared_ptr<const Built> MakeBuilt (const BaseText &b);
 		unsigned generation = 0;
 		const ProcTerrain *proc = nullptr; // (procedural world: the climate gate)
 		std::string defaultTemplate;       // (Default_<Class>.cfg, if used)
@@ -308,6 +320,7 @@ namespace scatter {
 		mutable std::shared_mutex makeMtx;
 		mutable std::atomic<bool> threadsReady{ false };
 		const uint64_t serial;            // (the threads' elevation tiles: whose)
+		std::future<void> aheadJob;       // (Obstacles: last, it uses the others)
 	};
 
 } // namespace scatter

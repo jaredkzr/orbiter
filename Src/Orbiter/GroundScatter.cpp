@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -304,21 +305,53 @@ namespace {
 	const size_t PREFETCH_MAX = 4096; // cells made ahead and not taken (dropped beyond)
 }
 
-GroundScatter::GroundScatter (const Planet *p): planet (p), R (p->Size()), serial (++scatterSerial)
+GroundScatter::GroundScatter (const Planet *p, const std::vector<BaseText> &bases, uint32_t baseGeneration): planet (p), R (p->Size()), serial (++scatterSerial)
 {
 	etile = std::make_unique<std::vector<ElevationTile>> (16);
 	seed = 0x5ca7u;
 	for (const char *c = planet->Name(); *c; c++) seed = seed * 31u + (uint8_t)*c;
 	Load ();
+	if (!active) return;
+	builtGeneration = baseGeneration;
+	for (const BaseText &b : bases) built.push_back (MakeBuilt (b));
+}
+
+std::vector<GroundScatter::BaseText> GroundScatter::StockBases (const Planet *p)
+{
+	std::vector<BaseText> bt;
+	for (DWORD i = 0; i < p->nBase (); i++) {
+		const Base *b = p->GetBase (i);
+		if (!b->Stock () || b->FromText () || b->Floating ()) continue; // ([basebuilder] one made from text: Planet::Clearing)
+		double lng, lat;
+		b->EquPos (lng, lat);
+		bt.push_back ({ b, lng, lat, b->SourceText () });
+	}
+	return bt;
+}
+
+void GroundScatter::Note (const char *format, ...)
+{
+	char cbuf[512];
+	va_list ap;
+	va_start (ap, format);
+	vsnprintf (cbuf, sizeof(cbuf), format, ap);
+	va_end (ap);
+	notes.push_back (cbuf);
+}
+
+void GroundScatter::LogNotes ()
+{
+	for (const std::string &n : notes) LOGOUT ("%s", n.c_str ());
+	notes.clear ();
 }
 
 GroundScatter::~GroundScatter () {}
 
 bool GroundScatter::LoadAssets (const std::string &file, bool included, double sizeMin, double sizeMax)
 {
-	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigPathNoext (("Scatter/" + file).c_str()));
+	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigFile ("Scatter/" + file));
 	if (!ifs.good()) {
-		if (included) LOGOUT_WARN ("Ground scatter: cannot read Config/Scatter/%s", file.c_str());
+		if (included) Note (">>> WARNING: Ground scatter: cannot read Config/Scatter/%s", file.c_str());
 		return false; // (a planet without ground scatter)
 	}
 	std::string line;
@@ -335,11 +368,11 @@ bool GroundScatter::LoadAssets (const std::string &file, bool included, double s
 			if (a.Size() < sizeMin || a.Size() >= sizeMax) continue; // (ASSETS size=)
 			// collision hull: the convex hull of the coarsest level of detail
 			std::string m = a.name + "_lod2";
-			if (const Mesh *mesh = g_pOrbiter->LoadMeshGlobal (m.c_str())) {
+			Mesh mesh;
+			if (ReadMeshGeometry (m.c_str(), mesh)) {
 				std::vector<Vector> pts;
-				Mesh *mm = const_cast<Mesh*> (mesh);
-				for (DWORD g = 0; g < mm->nGroup(); g++) {
-					const GroupSpec *gs = mm->GetGroup (g);
+				for (DWORD g = 0; g < mesh.nGroup(); g++) {
+					const GroupSpec *gs = mesh.GetGroup (g);
 					for (DWORD i = 0; i < gs->nVtx; i++) pts.push_back (Vector (gs->Vtx[i].x, gs->Vtx[i].y, gs->Vtx[i].z));
 				}
 				a.hasHull = convex::Build (pts, a.hull);
@@ -376,7 +409,7 @@ bool GroundScatter::LoadAssets (const std::string &file, bool included, double s
 				const ProcTerrain *pt = planet->ProcSurface ();
 				if (!(ss >> mix >> alb >> br >> bg >> bb)) continue;
 				if (!pt || pt->Prm().cls == ProcTerrain::GAS) {
-					LOGOUT_WARN ("Ground scatter of %s: TINT auto needs a procedural surface; tint 1", planet->Name());
+					Note (">>> WARNING: Ground scatter of %s: TINT auto needs a procedural surface; tint 1", planet->Name());
 					tint = Vector (1, 1, 1);
 					continue;
 				}
@@ -388,7 +421,7 @@ bool GroundScatter::LoadAssets (const std::string &file, bool included, double s
 				for (int c = 0; c < 3; c++)
 					t[c] = std::clamp (L * std::clamp ((T[c] / std::max (B[c], 1e-3)) / L, 0.6, 1.6), 0.1, 6.0);
 				tint = Vector (t[0], t[1], t[2]);
-				LOGOUT ("Ground scatter of %s: tint %.2f %.2f %.2f (target %.3f %.3f %.3f, set albedo %.3f %.3f %.3f)",
+				Note ("Ground scatter of %s: tint %.2f %.2f %.2f (target %.3f %.3f %.3f, set albedo %.3f %.3f %.3f)",
 					planet->Name(), t[0], t[1], t[2], T[0], T[1], T[2], br, bg, bb);
 				continue;
 			}
@@ -465,7 +498,7 @@ void GroundScatter::Load ()
 	for (const Layer &L : layers)
 		for (int i : L.assets)
 			if (L.collide && assets[i].hasHull) nObst++;
-	LOGOUT ("Ground scatter of %s: %d assets, %d layers, %d obstacle types%s%s%s", planet->Name(), (int)assets.size(), (int)layers.size(), nObst,
+	Note ("Ground scatter of %s: %d assets, %d layers, %d obstacle types%s%s%s", planet->Name(), (int)assets.size(), (int)layers.size(), nObst,
 		defaultTemplate.empty() ? "" : " (default: ", defaultTemplate.c_str(), defaultTemplate.empty() ? "" : ")");
 }
 
@@ -526,17 +559,16 @@ void GroundScatter::Built::Distance (const Vector &d, double R, double out[BUILT
 	}
 }
 
-std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base *b) const
+std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const BaseText &b)
 {
 	auto B = std::make_shared<Built> ();
-	B->base = b;
-	double lng, lat;
-	b->EquPos (lng, lat);
+	B->base = b.base;
+	const double lng = b.lng, lat = b.lat;
 	B->dir = Dir (lat, lng);
 	B->east = Vector (-sin (lng), 0, cos (lng));
 	B->north = Vector (-sin (lat) * cos (lng), cos (lat), -sin (lat) * sin (lng));
 	basetext::Doc d;
-	if (!basetext::Parse (b->SourceText (), d)) return B;
+	if (!basetext::Parse (b.text, d)) return B;
 	const basekit::Catalogue &kit = g_pOrbiter->Kit ();
 	auto add = [&](const basekit::Rect &r, BuiltKind k) { B->rects.push_back (r), B->kind.push_back ((uint8_t)k), B->lawn.push_back (0.0f); };
 	auto addLawn = [&](const basekit::Rect &r, double width, BuiltKind k = BUILT_LAWN) { add (r, k), B->lawn.back () = (float)width; };
@@ -578,8 +610,7 @@ std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base
 			if (w == "file") ss >> file;
 			else if (w == "scale" && ss >> sx) { sy = sz = sx; if (ss >> sy) { if (!(ss >> sz)) sz = sx; } }
 		}
-		const Mesh *mesh = file.empty () || !basetext::Place (o, x, z, rot) ? nullptr : g_pOrbiter->LoadMeshGlobal (file.c_str ());
-		Mesh *m = const_cast<Mesh*> (mesh);
+		Mesh mesh, *m = file.empty () || !basetext::Place (o, x, z, rot) || !ReadMeshGeometry (file.c_str (), mesh) ? nullptr : &mesh;
 		double x0 = 1e30, x1 = -1e30, z0 = 1e30, z1 = -1e30, y0 = 1e30;
 		for (DWORD g = 0; m && g < m->nGroup (); g++) {
 			const GroupSpec *gs = m->GetGroup (g);
@@ -651,15 +682,16 @@ std::shared_ptr<const GroundScatter::Built> GroundScatter::MakeBuilt (const Base
 // (the clearings of the bases from Config/: made on first use and when a base changes)
 void GroundScatter::InitClearings ()
 {
-	std::vector<std::shared_ptr<const Built>> old = std::move (built);
-	built.clear ();
-	builtGeneration = planet->BaseGeneration ();
-	for (DWORD i = 0; i < planet->nBase (); i++) {
-		const Base *b = planet->GetBase (i);
-		if (!b->Stock () || b->FromText () || b->Floating ()) continue; // ([basebuilder] one made from text: Planet::Clearing)
-		std::shared_ptr<const Built> B;
-		for (auto &o : old) if (o->base == b) B = o;
-		built.push_back (B ? B : MakeBuilt (b));
+	if (builtGeneration != planet->BaseGeneration ()) {
+		std::vector<std::shared_ptr<const Built>> old;
+		if (basesDone) old = std::move (built); // (made ahead for bases since edited: again, a new one may have an old one's address)
+		built.clear ();
+		builtGeneration = planet->BaseGeneration ();
+		for (const BaseText &b : StockBases (planet)) {
+			std::shared_ptr<const Built> B;
+			for (auto &o : old) if (o->base == b.base) B = o;
+			built.push_back (B ? B : MakeBuilt (b));
+		}
 	}
 	if (!basesDone) { // (vessels placed on the ground: Planet::ClearScatter)
 		for (auto &c : planet->ScatterClearings ()) clear.push_back ({ c.first.unit (), c.second, c.second * 1.2 });
@@ -1158,11 +1190,12 @@ const std::vector<Instance> &GroundScatter::Cell (int layer, int row, int col)
 	return it->second.inst;
 }
 
-void GroundScatter::Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out)
+void GroundScatter::Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out, bool wait)
 {
 	out.clear();
 	if (!active) return;
 	std::vector<std::pair<int,int>> cl;
+	std::vector<std::array<int,3>> missing;
 	for (int l = 0; l < (int)layers.size(); l++) {
 		const Layer &L = layers[l];
 		if (!L.collide) continue;
@@ -1170,6 +1203,11 @@ void GroundScatter::Obstacles (const Vector &p, double radius, std::vector<const
 		for (int a : L.assets) rmax = std::max (rmax, assets[a].Size() * 1.3);
 		CellsNear (l, p, radius + rmax, cl);
 		for (auto &rc : cl) {
+			if (!wait && !cells.count (CellKey (l, rc.first, rc.second))) {
+				bool ahead;
+				{ std::lock_guard<std::mutex> pk (prefMtx); ahead = prefetched.count (CellKey (l, rc.first, rc.second)) != 0; }
+				if (!ahead) { missing.push_back ({ l, rc.first, rc.second }); continue; }
+			}
 			Cell (l, rc.first, rc.second);
 			CellData &cd = cells[CellKey (l, rc.first, rc.second)];
 			if (!cd.obstDone) {
@@ -1182,6 +1220,10 @@ void GroundScatter::Obstacles (const Vector &p, double radius, std::vector<const
 			for (const Obstacle &o : cd.obst)
 				if (o.hull.centre.dist (p) < radius + o.hull.radius) out.push_back (&o);
 		}
+	}
+	if (!missing.empty () && (!aheadJob.valid () || aheadJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) {
+		PrepareThreads ();
+		aheadJob = std::async (std::launch::async, [this, missing] { for (auto &m : missing) Prefetch (m[0], m[1], m[2]); });
 	}
 }
 

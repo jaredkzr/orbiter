@@ -2174,6 +2174,12 @@ static scatter::GroundScatter *PlanetScatter (OBJHANDLE hPlanet)
 	return ((Planet*)body)->Scatter ();
 }
 
+DLLEXPORT bool oapiScatterReady (OBJHANDLE hPlanet)
+{
+	Body *body = (Body*)hPlanet;
+	return !body || body->Type() != OBJTP_PLANET || ((Planet*)body)->ScatterAhead ();
+}
+
 DLLEXPORT int oapiScatterAssetCount (OBJHANDLE hPlanet)
 {
 	scatter::GroundScatter *gs = PlanetScatter (hPlanet);
@@ -2975,6 +2981,11 @@ DLLEXPORT bool oapiSaveFrame (const char *fname, DWORD w, DWORD h)
 {
 	oapi::GraphicsClient *gc = g_pOrbiter->GetGraphicsClient ();
 	return gc && fname && gc->clbkSaveFrameScaled (fname, w, h);
+}
+
+DLLEXPORT bool oapiReadBaseMeshes (OBJHANDLE hBase, double ms, bool laid)
+{
+	return ((Base*)hBase)->ReadMeshes (ms, laid);
 }
 
 DLLEXPORT const char *oapiGetBaseSourceText (OBJHANDLE hBase)
