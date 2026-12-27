@@ -316,6 +316,12 @@ bool PlasmaRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, V
 		g.pVertexInputState = &viNone;
 		g.pDepthStencilState = &dsNone; // (none: the march stops at the prepass depth)
 		g.layout = volLayout;
+		// (over what is behind it, covering some of it: the shader's alpha)
+		VkPipelineColorBlendAttachmentState over[2] = { cba, cbm };
+		over[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		VkPipelineColorBlendStateCreateInfo cbo = cb;
+		cbo.pAttachments = over;
+		g.pColorBlendState = &cbo;
 		// (constant 0: INSIDE)
 		const VkSpecializationMapEntry se{ 0, 0, sizeof (VkBool32) };
 		for (VkBool32 in = 0; in < 2; in++) {

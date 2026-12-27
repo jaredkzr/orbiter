@@ -132,7 +132,9 @@ vec3 Emit (vec3 q)
 	// (yellow-white and orange over the layer's inner half and where the
 	// sheets leave the hull)
 	float root = 0.20 * smoothstep (0.0, 0.2, uu / Lc);
-	return Ramp (0.9 * xS * xS + shift) * (eS * (0.8 + 0.2 * N))
+	// (at the hull itself nearly white)
+	vec3 cS = mix (Ramp (0.9 * xS * xS + shift), vec3 (1.00, 0.86, 0.56), exp (-10.0 * xS * xS) * glow * glow);
+	return cS * (eS * (0.8 + 0.2 * N))
 		+ Ramp (root + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, 0.55)) * (0.3 * N * N * eC)
 		+ vec3 (1.00, 0.18, 0.28) * (0.055 * N * eW);
 }
@@ -232,6 +234,10 @@ void main ()
 	L *= GasHold (frame.camera.y * 4.0, pc.look.x);
 	L = GasHue (L, frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0); // (as shown: held at night, its own light is tiny)
-	outColor = vec4 (PreExp (L), 0.0); // (the camera: pre-exposed, M3)
+	// (over a bright day's Earth or cloud it takes some of what is behind it away: added to white it was a pale
+	// pink. Not over its own hull, nor at night, over the stars)
+	float shown = max (L.r, max (L.g, L.b)) * frame.camera.y * 4.0;
+	float cover = z > 0.0 && z / dir.z < tOut ? 0.0 : 0.8 * shown / (0.35 + shown) * (1.0 - smoothstep (3.0, 7.0, log2 (max (frame.camera.y * 4.0, 1.0))));
+	outColor = vec4 (PreExp (L), cover); // (the camera: pre-exposed, M3)
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }
