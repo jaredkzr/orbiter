@@ -261,7 +261,7 @@ void Field::Prepare ()
 			MATRIX3 Rp;
 			oapiCameraGlobalDir (&look);
 			oapiGetRotationMatrix (hPlanet, &Rp);
-			far->Hold (build.active && !build.whole);
+			far->Hold (alt <= FAR_BUILD && (!set.id || length (P - set.anchor) > NEAR_RANGE || (build.active && !build.whole))); // (after a jump: the near ones first)
 			far->Prepare (P, alt, tmul (Rp, look));
 			static const double k = getenv ("ORBITER_VK_CITY_NEAR") ? atof (getenv ("ORBITER_VK_CITY_NEAR")) : 1.0;
 			const double off = set.id ? length (P - set.anchor) + 0.75 * cellSize : 1e30, end = set.whole ? 0.0 : NEAR_RANGE;
