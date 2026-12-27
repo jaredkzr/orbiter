@@ -5,6 +5,8 @@
 // little, streaked along it; additive, with the reactive mask
 
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "gashue.glsl"
 
 layout(location = 0) in vec3 vPos;
 layout(location = 1) in vec4 vCol;  // radiance, along it (units of its width laid)
@@ -42,6 +44,7 @@ void main ()
 	a *= smoothstep (0.4 * hw, 1.5 * hw, length (vPos));
 	vec3 c = vCol.rgb * a;
 	if (max (c.r, max (c.g, c.b)) <= 1e-5) discard;
+	c = GasHue (c, 4.0); // (pre-exposed: a quarter of the display's)
 	outColor = vec4 (c, 0.0);
 	float lum = dot (c, vec3 (0.2126, 0.7152, 0.0722));
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);

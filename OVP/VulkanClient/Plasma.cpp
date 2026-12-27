@@ -81,13 +81,13 @@ float SheathState::Glow (double flux)
 void SheathState::Colour (float t, float rgb[3])
 {
 	// the hull's heat glowing by its temperature, from a dull red at the
-	// onset through orange to a pinkish white at peak heating
+	// onset through orange to a yellow-white at peak heating
 	static const float key[5][4] = {
 		{ 0.00f, 0.55f, 0.06f, 0.02f },
 		{ 0.25f, 1.00f, 0.30f, 0.06f },
 		{ 0.50f, 1.00f, 0.52f, 0.22f },
-		{ 0.75f, 1.00f, 0.66f, 0.62f },
-		{ 1.00f, 1.00f, 0.86f, 0.92f } };
+		{ 0.75f, 1.00f, 0.62f, 0.34f },
+		{ 1.00f, 1.00f, 0.82f, 0.52f } };
 	t = std::clamp (t, 0.0f, 1.0f);
 	int i = 0;
 	while (i < 3 && t > key[i + 1][0]) i++;
@@ -97,9 +97,29 @@ void SheathState::Colour (float t, float rgb[3])
 
 void SheathState::GasColour (float glow, float rgb[3])
 {
-	// (the layer's mean: pink-magenta, whiter as its hot core grows)
+	// (the layer's mean: red-pink, towards orange as its hot core grows)
 	float g = std::clamp (glow, 0.0f, 1.0f);
-	rgb[0] = 1.0f, rgb[1] = 0.32f + 0.22f * g, rgb[2] = 0.62f - 0.08f * g;
+	if (Style () == 1) rgb[0] = 1.0f, rgb[1] = 0.26f + 0.14f * g, rgb[2] = 0.20f - 0.06f * g;
+	else rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
+}
+
+double SheathState::Hold (double display, float glow)
+{
+	double g = std::clamp (glow / 0.6, 0.0, 1.0);
+	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.05 + 0.95 * g * g * (3.0 - 2.0 * g));
+	return v > most ? most * (1.0 + 0.03 * std::log (v / most)) / v : 1.0;
+}
+
+void SheathState::TrailColour (const float hull[3], float rgb[3])
+{
+	if (Style () == 1) rgb[0] = hull[0], rgb[1] = 0.40f * hull[1], rgb[2] = 0.05f + 0.15f * hull[2];
+	else rgb[0] = hull[0], rgb[1] = 0.22f * hull[1], rgb[2] = 0.17f + 0.20f * hull[2];
+}
+
+int SheathState::Style ()
+{
+	static const int s = getenv ("ORBITER_VK_PLASMA_STYLE") ? atoi (getenv ("ORBITER_VK_PLASMA_STYLE")) : 0;
+	return s;
 }
 
 double SheathState::Thickness (double size) const
@@ -185,11 +205,15 @@ bool PlasmaRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, V
 	VkFormat formats[2] = { ctx->sceneFormat, VK_FORMAT_R8_UNORM }; // (Scene::REACTIVE_FORMAT)
 	rci.colorAttachmentCount = 2, rci.pColorAttachmentFormats = formats;
 	rci.depthAttachmentFormat = ctx->depthFormat;
-	auto stagesOf = [this](const unsigned char *v, size_t vn, const unsigned char *f, size_t fn, VkShaderModule mods[2],
+	// (constant 0: the gas's colours, SheathState::Style)
+	const int style = SheathState::Style ();
+	const VkSpecializationMapEntry se{ 0, 0, sizeof (int) };
+	const VkSpecializationInfo si{ 1, &se, sizeof (int), &style };
+	auto stagesOf = [this, &si](const unsigned char *v, size_t vn, const unsigned char *f, size_t fn, VkShaderModule mods[2],
 		VkPipelineShaderStageCreateInfo st[2]) {
 		mods[0] = ctx->CreateShaderModule (v, vn), mods[1] = ctx->CreateShaderModule (f, fn);
 		st[0] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, mods[0], "main" };
-		st[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1], "main" };
+		st[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1], "main", &si };
 	};
 	VkShaderModule mods[2];
 	VkPipelineShaderStageCreateInfo stages[2];

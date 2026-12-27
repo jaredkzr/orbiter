@@ -7,12 +7,12 @@
 // the vessel's size), the gas's emission from the vessel's field (its
 // outline seen from upstream, plasma_jfa.comp):
 // - the shock layer ahead of the windward surface, wrapping round its
-//   outline: white-yellow at the hull, salmon, pink, violet at its outer
-//   edge; brighter where the flow meets the surface head-on
+//   outline: white-yellow at the hull, orange, red-pink, a little violet at
+//   its outer edge; brighter where the flow meets the surface head-on
 // - the sheets of hot gas peeling off the outline and streaming
-//   downstream, widening, drifting outwards, cooling to magenta and
-//   violet and fading over some vessel sizes
-// - the dim whitish lee wake behind the hull
+//   downstream, widening, drifting outwards, cooling to a red-pink and
+//   magenta and fading over some vessel sizes
+// - the dim lee wake behind the hull
 // - streaks along the flow, drifting downstream
 // The near part (the vessel and its sheets) marched finely, the far part
 // (the wake) coarsely. Additive, with the reactive mask.
@@ -21,6 +21,9 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "frame.glsl"
+#include "gashue.glsl"
+
+layout(constant_id = 0) const int STYLE = 0; // (SheathState::Style)
 
 layout(set = 1, binding = 0) uniform sampler2D fieldTex;   // r: distance to the outline, g, b: windward, leeward s, a: incidence
 layout(set = 1, binding = 1) uniform sampler2D prepass;    // view depth (w; 0: none)
@@ -53,14 +56,17 @@ vec4 Field (vec2 xy)
 }
 
 // the gas's colour by its place in the layer: 0 at the hull (white-yellow),
-// salmon, pink-magenta, magenta-violet, 1 at its outer edge (violet-blue)
+// orange, red-pink through most of it, 1 at its outer edge (magenta-violet:
+// thin and faint) - as Starship's onboard views show it
 vec3 Ramp (float c)
 {
-	const vec3 k[5] = vec3[5] (vec3 (1.00, 0.85, 0.55), vec3 (1.00, 0.45, 0.32), vec3 (1.00, 0.20, 0.50),
-		vec3 (0.70, 0.16, 0.80), vec3 (0.40, 0.28, 1.00));
+	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.62, 0.22), vec3 (1.00, 0.20, 0.07), vec3 (1.00, 0.10, 0.14),
+		vec3 (0.95, 0.07, 0.26), vec3 (0.45, 0.08, 0.50));
+	const vec3 B[5] = vec3[5] (vec3 (1.00, 0.68, 0.26), vec3 (1.00, 0.34, 0.05), vec3 (1.00, 0.18, 0.04),
+		vec3 (1.00, 0.09, 0.08), vec3 (0.60, 0.07, 0.25));
 	c = clamp (c, 0.0, 1.0) * 4.0;
 	int i = min (int (c), 3);
-	return mix (k[i], k[i + 1], c - float (i));
+	return STYLE == 1 ? mix (B[i], B[i + 1], c - float (i)) : mix (A[i], A[i + 1], c - float (i));
 }
 
 // streaks along the flow, moving downstream with the gas, longer the faster
@@ -81,7 +87,7 @@ vec3 Emit (vec3 q)
 	float glow = pc.look.x, D = pc.look.z;
 	float Lc = pc.misc.y, Lw = pc.misc.z;
 	float px = 2.0 * pc.tile.w / 256.0;
-	float shift = 0.3 * (1.0 - glow); // (a faint glow: no white-hot core, pink and violet)
+	float shift = 0.3 * (1.0 - glow); // (a faint glow: no white-hot core, pink and magenta)
 
 	// the shock layer: ahead of the windward surface (its thickness along
 	// the normal), wrapping round the outline
@@ -126,8 +132,8 @@ vec3 Emit (vec3 q)
 	if (eS + eC + eW < 1e-3) return vec3 (0.0);
 	float N = Streaks (q);
 	return Ramp (0.9 * xS + shift) * (eS * (0.8 + 0.2 * N))
-		+ Ramp (0.06 + 0.22 * yC + 0.65 * sqrt (uu / Lc) + shift) * (0.3 * N * N * eC)
-		+ vec3 (0.80, 0.66, 0.95) * (0.04 * N * eW);
+		+ Ramp ((STYLE == 1 ? 0.06 : 0.20) + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, STYLE == 1 ? 0.68 : 0.55)) * (0.3 * N * N * eC)
+		+ (STYLE == 1 ? vec3 (1.00, 0.32, 0.14) : vec3 (1.00, 0.18, 0.28)) * (0.055 * N * eW);
 }
 
 void main ()
@@ -184,7 +190,9 @@ void main ()
 	// the exposure taken down to it, all else black)
 	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 0.05);
 	L *= 1.0 / (1.0 + lumL / cap);
+	L *= GasHold (frame.camera.y * 4.0, pc.look.x);
+	L = GasHue (L, frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
 	outColor = vec4 (PreExp (L), 0.0); // (the camera: pre-exposed, M3)
-	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722));
+	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0); // (as shown: held at night, its own light is tiny)
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

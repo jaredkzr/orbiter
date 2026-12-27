@@ -16,7 +16,7 @@
 // - the ray through each pixel is marched through the box around the
 //   vessel and its wake, up to the opaque scene (the prepass depth), the
 //   gas's emission by the field: the shock layer ahead of the windward
-//   surface (white-yellow at the hull, pink, magenta, violet at its outer
+//   surface (white-yellow at the hull, orange, red-pink, magenta at its outer
 //   edge), the sheets streaming off the outline (widening, cooling and
 //   fading downstream), the dim lee wake behind it; streaks along the flow
 //   (plasma_vol.frag). Additive, with the reactive mask.
@@ -52,6 +52,12 @@ struct SheathState {
 	static void Colour (float t, float rgb[3]);
 	/// colour of the gas's light (on the vessel and what is near it)
 	static void GasColour (float glow, float rgb[3]);
+	/// the share of the gas's light shown at a display exposure: held at the day's brightness (gashue.glsl GasHold)
+	static double Hold (double display, float glow);
+	/// colour of the afterglow it leaves, by its hull's (Colour)
+	static void TrailColour (const float hull[3], float rgb[3]);
+	/// 0: as Starship's (red-pink), 1: more orange (ORBITER_VK_PLASMA_STYLE)
+	static int Style ();
 	/// thickness of the shell [m] for a vessel of radius size
 	double Thickness (double size) const;
 	/// mean radiance of the windward glow (for its light)

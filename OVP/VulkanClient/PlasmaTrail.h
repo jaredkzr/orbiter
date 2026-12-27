@@ -8,7 +8,7 @@
 //
 // Drawn as a ribbon: the body lays points along its path (at rest in the
 // air from then on); each frame the points are joined into a strip facing
-// the camera, widening and cooling (from the sheath's colour to violet) and
+// the camera, widening and cooling (from the sheath's colour to magenta) and
 // fading with their age; streaks along it (plasma_trail.frag). Unbroken
 // whatever the frame rate, the distance or the particle pool's state (the
 // particles it replaces were spaced along the path - beads, from afar).
@@ -36,7 +36,7 @@ public:
 		float growth;       // [m/s] its widening
 		float life;         // [s]
 		float alpha;        // radiance at its centre, laid (times its colour)
-		float col[3];       // its colour, laid (cooling to violet as it ages)
+		float col[3];       // its colour, laid (cooling to magenta as it ages)
 		float fadeIn;       // [m] along it from the body: fading in over this
 	};
 	bool Init (vkc::Context *ctx, VkDescriptorSetLayout frameLayout);

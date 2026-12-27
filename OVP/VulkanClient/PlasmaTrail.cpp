@@ -14,11 +14,11 @@ namespace {
 	// radiance (rgb), the distance along the trail (units of its width laid)
 	struct Vertex { float pos[4], tan[4], col[4]; };
 
-	// (the recombining air: from the colour it was laid with to violet,
+	// (the recombining air: from the colour it was laid with to magenta,
 	// dimming - as the particles' ramp, ParticleRamp, PC_PLASMA_WAKE)
 	void Ramp (const float tint[3], float t, float out[3])
 	{
-		static const float V[3] = { 0.55f, 0.28f, 0.95f };
+		static const float V[3] = { 0.80f, 0.13f, 0.38f };
 		t = std::clamp (t, 0.0f, 1.0f);
 		float x = std::clamp ((t - 0.1f) / 0.8f, 0.0f, 1.0f);
 		float s = x * x * (3.0f - 2.0f * x);

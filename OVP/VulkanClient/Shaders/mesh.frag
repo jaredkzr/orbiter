@@ -86,6 +86,7 @@ float GroundDetail (vec2 p, float fp, out float alb)
 #include "runway.glsl"
 #include "pad.glsl"
 #include "mark.glsl"
+#include "gashue.glsl"
 
 // the marks on paved ground (GroundTracks::ForPaved): skids of tyres and of
 // hulls that slid on it, scorch marks
@@ -249,7 +250,7 @@ void main()
 		float f = max(dot(normalize(vNormalView), draw.heat.xyz), 0.0);
 		float t = draw.heat.w;
 		f *= f; f *= f;
-		col += vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f * 12.0); // (exposure plan M2: a 1900 K hull of emissivity 0.8 about 6 at its peak)
+		col += GasHue(vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f * 12.0), frame.camera.y * 4.0); // (exposure plan M2: a 1900 K hull of emissivity 0.8 about 6 at its peak)
 	}
 
 	// (balanced picture: a head-up display's glass throws back less, or with the dark lifted it was a grey pane)
