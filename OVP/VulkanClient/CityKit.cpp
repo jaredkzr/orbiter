@@ -750,12 +750,19 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 void Kit::RTBoxes (int shape, const BInst &bi, std::vector<float> &rows)
 {
 	float H = bi.dim[2];
+	// (a facade's mean colour, its windows counted in: what a reflection shows of it)
+	static const Col MEAN[] = { { 0.60f, 0.58f, 0.54f }, { 0.31f, 0.14f, 0.10f }, { 0.50f, 0.42f, 0.30f }, { 0.42f, 0.41f, 0.39f }, { 0.50f, 0.47f, 0.42f }, { 0.60f, 0.60f, 0.58f }, { 0.50f, 0.51f, 0.52f } }; // (by Mat)
+	const uint32_t wall = (bi.bits[0] >> 8) & 15u, c = bi.bits[1];
+	const bool glass = ((bi.bits[0] >> 16) & 15u) == W_CURTAIN || (bi.bits[0] & 1u << 26);
+	const Col m = MEAN[wall < std::size (MEAN) ? wall : 0];
+	const float col[3] = { glass ? 0.12f : 0.03f + 0.65f * m.r * ((c >> 11) & 31u) / 31.0f, glass ? 0.16f : 0.03f + 0.65f * m.g * ((c >> 5) & 63u) / 63.0f, glass ? 0.19f : 0.03f + 0.65f * m.b * (c & 31u) / 31.0f };
 	auto box = [&](float y0, float y1, float f) { // shares of the walls' height, footprint share
 		float sc[3] = { bi.dim[0] * f, y1 - y0, bi.dim[1] * f };
 		for (int i = 0; i < 3; i++) {
 			for (int j = 0; j < 3; j++) rows.push_back (bi.row[i*4+j] * sc[j]);
 			rows.push_back (bi.row[i*4+3] + bi.row[i*4+1] * y0);
 		}
+		rows.insert (rows.end (), col, col + 3);
 	};
 	const float flat = 0.85f; // (flat roofs 0.8 m below the top)
 	switch (shape) {

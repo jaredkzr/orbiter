@@ -241,14 +241,14 @@ public:
 	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
 	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
-		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize);
+		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, bool quays = false);
 	/// The camera's altitude above the ground of the planet with cities [m]
 	/// (CityField, every frame; 0: none): the shaders' hand-off from the
 	/// procedural city to the night light texture (frame.city[3].w)
 	void SetCityAltitude (float alt) { cityAlt = alt; }
 	/// A mesh into the ray tracing scene of this frame (without drawing it)
-	/// (shadowOnly: a stand-in that only blocks light)
-	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false);
+	/// (shadowOnly: a stand-in that only blocks light; colour: in place of its materials')
+	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false, const float *colour = nullptr);
 	/// the camera's view matrix (global frame relative to the camera -> view)
 	const Mat4 &View () const { return view; }
 	/// Per-frame uniforms and state (after RenderShadows, before the prepass)
@@ -736,6 +736,7 @@ private:
 	OBJHANDLE cityPlanet = nullptr;
 	VECTOR3 cityCentre{}, cityX{}, cityY{};
 	double citySize[3] = { 1.0, 1.0, 1.0 };
+	bool cityQuays = false; // (its rivers run between walls)
 	float cityAlt = 0.0f; // (SetCityAltitude)
 	float farHold = 0.0f; // (FarHold, this frame's)
 	float FarHold (double height) const;

@@ -2551,12 +2551,12 @@ void Scene::WriteSSRDescriptors ()
 }
 
 void Scene::SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
-	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize)
+	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, bool quays)
 {
 	for (int k = 0; k < 5; k++) cityMap[k] = map[k];
 	cityPlanet = hPlanet;
 	cityCentre = centre, cityX = X, cityY = Y;
-	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize;
+	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize, cityQuays = quays;
 }
 
 void Scene::WriteCityDescriptors ()
@@ -2925,7 +2925,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		VECTOR3 o = view.TransformPoint (gp + mul (Rp, cityCentre) - camPos);
 		VECTOR3 x = view.TransformPoint (mul (Rp, cityX)), y = view.TransformPoint (mul (Rp, cityY));
 		for (int k = 0; k < 3; k++) fu.city[0][k] = (float)o.data[k], fu.city[1][k] = (float)x.data[k], fu.city[2][k] = (float)y.data[k];
-		fu.city[0][3] = 1.0f;
+		fu.city[0][3] = cityQuays ? 2.0f : 1.0f;
 		fu.city[3][0] = (float)(1.0 / citySize[0]), fu.city[3][1] = (float)(1.0 / citySize[1]), fu.city[3][2] = (float)(1.0 / citySize[2]);
 	}
 	fu.city[3][3] = cityAlt; // (the hand-off to the night light texture: with or without the maps)
@@ -4636,7 +4636,7 @@ void Scene::DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32
 	vkCmdDrawIndexed (cmd, nIndex, count, firstIndex, 0, 0);
 }
 
-void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly)
+void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly, const float *colour)
 {
 	if (!rt || !rt->Enabled () || !mesh->VertexBuffer()) return;
 	rtParts.clear ();
@@ -4652,6 +4652,7 @@ void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnl
 		const PBRParams &pp = mesh->PBR (grp.material);
 		RTScene::Material &rm = part.mat;
 		rm.diffuse[0] = m.diffuse.r, rm.diffuse[1] = m.diffuse.g, rm.diffuse[2] = m.diffuse.b, rm.diffuse[3] = m.diffuse.a;
+		if (colour) memcpy (rm.diffuse, colour, 3 * sizeof(float));
 		rm.emissive[0] = m.emissive.r, rm.emissive[1] = m.emissive.g, rm.emissive[2] = m.emissive.b;
 		rm.light = objLight;
 		rm.pbr[0] = pp.metalness, rm.pbr[1] = pp.roughness, rm.pbr[2] = pp.reflectivity, rm.pbr[3] = pp.f0;
