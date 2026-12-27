@@ -51,6 +51,8 @@ namespace vkcity {
 		~FarField ();
 		/// Once a frame: the camera's place (planet frame), its altitude above the ground [m], where it looks
 		void Prepare (const VECTOR3 &P, double alt, const VECTOR3 &look);
+		/// No new tiles for now (the first of the near set is being made: all threads for that)
+		void Hold (bool h);
 		/// [basebuilder] what stands near these places made again
 		void Changed (const std::vector<VECTOR3> &p, const std::vector<double> &r);
 		void Clear ();
@@ -94,7 +96,7 @@ namespace vkcity {
 		std::vector<Job> jobs;             // farthest first
 		std::vector<uint64_t> making;      // (being made)
 		std::vector<Done> done;
-		bool stop = false;
+		bool stop = false, held = false;
 		std::chrono::steady_clock::time_point t0; // (since the jobs were none)
 		size_t made = 0;
 		double msMade = 0.0;

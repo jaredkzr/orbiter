@@ -100,6 +100,13 @@ void FarField::Clear ()
 	stale = true;
 }
 
+void FarField::Hold (bool h)
+{
+	if (h == held) return; // (written here only)
+	{ std::lock_guard<std::mutex> lk (mtx); held = h; }
+	if (!h) cv.notify_all ();
+}
+
 void FarField::Changed (const std::vector<VECTOR3> &p, const std::vector<double> &r)
 {
 	for (auto &t : tiles)
@@ -115,7 +122,7 @@ void FarField::Work ()
 #endif
 	std::unique_lock<std::mutex> lk (mtx);
 	for (;;) {
-		cv.wait (lk, [this] { return stop || !jobs.empty (); });
+		cv.wait (lk, [this] { return stop || (!held && !jobs.empty ()); });
 		if (stop) return;
 		Done d;
 		d.job = jobs.back ();
