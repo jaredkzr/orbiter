@@ -1496,11 +1496,13 @@ GroundClearing &Planet::Clearing () const
 void Planet::InvalidateGround (const Vector &p, double radius)
 {
 	if (scatter_) scatter_->Invalidate (p, radius);
+	if (scatterJob.valid ()) scatterJob.wait ();
 	if (cities_) cities_->Invalidate (p, radius);
 }
 
 void Planet::ClearScatter (const Vector &p, double radius)
 {
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread makes the cities, which read the list)
 	scatterClear.push_back ({ p, radius });
 	if (scatter_) scatter_->Clear (p, radius);
 	if (cities_) cities_->Clear (p, radius);
