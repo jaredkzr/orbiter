@@ -16,7 +16,7 @@ T.run(function()
 	local R = oapi.get_size(h)
 	oapi.set_cameramode({mode = "ground", ref = "Earth", lng = math.deg(lng), lat = math.deg(lat - 60 / R), alt = 160,
 		phi = 0, tht = -1.2}) -- (over the site, looking down at it)
-	proc.wait_frames(120) -- (the terrain, scatter and city in)
+	proc.wait_frames(300) -- (the terrain, scatter and city in; in 120 often under half of the scatter)
 	oapi.save_frame("BaseClearView-1.jpg", 960, 540)
 	proc.wait_frames(5)
 	local function edit_frame()
