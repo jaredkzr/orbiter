@@ -20,6 +20,7 @@
 #define PARTICLE_NO_POOL
 #include "particles.glsl"
 #include "firehue.glsl"
+#include "gashue.glsl"
 layout(set = 1, binding = 3) uniform sampler3D detailNoise;
 layout(set = 1, binding = 4) uniform sampler2D prepass; // view depth (w; 0: none)
 layout(set = 1, binding = 23) uniform sampler3D volInteg; // smoke in front: light (rgb), transmittance (a)
@@ -245,6 +246,11 @@ void main ()
 		// the camera open for the night each was a pink dot in a red glow)
 		float disp = frame.camera.y * 4.0;
 		outColor.rgb = FireHue (outColor.rgb * (FireNightGain (disp) * mix (1.0, 14.0, smoothstep (1.5, 20.0, disp))), disp);
+	}
+	else if (emissive && ParticleClass (vFlags) == PC_PLASMA_WAKE) {
+		// (a reentering piece's: held at night as its sheath, plasma_vol.frag)
+		float disp = frame.camera.y * 4.0;
+		outColor.rgb = GasHue (outColor.rgb * GasHold (disp, 1.0), disp);
 	}
 	outColor = PreExp (outColor); // (the camera: pre-exposed, M3; the plumes' layer below is)
 	// behind a flame (the plumes are drawn first, over the scene): as under

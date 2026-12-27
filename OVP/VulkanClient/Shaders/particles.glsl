@@ -58,8 +58,8 @@ float ParticleStreak (uint flags)
 // the colour of a cooling flame at the fraction t of its life (emission,
 // times its brightness: falling as (1 - t)^1.5): white-yellow, orange, dark
 // red. tint: the emission's colour (albedo; white when not tinted): fire
-// is tinted by it throughout, a plasma wake starts at it and cools to violet
-// (0.55, 0.28, 0.95), dimming as the ramp does
+// is tinted by it throughout, a plasma wake starts at it and cools to magenta
+// (0.80, 0.13, 0.38), dimming as the ramp does
 // (FireballRenderer::NightGain, fireball.frag: a fire's light at a display
 // exposure far above the day's)
 float FireNightGain (float display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * log (display / 0.65)) / display : 1.0; } // (0.5-0.75: the day's exposure during a crash)
@@ -69,7 +69,7 @@ vec3 ParticleRamp (float t, uint cls, vec3 tint)
 	const vec3 K0 = vec3 (1.0, 0.93, 0.72), K1 = vec3 (1.0, 0.55, 0.15), K2 = vec3 (0.5, 0.08, 0.02);
 	t = clamp (t, 0.0, 1.0);
 	vec3 c = t < 0.35 ? mix (K0, K1, t / 0.35) : mix (K1, K2, (t - 0.35) / 0.65);
-	c = cls == PC_PLASMA_WAKE ? mix (tint, vec3 (0.55, 0.28, 0.95), smoothstep (0.1, 0.9, t)) : c * tint; // (a plasma cools from its colour to violet, not to a dull red: brown read as smoke)
+	c = cls == PC_PLASMA_WAKE ? mix (tint, vec3 (0.80, 0.13, 0.38), smoothstep (0.1, 0.9, t)) : c * tint; // (a plasma cools from its colour to magenta, not to a dull red: brown read as smoke)
 	return c * pow (1.0 - t, 1.5);
 }
 

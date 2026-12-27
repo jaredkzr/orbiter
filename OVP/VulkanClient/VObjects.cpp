@@ -974,6 +974,11 @@ void VVessel::Render (RenderPass pass)
 		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); scene->SetMoved (&rec.prevXf, &rec.xf); } // (VESSEL::SetMeshTransform each frame)
 		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
+		// (the hull's heat not on what is only inside: at night a cabin's walls glowed like its nose)
+		if (internal) {
+			if (rec.visMode & MESHVIS_EXTERNAL) SetHeating ();
+			else scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
+		}
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
@@ -1019,7 +1024,8 @@ void VVessel::SetHeating ()
 		scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 		return;
 	}
-	scene->SetObjectHeat (s.dirView, s.level);
+	// (held at night as the gas is, by the direction's length: mesh.frag takes its fourth power)
+	scene->SetObjectHeat (s.dirView * pow (SheathState::Hold (scene->displayExposure, 1.0f), 0.25), s.level);
 }
 
 void VVessel::DrawPlasma (PlasmaRenderer &pr)
@@ -1082,7 +1088,7 @@ namespace {
 		// down the sheath's, orange-pink at peak heating)
 		float col[3];
 		SheathState::Colour (0.7f * level, col);
-		col[1] *= 0.94f, col[2] = std::min (1.0f, 1.08f * col[2] + 0.03f); // (a touch pinker: dim orange edges read as brown smoke)
+		col[1] *= 0.85f, col[2] = std::min (1.0f, 0.95f * col[2] + 0.08f); // (a touch pinker: dim orange edges read as brown smoke)
 		VkTexture *tex = scene->FireballTexture (5); // (a smooth glow: puffs with structure read as smoke)
 
 		// near: from the outline (pushed a little downstream) and the tail's
@@ -1153,10 +1159,10 @@ namespace {
 			// (the puffs it replaces: 0.08 of their colour each, two or three
 			// of them overlapping)
 			l.alpha = (float)(0.15 * (kt - 0.15) / 0.85 * alphaScale);
-			// (the recombining air: the sheath's colour towards violet)
+			// (the recombining air: the sheath's colour towards red-pink)
 			float hc[3];
 			SheathState::Colour (level, hc);
-			l.col[0] = 0.85f * hc[0], l.col[1] = 0.55f * hc[1], l.col[2] = std::min (1.0f, 0.4f + 0.6f * hc[2]);
+			SheathState::TrailColour (hc, l.col);
 			// (from the body back: a vessel's sheath and its wake (the plasma
 			// volume) over its first lengths; a piece's from it)
 			l.fadeIn = (float)(glowSize > 0.0 ? 2.0 * gsize : 6.0 * len);
@@ -3422,7 +3428,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	}
 
 	// the reentry plasma's gas, around the windward hull and streaming off
-	// it, lights the vessel and what is near it (seen at night, magenta):
+	// it, lights the vessel and what is near it (seen at night, pink):
 	// an extended source as the plumes, the windward side's area, its mean
 	// radiance
 	SheathState sh;
@@ -3439,7 +3445,9 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		if (peak > 0.0f && length (l.pos - cam) < l.range + 10e3) {
 			l.att[0] = 0.0, l.att[1] = 0.0, l.att[2] = PI / area;
 			// (not all of it reaches the hull: the layer glows mostly outwards)
-			for (int k = 0; k < 3; k++) l.col[k] = (float)(0.4 * PI * L * rgb[k]);
+			// (at night held as the gas itself is, less: the hull is seen by it)
+			const double held = std::min (1.0, 3.5 * SheathState::Hold (scene->displayExposure, sh.glow));
+			for (int k = 0; k < 3; k++) l.col[k] = (float)(0.4 * PI * L * held * rgb[k]);
 			lights.push_back (l);
 			// (and the sheets streaming off its outline: from behind and around
 			// it, the leeward side washed with their light)
