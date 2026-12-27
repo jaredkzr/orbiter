@@ -16,7 +16,10 @@
 // Where a building goes over from CityField's to this one is a matter of
 // its own number (cityreach.glsl), the same on both sides.
 //
-// ORBITER_VK_CITY_FAR=1 turns it on.
+// By night they have the near ones' lit windows as seen from afar and red
+// lights; from 3 to 6 km up the night light texture takes over (cityreach.glsl).
+//
+// ORBITER_VK_CITY_FAR=0 turns it off.
 // =======================================================================
 
 #ifndef __CITYFAR_H
@@ -45,7 +48,7 @@ namespace vkcity {
 
 	class FarField {
 	public:
-		/// asked for (ORBITER_VK_CITY_FAR)
+		/// (but with ORBITER_VK_CITY_FAR=0)
 		static bool Wanted ();
 		FarField (Scene *scene, OBJHANDLE hPlanet, const Kit *kit);
 		~FarField ();
@@ -57,6 +60,8 @@ namespace vkcity {
 		void Changed (const std::vector<VECTOR3> &p, const std::vector<double> &r);
 		void Clear ();
 		void Render (RenderPass pass, const MATRIX3 &Rp, const VECTOR3 &gp, const VECTOR3 &cam, float hour);
+		/// the red lights on the towers, near ones' too (Scene::DrawLamps)
+		void DrawRed (const MATRIX3 &Rp, const VECTOR3 &gp, const VECTOR3 &cam, const VECTOR3 &sun, float fadeFrom, float range, float halfSize, float bright);
 
 	private:
 		struct Tile {
@@ -64,7 +69,7 @@ namespace vkcity {
 			unsigned version = 0;          // (Changed)
 			bool redo = false;             // (to be made again; drawn until then)
 			vkc::Buffer buf;
-			uint32_t n = 0, nHigh = 0;
+			uint32_t n = 0, nHigh = 0, nRed = 0; // (its red lights: after the buildings)
 			VECTOR3 org{}, E{}, U{}, N{};  // its frame (planet frame)
 			double radius = 0.0;
 			float top = 0.0f;              // its highest [m]

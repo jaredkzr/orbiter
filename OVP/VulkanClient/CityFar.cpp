@@ -34,12 +34,25 @@ namespace {
 		auto q = [](float x, int m) { return (uint32_t)std::clamp ((int)std::lround (sqrtf (std::clamp (x, 0.0f, 1.0f)) * m), 0, m); };
 		return (q (c[0], 31) << 11) | (q (c[1], 63) << 5) | q (c[2], 31);
 	}
+	/// what a box shows by night (cityfar.frag), in the last bits of its colours' green
+	uint32_t Lights (const BInst &bi, float h)
+	{
+		const uint32_t win = (bi.bits[0] >> 16) & 15u;
+		const bool office = (win >= 5 && win <= 7) || win == 15; // (building.frag WS_)
+		uint32_t look = office ? 1u : win == 8 || win == 12 || win == 14 ? 2u : 0u;
+		if (h > 70.0f) { // (a tower's floodlit crown, as building.frag has it: its Rnd (ivec2(1), seed, 81u))
+			auto hash = [](uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ (x >> 16); };
+			const float r = (float)hash (1u ^ hash (1u ^ hash ((bi.bits[1] >> 16) ^ 81u))) * (1.0f / 4294967296.0f);
+			look = r < 0.18f ? 1u : r < 0.27f ? 3u : office ? 0u : 2u;
+		}
+		return ((look & 1u) << 5) | ((look >> 1) << 21);
+	}
 
 } // namespace
 
 bool FarField::Wanted ()
 {
-	static const bool on = getenv ("ORBITER_VK_CITY_FAR") && atoi (getenv ("ORBITER_VK_CITY_FAR"));
+	static const bool on = !getenv ("ORBITER_VK_CITY_FAR") || atoi (getenv ("ORBITER_VK_CITY_FAR"));
 	return on;
 }
 
@@ -85,7 +98,7 @@ void FarField::Drop (Tile &t)
 		vkc::Buffer b = t.buf;
 		ctx->DeferDestroy ([c, b]() mutable { c->DestroyBuffer (b); });
 	}
-	t.buf = {}, t.n = t.nHigh = 0, t.kind = -1;
+	t.buf = {}, t.n = t.nHigh = t.nRed = 0, t.kind = -1;
 }
 
 void FarField::Clear ()
@@ -148,9 +161,9 @@ void FarField::Make (const Job &j, Tile &t) const
 		for (int c = (int)ceil ((double)tc / ntc * nc - 0.5), e = (int)ceil ((double)(tc + 1) / ntc * nc - 0.5); c < e; c++) cl.push_back (row), cl.push_back (((c % nc) + nc) % nc);
 	}
 	struct B { FarInst f; float h; uint32_t rnd; VECTOR3 p; };
-	struct Ctx { const Kit *kit; std::vector<B> b; VECTOR3 E, U, N; } x;
-	x.kit = kit;
 	const VECTOR3 c = Centre (j.key);
+	struct Ctx { const Kit *kit; std::vector<B> b; VECTOR3 E, U, N, c; std::vector<VECTOR3> red; } x;
+	x.kit = kit, x.c = c;
 	const VECTOR3 u = unit (c);
 	const double cl_ = std::hypot (u.x, u.z);
 	t.U = u, t.E = _V(-u.z / cl_, 0, u.x / cl_), t.N = _V(-u.y * u.x / cl_, cl_, -u.y * u.z / cl_);
@@ -171,9 +184,12 @@ void FarField::Make (const Job &j, Tile &t) const
 		const double a = atan2 (dotp (fx, x.N), dotp (fx, x.E));
 		const uint32_t qa = (uint32_t)((int)floor (a / PI * 256.0 + 0.5) & 255), cut = (bi.bits[1] >> 16) & 255u;
 		auto len = [](float v) { return (uint32_t)std::clamp (v * 4.0f + 0.5f, 4.0f, 1023.0f); };
-		o.f = { 0u, (qa << 16) | (cut << 24), len (bi.dim[0]) | (len (bi.dim[1]) << 10) | (qh << 20), Pack (wall) | (Pack (roof) << 16) };
+		o.f = { 0u, (qa << 16) | (cut << 24), len (bi.dim[0]) | (len (bi.dim[1]) << 10) | (qh << 20),
+			((Pack (wall) | (Pack (roof) << 16)) & ~0x200020u) | Lights (bi, 0.25f * qh) };
 		o.rnd = Mix (b.seed * 2654435761u + 77u);
 		x.b.push_back (o);
+		VECTOR3 r[2];
+		for (int k = 0, n = Kit::RedLights (shape, bi, r); k < n; k++) x.red.push_back (b.pos + r[k] - x.c);
 	}, &x);
 	t.kind = j.kind;
 	t.org = c;
@@ -186,7 +202,7 @@ void FarField::Make (const Job &j, Tile &t) const
 		return ha != hb ? ha : ha ? a.h > b.h : a.rnd < b.rnd;
 	});
 	t.n = (uint32_t)x.b.size ();
-	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::STRUCTURES);
+	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst) + x.red.size () * 4 * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::STRUCTURES);
 	std::vector<FarInst> f;
 	f.reserve (t.n);
 	for (B &b : x.b) {
@@ -200,6 +216,9 @@ void FarField::Make (const Job &j, Tile &t) const
 		f.push_back (b.f);
 	}
 	memcpy (t.buf.mapped, f.data (), f.size () * sizeof(FarInst));
+	t.nRed = (uint32_t)x.red.size ();
+	float *o = (float*)((FarInst*)t.buf.mapped + t.n);
+	for (const VECTOR3 &r : x.red) { const VECTOR3 q = r + c - t.org; *o++ = (float)q.x, *o++ = (float)q.y, *o++ = (float)q.z, *o++ = 2.0f; }
 }
 
 /// which tiles are to be made, the nearest first; those left behind go
@@ -266,6 +285,17 @@ void FarField::Prepare (const VECTOR3 &P_, double alt_, const VECTOR3 &look)
 	}
 	{ std::lock_guard<std::mutex> lk (mtx); if (turned && jobs.empty ()) turned = false; }
 	if (stale || turned || length (unit (P) * R - unit (planned) * R) > REPLAN) Plan (P);
+}
+
+void FarField::DrawRed (const MATRIX3 &Rp, const VECTOR3 &gp, const VECTOR3 &cam, const VECTOR3 &sun, float fadeFrom, float range, float halfSize, float bright)
+{
+	for (auto &it : tiles) {
+		const Tile &t = it.second;
+		if (!t.nRed) continue;
+		const VECTOR3 rel = gp + mul (Rp, t.org) - cam;
+		if (length (rel) - t.radius > range / 0.6 || !scene->SphereInView (rel, t.radius)) continue; // (0.6: lamp.vert)
+		scene->DrawLamps (t.buf.buffer, t.nRed, scene->View () * Mat4::FromRotTrans (Rp, rel), t.org, sun, fadeFrom, range, halfSize, bright, t.n * sizeof(FarInst));
+	}
 }
 
 void FarField::Render (RenderPass pass, const MATRIX3 &Rp, const VECTOR3 &gp, const VECTOR3 &cam, float hour)

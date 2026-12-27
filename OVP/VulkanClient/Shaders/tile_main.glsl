@@ -349,7 +349,12 @@ void main()
 		if (cityFlat > 0.0) N = normalize(mix(N, Ng, 0.85 * cityFlat)), detailShadow = mix(detailShadow, 1.0, cityFlat), detailSky = mix(detailSky, 1.0, cityFlat);
 #ifdef TERRAIN_DETAIL
 		// (a river in a town: its photograph is mixed with the banks', tan as the ground)
-		if (cityHere > 0.0) base = mix(base, min(base, vec3(0.050, 0.066, 0.056)), cityHere * (1.0 - land));
+		// (with the far buildings the map's waters reach much farther: the photograph's own colour
+		// there, reached before the map ends)
+		if (cityHere > 0.0) {
+			float own = CityFarOn() ? smoothstep(3500.0, 11000.0, length(vPosView)) : 0.0;
+			base = mix(base, min(base, mix(vec3(0.050, 0.066, 0.056), vec3(0.12, 0.17, 0.17), own)), cityHere * (1.0 - land));
+		}
 #endif
 		if (PartOn(256)) TrackShading(vPosView, N, base);
 		if (PartOn(64)) SurfaceDetail(vPosView, length(vPosView), N, base, max(playa, siteSmooth));
@@ -476,7 +481,11 @@ void main()
 		vec2 hm = 0.5 / vec2(textureSize(maskTex, 0));
 		vec4 m = texture(maskTex, clamp(vUV * tile.maskUV.zw + tile.maskUV.xy, hm, 1.0 - hm));
 		float citySdW, cityMapS = PartOn(128) ? CityWater(vPosView, citySdW) : 0.0;
-		if (cityMapS > 0.5) m.a = citySdW < 0.0 ? 0.0 : 1.0;
+		if (CityFarOn()) { // (the waterline moves from the map's to the mask's as the map goes)
+			vec2 wsz = vec2(textureSize(maskTex, 0)), wa = dFdx(vUV * tile.maskUV.zw) * wsz, wb = dFdy(vUV * tile.maskUV.zw) * wsz;
+			vec3 wc = cross(dFdx(vPosView), dFdy(vPosView));
+			if (cityMapS > 0.0) m.a = mix(MaskSd(m.a) * sqrt(length(wc) / max(abs(wa.x * wb.y - wa.y * wb.x), 1e-12)), citySdW, cityMapS) < 0.0 ? 0.0 : 1.0;
+		} else if (cityMapS > 0.5) m.a = citySdW < 0.0 ? 0.0 : 1.0;
 		// night lights fade in beyond the terminator
 		float night = clamp(0.2 - dot(Ng, L) * 4.0, 0.0, 1.0);
 		// the night light texture represents lights seen from altitude; close up

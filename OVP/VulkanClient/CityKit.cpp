@@ -767,6 +767,19 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * t[c]);
 }
 
+int Kit::RedLights (int shape, const BInst &bi, VECTOR3 at[2])
+{
+	const double RED_MIN = 60.0, h = bi.dim[2] + bi.dim[3];
+	if (h - bi.prm[1] < RED_MIN + ((bi.bits[1] >> 16) & 63u)) return 0;
+	const bool one = shape == S_PYRAMID || shape == S_SETBACK || shape == S_SETBACK2;
+	const double f = one ? 0.0 : 0.46;
+	for (int k = 0; k < (one ? 1 : 2); k++) {
+		const double q[3] = { (k ? f : -f) * bi.dim[0], h + 1.5, (k ? f : -f) * bi.dim[1] };
+		for (int i = 0; i < 3; i++) at[k].data[i] = bi.row[i*4] * q[0] + bi.row[i*4+1] * q[1] + bi.row[i*4+2] * q[2];
+	}
+	return one ? 1 : 2;
+}
+
 void Kit::WallColour (const BInst &bi, float rgb[3]) const
 {
 	// (building.frag's WS_W x WS_H: the windows' share)

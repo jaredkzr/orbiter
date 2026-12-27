@@ -12,10 +12,11 @@ layout(location = 0) in uvec4 inst; // (CityFar.h FarInst)
 struct FarBox {
 	vec3 pos;   // the corner (tile frame: east, up, north [m])
 	vec3 n;     // the side's normal
-	int side;   // 0: roof, 1: wall
+	int side;   // 0: roof, 1 to 4: a wall
 	bool gone;
-	float y;    // [m] over its base
 	float cut;
+	vec3 rel;   // from its place on the ground
+	vec2 size;  // its height, how many times wider it is drawn
 };
 
 // mv: tile frame -> view; thin: x how many of the houses are drawn, y how many
@@ -35,15 +36,18 @@ FarBox FarCorner (mat4 mv, vec4 thin)
 		wide = thin.z * clamp((thin.x - nth) / thin.y, 0.0, 1.0);
 		if (wide <= 0.0) b.gone = true;
 	}
+	float dark = CITY_DARK;
+	if (dark > 0.0 && mix(1.0, CityAltFade(size.y, frame.city[3].w), dark) <= b.cut * 0.996) b.gone = true; // (as the near ones: building.glsl)
 	size.xz *= wide;
+	b.size = vec2(size.y, wide);
 	vec3 X = vec3(cos(a), 0.0, sin(a)), Z = vec3(-X.z, 0.0, X.x);
 	float sx = dot(cam, X) < 0.0 ? -1.0 : 1.0, sz = dot(cam, Z) < 0.0 ? -1.0 : 1.0;
 	int v = gl_VertexIndex;
 	vec3 c = v == 0 ? vec3(sx, 1.0, sz) : v == 1 ? vec3(-sx, 1.0, -sz) : v == 2 ? vec3(sx, 0.0, -sz) : v == 3 ? vec3(-sx, 0.0, sz) :
 		v == 4 ? vec3(sx, 1.0, -sz) : v == 5 ? vec3(-sx, 1.0, sz) : vec3(sx, 0.0, sz);
-	b.y = c.y * size.y;
-	b.pos = at + X * (0.5 * c.x * size.x) + Z * (0.5 * c.z * size.z) + vec3(0.0, b.y, 0.0);
+	b.rel = X * (0.5 * c.x * size.x) + Z * (0.5 * c.z * size.z) + vec3(0.0, c.y * size.y, 0.0);
+	b.pos = at + b.rel;
 	b.n = v == 2 ? X * sx : v == 3 ? Z * sz : vec3(0.0, 1.0, 0.0);
-	b.side = v == 2 || v == 3 ? 1 : 0;
+	b.side = v == 2 ? (sx > 0.0 ? 1 : 2) : v == 3 ? (sz > 0.0 ? 3 : 4) : 0;
 	return b;
 }

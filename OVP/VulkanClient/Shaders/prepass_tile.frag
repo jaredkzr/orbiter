@@ -52,7 +52,7 @@ void main()
 		vec2 hm = 0.5 / vec2(textureSize(maskTex, 0));
 		float a = texture(maskTex, clamp(vUV * pp.maskUV.zw + pp.maskUV.xy, hm, 1.0 - hm)).a;
 		// (a city's map knows its water better: tilecity.glsl CityWater)
-		if (dist < 2e4 && frame.city[0].w > 0.5 && frame.city[3].w < 4500.0) {
+		if (dist < 2e4 && frame.city[0].w > 0.5 && frame.city[3].w < (frame.city[1].w > 0.0 ? 13000.0 : 4500.0)) {
 			vec3 d = vPosView - frame.city[0].xyz;
 			vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5, uf = p * frame.city[3].x + 0.5;
 			vec4 w = max(abs(ud.x - 0.5), abs(ud.y - 0.5)) < 0.485 ? textureLod(cityMap[4], ud, 0.0) : vec4(0.0);

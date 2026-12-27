@@ -138,6 +138,9 @@ namespace vkcity {
 		void RoofColour (int shape, const BInst &inst, float rgb[3]) const;
 		/// ... and its walls from afar: the material, its windows among it
 		void WallColour (const BInst &inst, float rgb[3]) const;
+		/// a tower's red obstruction lights: on two corners of its roof (from its place [m], planet
+		/// frame; some towers of 60 m, all from 123 m up). Returns how many (to 2)
+		static int RedLights (int shape, const BInst &bi, VECTOR3 at[2]);
 
 	private:
 		void MakeShapes ();

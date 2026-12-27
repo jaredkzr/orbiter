@@ -24,18 +24,20 @@ float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond 
 // its lit windows, the streets, their lamps' light) fades out over 3 to 6
 // km (CityField FADE_LO, FADE_HI; building.vert has the same numbers), the
 // texture takes over (CityHandOff, 0 below 3 km, 1 from 6 km up)
-// With the far buildings drawn (CityFar) all of this goes with them, higher up
+// With the far buildings drawn (CityFar) all of this goes with them, higher up, by
+// day; by night as without them
+#include "cityreach.glsl"
 bool CityFarOn() { return frame.city[1].w > 0.0; }
 float CityHandOff()
 {
-	if (CityFarOn()) return smoothstep(12000.0, 16000.0, frame.city[3].w);
-	return smoothstep(3000.0, 6000.0, frame.city[3].w);
+	float t = smoothstep(3000.0, 6000.0, frame.city[3].w);
+	return CityFarOn() ? mix(smoothstep(12000.0, 16000.0, frame.city[3].w), t, CITY_DARK) : t;
 }
 // Under a city's map its waters, and by day its streets and roofs, stay longer
 float CityMapStay()
 {
-	if (CityFarOn()) return 1.0 - smoothstep(13000.0, 17000.0, frame.city[3].w);
-	return 1.0 - smoothstep(5500.0, 8400.0, frame.city[3].w);
+	float t = 1.0 - smoothstep(5500.0, 8400.0, frame.city[3].w);
+	return CityFarOn() ? mix(1.0 - smoothstep(13000.0, 17000.0, frame.city[3].w), t, CITY_DARK) : t;
 }
 
 // The map's centre moves by steps of so many metres (CityField MAP_STEP):
@@ -341,12 +343,15 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// (the coarse map's second half), beyond that map as many of the mean
 	// colour, so that the city drawn in three dimensions continues; lit
 	// windows at night (cityEmis)
-	float wc = (CityFarOn() ? smoothstep(11500.0, 19000.0, dist) : max(smoothstep(2900.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w))) * cityP;
+	// (with the far buildings: beyond them, or by night as they go with the altitude; wl: where the
+	// lights are the ground's own)
+	float wl = max(smoothstep(2900.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP, wc = wl;
+	if (CityFarOn()) wc = max(smoothstep(11500.0, 19000.0, dist), CITY_DARK * smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
 	// (the lamps drawn, CityField LAMP_FADE to LAMP_RANGE; beyond them the
 	// carpet's own points: the night light texture is all but dark this near)
 	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);
 	cityHere = smoothstep(0.5, 0.45, ed) * cityP;
-	cityCarpet = wc * built;
+	cityCarpet = wl * built;
 	// the ground between the houses: yards and car parks in the dense parts
 	float dens = smoothstep(0.25, 0.55, far.r) * smoothstep(0.5, 0.45, ed) * cityP, lit0 = 1.8 * dens; // (courts: their windows' light too)
 	// (with a map of the ground: its lawns and paving; nothing on its water)
@@ -424,16 +429,18 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		if (dark) {
 			float lit = CityHash(p / 15.0, 15.0, 9) < 0.10 ? 10.0 : 0.0;
 			cityEmis = vec3(1.0, 0.74, 0.44) * (3.0e-5 * mix(lit, 1.0, smoothstep(6.0, 18.0, px)) * (0.4 + 1.2 * CityNoise(p, 160.0, 8.0)) * wc * r.a * mix(0.3, 1.0, lamps));
-			// (beyond the lamps drawn: lights as points 60 m apart, gone where a
-			// pixel holds several)
-			float pts = (1.0 - lamps) * (1.0 - smoothstep(25.0, 80.0, px));
-			if (pts > 0.0) {
-				vec2 g = p / 60.0, o = vec2(0.3) + 0.4 * vec2(CityHash(g, 60.0, 41), CityHash(g, 60.0, 42));
-				float rad = max(7.0, 0.6 * px), dl = length(fract(g) - o) * 60.0;
-				float pt = exp(-dl * dl / (rad * rad)) * 49.0 / (rad * rad) * (0.4 + 1.2 * CityHash(g, 60.0, 43));
-				vec3 tint = CityNoise(p, 240.0, 44.0) < 0.5 ? vec3(1.0, 0.62, 0.28) : vec3(1.0, 0.93, 0.82);
-				cityEmis += tint * (2.0e-3 * pt * pts * wc * built);
-			}
+		}
+	}
+	if (dark && wl > 0.0) {
+		// (beyond the lamps drawn: lights as points 60 m apart, gone where a
+		// pixel holds several)
+		float pts = (1.0 - lamps) * (1.0 - smoothstep(25.0, 80.0, px));
+		if (pts > 0.0) {
+			vec2 g = p / 60.0, o = vec2(0.3) + 0.4 * vec2(CityHash(g, 60.0, 41), CityHash(g, 60.0, 42));
+			float rad = max(7.0, 0.6 * px), dl = length(fract(g) - o) * 60.0;
+			float pt = exp(-dl * dl / (rad * rad)) * 49.0 / (rad * rad) * (0.4 + 1.2 * CityHash(g, 60.0, 43));
+			vec3 tint = CityNoise(p, 240.0, 44.0) < 0.5 ? vec3(1.0, 0.62, 0.28) : vec3(1.0, 0.93, 0.82);
+			cityEmis += tint * (2.0e-3 * pt * pts * wl * built);
 		}
 	}
 	cityEmis *= dry; // (no windows on the rivers)

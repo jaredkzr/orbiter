@@ -237,7 +237,7 @@ public:
 	/// (planet frame); drawn from fadeFrom fading out to range [m], halfSize
 	/// [m], brightness bright
 	void DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
-		float fadeFrom, float range, float halfSize, float bright);
+		float fadeFrom, float range, float halfSize, float bright, VkDeviceSize ofs = 0);
 	/// The road map of the cities around the camera (CityField; tile
 	/// shading): textures of its fine and coarse level (r: asphalt, g:
 	/// pavement; null: none), on the tangent plane at centre (planet frame)

@@ -22,19 +22,11 @@ vec3 BuildingPos ()
 	            inUnit.z * instDim.y) + inMetric;
 }
 
+#include "cityreach.glsl"
+
 mat4 BuildingFrame ()
 {
 	return transpose(mat4(inst0, inst1, inst2, vec4(0.0, 0.0, 0.0, 1.0)));
-}
-
-/// the hand-off to the night light texture by the camera's altitude above
-/// the ground alt [m] (CityField FADE_LO, FADE_HI, TALL_HI; tile_main.glsl
-/// CityHandOff): this building's share, 1 drawn, 0 gone (the buildings
-/// under 35 m out over 3 to 6 km, the taller by 8 km, from 5)
-float BuildingAltFade (float alt)
-{
-	float h = instDim.z + instDim.w;
-	return 1.0 - (h < 35.0 ? smoothstep(3000.0, 6000.0, alt) : smoothstep(5000.0, 8000.0, alt));
 }
 
 /// how far this building is drawn [m]: houses to 2.9 to 4.8 km, one by one
@@ -48,16 +40,19 @@ float BuildingReach (float cut)
 	float h = instDim.z + instDim.w;
 	return h < 10.0 ? mix(2900.0, 4800.0, cut) : h < 35.0 ? mix(5200.0, 8200.0, cut) : mix(20000.0, 24000.0, cut);
 }
-#include "cityreach.glsl"
 
 /// gone at the distance d [m] from the camera at the altitude alt [m]: whole
 /// buildings, the same ones in every pass (a building's number: from its
 /// direction and size). limit: with the far buildings drawn (CityFar; else 0)
 /// how far this set goes; beyond, each is one of those, whatever the altitude
-/// (its number then from its seed, bits: CityKit.h)
-bool BuildingGone (float d, float alt, vec2 limit, uint bits)
+/// but by night (z: CITY_DARK) (its number then from its seed, bits: CityKit.h)
+bool BuildingGone (float d, float alt, vec3 limit, uint bits)
 {
-	if (limit.x > 0.0 && instDim.w >= 0.0) return d > CityReach(instDim.z + instDim.w, float((bits >> 16) & 255u) / 255.0, limit);
+	float h = instDim.z + instDim.w;
+	if (limit.x > 0.0 && instDim.w >= 0.0) {
+		float c = float((bits >> 16) & 255u) / 255.0;
+		return d > CityReach(h, c, limit.xy) || mix(1.0, CityAltFade(h, alt), limit.z) <= c * 0.996;
+	}
 	float cut = fract(sin(dot(vec3(inst0.x, instDim.x, instDim.y), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-	return d > BuildingReach(cut) || BuildingAltFade(alt) <= cut * 0.999;
+	return d > BuildingReach(cut) || CityAltFade(h, alt) <= cut * 0.999;
 }

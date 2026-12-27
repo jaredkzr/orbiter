@@ -988,13 +988,12 @@ float Scene::FarHold (double height) const
 }
 
 void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
-	float fadeFrom, float range, float halfSize, float bright)
+	float fadeFrom, float range, float halfSize, float bright, VkDeviceSize ofs)
 {
 	if (!count || !buf) return;
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampLayout, 0, 1, &glowTex->set, 0, nullptr);
-	VkDeviceSize ofs = 0;
 	vkCmdBindVertexBuffers (cmd, 0, 1, &buf, &ofs);
 	float pc[48];
 	frameToView.ToFloat (pc);

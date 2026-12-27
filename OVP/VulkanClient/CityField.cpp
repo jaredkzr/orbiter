@@ -37,7 +37,6 @@ namespace {
 	// the set's groups, drawn if in view: rings about the anchor [m], each of so many sectors
 	const double RING[] = { 700.0, 2500.0, 5500.0, 9000.0, 1e30 };
 	const int SECTORS[] = { 1, 8, 12, 12, 12 };
-	const double RED_MIN = 60.0;        // [m] towers with red obstruction lights (tower by tower 60 to 123 m)
 	// the hand-off to the night light texture by the camera's altitude above
 	// the ground [m] (CityGround in tile_main.glsl and building.vert have the
 	// same numbers: keep them in sync): the procedural city (roof carpet,
@@ -967,7 +966,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 	int np = oapiCityCells (hPlanet, anchor, PROP_CELLS, nullptr, 0);
 	std::vector<int> pc (2 * np);
 	if (np) oapiCityCells (hPlanet, anchor, PROP_CELLS, pc.data (), np);
-	roadJob = std::async (std::launch::async, [rm, about = set.whole ? 10.0 : std::floor (NEAR_RANGE / 512.0) - 1.0, sv = std::move (sv), cl_ = std::move (cl), old = std::move (old), pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
+	roadJob = std::async (std::launch::async, [rm, reds = !far, about = set.whole ? 10.0 : std::floor (NEAR_RANGE / 512.0) - 1.0, sv = std::move (sv), cl_ = std::move (cl), old = std::move (old), pc, anchor, hp = hPlanet, kt = kit.get ()]() mutable {
 		auto tj = std::chrono::steady_clock::now ();
 		{ auto o = std::move (old); } // (freed here, not in a frame)
 		const std::vector<CellPtr> cl = std::move (cl_);
@@ -1097,18 +1096,14 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			b.dim[0] = b.dim[1] = 0.2f, b.dim[2] = (float)q.height, b.prm[0] = 3.0f, b.bits[0] = 1u, b.bits[1] = warm ? (uint32_t)(LED_MAIN * 255.0f) : 255u;
 			rm.posts.push_back (b);
 		}
-		// the towers' red lights: on two corners of the roof
-		for (const CellPtr &c : cl)
+		// the towers' red lights (with the far buildings: CityFar has them all)
+		if (reds) for (const CellPtr &c : cl)
 			for (const Inst &x : c->inst) {
-				double h = x.bi.dim[2] + x.bi.dim[3];
-				if (h - x.bi.prm[1] < RED_MIN + ((x.bi.bits[1] >> 16) & 63u) || length (x.pos - rm.centre) > 20e3) continue;
-				bool one = x.shape == S_PYRAMID || x.shape == S_SETBACK || x.shape == S_SETBACK2;
-				double f = one ? 0.0 : 0.46;
-				for (int k = 0; k < (one ? 1 : 2); k++) {
-					double q[3] = { (k ? f : -f) * x.bi.dim[0], h + 1.5, (k ? f : -f) * x.bi.dim[1] };
-					VECTOR3 r = x.pos - rm.centre;
-					for (int i = 0; i < 3; i++) rm.lamps.push_back ((float)(r.data[i] + x.bi.row[i*4] * q[0] + x.bi.row[i*4+1] * q[1] + x.bi.row[i*4+2] * q[2]));
-					rm.lamps.push_back (2.0f);
+				if (length (x.pos - rm.centre) > 20e3) continue;
+				VECTOR3 q[2];
+				for (int k = 0, n = Kit::RedLights (x.shape, x.bi, q); k < n; k++) {
+					const VECTOR3 r = x.pos + q[k] - rm.centre;
+					rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, 2.0f });
 				}
 			}
 		// the coarse level: asphalt (r) and the pavement beside it (g),
@@ -1384,6 +1379,7 @@ void Field::Render (RenderPass pass)
 			Mat4 fv = scene->View () * Mat4::FromRotTrans (Rp, gp + mul (Rp, lampCentre) - cam);
 			scene->DrawLamps (lampBuf.buffer, lampCount, fv, lampCentre, sun, LAMP_FADE, LAMP_RANGE, LAMP_SIZE, LAMP_GLOW * p);
 		}
+		if (far && p > 0.0f) far->DrawRed (Rp, gp, cam, sun, LAMP_FADE, LAMP_RANGE, LAMP_SIZE, LAMP_GLOW * p);
 		return;
 	}
 	if (far) {
