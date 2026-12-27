@@ -180,6 +180,7 @@ namespace vkcity {
 		uint64_t frame = 0;
 		std::vector<std::pair<const VkMesh*, Mat4>> rtThis; // this frame
 		VECTOR3 origin{};
+		VECTOR3 lastP{}; // (the camera, planet frame)
 	};
 
 } // namespace vkcity

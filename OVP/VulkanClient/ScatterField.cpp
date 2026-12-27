@@ -183,7 +183,7 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 {
 	R = oapiGetSize (hPlanet);
 	int na = oapiScatterAssetCount (hPlanet);
-	if (!na) return;
+	if (!na) { made = true; return; }
 	char name[64];
 	oapiGetObjectName (hPlanet, name, 64);
 
@@ -195,10 +195,23 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 	}
 	RockStyle style = !strcmp (name, "Mars") ? RockStyle::MARS : !strcmp (name, "Earth") ? RockStyle::GRANITE : RockStyle::REGOLITH;
 	lib = std::make_unique<Library> (scene->Client()->Ctx(), scene->Client()->TexMgr());
-	lib->Generate (name, style, plants, !rocks);
+	lib->Generate (name, style, plants, !rocks, true);
 	// (the rocks the core lists, from any set)
-	for (int i = 0; i < na; i++)
-		if (ca[i].kind == SCATTER_ROCK) lib->LoadRock (ca[i].name, ca[i].radius, ca[i].height);
+	for (const SCATTERASSET &a : ca)
+		if (a.kind == SCATTER_ROCK) lib->Later ([this, a] { lib->LoadRock (a.name, a.radius, a.height); });
+	active = true; // (as far as is known: Make)
+}
+
+bool Field::Make (bool all)
+{
+	if (made) return true;
+	if (!lib->Continue (all)) return false;
+	made = true;
+	char name[64];
+	oapiGetObjectName (hPlanet, name, 64);
+	const int na = oapiScatterAssetCount (hPlanet);
+	std::vector<SCATTERASSET> ca (na);
+	for (int i = 0; i < na; i++) oapiScatterAsset (hPlanet, i, &ca[i]);
 
 	// the core's assets: meshes by name (rocks: mesh stems; plants: names)
 	kinds.resize (na);
@@ -225,8 +238,11 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 		oapiScatterLayer (hPlanet, l, &layers[l]);
 		maxRange = std::max (maxRange, layers[l].range);
 	}
+	for (int l = 0; l < nl; l++) listOrder.push_back (l);
+	std::stable_sort (listOrder.begin (), listOrder.end (), [this] (int a, int b) { return layers[a].range / layers[a].cell < layers[b].range / layers[b].cell; });
 	active = drawn > 0 && nl > 0;
 	oapiWriteLogV ("VulkanClient: ground scatter of %s: %d of %d assets, %d layers", name, drawn, na, nl);
+	return true;
 }
 
 Field::~Field ()
@@ -313,11 +329,15 @@ void Field::Drop (uint64_t key)
 void Field::Prepare ()
 {
 	batches.clear(); shadowBatches.clear(); rtInst.clear();
-	if (!active) return;
+	if (!active || !made) return;
 	frame++;
 	VECTOR3 cam = scene->CameraPos (), P;
 	oapiGlobalToLocal (hPlanet, &cam, &P);
 	double alt = length (P) - R;
+	// (come to another place in the frame that makes the ship there: from the next one on)
+	const bool jumped = length (P - lastP) > maxRange;
+	lastP = P;
+	if (jumped && scene->madeOne && !scene->MakeNow ()) return;
 	auto clear = [this] () {
 		if (fb.job) for (auto &kv : cells) if (!kv.second.inst.empty()) gone.push_back (std::move (kv.second.inst));
 		cells.clear();
@@ -388,10 +408,18 @@ void Field::Prepare ()
 	// had all layers' looked up and sorted every few frames)
 	listing.resize (layers.size());
 	std::vector<uint64_t> left;
-	for (int l = 0; l < (int)layers.size(); l++) {
+	const auto tl = std::chrono::steady_clock::now ();
+	for (int l : listOrder) {
 		Listing &ls = listing[l];
 		double margin = layers[l].cell;
 		if (ls.valid && length (P - ls.P) <= margin) continue;
+		// (a new place: the layers of the fewest cells first, those with
+		// thousands in the next frames - all at once took 11 ms)
+		if ((!ls.valid || length (P - ls.P) > layers[l].range) && !scene->MakeNow () && std::chrono::duration<double> (std::chrono::steady_clock::now () - tl).count () > 0.0015) {
+			ls.valid = false;
+			ls.pending.clear ();
+			continue;
+		}
 		int n = oapiScatterCells (hPlanet, l, P, layers[l].range + margin, listCells.data(), (int)listCells.size() / 2);
 		if (2 * (size_t)n > listCells.size()) {
 			listCells.resize (2 * (size_t)n + 1024);
@@ -444,7 +472,7 @@ void Field::Prepare ()
 	auto t0 = std::chrono::steady_clock::now();
 	// (while empty up to 8 ms, waiting for them; in the loading's hold, and at a fixed frame time, 50)
 	const bool first = cells.empty() || scene->warmingUp;
-	double budget = !first ? FETCH_BUDGET : scene->warmingUp || fixedFrames ? 0.05 : std::clamp (0.024 - scene->Elapsed (), 0.001, FIRST_BUDGET); // (less in a frame long already)
+	double budget = !first ? FETCH_BUDGET : scene->warmingUp || fixedFrames ? 0.05 : std::clamp (0.016 - scene->Elapsed (), 0.001, FIRST_BUDGET); // (less in a frame long already: 0.024 gave frames of 36 ms)
 	if (!jobs) jobs = std::make_shared<PrefetchJobs> ();
 	auto send = [&] () {
 		while (inflight.size() < MAX_INFLIGHT) {
