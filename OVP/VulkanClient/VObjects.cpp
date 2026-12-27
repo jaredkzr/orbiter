@@ -4654,9 +4654,10 @@ bool VBase::Make (bool all)
 {
 	VulkanClient *gc = scene->Client();
 	const auto t0 = std::chrono::steady_clock::now ();
-	auto spent = [&] { return !all && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > 3.0; };
+	const double ms = std::clamp (14.0 - 1e3 * scene->Elapsed (), 3.0, 8.0); // (more in a frame that has time)
+	auto spent = [&] { return !all && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms; };
 	if (!listed) { // (its files, then the core puts its objects together)
-		if (!all && !oapiReadBaseMeshes (hBase, 3.0, readJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) return false;
+		if (!all && !oapiReadBaseMeshes (hBase, ms, readJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) return false;
 		if (spent ()) return false;
 		MESHHANDLE *bs = nullptr, *as = nullptr;
 		DWORD nbs = 0, nas = 0;
