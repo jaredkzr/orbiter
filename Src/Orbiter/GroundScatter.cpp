@@ -908,6 +908,9 @@ void GroundScatter::Prefetch (int layer, int row, int col)
 	// (the buildings and streets Finish asks for: a dense city's cell took it 60 ms)
 	if (rad >= 0.0)
 		if (cities::CityMap *cm = planet->Cities ()) cm->PrefetchNear (mid, rad + 200.0);
+	std::lock_guard<std::mutex> pk (prefMtx);
+	auto it = prefetched.find (key);
+	if (it != prefetched.end ()) it->second.city = true;
 }
 
 void GroundScatter::MakeObjects (int layer, int row, int col, std::vector<Instance> &inst, std::vector<double> &occ,
@@ -1204,9 +1207,10 @@ void GroundScatter::Obstacles (const Vector &p, double radius, std::vector<const
 		CellsNear (l, p, radius + rmax, cl);
 		for (auto &rc : cl) {
 			if (!wait && !cells.count (CellKey (l, rc.first, rc.second))) {
-				bool ahead;
-				{ std::lock_guard<std::mutex> pk (prefMtx); ahead = prefetched.count (CellKey (l, rc.first, rc.second)) != 0; }
-				if (!ahead) { missing.push_back ({ l, rc.first, rc.second }); continue; }
+				std::lock_guard<std::mutex> pk (prefMtx);
+				auto it = prefetched.find (CellKey (l, rc.first, rc.second));
+				if (it == prefetched.end ()) missing.push_back ({ l, rc.first, rc.second });
+				if (it == prefetched.end () || !it->second.city) continue;
 			}
 			Cell (l, rc.first, rc.second);
 			CellData &cd = cells[CellKey (l, rc.first, rc.second)];

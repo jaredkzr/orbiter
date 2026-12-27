@@ -314,7 +314,7 @@ namespace scatter {
 		std::mutex statMtx;
 		// (Prefetch: cells made ahead, taken by Cell; Clear waits for those
 		// being made and drops them)
-		struct Prefetched { std::vector<Instance> inst; std::vector<double> occ; };
+		struct Prefetched { std::vector<Instance> inst; std::vector<double> occ; bool city = false; }; // (city: the buildings Finish asks for are made too)
 		std::map<uint64_t, Prefetched> prefetched;
 		std::mutex prefMtx;
 		mutable std::shared_mutex makeMtx;
