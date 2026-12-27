@@ -161,9 +161,11 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare * (onGround && frame.down.w > 1.5 ? 2.0 * FloorInAir(dot(-frame.down.xyz, frame.sunDir.xyz)) : 1.0));
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
+	// (an old cockpit's panes: lit by its lamp they were a white film over the night)
+	float lampShare = (uint(draw.maps.x + 0.5) & MAP_OLDCABIN) != 0u && draw.maps.y > 0.5 ? 0.1 : 1.0;
 	CabinLight cl;
 	if (cabin) cl = CabinLighting(vPosView, N, V, R, F0, rough, lv);
-	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false))) * aoDirect);
+	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false) * lampShare)) * aoDirect);
 	if (cabin) col += diffuse * cl.bounce * ao + cl.shine * reflTint * aoDirect;
 	vec3 pl = PlanetLight(N); // sunlight reflected by the planet nearby
 	if (onGround) { // (the moon's apart: it does not reach round, or a runway under a low moon was brighter than the grass)

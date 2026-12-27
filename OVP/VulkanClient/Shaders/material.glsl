@@ -20,6 +20,7 @@ const float CABIN_OPEN = 0.12, CABIN_MIRROR = 0.03, CABIN_WALL = 0.35; // a cabi
 const uint MAP_NORM = 1u, MAP_RGHN = 2u, MAP_METAL = 4u, MAP_EMIS = 8u,
            MAP_SPEC = 16u, MAP_REFL = 32u, MAP_TRANSL = 64u, MAP_TRANSM = 128u,
            MAP_DETAIL = 256u, MAP_DETNORM = 512u,
+           MAP_OLDCABIN = 262144u, // (a draw's flag: an older ship's cockpit: marked for the meter, its panes hardly lit by its lamp)
            MAP_CABIN = 131072u, // (a draw's flag: a cabin's inside, lit by cabin lamps only)
            MAP_NIGHT = 65536u; // (a flag: the emission map lit at night only, VkTexture.h MAP_NIGHT_BIT)
 
