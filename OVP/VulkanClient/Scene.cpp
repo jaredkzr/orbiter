@@ -2363,6 +2363,22 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 	}
 }
 
+float Scene::SunsetShare (OBJHANDLE planet) const
+{
+	if (sunsets <= 0.0f || !planet || planet != oapiCameraProxyGbody ()) return 0.0f;
+	char name[64];
+	oapiGetObjectName (planet, name, 64);
+	if (strcmp (name, "Earth")) return 0.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	const double r = std::max (length (camPos - pp), 1.0);
+	// (the Sun's height at the ground below: from 10 degrees up to 5 below, from high up as much lower as the horizon seen from there)
+	const double e = std::asin (std::clamp (dotp (camPos - pp, unit (light.pos - pp)) / r, -1.0, 1.0)) * DEG;
+	const double dip = std::acos (std::clamp (oapiGetSize (planet) / r, 0.0, 1.0)) * DEG;
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	return (float)(sunsets * ramp ((10.0 - e) / 6.0) * ramp ((e + dip + 9.0) / 4.0) * ramp ((1e7 - (r - oapiGetSize (planet))) / 8e6)); // (from far off, the globe as it is)
+}
+
 float Scene::StarsShown () const
 {
 	if (starExposure <= 0.0f || inProbe) return 1.0f;
@@ -3242,6 +3258,15 @@ void Scene::FillFrameUniforms (void *pfu)
 				fu.ambient[2] += (float)(f * ac->color0.z * tint[2] / tl);
 			}
 		}
+	}
+	if (const float s = SunsetShare (oapiCameraProxyGbody ()); s > 0.0f) {
+		// (the picture style's sunset: the sky's light, the same at every height of the Sun, less as it goes
+		// down - by 3 degrees a fifth of noon's - so that the last sunlight shows, the shade cool; not high in the air)
+		VECTOR3 pp;
+		oapiGetGlobalPos (oapiCameraProxyGbody (), &pp);
+		const float t = std::clamp ((float)(9e3 - (length (camPos - pp) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
+		const float k = std::exp2 (-0.8f * s * t * t * (3.0f - 2.0f * t));
+		fu.ambient[0] *= k * (1.0f - 0.03f * s), fu.ambient[1] *= k, fu.ambient[2] *= k * (1.0f + 0.03f * s);
 	}
 	for (int k = 0; k < 3; k++) ambientRGB[k] = fu.ambient[k];
 	// (w: the ambient's share left on the night side, at the camera: the

@@ -78,6 +78,9 @@ public:
 		float starEV = -99.0f;      ///< the stars are shown as at this EV100 (away from an air lit by day) where the exposure is less
 		/// the Milky Way's band and the airglow's line from orbit so many times brighter
 		float bandShown = 1.0f, airglowShown = 1.0f;
+		/// Earth's sunrises and sunsets fuller than they are: no violet haze, a warm band, warm light, cool shadows
+		/// (atmosphere.glsl CineAir; 0: as they are; ORBITER_VK_SUNSETS=strength)
+		float sunsets = 0.0f;
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
 		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
 	} look;

@@ -408,6 +408,9 @@ public:
 	float floorLight = 0.0f, starExposure = 0.0f;
 	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
 	float bandShown = 1.0f, airglowShown = 1.0f;
+	float sunsets = 0.0f; ///< PostFX::Look::sunsets
+	/// how far the picture style's sunrise and sunset hold at the camera (0: not at all, away from them and from Earth)
+	float SunsetShare (OBJHANDLE planet) const;
 	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
 	float floorCap = 0.0f;
 	/// the light from all sides at the camera, as subjectLit

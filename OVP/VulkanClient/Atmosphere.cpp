@@ -1494,6 +1494,7 @@ void Atmosphere::Update ()
 	}
 	if (WaterFx *wf = scene->Water ()) if (camR - radius < 50e3) wf->Pack (hPlanet, cam, u.waterFx, u.waterFxSrc);
 	u.waterFx[1] = scene->airglowShown - 1.0f;
+	u.waterFx[2] = scene->SunsetShare (hPlanet);
 	memcpy (u.mieLobe, mieLobe, sizeof(mieLobe));
 	if (scene->CloudsActive () && hPlanet == oapiCameraProxyGbody ()) {
 		const VolumetricClouds *vc = scene->VClouds ();
