@@ -487,6 +487,7 @@ Planet::Planet (char *fname)
 
 Planet::~Planet ()
 {
+	if (scatterJob.valid ()) scatterJob.wait ();
 	int i, j, k;
 	DWORD d;
 
@@ -581,6 +582,7 @@ bool Planet::AddBase (Base *base)
 	if (GetBase (base->Name(), true))
 		return false;  // a base of this name exists already
 
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	base->Attach (this);
 	if (base->FromText ()) Clearing ().Set (base); // [basebuilder] (its pieces clear the ground)
 
@@ -601,6 +603,7 @@ bool Planet::AddBase (Base *base)
 bool Planet::RemoveBase (Base *base)
 {
 	DWORD i;
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	for (i = 0; i < nbase && baselist[i] != base; i++);
 	if (i == nbase) return false;
 	for (DWORD p = 0; p < base->nPad (); p++)
@@ -617,6 +620,7 @@ bool Planet::RemoveBase (Base *base)
 bool Planet::ReplaceBase (Base *old, Base *nw)
 {
 	DWORD i;
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	for (i = 0; i < nbase && baselist[i] != old; i++);
 	if (i == nbase) return false;
 	old->UnregisterVORs (navlist);
@@ -1444,12 +1448,26 @@ void Planet::ClearModule ()
 scatter::GroundScatter *Planet::Scatter () const
 {
 	if (!scatterInit) {
+		ScatterAhead ();
 		scatterInit = true;
-		auto gs = std::make_unique<scatter::GroundScatter> (this);
+		auto gs = scatterJob.get ();
+		gs->LogNotes ();
 		if (gs->Active ()) scatter_ = std::move (gs);
 		scatterReady = true;
 	}
 	return scatter_.get();
+}
+
+bool Planet::ScatterAhead () const
+{
+	if (scatterInit) return true;
+	if (!scatterJob.valid ())
+		scatterJob = std::async (std::launch::async, [this, bases = scatter::GroundScatter::StockBases (this), gen = BaseGeneration (), detail = emgr ? emgr->Detail () : nullptr] {
+			Cities (); // (read here too: 90 ms on Earth)
+			if (detail) detail->MakeFlats ();
+			return std::make_unique<scatter::GroundScatter> (this, bases, gen);
+		});
+	return scatterJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready;
 }
 
 scatter::Cover *Planet::GroundCover () const
@@ -1478,11 +1496,13 @@ GroundClearing &Planet::Clearing () const
 void Planet::InvalidateGround (const Vector &p, double radius)
 {
 	if (scatter_) scatter_->Invalidate (p, radius);
+	if (scatterJob.valid ()) scatterJob.wait ();
 	if (cities_) cities_->Invalidate (p, radius);
 }
 
 void Planet::ClearScatter (const Vector &p, double radius)
 {
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread makes the cities, which read the list)
 	scatterClear.push_back ({ p, radius });
 	if (scatter_) scatter_->Clear (p, radius);
 	if (cities_) cities_->Clear (p, radius);

@@ -28,6 +28,7 @@
 #include "VkContext.h"
 #include "OrbiterAPI.h"
 #include <cstdint>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -91,7 +92,13 @@ namespace vkcity {
 
 	class Kit {
 	public:
+		/// Its shapes and textures are made on threads: Ready before anything else
 		Kit (vkc::Context *ctx, TextureManager *tm);
+		/// The shapes and textures of a kit that is ready and lives longer
+		/// (the cities': their own styles)
+		Kit (const Kit &k);
+		/// made (wait: now); from the thread that draws
+		bool Ready (bool wait);
 		~Kit ();
 		VkBuffer VertexBuffer () const { return vb.buffer; }
 		VkBuffer IndexBuffer () const { return ib.buffer; }
@@ -143,6 +150,9 @@ namespace vkcity {
 		Range range[NSHAPE] = {};
 		VkTexture *tex = nullptr;
 		std::vector<float> mean; // the materials' mean colour (linear, three each)
+		std::future<void> job;   // (makes the shapes and texels)
+		vkc::Buffer texels;      // (the textures, until Ready)
+		bool shared = false;     // (another kit's buffers and texture)
 		std::vector<int> styles; // per CITYBUILDING::style: region (Kit.cpp)
 	};
 

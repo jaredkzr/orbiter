@@ -169,7 +169,7 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 	if (cellSize <= 0.0) return;
 	box = MakeBox (scene->Client()->Ctx(), scene->Client()->TexMgr());
 	auto t0 = std::chrono::steady_clock::now();
-	kit = std::make_unique<Kit> (scene->Client()->Ctx(), scene->Client()->TexMgr());
+	kit = std::make_unique<Kit> (*scene->BaseKit ());
 	kit->SetStyles (hPlanet);
 	if (FarField::Wanted ()) far = std::make_unique<FarField> (scene, hPlanet, kit.get ());
 	active = true;
@@ -243,6 +243,9 @@ void Field::Prepare ()
 	VECTOR3 cam = scene->CameraPos (), P;
 	oapiGlobalToLocal (hPlanet, &cam, &P);
 	origin = cam;
+	const bool jumped = length (P - lastP) > 20e3; // (as the scatter: not in the frame that makes a ship)
+	lastP = P;
+	if (jumped && scene->madeOne && !scene->MakeNow ()) return;
 	// (ORBITER_VK_CITY_HANDOFF=0: A/B against the pre-hand-off cities)
 	static const bool handoff = !getenv ("ORBITER_VK_CITY_HANDOFF") || atoi (getenv ("ORBITER_VK_CITY_HANDOFF"));
 	double rP = length (P);
@@ -473,7 +476,7 @@ void Field::Continue ()
 {
 	auto t0 = std::chrono::steady_clock::now();
 	oldWork.erase (std::remove_if (oldWork.begin(), oldWork.end(), [](std::shared_ptr<Work> &w) { return !w->Running (); }), oldWork.end());
-	const bool hold = scene->warmingUp || (!set.id && first);
+	const bool hold = scene->warmingUp || (!set.id && first && scene->MakeNow ()); // (else beside the frames)
 	double budget = hold ? BUDGET_FIRST : set.id ? BUDGET : BUDGET_NONE;
 	auto spent = [&] { return std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(); };
 	if (build.plan.valid ()) {

@@ -1522,6 +1522,16 @@ char *Config::MeshPath (const char *name)
 	return orbiter::platform::ResolvePathInPlace (strcat (mshpath, ".msh"));
 }
 
+std::string Config::MeshFile (const std::string &name) const
+{
+	return orbiter::platform::ResolvePath (CfgDirPrm.MeshDir + name + ".msh");
+}
+
+std::string Config::ConfigFile (const std::string &name) const
+{
+	return orbiter::platform::ResolvePath (CfgDirPrm.ConfigDir + name);
+}
+
 char *Config::TexPath (const char *name, const char *ext)
 {
 	strcpy (texpath+texlen, name);

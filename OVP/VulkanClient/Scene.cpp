@@ -584,6 +584,7 @@ void Scene::Shutdown ()
 	camHills.Stop ();
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
 	making.reset ();
+	leaving.clear ();
 	visuals.clear();
 	visualOrder.clear ();
 	ctx->Drain (); // releases deferred by the visuals use the shared renderers' pools
@@ -1245,12 +1246,19 @@ std::unique_ptr<VVessel> Scene::MakeVessel (OBJHANDLE h)
 	return std::move (making);
 }
 
-void Scene::DeleteVisual (OBJHANDLE hObj)
+void Scene::ForgetLeaving (OBJHANDLE hObj)
 {
+	leaving.erase (std::remove_if (leaving.begin (), leaving.end (), [&](const auto &l) { return l.first == hObj; }), leaving.end ());
+}
+
+void Scene::DeleteVisual (OBJHANDLE hObj, bool later)
+{
+	ForgetLeaving (hObj);
 	if (makingOf == hObj) making.reset (), makingOf = nullptr;
 	auto it = visuals.find (hObj);
 	if (it == visuals.end()) return;
 	gc->UnregisterVisObject (hObj);
+	if (later) leaving.emplace_back (hObj, std::move (it->second));
 	visuals.erase (it);
 	OrderVisuals ();
 }
@@ -1270,10 +1278,26 @@ void Scene::OrderVisuals ()
 void Scene::Update ()
 {
 	UpdateCamera ();
-	madeOne = length (camPos - updatePos) > 1e6; // (at another body: much is new already, its base a frame later)
+	// (at another ship far away, by the camera's target: in fast time the
+	// camera itself goes as far in a frame)
+	const OBJHANDLE target = oapiCameraTarget ();
+	jumped = target != updateTarget && updateTarget && length (camPos - updatePos) > 1e6;
+	updateTarget = target;
 	updatePos = camPos;
+	madeOne = jumped; // (much is new already: the base there a frame later)
 
 	DWORD n = oapiGetObjectCount();
+	// what the planets with ships near their ground hold (cities, plants,
+	// the bases' levelled ground), read by a thread one after the other: a
+	// switch to such a ship had waited for it, 90 ms and more on Earth
+	if (updates++ % 30 == 0)
+		for (DWORD i = 0; i < n; i++) {
+			OBJHANDLE h = oapiGetObjectByIndex (i);
+			if (oapiGetObjectType (h) != OBJTP_VESSEL) continue;
+			VESSEL *v = oapiGetVesselInterface (h);
+			OBJHANDLE body = v ? v->GetSurfaceRef () : nullptr;
+			if (body && oapiGetObjectType (body) == OBJTP_PLANET && v->GetAltitude () < 100e3 && !oapiScatterReady (body)) break;
+		}
 	bool wantMaking = false;
 	for (DWORD i = 0; i < n; i++) {
 		OBJHANDLE h = oapiGetObjectByIndex (i);
@@ -1293,20 +1317,23 @@ void Scene::Update ()
 		}
 		bool have = visuals.count (h) != 0;
 		if (want && !have) {
+			ForgetLeaving (h); // (it gives the vertices it moved back to the ship's meshes)
 			std::unique_ptr<VObject> vo;
 			if (type == OBJTP_VESSEL) {
 				vo = MakeVessel (h);
 				if (!vo) { wantMaking |= h == makingOf; continue; }
+				madeOne = true; // (up to 22 ms: the base about it from the next frame on)
 			}
 			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR);
 			VObject *raw = vo.get();
 			visuals[h] = std::move (vo);
 			gc->RegisterVisObject (h, (VISHANDLE)raw);
 		} else if (!want && have) {
-			DeleteVisual (h);
+			DeleteVisual (h, !MakeNow ());
 		}
 	}
 	if (making && !wantMaking) making.reset (), makingOf = nullptr; // (gone, or out of range)
+	if (!leaving.empty () && (MakeNow () || (!madeOne && Elapsed () < 0.01) || ++leftFor > 30)) leaving.pop_back (), leftFor = 0;
 
 	// pieces of debris near the camera (not in the object list; handles of
 	// deleted pieces may be reused: told apart by their serial numbers)
@@ -2077,6 +2104,9 @@ void Scene::RenderShadows ()
 			if (Atmosphere *a = pv->GetAtmosphere ()) a->StartOcean (camPos);
 	// planet surfaces select their tiles and upload data first (transfers
 	// end rendering scopes, and shadow maps are cleared when bound)
+	// (the buildings' kit made ahead, on threads: the first base or city else waits for it)
+	if (!baseKit) baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+	else baseKit->Ready (false);
 	for (double &m : prepMs) m = 0.0;
 	for (auto &it : Visuals ()) it.second->PrepareFrame ();
 	// (the frame-time log: "prepare" the planets' tiles, scatter, cities and
@@ -3916,7 +3946,7 @@ float Scene::CloudFadeRadius () const
 	return cloudsActive ? cloudRange : 0.0f;
 }
 
-double Scene::CloudGround (OBJHANDLE hp, const VECTOR3 &cam)
+bool Scene::CloudGround (OBJHANDLE hp, const VECTOR3 &cam, double &ground)
 {
 	// the ground's elevation about the camera, smooth over some 50 km: the
 	// clouds' bases follow it (from the coarse elevation tiles at the corners
@@ -3925,13 +3955,33 @@ double Scene::CloudGround (OBJHANDLE hp, const VECTOR3 &cam)
 	VECTOR3 u = unit (cam);
 	double lat = asin (std::clamp (u.y, -1.0, 1.0)) / CELL, lng = atan2 (u.z, u.x) / CELL;
 	int i = (int)floor (lat), j = (int)floor (lng);
-	if (hp != cloudGroundPlanet || i != cloudGroundCell[0] || j != cloudGroundCell[1]) {
-		cloudGroundPlanet = hp, cloudGroundCell[0] = i, cloudGroundCell[1] = j;
-		for (int k = 0; k < 4; k++)
-			cloudGround[k] = std::max (0.0, oapiSurfaceElevationEx (hp, (j + (k & 1)) * CELL, std::clamp ((i + (k >> 1)) * CELL, -PI05, PI05), 8));
+	// (read on a thread, 5 to 8 ms: until then the ground it was last, if it is still near there)
+	auto here = [&] { return hp == cloudGroundPlanet && i == cloudGroundCell[0] && j == cloudGroundCell[1]; };
+	const bool now = MakeNow ();
+	if (cloudGroundJob.valid () && (now || cloudGroundJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) {
+		CloudGroundCell c = cloudGroundJob.get ();
+		cloudGroundPlanet = c.hp, cloudGroundCell[0] = c.i, cloudGroundCell[1] = c.j;
+		std::copy (c.h, c.h + 4, cloudGround);
+	}
+	if (!here () && !cloudGroundJob.valid ()) {
+		cloudGroundJob = std::async (std::launch::async, [hp, i, j, CELL] {
+			CloudGroundCell c{ hp, i, j, {} };
+			std::vector<ElevationTile> *tiles = InitTileCache (4);
+			for (int k = 0; k < 4; k++)
+				c.h[k] = std::max (0.0, oapiSurfaceElevationEx (hp, (j + (k & 1)) * CELL, std::clamp ((i + (k >> 1)) * CELL, -PI05, PI05), 8, tiles));
+			ReleaseTileCache (tiles);
+			return c;
+		});
+		if (now) return CloudGround (hp, cam, ground);
+	}
+	if (!here ()) {
+		ground = cloudGroundLast;
+		return hp == cloudGroundPlanet && length (u - cloudGroundAt) < CELL;
 	}
 	double fy = lat - i, fx = lng - j;
-	return (cloudGround[0] * (1.0 - fx) + cloudGround[1] * fx) * (1.0 - fy) + (cloudGround[2] * (1.0 - fx) + cloudGround[3] * fx) * fy;
+	cloudGroundAt = u;
+	ground = cloudGroundLast = (cloudGround[0] * (1.0 - fx) + cloudGround[1] * fx) * (1.0 - fy) + (cloudGround[2] * (1.0 - fx) + cloudGround[3] * fx) * fy;
+	return true;
 }
 
 void Scene::RenderVolumetricClouds ()
@@ -3984,7 +4034,9 @@ void Scene::RenderVolumetricClouds ()
 	if (camAlt > 150e3) { vp->CloudLayer ()->drawScale = 1.0; return; }
 	VolumetricClouds::Frame f{};
 	double range;
-	VolumetricClouds::Shell (vp->CloudAlt (), CloudGround (hp, cam), camAlt, f.base, f.top, f.layerAlt, range);
+	double ground;
+	if (!CloudGround (hp, cam, ground)) return; // (come to another place: the next frame, or the one after)
+	VolumetricClouds::Shell (vp->CloudAlt (), ground, camAlt, f.base, f.top, f.layerAlt, range);
 	f.range = cloudRange = (float)range;
 	vp->CloudLayer ()->drawScale = (R + f.layerAlt) / (R + vp->CloudAlt ());
 	if (camAlt > VolumetricClouds::MAX_CAM_ALT) return;
@@ -4612,11 +4664,14 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 	}
 }
 
+bool Scene::BaseKitReady () { return baseKit && baseKit->Ready (false); }
+
 vkcity::Kit *Scene::BaseKit ()
 {
-	if (!baseKit) {
+	if (!baseKit || !baseKit->Ready (false)) {
 		auto t0 = std::chrono::steady_clock::now ();
-		baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+		if (!baseKit) baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+		baseKit->Ready (true);
 		oapiWriteLogV ("VulkanClient: the bases' building kit made in %.0f ms",
 			std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
 	}
@@ -4883,13 +4938,13 @@ void Scene::UpdateShelter ()
 		if (abs (org[g][0] - shelterOrg[g][0]) > step || dc > step) move = true;
 	}
 	if (!move) return;
-	// (far from where the map is, a new scene: now; else when it is ready)
+	// (far from where the map is, a new scene: now, if it is the first picture; else when it is ready: 120 ms in the Alps)
 	const bool jump = !shelterHave || abs (org[1][0] - shelterOrg[1][0]) > SHELTER_N / 3 || abs (org[0][0] - shelterOrg[0][0]) > SHELTER_N / 3
 		|| std::min (abs (org[0][1] - shelterOrg[0][1]), 2 * rows0 - abs (org[0][1] - shelterOrg[0][1])) > SHELTER_N / 3;
 	std::vector<uint16_t> m[2];
 	for (int g = 0; g < 2; g++) {
 		m[g].resize ((size_t)SHELTER_N * SHELTER_N);
-		if (!oapiSeaShelterMap (hp, g, org[g][0], org[g][1], SHELTER_N, m[g].data (), jump && alt < 50e3)) return;
+		if (!oapiSeaShelterMap (hp, g, org[g][0], org[g][1], SHELTER_N, m[g].data (), jump && alt < 50e3 && MakeNow ())) return;
 	}
 	auto half = [](uint16_t v) -> uint16_t { // (v / 65535 as a half float)
 		if (v < 4) return 0;

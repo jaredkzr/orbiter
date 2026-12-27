@@ -4631,21 +4631,76 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 	char nm[256];
 	oapiGetObjectName (h, nm, 256);
 	name = nm;
+	// (its lights' places above the ground: elevation tiles read, on a thread)
+	const char *src = oapiGetBaseSourceText (hBase), *own = oapiGetBaseVkLights (hBase);
+	heights = std::make_unique<Plain> (hBase, true);
+	std::vector<RUNWAYSPEC> rs (oapiGetBaseRunways (hBase, nullptr, 0));
+	if (!rs.empty ()) oapiGetBaseRunways (hBase, rs.data (), (DWORD)rs.size ());
+	readJob = std::async (std::launch::async, [this, rs, src = std::string (src ? src : ""), own = std::string (own ? own : ""), has = own != nullptr] {
+		heights->Y (0.0, 0.0);
+		// (and those the core lays the runways on: it finds what they need read, 24 ms at Cape Canaveral)
+		for (const RUNWAYSPEC &r : rs) {
+			const VECTOR3 d = r.end2 - r.end1;
+			const double len = std::hypot (d.x, d.z);
+			const int n = std::max (1, (int)std::ceil (len / 100.0));
+			if (len > 0.0) for (int i = 0; i <= n; i++) for (double s : { -0.5, 0.5 })
+				heights->Y (r.end1.x + d.x * i / n + s * r.width * d.z / len, r.end1.z + d.z * i / n - s * r.width * d.x / len);
+		}
+		ReadLights (src, has ? &own : nullptr);
+	});
+}
+
+bool VBase::Make (bool all)
+{
 	VulkanClient *gc = scene->Client();
-	MESHHANDLE *bs = nullptr, *as = nullptr;
-	DWORD nbs = 0, nas = 0;
-	gc->GetBaseStructures (hBase, &bs, &nbs, &as, &nas);
-	for (DWORD i = 0; i < nbs; i++)
-		if (bs[i]) ground.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), bs[i]));
-	for (DWORD i = 0; i < nas; i++)
-		if (as[i]) structures.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), as[i]));
-	ReadLights ();
-	ReadPads ();
-	ReadMarks ();
-	ReadBuildings ();
-	ReadTrains ();
+	const auto t0 = std::chrono::steady_clock::now ();
+	const double ms = std::clamp (14.0 - 1e3 * scene->Elapsed (), 3.0, 8.0); // (more in a frame that has time)
+	auto spent = [&] { return !all && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms; };
+	if (!listed) { // (its files, then the core puts its objects together)
+		if (!all && !oapiReadBaseMeshes (hBase, ms, readJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) return false;
+		if (spent ()) return false;
+		MESHHANDLE *bs = nullptr, *as = nullptr;
+		DWORD nbs = 0, nas = 0;
+		gc->GetBaseStructures (hBase, &bs, &nbs, &as, &nas);
+		for (DWORD i = 0; i < nbs; i++) if (bs[i]) toMake.push_back ({ bs[i], false });
+		for (DWORD i = 0; i < nas; i++) if (as[i]) toMake.push_back ({ as[i], true });
+		listed = true;
+		if (spent ()) return false;
+	}
+	for (; nMade < toMake.size (); ) {
+		(toMake[nMade].second ? structures : ground).push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), toMake[nMade].first));
+		nMade++;
+		if (spent ()) return false;
+	}
+	if (readJob.valid ()) {
+		if (!all && readJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+		readJob.get ();
+		if (!lights.empty () || !floods.empty ())
+			oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name.c_str (), lights.size (), floods.size ());
+		ReadPads ();
+		ReadMarks ();
+		if (spent ()) return false;
+	}
+	if (stage == 0) {
+		if (!all && !scene->BaseKitReady ()) return false;
+		ReadBuildings ();
+		stage++;
+		if (spent ()) return false;
+	}
+	if (stage == 1) {
+		ReadTrains ();
+		stage++;
+		if (spent ()) return false;
+	}
 	RoadLamps ();
 	MakeLamps ();
+	ReadRunways ();
+	heights.reset (); // (its tiles: the ground may be edited later)
+	return true;
+}
+
+void VBase::ReadRunways ()
+{
 	// runways with markings
 	DWORD n = oapiGetBaseRunways (hBase, nullptr, 0);
 	std::vector<RUNWAYSPEC> rs (n);
@@ -4899,16 +4954,25 @@ namespace {
 	constexpr double BEAM_LEN = 150.0, MBEAM_LEN = 100.0; // (the spans' lengths as made)
 }
 
-double VBase::GroundY (double x, double z) const
+VBase::Plain::Plain (OBJHANDLE hBase, bool thread): hp (oapiGetBasePlanet (hBase)), R (oapiGetSize (hp))
+{
+	oapiGetBaseEquPos (hBase, &lng0, &lat0);
+	if (thread) tiles.reset (InitTileCache (32), ReleaseTileCache);
+}
+
+double VBase::Plain::Y (double x, double z) const
 {
 	// (the base frame's point on the planet: exact, as Base::Rel_EquPos - the tangent plane at the base)
-	OBJHANDLE hp = oapiGetBasePlanet (hBase);
-	double lng0, lat0, R = oapiGetSize (hp);
-	oapiGetBaseEquPos (hBase, &lng0, &lat0);
 	double sn = sin (lng0), cn = cos (lng0), st = sin (lat0), ct = cos (lat0);
 	double px = R * ct * cn + x * st * cn - z * sn, py = R * st - x * ct, pz = R * ct * sn + x * st * sn + z * cn;
 	double lng = atan2 (pz, px), lat = atan2 (py, std::sqrt (px * px + pz * pz));
-	return oapiSurfaceElevation (hp, lng, lat) - oapiSurfaceElevation (hp, lng0, lat0) + (R - std::sqrt (R * R + x * x + z * z));
+	auto elev = [this] (double lng, double lat) { return tiles ? oapiSurfaceElevationEx (hp, lng, lat, 0, tiles.get ()) : oapiSurfaceElevation (hp, lng, lat); };
+	return elev (lng, lat) - elev (lng0, lat0) + (R - std::sqrt (R * R + x * x + z * z));
+}
+
+double VBase::GroundY (double x, double z) const
+{
+	return heights ? heights->Y (x, z) : Plain (hBase, false).Y (x, z);
 }
 
 void VBase::ReadTrains ()
@@ -5031,16 +5095,13 @@ namespace {
 	}
 }
 
-void VBase::ReadLights ()
+void VBase::ReadLights (const std::string &src, const std::string *own)
 {
-	char name[256];
-	oapiGetObjectName (hBase, name, 256);
 	// the base's configuration: the text it was made from ([basebuilder] a
 	// stock base's file, or a save's base - a file found by Name would be the
 	// stock one for an edited base, none for a new one)
-	const char *src = oapiGetBaseSourceText (hBase);
 	auto vec = [](std::istringstream &ss) { VECTOR3 v{}; ss >> v.x >> v.y >> v.z; return v; };
-	if (src && *src) {
+	if (!src.empty ()) {
 		std::istringstream f (src);
 		std::string line, block;
 		VECTOR3 e1{}, e2{};
@@ -5090,7 +5151,7 @@ void VBase::ReadLights ()
 	// the ground there), LIGHTABS x y z r g b size (base frame: a floating base's)
 	// ([basebuilder] a saved base's own lights, else Config/VK/Bases/<Name>.cfg)
 	std::unique_ptr<std::istream> fp;
-	if (const char *own = oapiGetBaseVkLights (hBase)) fp = std::make_unique<std::istringstream> (own);
+	if (own) fp = std::make_unique<std::istringstream> (*own);
 	else {
 		std::string vk = std::string ("Config/VK/Bases/") + name + ".cfg";
 		for (auto &c : vk) if (c == ' ') c = '_';
@@ -5157,8 +5218,6 @@ void VBase::ReadLights ()
 		fl.dir = unit (fl.dir), fl.umbra *= RAD, fl.penumbra *= RAD;
 		floods.push_back (fl);
 	}
-	if (!lights.empty () || !floods.empty ())
-		oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name, lights.size (), floods.size ());
 }
 
 // the lamps' models seen from the camera (groups: which of the mesh's); false: none
@@ -5175,6 +5234,8 @@ bool VBase::LampsShown (std::vector<uint8_t> &groups) const
 	for (size_t i = 0; i < lampSeen.size (); i++) groups[i] = lampSeen[i].r <= 0.0 || length (p - lampSeen[i].c) < lampSeen[i].r;
 	return true;
 }
+
+std::map<OBJHANDLE, VBase::Surveyed> VBase::surveyed;
 
 void VBase::MakeLamps ()
 {
@@ -5197,22 +5258,36 @@ void VBase::MakeLamps ()
 	for (auto &m : structures) s.push_back ({ m.get (), nullptr });
 	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
 	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
-	// (the survey's rays through the base's meshes: 10 ms and more. Kept for
-	// when the base comes into view again, unless it or its ground was edited)
-	struct Surveyed { std::string name; DWORD revision, ground; std::vector<vklamps::Lamp> asked, lamps; };
-	static std::map<OBJHANDLE, Surveyed> known;
-	Surveyed &k = known[hBase];
+	// (the survey's rays through the base's meshes and its lamps' models: 15 ms
+	// and more, on a thread; until then it has none. Kept for when the base
+	// comes into view again, unless it or its ground was edited)
+	const Surveyed &k = surveyed[hBase];
 	const DWORD tg = oapiGetTerrainEditGeneration (oapiGetBasePlanet (hBase));
 	const bool same = k.name == name && k.revision == revision && k.ground == tg && k.asked.size () == l.size () &&
 		std::equal (l.begin (), l.end (), k.asked.begin (), [](const vklamps::Lamp &a, const vklamps::Lamp &b) {
 			return a.kind == b.kind && a.pos.x == b.pos.x && a.pos.y == b.pos.y && a.pos.z == b.pos.z && !memcmp (a.col, b.col, sizeof(a.col)); });
-	if (same) l = k.lamps;
-	else {
-		k = { name, revision, tg, l, {} };
-		vklamps::Survey (l, s, [this](double x, double z) { return GroundY (x, z); });
-		k.lamps = l;
-	}
-	std::vector<VkMesh::Part> parts = vklamps::Build (l, lampSeen);
+	lights.swap (askedLights), floods.swap (askedFloods);
+	lampJob = std::async (std::launch::async, [same, l, s = std::move (s), known = same ? k.lamps : std::vector<vklamps::Lamp> (), plain = Plain (hBase, true), ctx = scene->Client()->Ctx(),
+		sv = Surveyed { name, revision, tg, l, {} }] () mutable {
+		LampJob j;
+		if (same) l = std::move (known);
+		else vklamps::Survey (l, s, [&plain](double x, double z) { return plain.Y (x, z); });
+		sv.lamps = l;
+		std::vector<VkMesh::Part> parts = vklamps::Build (l, j.seen);
+		if (!parts.empty ()) j.mesh = std::make_unique<VkMesh::Upload> (ctx, std::move (parts));
+		j.lamps = std::move (l), j.surveyed = std::move (sv);
+		return j;
+	});
+}
+
+void VBase::TakeLamps (bool wait)
+{
+	if (!lampJob.valid () || !wait && lampJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+	LampJob j = lampJob.get ();
+	const std::vector<vklamps::Lamp> &l = j.lamps;
+	surveyed[hBase] = std::move (j.surveyed);
+	lampSeen = std::move (j.seen);
+	lights.swap (askedLights), floods.swap (askedFloods);
 	const size_t nl = lights.size (), nf = floods.size ();
 	std::vector<Light> li;
 	std::vector<Flood> fl;
@@ -5220,7 +5295,7 @@ void VBase::MakeLamps ()
 		li.back ().low = vklamps::Enabled () && l[i].pos.y - l[i].top < 1.5 ? (float)std::max (l[i].pos.y - l[i].top, 0.05) : 0.0f;
 	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
 	lights.swap (li), floods.swap (fl);
-	if (!parts.empty ()) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), parts);
+	if (j.mesh) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), std::move (*j.mesh));
 	vklamps::Log (name, l);
 }
 
@@ -5262,8 +5337,12 @@ void VBase::RoadLamps ()
 
 void VBase::MakeLampMap ()
 {
+	if (lampJob.valid ()) return;
+	// (the walls the floodlights meet: once their meshes can be asked, threads prepare them)
+	if (!floods.empty ())
+		for (auto *v : { &ground, &structures, &bldMesh })
+			for (auto &m : *v) if (!m->HitsReady ()) return;
 	lampMapMade = true;
-	auto t0 = std::chrono::steady_clock::now ();
 	std::vector<vklamps::GroundLamp> gl;
 	for (const Light &l : lights) {
 		if (l.kind != vklamps::LIGHT && l.kind != vklamps::BUILDING) continue;
@@ -5292,14 +5371,28 @@ void VBase::MakeLampMap ()
 		double lux = 1.27e5 * FLOOD_IRRADIANCE * f.col[1] * std::min (1.0, reach * reach / (t * t)), r = std::min (t * tan (0.35 * f.penumbra), 60.0);
 		gw.push_back ({ p, n, 0.5 * lux * PI * r * r, std::max (p.y - GroundY (p.x, p.z), 3.0) });
 	}
-	vklamps::GroundMap m;
-	vklamps::MakeGroundMap (gl, areas, gw, [this](double x, double z) { return GroundY (x, z); }, m);
+	// (some 1000 x 1000 texels, on a thread)
+	lampMapJob = std::async (std::launch::async, [gl = std::move (gl), gw = std::move (gw), areas = areas, plain = Plain (hBase, true)] {
+		const auto t0 = std::chrono::steady_clock::now ();
+		LampMapJob j;
+		vklamps::MakeGroundMap (gl, areas, gw, [&plain](double x, double z) { return plain.Y (x, z); }, j.map);
+		if (j.map.n) vklamps::Groups (gl, areas, gw, j.at, j.flux);
+		j.lamps = gl.size (), j.walls = gw.size ();
+		j.ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
+		return j;
+	});
+}
+
+void VBase::TakeLampMap (bool wait)
+{
+	if (!lampMapJob.valid () || !wait && lampMapJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+	LampMapJob j = lampMapJob.get ();
+	const vklamps::GroundMap &m = j.map;
 	if (!m.n) return;
 	lampTex = scene->Client()->TexMgr()->CreateRGBAHalf (m.n, m.n, m.px.data ());
 	lampRef = { lampTex, hBase, m.x, m.z, m.size, 0.0f };
-	vklamps::Groups (gl, areas, gw, lampRef.at, lampRef.flux);
-	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m; %.0f ms)", name.c_str (), gl.size (), areas.size (), gw.size (), m.n, m.size,
-		std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
+	std::copy (j.at, j.at + 4, lampRef.at), std::copy (j.flux, j.flux + 4, lampRef.flux);
+	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m; %.0f ms)", name.c_str (), j.lamps, areas.size (), j.walls, m.n, m.size, j.ms);
 }
 
 void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
@@ -5311,7 +5404,10 @@ void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
 	scene->ObservedPos (hBase, gpos);
 	double d = length (gpos - scene->CameraPos ());
 	if (d > 60e3 || d >= nearest) return;
+	const bool now = scene->MakeNow ();
+	TakeLamps (now);
 	if (!lampMapMade) MakeLampMap ();
+	TakeLampMap (now);
 	if (!lampTex) return;
 	nearest = d;
 	ref = lampRef, ref.night = night;
@@ -5517,6 +5613,7 @@ void VPlanet::UpdateBases ()
 	DWORD gen = oapiGetBaseGeneration (hObj);
 	if (gen != baseGen) {
 		baseGen = gen;
+		coming.reset (); // (begun: from the start again)
 		for (auto it = bases.begin (); it != bases.end (); ) {
 			OBJHANDLE hb = (*it)->Handle ();
 			bool live = false;
@@ -5540,21 +5637,23 @@ void VPlanet::UpdateBases ()
 		double d = length (bp - scene->CameraPos());
 		auto it = std::find_if (bases.begin(), bases.end(), [hb](const auto &b) { return b->Handle() == hb; });
 		bool have = it != bases.end();
-		if (!have && d < BASE_VIS_RANGE && scene->MayMake ()) {
-			bases.push_back (std::make_unique<VBase> (hb, scene));
-			if (!rebuiltBases.empty ()) { // [basebuilder]
-				char name[256];
-				oapiGetObjectName (hb, name, 256);
-				auto r = std::find (rebuiltBases.begin (), rebuiltBases.end (), std::string (name));
-				if (r != rebuiltBases.end ()) {
-					oapiWriteLogV ("VulkanClient: VBase rebuilt %s", name);
-					rebuiltBases.erase (r);
-				}
+		if (!have && d < BASE_VIS_RANGE && (coming ? coming->Handle () == hb && (!scene->madeOne || scene->MakeNow ()) : scene->MayMake ())) {
+			// (over a few frames, one base after another; an edited one, whose
+			// visual before has gone, at once)
+			if (!coming) coming = std::make_unique<VBase> (hb, scene);
+			auto r = std::find (rebuiltBases.begin (), rebuiltBases.end (), coming->Name ()); // [basebuilder]
+			if (!coming->Make (scene->MakeNow () || r != rebuiltBases.end ())) continue;
+			bases.push_back (std::move (coming));
+			if (r != rebuiltBases.end ()) {
+				oapiWriteLogV ("VulkanClient: VBase rebuilt %s", bases.back ()->Name ().c_str ());
+				rebuiltBases.erase (r);
 			}
 		}
+		else if (coming && coming->Handle () == hb && d >= BASE_VIS_RANGE) coming.reset (); // (left again)
 		else if (have && d > BASE_VIS_RANGE * 1.2)
 			bases.erase (it);
 	}
+	for (auto &b : bases) b->TakeLamps (scene->MakeNow ());
 }
 
 void VPlanet::Update ()
@@ -5657,6 +5756,21 @@ void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGp
 	for (auto &b : bases) b->CollectGroundMarks (rws, pads, marks);
 }
 
+// (a ship as near as the camera has to be for the ground scatter; looked for every second or so)
+bool VPlanet::ShipNear ()
+{
+	if (shipLook-- > 0) return shipNear;
+	shipLook = 60;
+	shipNear = false;
+	VECTOR3 pp, p;
+	oapiGetGlobalPos (hObj, &pp);
+	for (DWORD i = 0; i < oapiGetVesselCount () && !shipNear; i++) {
+		oapiGetGlobalPos (oapiGetVesselByIndex (i), &p);
+		shipNear = length (p - pp) < size + 20e3;
+	}
+	return shipNear;
+}
+
 void VPlanet::PrepareFrame ()
 {
 	vkc::Context *c = scene->Ctx ();
@@ -5664,16 +5778,19 @@ void VPlanet::PrepareFrame ()
 	auto part = [&](int i) { if (c->cpuTiming) { double n = c->CpuClock (); scene->prepMs[i] += n - t; t = n; } };
 	if (surface) surface->Prepare ();
 	part (0);
-	// the ground scatter: made when the camera comes near the surface
-	if (surface && !fieldInit && camDist < size + 20e3 && scene->MayMake ()) {
+	// the ground scatter: made when the camera comes near the surface, or
+	// ahead when a ship is there (the pilot may switch to it), over some
+	// frames: the core reads it on a thread, the client grows its plants on others
+	const bool now = scene->MakeNow ();
+	if (surface && !fieldInit && (camDist < size + 20e3 || !now && ShipNear ()) && (now || oapiScatterReady (hObj))) {
 		fieldInit = true;
 		field = std::make_unique<vkscatter::Field> (scene, hObj);
-		if (!field->Active ()) field.reset ();
 	}
+	if (field && field->Make (now) && !field->Active ()) field.reset ();
 	if (field) field->Prepare ();
 	part (1);
 	// the cities: likewise
-	if (surface && !citiesInit && camDist < size + 30e3) {
+	if (surface && !citiesInit && camDist < size + 30e3 && (now || oapiScatterReady (hObj) && scene->BaseKitReady ())) { // (the core reads its cities on the scatter's thread)
 		citiesInit = true;
 		cities = std::make_unique<vkcity::Field> (scene, hObj);
 		if (!cities->Active ()) cities.reset ();

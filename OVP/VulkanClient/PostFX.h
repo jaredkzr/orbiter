@@ -14,6 +14,8 @@
 
 class PostFX {
 public:
+	/// the camera set up anew (at another place): the exposure at its target for this many frames, no adapting from what was seen before
+	void SnapExposure (int frames) { snapTo = std::max (snapTo, meterCount + frames); }
 	bool Init (vkc::Context *ctx);
 	void Shutdown ();
 
@@ -169,7 +171,7 @@ private:
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
 	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
-	int meterCount = 0;
+	int meterCount = 0, snapTo = 30;
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

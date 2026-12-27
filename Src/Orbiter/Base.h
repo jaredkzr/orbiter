@@ -231,6 +231,11 @@ public:
 	DWORD GetGenericTextureIdx (LONGLONG id) const;
 	// return index of generic textures corresponding to 'id'
 
+	/// Read the mesh files of its objects, for ms at a time, and (laid) then
+	/// make those without one, laid on the ground's heights; true: all are
+	/// there (else ExportBaseStructures makes the rest at once)
+	bool ReadMeshes (double ms, bool laid) const;
+
 	void ExportBaseStructures (Mesh ***mesh_us, DWORD *nmesh_us, Mesh ***mesh_os, DWORD *nmesh_os) const;
 	// Export base structures as mesh lists.
 	// Includes mesh objects as well as object primitives. Primitives are
@@ -333,6 +338,7 @@ private:
 	mutable double *sh_elev;               // object elevation (for shadow projection calculation)
 	mutable DWORD nobjmsh_os, nobjmsh_us, nobjmsh_sh; // list lenghts
 	mutable bool objmsh_valid;
+	mutable DWORD objRead = 0;             // (ReadMeshes: how far; beyond nobj: those without a file)
 
 	SurftileSpec *tile;            // list of surface tiles
 	DWORD ntilebuf;                // list length
