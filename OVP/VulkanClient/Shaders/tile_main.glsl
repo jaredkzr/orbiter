@@ -444,6 +444,9 @@ void main()
 		float low = min(6e3 + max(1e6 - Rg, 0.0) * 0.03, 0.25 * Rg);
 		if (mu < 0.0) sunT *= smoothstep(Rg - low, Rg - 0.5 * low, rp * sqrt(1.0 - mu * mu));
 	}
+	// (from the air, by dusk: DuskAir)
+	float duskAir = hasAtm && tile.params.z < 0.5 ? DuskAir(length(atm.camPos.xyz) - atm.radii.x) : 0.0;
+	if (duskAir > 0.0 && int(atm.detail.x + 0.5) == DETAIL_EARTH) ambT += TwilightSky(dot(pPlanet, atm.sunDir.xyz) / length(pPlanet)) * (duskAir / max(ambNight, 1e-6));
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
 	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
@@ -508,7 +511,15 @@ void main()
 			if (cityMapS > 0.0) m.a = mix(MaskSd(m.a) * sqrt(length(wc) / max(abs(wa.x * wb.y - wa.y * wb.x), 1e-12)), citySdW, cityMapS) < 0.0 ? 0.0 : 1.0;
 		} else if (cityMapS > 0.5) m.a = citySdW < 0.0 ? 0.0 : 1.0;
 		// night lights fade in beyond the terminator
+		// (from the air lit with the street lamps that they take over from, and
+		// at dusk as bright to the camera as those: by night's exposure they are
+		// 6 stops under the twilight's haze)
 		float night = clamp(0.2 - dot(Ng, L) * 4.0, 0.0, 1.0);
+		if (duskAir > 0.0) {
+			float s = min(duskAir * 3.0, 1.0); // (in full by 4 km: the lamps go from 3 km on)
+			night = mix(night, smoothstep(0.05, -0.03, dot(Ng, L)), s);
+			if (frame.skyBodyLight.w > 0.0 && frame.camera.y != 1.0) night *= exp2(s * clamp(log2(2800.0 / frame.camera.y), 0.0, 6.0));
+		}
 		// the night light texture represents lights seen from altitude; close up
 		// it would flood the ground, so it fades out near the camera
 		// (from 6 km of altitude up, with the city's own lights gone, at full strength: CityHandOff)

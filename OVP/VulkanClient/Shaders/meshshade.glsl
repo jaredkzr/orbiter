@@ -92,9 +92,11 @@ CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float r
 
 // share of the skylight (what stands on the ground, on the night side: the terrain's)
 float ambientShare = 1.0;
+vec3 duskSky = vec3(0.0); // (... and the light of dusk that it has seen from the air: frame.glsl TwilightSky)
 float NightShare (vec3 up)
 {
 	float mu = dot(up, frame.sunDir.xyz);
+	if (int(atm.detail.x + 0.5) == 3 && atm.radii.x > 0.0) duskSky = TwilightSky(mu) * DuskAir(length(atm.camPos.xyz) - atm.radii.x); // (DETAIL_EARTH)
 	return mix(0.15, 1.0, smoothstep(-0.25, 0.0, mu)) * TwilightShare(mu, 0.0);
 } // (tile_main.glsl ambNight)
 bool onGround = false; // a base's: starlight and moonlight as the terrain takes them
@@ -158,6 +160,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	// (the stars' and the Milky Way's light: deep space, night)
 	amb = (onGround ? amb * ambientShare + SkyAmbient(N) * frame.skyBodyDir.w : (amb + SkyAmbient(N)) * ambientShare) * outside;
+	amb += duskSky * outside;
 	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare * (onGround && frame.down.w > 1.5 ? 2.0 * FloorInAir(dot(-frame.down.xyz, frame.sunDir.xyz)) : 1.0));
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
