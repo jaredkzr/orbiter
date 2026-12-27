@@ -4151,7 +4151,7 @@ void Scene::Render ()
 		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = skyGain;
+			d.gain = skyGain, d.band = bandShown;
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)

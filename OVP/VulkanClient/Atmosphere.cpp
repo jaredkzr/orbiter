@@ -54,7 +54,7 @@ namespace {
 		float sunTint[4];     // the light's colour (luminance 1): the Sun white, a red dwarf orange
 		float wavePrm[4];     // x: slope amplitude per wave (0: no waves), y: g, z: wavelength scale
 		float waves[WAVE_COUNT][4]; // planet-frame wave vector k*dir (xyz), phase (w); longest first
-		float waterFx[4];     // x: water disturbances packed (0: none)
+		float waterFx[4];     // x: water disturbances packed (0: none), y: the airglow's line from orbit so many times brighter still
 		float waterFxSrc[WaterFx::MAX_GPU * WaterFx::VEC4][4]; // per source (WaterFx.h)
 		float seaPrm[4];      // x: mean-square slope below the shortest wave, y: total mean-square slope (0: no sea state), z: U10 [m/s], w: whitecap coverage (G3; 0: none)
 		float foamPrm[4];     // whitecaps: x: crest threshold (slope units), y: sigma of the crest index, z: far-field mean foam, w: mean of the foam lace
@@ -1486,6 +1486,7 @@ void Atmosphere::Update ()
 		u.shorePrm[0] = wfoam.shoreW, u.shorePrm[1] = wfoam.shoreL, u.shorePrm[2] = (float)ph, u.shorePrm[3] = wfoam.shoreOn;
 	}
 	if (WaterFx *wf = scene->Water ()) if (camR - radius < 50e3) wf->Pack (hPlanet, cam, u.waterFx, u.waterFxSrc);
+	u.waterFx[1] = scene->airglowShown - 1.0f;
 	memcpy (u.mieLobe, mieLobe, sizeof(mieLobe));
 	if (scene->CloudsActive () && hPlanet == oapiCameraProxyGbody ()) {
 		const VolumetricClouds *vc = scene->VClouds ();

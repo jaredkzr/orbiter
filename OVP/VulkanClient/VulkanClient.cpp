@@ -617,6 +617,7 @@ void VulkanClient::CameraExposure ()
 	scene->fillLight = postfx->look.fill;
 	scene->floorLight = look.floorLight * bal;
 	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
+	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;
 }
 
 void VulkanClient::WarmUp ()

@@ -398,6 +398,8 @@ public:
 	float inAir = 0.0f;
 	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
 	float floorLight = 0.0f, starExposure = 0.0f;
+	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
+	float bandShown = 1.0f, airglowShown = 1.0f;
 	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
 	float floorCap = 0.0f;
 	/// the light from all sides at the camera, as subjectLit
