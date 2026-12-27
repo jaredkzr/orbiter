@@ -2325,23 +2325,35 @@ DLLEXPORT int oapiCityCells (OBJHANDLE hPlanet, const VECTOR3 &pos, double radiu
 	return (int)cl.size();
 }
 
+static void CityBuilding (const cities::Building &x, CITYBUILDING &b)
+{
+	b.pos = MakeVECTOR3 (x.pos);
+	const Matrix &r = x.rot;
+	b.rot = _M(r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33);
+	b.width = x.w, b.depth = x.d, b.height = x.h;
+	b.sunk = x.sunk, b.storeyHeight = x.storey, b.storeys = x.storeys;
+	b.kind = x.kind, b.style = x.style;
+	b.seed = x.seed;
+}
+
 DLLEXPORT int oapiCityCell (OBJHANDLE hPlanet, int row, int col, double minHeight, CITYBUILDING *b, int maxB)
 {
 	cities::CityMap *cm = PlanetCities (hPlanet);
 	if (!cm) return 0;
 	const std::vector<cities::Building> &c = cm->Cell (row, col, minHeight);
 	if (b)
-		for (int i = 0; i < (int)c.size() && i < maxB; i++) {
-			const cities::Building &x = c[i];
-			b[i].pos = MakeVECTOR3 (x.pos);
-			const Matrix &r = x.rot;
-			b[i].rot = _M(r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33);
-			b[i].width = x.w, b[i].depth = x.d, b[i].height = x.h;
-			b[i].sunk = x.sunk, b[i].storeyHeight = x.storey, b[i].storeys = x.storeys;
-			b[i].kind = x.kind, b[i].style = x.style;
-			b[i].seed = x.seed;
-		}
+		for (int i = 0; i < (int)c.size() && i < maxB; i++) CityBuilding (c[i], b[i]);
 	return (int)c.size();
+}
+
+DLLEXPORT void oapiCityMakeCells (OBJHANDLE hPlanet, const int *cells, int nCells, double minHeight, void (*put)(const CITYBUILDING &b, void *context), void *context)
+{
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	if (!cm || nCells <= 0) return;
+	std::vector<cities::Building> v;
+	cm->MakeCells (cells, nCells, minHeight, v);
+	CITYBUILDING b;
+	for (const cities::Building &x : v) CityBuilding (x, b), put (b, context);
 }
 
 DLLEXPORT int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s, int maxS)
@@ -2415,6 +2427,12 @@ DLLEXPORT int oapiCityMaps (OBJHANDLE hPlanet)
 {
 	cities::CityMap *cm = PlanetCities (hPlanet);
 	return cm ? cm->Maps () : 0;
+}
+
+DLLEXPORT bool oapiGroundReady (OBJHANDLE hPlanet, double lng, double lat)
+{
+	const Body *b = (const Body*)hPlanet;
+	return !b || b->Type () != OBJTP_PLANET || ((const Planet*)b)->GroundAhead (lat, lng);
 }
 
 DLLEXPORT void oapiCitySupported ()

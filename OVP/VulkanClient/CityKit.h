@@ -136,6 +136,15 @@ namespace vkcity {
 		static void RTBoxes (int shape, const BInst &inst, std::vector<float> &rows);
 		/// A city building's roof as seen from above (linear colour; any thread)
 		void RoofColour (int shape, const BInst &inst, float rgb[3]) const;
+		/// ... and its walls from afar: the material, its windows among it
+		void WallColour (const BInst &inst, float rgb[3]) const;
+		/// The towers' red obstruction lights: those of 60 m and more gathered (pos: from any
+		/// point, planet frame), then the lights of those higher than all about them (250 m) or
+		/// really tall: steady on a corner or two of the roof, the highest far and wide with one that blinks
+		struct Tower { VECTOR3 pos, at[2]; double h; int n; uint32_t seed; };
+		struct RedLamp { VECTOR3 pos; float look; }; ///< lamp.vert: 2 steady, 3 to 4 blinking (its phase)
+		static void RedTower (int shape, const BInst &bi, const VECTOR3 &pos, std::vector<Tower> &towers);
+		static void RedLights (std::vector<Tower> &towers, std::vector<RedLamp> &out);
 
 	private:
 		void MakeShapes ();

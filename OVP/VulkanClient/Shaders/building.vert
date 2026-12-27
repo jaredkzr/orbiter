@@ -55,6 +55,6 @@ void main()
 	vUpView = normalize(mat3(draw.modelView) * mat3(M)[1]);
 	// (gone beyond its reach and by the hand-off to the night light texture: one by one, as in the prepass)
 	vFade = 1.0;
-	bool gone = draw.specular.x < 0.5 && BuildingGone(length((draw.modelView * vec4(M[3].xyz, 1.0)).xyz), frame.city[3].w); // (a base's buildings: drawn with it)
+	bool gone = draw.specular.x < 0.5 && BuildingGone(length((draw.modelView * vec4(M[3].xyz, 1.0)).xyz), frame.city[3].w, vec3(frame.city[1].w, frame.city[2].w, CITY_DARK), instBits.y); // (a base's buildings: drawn with it)
 	gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : frame.proj * RelApparent (p); // (relativistic view: as seen)
 }

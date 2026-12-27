@@ -16,6 +16,7 @@
 #include "elevmgr.h"
 #include "BuilderView.h"
 #include "LaunchSpawn.h"
+#include "Cities.h"
 #include "SettingsUI.h"
 #include "DlgMgr.h"
 #include "GraphicsAPI.h"
@@ -219,6 +220,7 @@ void WorldShell::Step ()
 		if (!orbiter->IsRunning ()) orbiter->Pause (false);
 		if (--settle == 0) orbiter->Pause (true);
 	}
+	if (!cover) Ahead ();
 	PlaceCamera ();
 }
 
@@ -229,6 +231,7 @@ void WorldShell::TurnOn ()
 	camText = os.str (), camShip = g_focusobj->Name ();
 	camAperture = g_camera->Aperture ();
 	on = true, building = false;
+	orbiter->DropGroundWait (); // (a switch of the flight not made yet)
 	page = MAP, card = CONTINUE;
 	site = Site (), ship.clear (), error.clear ();
 	orbiter->SetWarpFactor (1.0, true);
@@ -301,7 +304,7 @@ void WorldShell::Do (const std::string &f)
 		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Not saved: " + orbiter->World ().SaveError (), true);
 		else Tell ("Saved.");
 	} else if (f == "settings") page = page == SETTINGS ? MAP : SETTINGS;
-	else if ((f == "map" || f == "quit") && page == MAP && !atStart && g_focusobj) StepIn (g_focusobj, true); // (back into the flight it was opened from)
+	else if ((f == "map" || f == "quit") && page == MAP && !atStart && g_focusobj) WhenAt (g_focusobj, [this] { StepIn (g_focusobj, true); }); // (back into the flight it was opened from)
 }
 
 void WorldShell::Load (const std::string &save)
@@ -416,6 +419,46 @@ void WorldShell::ShowBase (const Base *b)
 	az = atan2 (s.z, -s.x) + 35.0 * RAD;
 	card = BASE;
 	error.clear (), ship.clear ();
+}
+
+/// f once the ground there can be asked (Orbiter::WhenGround; the map goes on)
+void WorldShell::When (const Planet *pl, double lng, double lat, std::function<void ()> f)
+{
+	orbiter->WhenGround (pl, lng, lat, [this, f] { if (on && !building && cover <= 0) f (); });
+}
+
+void WorldShell::WhenAt (const Vessel *v, std::function<void ()> f)
+{
+	const SurfParam *sp = v->GetSurfParam ();
+	const bool low = sp && sp->ref && sp->ref->Type () == OBJTP_PLANET && sp->alt0 < 60e3;
+	When (low ? (const Planet*)sp->ref : nullptr, low ? sp->lng : 0.0, low ? sp->lat : 0.0, f);
+}
+
+/// the ground of what is chosen read ahead (and kept)
+void WorldShell::Ahead () const
+{
+	const Planet *pl = Body ();
+	const Vessel *v = card == SHIP ? g_psys->GetVessel (ship.c_str ()) : card == CONTINUE ? g_focusobj : nullptr;
+	if (v) {
+		const SurfParam *sp = v->GetSurfParam ();
+		if (sp && sp->ref && sp->ref->Type () == OBJTP_PLANET && sp->alt0 < 60e3) ((const Planet*)sp->ref)->GroundAhead (sp->lat, sp->lng);
+	} else if (pl && site.kind == Site::GROUND) pl->GroundAhead (site.lat, site.lng);
+	else if (const Base *b = TheBase ()) {
+		double lng, lat;
+		b->EquPos (lng, lat);
+		pl->GroundAhead (lat, lng);
+	}
+}
+
+void WorldShell::ToBase (const Base *b)
+{
+	double lng, lat;
+	b->EquPos (lng, lat);
+	const std::string pl = b->RefPlanet ()->Name (), n = b->Name ();
+	When (b->RefPlanet (), lng, lat, [this, pl, n] {
+		const Planet *p = g_psys->GetPlanet (pl.c_str ());
+		if (const Base *b = p ? p->GetBase (n.c_str ()) : nullptr) ShowBase (b), ChooseFirstFree (b);
+	});
 }
 
 void WorldShell::ShowPlace (double lng, double lat)
@@ -592,7 +635,9 @@ std::string WorldShell::SiteRefusal (const Site &s, const std::string &cls) cons
 	switch (s.kind) {
 	case Site::PAD: return launch::PadRefusal (pl, base, s.index, cls);
 	case Site::RUNWAY: return launch::RunwayRefusal (pl, base, s.index, s.end, cls);
-	case Site::GROUND: return launch::GroundRefusal (pl, s.lng, s.lat, cls);
+	case Site::GROUND:
+		if (!td.FixedStep () && pl && !pl->GroundAhead (s.lat, s.lng)) return ""; // (not known yet: Put looks again)
+		return launch::GroundRefusal (pl, s.lng, s.lat, cls);
 	default: return "";
 	}
 }
@@ -622,6 +667,7 @@ void WorldShell::Put (bool getIn)
 	const std::string name = worldstart::ShipName (k.prefix.empty () ? k.title : k.prefix, taken);
 	Vessel *before = g_focusobj;
 	launch::Result r;
+	cities::RestFar (0.6); // (this frame and the next few are long)
 	launch::focusNow = !getIn || td.FixedStep ();
 	switch (site.kind) {
 	case Site::PAD: r = launch::OnPad (pl, base, site.index, k.cls, name); break;
@@ -657,10 +703,12 @@ void WorldShell::BuildBase ()
 	if (!b || body.empty ()) return;
 	double lng = pivLng, lat = pivLat;
 	if (!ground) PickGround (ImVec2 (W * 0.5f, H * 0.5f), lng, lat);
-	building = true;
-	orbiter->DlgMgr ()->SetExclusive (nullptr);
-	b->OpenAt (body, base, lng, lat);
-	if (!b->IsOn ()) building = false, orbiter->DlgMgr ()->SetExclusive (this);
+	When (Body (), lng, lat, [this, b, lng, lat] {
+		building = true;
+		orbiter->DlgMgr ()->SetExclusive (nullptr);
+		b->OpenAt (body, base, lng, lat);
+		if (!b->IsOn ()) building = false, orbiter->DlgMgr ()->SetExclusive (this);
+	});
 }
 
 void WorldShell::Back ()
@@ -668,9 +716,10 @@ void WorldShell::Back ()
 	if (!boarding.empty ()) return;
 	if (page == WORLDS && worldsWin && worldsWin->Back ()) return;
 	if (page != MAP) { page = MAP; return; }
+	orbiter->DropGroundWait ();
 	if (ground) { ToGlobe (); return; }
 	if (card != CONTINUE) { card = CONTINUE, site = Site (), ship.clear (), error.clear (); return; }
-	if (!atStart) StepIn (g_focusobj, true); // (Esc from the flight's map: back into it)
+	if (!atStart) WhenAt (g_focusobj, [this] { StepIn (g_focusobj, true); }); // (Esc from the flight's map: back into it)
 }
 
 // ---- the picture ----------------------------------------------------------
@@ -1001,7 +1050,7 @@ void WorldShell::DrawPins ()
 	// a click (not a drag): a pin, or the ground
 	if (free && !dragged && ImGui::IsMouseReleased (ImGuiMouseButton_Left)) {
 		if (hover >= 0) {
-			if (pins[hover].b) { ShowBase (pins[hover].b); ChooseFirstFree (pins[hover].b); }
+			if (pins[hover].b) ToBase (pins[hover].b);
 			else card = SHIP, ship = pins[hover].v->Name (), error.clear ();
 		} else {
 			double lng, lat;
@@ -1142,7 +1191,7 @@ void WorldShell::DrawRight ()
 		ui::TextDim ("%s%s%s", Coord (site.lng, site.lat).c_str (), no.empty () ? "" : ". ", Capital (no).c_str ());
 		if (!ground) {
 			ImGui::Dummy (ImVec2 (0, ui::Px (4)));
-			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  See it from nearby", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) ShowPlace (site.lng, site.lat);
+			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  See it from nearby", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) When (Body (), site.lng, site.lat, [this, lng = site.lng, lat = site.lat] { ShowPlace (lng, lat); });
 			uianchor::SetItem ("shell.nearby");
 		}
 		DrawPut ();
@@ -1184,7 +1233,7 @@ void WorldShell::DrawContinue ()
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	if (Big (first ? ICON_LC_PLAY "   Get in" : ICON_LC_PLAY "   Step back in") || primary) {
 		uianchor::SetItem ("shell.stepin");
-		StepIn (v, !first);
+		WhenAt (v, [this] { StepIn (g_focusobj, !first); });
 		return;
 	}
 	uianchor::SetItem ("shell.stepin");
@@ -1203,18 +1252,22 @@ void WorldShell::DrawShipCard ()
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	if (Big (ICON_LC_PLAY "   Get in") || primary) {
 		uianchor::SetItem ("shell.getin");
-		StepIn (v, true);
+		WhenAt (v, [this, n = ship] { if (Vessel *v = g_psys->GetVessel (n.c_str ()); v && !v->KillPending ()) StepIn (v, true); });
 		return;
 	}
 	uianchor::SetItem ("shell.getin");
 	const SurfParam *sp = v->GetSurfParam ();
 	if (!ground && sp && sp->ref == Body () && v->GetStatus () == FLIGHTSTATUS_LANDED) {
 		if (Big (ICON_LC_MAP_PIN "   See it from nearby", false)) {
-			const std::string n = ship;
-			if (const Base *b = BaseOf (v)) ShowBase (b);
-			else ShowPlace (sp->lng, sp->lat), site = Site ();
-			pivLng = sp->lng, pivLat = sp->lat, tgdist = 200.0;
-			ship = n, card = SHIP;
+			WhenAt (v, [this, n = ship] {
+				const Vessel *v = g_psys->GetVessel (n.c_str ());
+				const SurfParam *sp = v ? v->GetSurfParam () : nullptr;
+				if (!sp || sp->ref != Body ()) return;
+				if (const Base *b = BaseOf (v)) ShowBase (b);
+				else ShowPlace (sp->lng, sp->lat), site = Site ();
+				pivLng = sp->lng, pivLat = sp->lat, tgdist = 200.0;
+				ship = n, card = SHIP;
+			});
 		}
 		uianchor::SetItem ("shell.ship.nearby");
 	}
@@ -1244,8 +1297,7 @@ void WorldShell::DrawWhere ()
 		char d[32];
 		snprintf (d, sizeof (d), "%d pad%s", (int)b->nPad (), b->nPad () == 1 ? "" : "s");
 		if (ui::ListRow ((std::string ("##wb") + b->Name ()).c_str (), ICON_LC_MAP_PIN, b->Name (), d, false)) {
-			ShowBase (b);
-			ChooseFirstFree (b);
+			ToBase (b);
 			break;
 		}
 		uianchor::SetItem (playerui::Anchor (std::string ("shell.where.") + b->Name ()).c_str ());
@@ -1320,8 +1372,14 @@ void WorldShell::DrawPut ()
 	bool only = Big (ICON_LC_PLUS "   Only put it here", false);
 	uianchor::SetItem ("shell.put.only");
 	ImGui::EndDisabled ();
-	if (in) Put (true);
-	else if (only) Put (false);
+	if (in || only) {
+		const Planet *pl = Body ();
+		double lng = site.lng, lat = site.lat;
+		if (const Base *b = site.kind == Site::PAD || site.kind == Site::RUNWAY ? TheBase () : nullptr) b->EquPos (lng, lat);
+		When (site.kind == Site::ORBIT ? nullptr : pl, lng, lat, [this, in, s = site, b = base, p = body] {
+			if (s.kind == site.kind && s.index == site.index && s.end == site.end && s.lng == site.lng && s.lat == site.lat && b == base && p == body) Put (in);
+		});
+	}
 }
 
 void WorldShell::DrawDock ()

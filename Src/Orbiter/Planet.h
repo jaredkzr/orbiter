@@ -256,6 +256,9 @@ public:
 	scatter::GroundScatter *Scatter() const;
 	/// Read it on a thread; whether it is there (Scatter waits for it if not)
 	bool ScatterAhead () const;
+	/// What the ground at a place [rad] is made from (its city's map) is there: a ship put there or the camera
+	/// moved there waits for nothing. If not, a thread reads it: ask again
+	bool GroundAhead (double lat, double lng) const;
 	/// (as Scatter, without making it: any thread)
 	scatter::GroundScatter *ScatterIfMade () const { return scatterReady ? scatter_.get() : nullptr; }
 	/// the ground's cover read from the surface texture and water mask tiles
@@ -415,6 +418,7 @@ private:
 	mutable std::unique_ptr<scatter::Cover> cover_;
 	mutable bool coverInit = false;
 	mutable std::unique_ptr<cities::CityMap> cities_;
+	int citiesFor = -1; // [s] (Update: the ships' cities last looked for)
 	mutable std::atomic<cities::CityMap*> citiesMade{ nullptr }; // (Update: only once there are)
 	mutable std::once_flag citiesOnce; // (TerrainDetail asks from the client's threads)
 	mutable std::unique_ptr<sea::Sea> sea_;

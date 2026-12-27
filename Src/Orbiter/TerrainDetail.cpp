@@ -262,6 +262,9 @@ static const double BUILT_SPACING = 400.0;
 // the rivers of the cities' maps: none in meshes of this shortest wavelength [m], whole in meshes of
 // this one (oapiSurfaceDetail's lambdaMesh; the client's RIVER_MESH)
 static const double RIVER_MESH_NONE = 400.0, RIVER_MESH_FULL = 200.0;
+// ... of nodes this far apart (four of them) the water is asked for point by point: a grid of the map's
+// ground for every node or two took more time than all the rest of a city's far tiles
+static const double SPARSE_MESH = 72.0;
 
 bool TerrainDetail::clientSupport = false;
 
@@ -971,7 +974,7 @@ double TerrainDetail::Height (double lat, double lng, double elev, double spacin
 		double wc = SmoothStep (RIVER_MESH_NONE, RIVER_MESH_FULL, lmesh >= 0.0 ? lmesh : lmin);
 		if (wc > 0.0) {
 			double level, rim;
-			const double w = wc * cities->WaterLevel (ll[0], ll[1], level, nullptr, nullptr, &rim);
+			const double w = wc * cities->WaterLevel (ll[0], ll[1], level, nullptr, nullptr, &rim, (lmesh >= 0.0 ? lmesh : lmin) > SPARSE_MESH);
 			if (elev + lev < rim) lev += wc * (rim - elev - lev);
 			if (w > 0.0) lev = lev * (1.0 - w) + w * (level - elev), f *= 1.0 - w;
 		}

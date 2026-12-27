@@ -61,7 +61,7 @@ DlgFocus::DlgFocus() : ImGuiDialog(ICON_LC_ROCKET "  Select spacecraft", {380, 4
 
 void DlgFocus::SetFocus(const std::string &name) {
 	Vessel *vessel = g_psys->GetVessel (name.c_str(), true);
-	if (vessel && vessel != g_focusobj) g_pOrbiter->SetFocusObject (vessel);
+	if (vessel && vessel != g_focusobj) g_pOrbiter->SwitchTo (vessel);
 	active = false; // (switched: out of the way of the view)
 }
 
@@ -94,7 +94,7 @@ void DlgFocus::OnDraw() {
 	ImGui::BeginDisabled (!hasPrev);
 	if (ui::SecondaryButton (ICON_LC_HISTORY "  Previous", ImVec2((w - gap) * 0.4f, bh)) && hasPrev) {
 		m_SelectedShip = g_pfocusobj->Name();
-		g_pOrbiter->SetFocusObject (g_pfocusobj);
+		g_pOrbiter->SwitchTo (g_pfocusobj);
 		active = false;
 	}
 	ImGui::EndDisabled ();

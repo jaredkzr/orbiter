@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <future>
+#include <unordered_map>
 
 namespace vkcity {
 
@@ -767,15 +768,71 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * t[c]);
 }
 
+void Kit::RedTower (int shape, const BInst &bi, const VECTOR3 &pos, std::vector<Tower> &towers)
+{
+	const double RED_MIN = 60.0, h = bi.dim[2] + bi.dim[3];
+	if (h - bi.prm[1] < RED_MIN) return;
+	Tower t;
+	t.pos = pos, t.h = h, t.seed = (bi.bits[1] >> 16) & 0xffffu;
+	const bool one = shape == S_PYRAMID || shape == S_SETBACK || shape == S_SETBACK2;
+	const double f = one ? 0.0 : 0.46;
+	t.n = one ? 1 : 2;
+	for (int k = 0; k < t.n; k++) {
+		const double q[3] = { (k ? f : -f) * bi.dim[0], h + 1.5, (k ? f : -f) * bi.dim[1] };
+		for (int i = 0; i < 3; i++) t.at[k].data[i] = pos.data[i] + bi.row[i*4] * q[0] + bi.row[i*4+1] * q[1] + bi.row[i*4+2] * q[2];
+	}
+	towers.push_back (t);
+}
+
+void Kit::RedLights (std::vector<Tower> &t, std::vector<RedLamp> &out)
+{
+	const double STANDS = 250.0, TALL = 250.0, BEACON = 700.0, BEACON_MIN = 90.0, PAIR = 150.0; // [m] highest within; lit in any case; highest within: it blinks, from this height up; two lights from here
+	std::sort (t.begin (), t.end (), [](const Tower &a, const Tower &b) { return a.h != b.h ? a.h > b.h : a.seed != b.seed ? a.seed < b.seed : a.pos.x < b.pos.x; });
+	// (the higher ones before it, by squares as wide as the longer reach)
+	std::unordered_map<uint64_t, std::vector<uint32_t>> at;
+	auto cell = [&](const VECTOR3 &p, int k) { return (int64_t)floor (p.data[k] / BEACON) + (1 << 20); };
+	for (size_t i = 0; i < t.size (); i++) {
+		const Tower &w = t[i];
+		const int64_t cx = cell (w.pos, 0), cy = cell (w.pos, 1), cz = cell (w.pos, 2);
+		double near = 1e30;
+		for (int64_t x = cx - 1; x <= cx + 1; x++) for (int64_t y = cy - 1; y <= cy + 1; y++) for (int64_t z = cz - 1; z <= cz + 1; z++) {
+			auto it = at.find ((uint64_t)((x << 42) ^ (y << 21) ^ z));
+			if (it != at.end ()) for (uint32_t k : it->second) near = std::min (near, length (t[k].pos - w.pos));
+		}
+		at[(uint64_t)((cx << 42) ^ (cy << 21) ^ cz)].push_back ((uint32_t)i);
+		if (near < STANDS && w.h < TALL) continue;
+		const bool beacon = near >= BEACON && w.h >= BEACON_MIN;
+		for (int k = 0; k < (w.h < PAIR ? 1 : w.n); k++) out.push_back ({ w.at[k], beacon && !k ? 3.0f + (float)(w.seed % 997u) / 1000.0f : 2.0f });
+	}
+}
+
+void Kit::WallColour (const BInst &bi, float rgb[3]) const
+{
+	// (building.frag's WS_W x WS_H: the windows' share)
+	static const float GLASS[16] = { 0.15f, 0.16f, 0.21f, 0.25f, 0.21f, 0.46f, 0.75f, 0.33f, 0.14f, 0.12f, 0.28f, 0.21f, 0.10f, 0.04f, 0.0f, 0.29f };
+	const float g = GLASS[(bi.bits[0] >> 16) & 15u];
+	const uint32_t t = bi.bits[1] & 0xffffu;
+	const float tint[3] = { ((t >> 11) & 31u) / 31.0f, ((t >> 5) & 63u) / 63.0f, (t & 31u) / 31.0f }, pane[3] = { 0.10f, 0.125f, 0.17f }; // (the sky in it)
+	const int m = (bi.bits[0] >> 8) & 15u;
+	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * tint[c]) * (1.0f - g) + pane[c] * g;
+}
+
 void Kit::RTBoxes (int shape, const BInst &bi, std::vector<float> &rows)
 {
 	float H = bi.dim[2];
+	// (a facade's mean colour, its windows counted in: what a reflection shows of it)
+	static const Col MEAN[] = { { 0.60f, 0.58f, 0.54f }, { 0.31f, 0.14f, 0.10f }, { 0.50f, 0.42f, 0.30f }, { 0.42f, 0.41f, 0.39f }, { 0.50f, 0.47f, 0.42f }, { 0.60f, 0.60f, 0.58f }, { 0.50f, 0.51f, 0.52f } }; // (by Mat)
+	const uint32_t wall = (bi.bits[0] >> 8) & 15u, c = bi.bits[1];
+	const bool glass = ((bi.bits[0] >> 16) & 15u) == W_CURTAIN || (bi.bits[0] & 1u << 26);
+	const Col m = MEAN[wall < std::size (MEAN) ? wall : 0];
+	const float col[3] = { glass ? 0.12f : 0.03f + 0.65f * m.r * ((c >> 11) & 31u) / 31.0f, glass ? 0.16f : 0.03f + 0.65f * m.g * ((c >> 5) & 63u) / 63.0f, glass ? 0.19f : 0.03f + 0.65f * m.b * (c & 31u) / 31.0f };
 	auto box = [&](float y0, float y1, float f) { // shares of the walls' height, footprint share
 		float sc[3] = { bi.dim[0] * f, y1 - y0, bi.dim[1] * f };
 		for (int i = 0; i < 3; i++) {
 			for (int j = 0; j < 3; j++) rows.push_back (bi.row[i*4+j] * sc[j]);
 			rows.push_back (bi.row[i*4+3] + bi.row[i*4+1] * y0);
 		}
+		rows.insert (rows.end (), col, col + 3);
 	};
 	const float flat = 0.85f; // (flat roofs 0.8 m below the top)
 	switch (shape) {

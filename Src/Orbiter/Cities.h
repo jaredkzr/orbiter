@@ -83,6 +83,9 @@ class GroundFilter;
 namespace scatter { class Cover; }
 
 namespace cities {
+	/// [any thread] no cells far off are made for so long (CityMap::MakeCells): the main
+	/// thread has much to do, and they would slow it down
+	void RestFar (double seconds);
 
 	struct Grid; struct Zone; struct NetSite; struct District; // (Cities.cpp, CityNet.inl)
 
@@ -236,6 +239,9 @@ namespace cities {
 		/// the buildings and streets about a point made ahead (any thread)
 		void PrefetchNear (const Vector &p, double radius);
 		void PrepareThreads () const;
+		/// The buildings of some cells (pairs row, column), made here and not
+		/// kept (any thread, after PrepareThreads); without bridges and quays
+		void MakeCells (const int *cells, int n, double minHeight, std::vector<Building> &out);
 		/// The obstacles within radius [m] of a point (planet frame)
 		void Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out);
 		/// Built-up share of the ground at a point (0-1; for the vegetation)
@@ -256,7 +262,7 @@ namespace cities {
 		/// how far the ground at a point [rad] is lowered to the level of a map's water (0 its banks: 1 the water itself);
 		/// level: its height over the datum [m]; depth: of the water there; over: how far that is below Ground;
 		/// rim: the ground beside it is no lower than this [m]
-		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr) const;
+		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr, bool sparse = false) const; ///< sparse: one of points far apart (some 20 m)
 		/// where a bridge's deck over water starts from at a point [rad] (elev: the ground's height there)
 		double DeckGround (double lat, double lng, double elev) const;
 		struct Deck { double ea, eb, arch, len, step; std::vector<float> floor; }; // (floor: the lowest it may be, every step [m]; -1e30: any)
@@ -294,6 +300,15 @@ namespace cities {
 		/// Once a frame (main thread) with the camera's place (planet frame): the
 		/// maps of cities left behind are given up, read again when needed
 		void Age (const Vector &cam);
+		/// The map of the city at a place [rad] is there to be asked, its waters' levels too (true also where
+		/// there is none). If not, a thread reads it: ask again. (main thread; who asks the map itself waits for it)
+		bool Ahead (double lat, double lng) const;
+		/// Ahead for the cities within margin [m] of a place
+		void AheadNear (double lat, double lng, double margin) const;
+		/// [any thread] The maps of the cities within margin [m] of a direction, read here if they are not there
+		/// yet. For who makes cells ahead, before it holds makeMtx (GroundScatter's too): whoever changes
+		/// the ground, a ship put down, waits for that, and would wait for the map
+		void ReadFor (const Vector &dir, double margin) const;
 		/// (test hook) maps held now
 		int Maps () const;
 		/// (test hook) cells made and kept
@@ -307,8 +322,15 @@ namespace cities {
 			uint64_t used = 0;
 		};
 		void Load ();
+		/// In MakeCells: gives up (an exception it catches) when someone waits to
+		/// change the ground. A cell far off can take tens of ms, and the frame
+		/// that puts a ship down waited for it
+		void Yield () const;
+		static bool Resting (); // (RestFar)
+		/// the ground under a building [m] and its normal (as Elevation; in MakeCells: roughly)
+		double GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const;
 		/// (both: any thread, with PrepareThreads done; etile: the thread's elevation tiles)
-		void Make (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void Make (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile, void *own = nullptr); // (own: OwnBlocks)
 		void MakeStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		/// the street grid a point belongs to (index of its centre; -1: none near)
 		int Owner (const Vector &dir) const;
@@ -363,6 +385,8 @@ namespace cities {
 			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
 			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			std::atomic<bool> ready{ false };    // (the map and its waters' levels: Ahead)
+			std::future<void> job;               // (reads them)
 			std::mutex deckMtx;
 			const OsmCity *deckCity = nullptr;   // (whose the decks are)
 			std::unordered_map<uint32_t, std::shared_ptr<const Deck>> decks; // by edge (DeckFor; ForgetReal: made again)
@@ -379,6 +403,8 @@ namespace cities {
 		};
 		struct WaterLevels;
 		const WaterLevels &Levels (const OsmCity &C, bool quay) const;
+		void ReadAll (RealCity *f) const; // (the map and its waters' levels: ready)
+		Vector CellDir (int row, int col) const; // (its centre)
 		void LoadReal (const std::string &dir);
 		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;
@@ -388,13 +414,21 @@ namespace cities {
 		bool RealBox (const RealCity *f, int row, int col, double box[4], std::shared_ptr<const OsmCity> &C) const;
 		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
 		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
-		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		typedef std::unordered_map<uint64_t, std::shared_ptr<const RealBlock>> OwnBlocks; ///< (MakeCells: those not in the cache)
+		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile, OwnBlocks *own = nullptr);
 		void MakeRealStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		void Props (int row, int col, int what, std::vector<Prop> &out, std::vector<ElevationTile> *etile);
 		std::vector<std::unique_ptr<RealCity>> real;
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
+		/// Blocks more than 400 m wide made for MakeCells, kept for its next calls:
+		/// open country's are kilometres across, and each call that touched one made
+		/// it anew (the ground's tiles were made 18 times over for a city's surroundings)
+		std::shared_ptr<const RealBlock> WideBlockOf (RealCity *f, uint32_t face, std::vector<ElevationTile> *etile);
+		std::unordered_map<uint64_t, std::shared_ptr<const RealBlock>> wideBlocks;
+		std::unordered_set<uint64_t> wideMaking;
+		size_t wideCount = 0;
 		std::future<void> gone; // (what the caches dropped, being freed)
 		std::future<void> away; // (a map given up)
 		std::atomic<uint32_t> tick{ 1 }; // [s] (Age)

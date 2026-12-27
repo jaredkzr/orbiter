@@ -20,6 +20,7 @@
 #include <process.h>
 #endif
 #include "cmdline.h"
+#include "Cities.h"
 #include "Platform.h"
 #include "D3d7util.h"
 #include "D3dmath.h"
@@ -1075,6 +1076,7 @@ void Orbiter::CloseSession ()
 	if (builderView) builderView->SetOn (false); // [basebuilder] (as the world and the current state are saved)
 	launch::Forget (); // [basebuilder] M6 (class sizes: a design may change before the next session)
 	launchRequested = lostAsked = false;
+	DropGroundWait ();
 	LOGOUT ("Launch: the session's class sizes forgotten");
 #ifndef _WIN32
 	if (worldShell) worldShell->ReleaseResources (); // [start]
@@ -1490,6 +1492,54 @@ Vessel *Orbiter::SetFocusObject (Vessel *vessel, bool setview)
 	if (pDlgMgr) pDlgMgr->BroadcastMessage (MSG_FOCUSVESSEL, vessel);
 
 	return g_pfocusobj;
+}
+
+void Orbiter::WhenGround (const Planet *planet, double lng, double lat, std::function<void ()> f)
+{
+	groundWait = GroundWait ();
+	if (!planet || !gclient || td.FixedStep () || planet->GroundAhead (lat, lng)) f ();
+	else groundWait = { std::move (f), planet, lng, lat, nullptr };
+}
+
+void Orbiter::GroundStep ()
+{
+	if (!groundWait.f || !groundWait.planet->GroundAhead (groundWait.lat, groundWait.lng)) return;
+	std::function<void ()> f;
+	f.swap (groundWait.f);
+	groundWait = GroundWait ();
+	cities::RestFar (0.6); // (the frames after a switch are long)
+	f ();
+}
+
+void Orbiter::WhenGroundOf (const Vessel *vessel, std::function<void (Vessel*)> f)
+{
+	const SurfParam *sp = vessel->GetSurfParam ();
+	const bool low = sp && sp->ref && sp->ref->Type () == OBJTP_PLANET && sp->alt0 < 60e3;
+	WhenGround (low ? (const Planet*)sp->ref : nullptr, low ? sp->lng : 0.0, low ? sp->lat : 0.0, [f, name = std::string (vessel->Name ())] {
+		Vessel *v = g_psys->GetVessel (name.c_str ());
+		if (v && !v->KillPending ()) f (v);
+	});
+}
+
+void Orbiter::SwitchTo (Vessel *vessel)
+{
+	WhenGroundOf (vessel, [this] (Vessel *v) { SetFocusObject (v); });
+	if (groundWait.f) groundWait.ship = vessel;
+}
+
+void Orbiter::LookAt (Body *body)
+{
+	if (body->Type () == OBJTP_VESSEL) WhenGroundOf ((Vessel*)body, [this] (Vessel *v) { SetView (v, 1); });
+	else if (body->Type () == OBJTP_SURFBASE) {
+		const Base *b = (Base*)body;
+		Planet *pl = (Planet*)b->RefPlanet ();
+		double lng, lat;
+		b->EquPos (lng, lat);
+		WhenGround (pl, lng, lat, [this, pl, name = std::string (b->Name ())] { if (Base *b = pl->GetBase (name.c_str ())) SetView (b, 1); }); // (an edited base is a new object)
+	} else {
+		DropGroundWait ();
+		SetView (body, 1);
+	}
 }
 
 // [basebuilder] M6 the world's last ship lost
@@ -2372,6 +2422,8 @@ void Orbiter::ShowInfoMessage (const char *msg, double duration)
 //-----------------------------------------------------------------------------
 bool Orbiter::BeginTimeStep (bool running)
 {
+	GroundStep ();
+
 	// Check for a pause/resume request
 	if (bRequestRunning != running) {
 		running = bRunning = bRequestRunning;

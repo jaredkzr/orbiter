@@ -10,9 +10,11 @@
 
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -44,16 +46,27 @@ namespace vkc {
 
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
+	/// a count that worker threads add to as well (the cities far off, the ships' walls make buffers there)
+	template<class T> struct Count {
+		std::atomic<T> n{ 0 };
+		Count () = default;
+		Count (const Count &c): n (c.n.load (std::memory_order_relaxed)) {}
+		Count &operator= (const Count &c) { n.store (c.n.load (std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+		operator T () const { return n.load (std::memory_order_relaxed); }
+		void operator+= (T d) { n.fetch_add (d, std::memory_order_relaxed); }
+		void operator++ (int) { *this += 1; }
+	};
+
 	/// Per-frame workload counters for the frame-time log (ORBITER_VK_FRAMETIMES,
 	/// "@n"): incremented where the work is done, written and cleared once a
-	/// frame (VulkanClient::clbkDisplayFrame). Main thread only.
+	/// frame (VulkanClient::clbkDisplayFrame). Main thread only, but for the Counts.
 	struct FrameStats {
 		uint32_t idleWaits = 0;   // the CPU waited for the GPU to go idle (vkDeviceWaitIdle, ImmediateSubmit, captures)
 		double idleMs = 0.0;      // [ms] time in them (also in the frame's wait)
 		uint32_t immediate = 0;   // ImmediateSubmit calls (each drains the queue)
-		uint32_t bufNew = 0, bufFree = 0, imgNew = 0; // VMA buffers and images made, buffers destroyed
-		uint32_t memNew = 0, memFree = 0; // device memory blocks allocated and freed (VMA)
-		uint64_t memNewBytes = 0;
+		Count<uint32_t> bufNew, bufFree, imgNew; // VMA buffers and images made, buffers destroyed
+		Count<uint32_t> memNew, memFree; // device memory blocks allocated and freed (VMA)
+		Count<uint64_t> memNewBytes;
 		uint32_t deferred = 0;    // deferred destroys run
 		uint32_t texUploads = 0;  // textures made (uploads)
 		uint32_t blas = 0;        // ray tracing bottom-level structures built
@@ -198,7 +211,9 @@ namespace vkc {
 		/// pool: device memory of their own for the buffers that come and go in numbers while
 		/// flying. Mixed with everything else, they left the general blocks half empty: flying low
 		/// over the Cape these grew from 4.7 to 8.6 GB in 90 s with 5.8 GB in use
-		enum Pool { GENERAL, TERRAIN, STRUCTURES, NPOOL };
+		/// (each of one kind of memory, that of its first buffer: host-visible ones and others never share one.
+		/// CITYFAR's are made on worker threads)
+		enum Pool { GENERAL, TERRAIN, STRUCTURES, CITYFAR, NPOOL };
 		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
@@ -412,6 +427,7 @@ namespace vkc {
 		struct { Target color, depth; bool active = false, cleared = false; } redirect;
 		VkCommandPool uploadPool = VK_NULL_HANDLE;
 		VmaPool pools[NPOOL] = {};
+		std::mutex poolMtx;                      // (they are made by whichever thread needs one first)
 		static constexpr VkDeviceSize POOL_BLOCK = 64ull << 20;
 		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; std::vector<Buffer> staging; VkDeviceSize size = 0; uint64_t first = 0, serial = 0; };
 		PendingUpload batch;                     // being recorded (cmd: some are)

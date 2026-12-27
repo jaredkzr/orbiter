@@ -26,6 +26,8 @@
 #include "VkMesh.h"
 #include "Scene.h"
 #include "CityKit.h"
+#include "CityFar.h"
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -69,7 +71,7 @@ namespace vkcity {
 			VECTOR3 anchor{};
 			vkc::Buffer buf;
 			std::vector<Batch> batches, shadow;
-			std::vector<float> rt; // near buildings for ray tracing: boxes (rows of 3x4, scaled; relative to the anchor)
+			std::vector<float> rt; // near buildings for ray tracing: boxes (rows of 3x4, scaled; relative to the anchor; a colour)
 		} set;
 		struct Seg { VECTOR3 a, b; float width; int kind; int8_t cls; uint8_t flags, lanes; float walk, ja, jb, s; }; // (CITYSTREET)
 		typedef std::shared_ptr<const std::vector<Seg>> SegsPtr; // (a cell's)
@@ -129,6 +131,7 @@ namespace vkcity {
 			Plane ground;                // a city's map near: the streets' kinds, water, green, paving (GroundMaps)
 			Plane wide;                  // the same far: water, green, paving; whether there is a map
 			std::vector<BInst> posts; // the posts of the lamps near, the cars, the fences and hedges
+			bool quays = false;       // the map's rivers run between walls
 			uint32_t nPost = 0;
 			std::vector<Batch> dress; // the cars, fences and hedges among them (relative to centre)
 			uint64_t nShadow = 0;     // (bits: those that cast shadows)
@@ -175,10 +178,11 @@ namespace vkcity {
 		double camAlt = 0.0;     // the camera's altitude above the ground [m] (Prepare)
 		std::unique_ptr<VkMesh> box;   // (ray tracing)
 		std::unique_ptr<Kit> kit;
+		std::unique_ptr<FarField> far;   // (null: not asked for)
 		std::unordered_map<uint64_t, CellPtr> cells;
 		unsigned generation = 0;
 		uint64_t frame = 0;
-		std::vector<std::pair<const VkMesh*, Mat4>> rtThis; // this frame
+		std::vector<std::pair<Mat4, std::array<float, 3>>> rtThis; // this frame: boxes, their colours
 		VECTOR3 origin{};
 		VECTOR3 lastP{}; // (the camera, planet frame)
 	};

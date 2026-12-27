@@ -23,6 +23,7 @@
 #include "ShipList.h"
 #include "WorldsWindow.h"
 #include "Vecmat.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -85,6 +86,10 @@ private:
 	void ShowBody (const Planet *pl, bool jump);
 	void ShowBase (const Base *b);
 	void ShowPlace (double lng, double lat);
+	void When (const Planet *pl, double lng, double lat, std::function<void ()> f);
+	void WhenAt (const Vessel *v, std::function<void ()> f);
+	void Ahead () const;
+	void ToBase (const Base *b); ///< ShowBase, once its ground is there
 	void ToGlobe ();
 	bool Project (const Vector &gp, ImVec2 &s) const;
 	bool PickGround (const ImVec2 &m, double &lng, double &lat) const;

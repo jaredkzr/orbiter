@@ -79,7 +79,7 @@ public:
 	inline Vector (double _x, double _y, double _z)
 	{ x = _x, y = _y, z = _z; }
 
-	inline Vector (const Vector &vec)
+	inline Vector (const Vector &vec) noexcept // (a vector of things with one in them moves them as it grows)
 	{ x = vec.x, y = vec.y, z = vec.z; }
 
 	inline void Set (double _x, double _y, double _z)
@@ -173,7 +173,7 @@ public:
 class Matrix {
 public:
 	Matrix ();
-	Matrix (const Matrix &A);
+	Matrix (const Matrix &A) noexcept;
 	Matrix (double a11, double a12, double a13,
 		    double a21, double a22, double a23,
 			double a31, double a32, double a33);

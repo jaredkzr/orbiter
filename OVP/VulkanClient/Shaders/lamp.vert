@@ -11,7 +11,7 @@
 #include "relativity.glsl"
 #include "preexp.glsl"
 
-layout(location = 0) in vec4 inLamp; // position (frame of the transforms), white LED (1) to sodium (0); 2: a tower's red obstruction light
+layout(location = 0) in vec4 inLamp; // position (frame of the transforms), white LED (1) to sodium (0); 2: a tower's red obstruction light, 3 to 4: one that blinks, its phase
 
 layout(push_constant) uniform Lamps {
 	mat4 frameToView;
@@ -20,6 +20,7 @@ layout(push_constant) uniform Lamps {
 	vec4 sun;     // xyz: direction to the sun (planet frame), w: brightness
 	vec4 range;   // x: fading out from, y: to [m], z: half size [m], w: how bright (1: white) what is written as 1 is shown (0: not the camera's picture)
 	vec4 relBeta; // relativistic view: the camera's velocity (view space, units of c; 0: at rest); w: how much far towns are held back (Scene::FarHold)
+	vec4 time;    // x: [s] (< 0: nothing blinks)
 } pc;          // (sun.w: the brightness pre-exposed, M3)
 
 layout(location = 0) out vec2 vUV;
@@ -57,6 +58,10 @@ void main()
 	vec2 c = C[gl_VertexIndex % 6];
 	vec3 col = red ? vec3(0.4, 0.024, 0.012) : mix(vec3(1.0, 0.58, 0.2), vec3(0.95, 0.95, 0.95), inLamp.w);
 	float lum = mix(mix(e, 1.0, 0.4), red ? 0.4 : 1.5 * e * e, smoothstep(700.0, 3500.0, length(v.xyz))); // (thousands on one line of sight far off: a carpet, not a white band)
+	if (red) { // (most steady and dim, the few that blink bright for a third of 2 s)
+		float t = fract(pc.time.x * 0.5 + inLamp.w);
+		col *= inLamp.w > 2.5 && pc.time.x >= 0.0 ? mix(0.05, 1.0, smoothstep(0.0, 0.08, t) * smoothstep(0.42, 0.30, t)) : 0.3;
+	}
 	col *= pc.sun.w * fade * lum;
 	float shown = max(col.r, max(col.g, col.b)) * pc.range.w; // (its glare kept short: Scene::Held)
 	// (near by only: of a whole city from the air the camera makes its picture, as it was)

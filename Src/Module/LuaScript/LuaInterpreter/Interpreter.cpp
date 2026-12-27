@@ -1154,6 +1154,7 @@ void Interpreter::LoadAPI ()
 		{"scatter_cached", oapi_scatter_cached},
 		{"city_cached", oapi_city_cached},
 		{"city_maps", oapi_city_maps},
+		{"ground_ready", oapi_ground_ready},
 		{"city_streets", oapi_city_streets},
 		{"city_props", oapi_city_props},
 		{"city_ground", oapi_city_ground},
@@ -7129,6 +7130,14 @@ int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L
 
 /*** @function city_maps @tparam handle hplanet @treturn int maps of cities in memory (test hook) */
 int Interpreter::oapi_city_maps (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityMaps (h) : 0); return 1; }
+/*** @function ground_ready @tparam handle hplanet @tparam number lng [rad] @tparam number lat [rad]
+  @treturn bool the map of the city there is in memory (or there is none); if not, a thread reads it: ask again */
+int Interpreter::oapi_ground_ready (lua_State *L)
+{
+	OBJHANDLE h = lua_toObject (L, 1);
+	lua_pushboolean (L, !h || oapiGroundReady (h, luaL_checknumber (L, 2), luaL_checknumber (L, 3)));
+	return 1;
+}
 /*** @function city_streets @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius
   @treturn table the pieces of streets with their middle within radius: lng, lat, length, width, class (-1: made up),
   raised, walk (the pavement's width), elev (its height over the datum), hdg (which way it runs [rad]), dist */

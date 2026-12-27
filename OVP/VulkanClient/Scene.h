@@ -222,6 +222,12 @@ public:
 	/// base: a base's buildings (no fade by distance or the camera's altitude)
 	void DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32_t nIndex, VkBuffer inst, VkDeviceSize instOfs,
 		uint32_t count, RenderPass pass, const Mat4 &frameToView, VkDescriptorSet kit, float hour = 12.0f, bool base = false);
+	/// Buildings of the cities far off (CityFar; cityfar.glsl): the first count of
+	/// inst (16 bytes each) in a tile's frame; ib: a box's 18 indices
+	void DrawFarBuildings (VkBuffer ib, VkBuffer inst, uint32_t count, RenderPass pass, const Mat4 &frameToView, const float thin[4], float hour);
+	/// How far the cities' buildings under 10 m and the higher ones are drawn in
+	/// full [m] while the far ones are drawn (CityFar, every frame; 0: they are not)
+	void SetCityNear (float low, float high) { cityNear[0] = low, cityNear[1] = high; }
 	/// the building kit of the bases' generic buildings (made on first use)
 	vkcity::Kit *BaseKit ();
 	bool BaseKitReady (); // (made: BaseKit does not wait)
@@ -231,7 +237,7 @@ public:
 	/// (planet frame); drawn from fadeFrom fading out to range [m], halfSize
 	/// [m], brightness bright
 	void DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
-		float fadeFrom, float range, float halfSize, float bright);
+		float fadeFrom, float range, float halfSize, float bright, VkDeviceSize ofs = 0);
 	/// The road map of the cities around the camera (CityField; tile
 	/// shading): textures of its fine and coarse level (r: asphalt, g:
 	/// pavement; null: none), on the tangent plane at centre (planet frame)
@@ -248,14 +254,14 @@ public:
 	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
 	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
-		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize);
+		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, bool quays = false);
 	/// The camera's altitude above the ground of the planet with cities [m]
 	/// (CityField, every frame; 0: none): the shaders' hand-off from the
 	/// procedural city to the night light texture (frame.city[3].w)
 	void SetCityAltitude (float alt) { cityAlt = alt; }
 	/// A mesh into the ray tracing scene of this frame (without drawing it)
-	/// (shadowOnly: a stand-in that only blocks light)
-	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false);
+	/// (shadowOnly: a stand-in that only blocks light; colour: in place of its materials')
+	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false, const float *colour = nullptr);
 	/// the camera's view matrix (global frame relative to the camera -> view)
 	const Mat4 &View () const { return view; }
 	/// Per-frame uniforms and state (after RenderShadows, before the prepass)
@@ -621,7 +627,7 @@ public:
 
 private:
 	void CreatePipelines ();
-	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask };
+	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask, FarBuilding };
 	// the displays of the cabin the camera is in, drawn in this frame: what
 	// changed on them goes into the reactive mask
 	struct DisplayDraw { VkBuffer vb, ib; uint32_t first, count; int32_t vertexOffset; float modelView[16]; VkTexture *tex; };
@@ -696,6 +702,7 @@ private:
 	VkPipeline meshPrepassImp = VK_NULL_HANDLE;
 	VkPipeline meshEqualInst = VK_NULL_HANDLE, meshEqualImp = VK_NULL_HANDLE; // (over the prepass's depth)
 	VkPipeline buildOpaque = VK_NULL_HANDLE;     // buildings of the cities
+	VkPipeline farOpaque = VK_NULL_HANDLE, farPrepass = VK_NULL_HANDLE; // those far off
 	VkPipeline buildPrepass = VK_NULL_HANDLE;
 	VkPipeline lampPipe = VK_NULL_HANDLE;         // street lamps
 	VkPipelineLayout lampLayout = VK_NULL_HANDLE;
@@ -752,7 +759,9 @@ private:
 	OBJHANDLE cityPlanet = nullptr;
 	VECTOR3 cityCentre{}, cityX{}, cityY{};
 	double citySize[3] = { 1.0, 1.0, 1.0 };
+	bool cityQuays = false; // (its rivers run between walls)
 	float cityAlt = 0.0f; // (SetCityAltitude)
+	float cityNear[2] = { 0.0f, 0.0f }; // (SetCityNear)
 	float farHold = 0.0f; // (FarHold, this frame's)
 	float FarHold (double height) const;
 	std::unique_ptr<class TemporalAA> taa;

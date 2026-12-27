@@ -19,6 +19,8 @@ struct CityMap::RealBlock { std::vector<Building> b; std::vector<Prop> p; };
 
 namespace {
 	const double RIVER_DEPTH = 4.6, POND_DEPTH = 0.7; // [m] the water below its banks
+	const double SEA_WALL = 0.7;                      // [m] a city's ground this high over the sea at its edge ends in a wall
+	const double STILL_WALL = 2.2;                    // [m] a still water's bank higher than this has a wall, where rivers have quays
 	const double LIT_MIN = 0.06;     // night lights (Lights::Sample) under which a road is out of the town: no lamps
 
 	struct Obb { P2 c, u; double w, d; };
@@ -198,6 +200,48 @@ const std::shared_ptr<const OsmCity> &CityMap::Real (RealCity *f) const
 	return h.c;
 }
 
+static const double NEAR_CITY = 25e3; // [m] this near a city its map is read (kept to 60 km: Age)
+
+bool CityMap::Ahead (double lat, double lng) const
+{
+	RealCity *f = active ? RealAt (lat, lng) : nullptr;
+	if (!f || f->bad) return true;
+	f->used.store (tick.load (std::memory_order_relaxed), std::memory_order_relaxed);
+	if (f->ready) return true;
+	if (f->job.valid () && f->job.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	f->job = std::async (std::launch::async, [this, f] { ReadAll (f); });
+	return false;
+}
+
+void CityMap::ReadAll (RealCity *f) const
+{
+	const std::shared_ptr<const OsmCity> C = Real (f);
+	if (!C) return;
+	Levels (*C, !styles[f->style].american);
+	std::lock_guard<std::mutex> lk (f->mtx);
+	f->ready = f->city == C; // (not given up meanwhile)
+}
+
+void CityMap::ReadFor (const Vector &dir, double margin) const
+{
+	if (real.empty ()) return;
+	double la, lo;
+	LatLng (dir, la, lo);
+	for (auto &f : real)
+		if (!f->ready && !f->bad && fabs (la - f->lat) < f->hlat + margin / R && fabs (std::remainder (lo - f->lng, Pi2)) < f->hlng + margin / (R * cos (f->lat))) ReadAll (f.get ());
+}
+
+Vector CityMap::CellDir (int row, int col) const
+{
+	return Dir (-Pi05 + (row + 0.5) * Pi / Rows (), -Pi + (col + 0.5) * Pi2 / Cols (row));
+}
+
+void CityMap::AheadNear (double lat, double lng, double margin) const
+{
+	for (auto &f : real)
+		if (fabs (lat - f->lat) < f->hlat + margin / R && fabs (std::remainder (lng - f->lng, Pi2)) < f->hlng + margin / (R * cos (f->lat))) Ahead (f->lat, f->lng);
+}
+
 void CityMap::Age (const Vector &cam)
 {
 	if (real.empty ()) return;
@@ -212,19 +256,21 @@ void CityMap::Age (const Vector &cam)
 	const double h = cam.length ();
 	double la, lo;
 	LatLng (cam.unit (), la, lo);
+	if (h < R + 50e3) AheadNear (la, lo, NEAR_CITY); // (on the way to it)
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		std::unique_lock<std::mutex> lk (f->mtx, std::try_to_lock); // (being read: not now)
 		if (!lk || !f->city || t - f->used.load (std::memory_order_relaxed) < f->keep) continue;
 		if (h < R + 60e3 && fabs (la - f->lat) < f->hlat + 60e3 / R && fabs (std::remainder (lo - f->lng, Pi2)) < f->hlng + 60e3 / (R * cos (f->lat))) continue;
 		std::shared_ptr<const OsmCity> c = std::move (f->city);
-		f->city.reset (), f->left = t;
+		f->city.reset (), f->left = t, f->ready = false;
 		lk.unlock ();
 		LOGOUT ("Cities of %s: map %s given up", planet->Name (), f->path.c_str ());
 		mapsLeft++;
 		Real (nullptr); // (this thread's hold)
 		{ // (its blocks)
 			std::lock_guard<std::mutex> nk (netMtx);
+			wideBlocks.clear (), wideCount = 0;
 			for (auto i = realBlocks.begin (); i != realBlocks.end (); )
 				if ((int)(i->first >> 40) == f->id) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
 		}
@@ -321,6 +367,7 @@ void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_
 		f->decks.clear ();
 	}
 	std::lock_guard<std::mutex> nk (netMtx);
+	wideBlocks.clear (), wideCount = 0;
 	for (auto i = realBlocks.begin (); i != realBlocks.end (); ) {
 		const Reach &r = rs[i->first >> 40];
 		const uint32_t k = (uint32_t)(i->first >> 3);
@@ -409,6 +456,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	};
 	auto open = [&](P2 p, double shore) { float sd; uint8_t k = C.Land (p.x, p.y, &sd); return sd < shore || LandOpen (k); };
 	auto onLand = [&](const Obb &o) {
+		Yield ();
 		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R) return false;
 		if (open (o.c, 2.0)) return false;
 		const double bank = us ? 0.0 : 9.0; // [m] (the quays are free)
@@ -426,7 +474,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		Vector fx (East (lo) * o.u.x + North (la, lo) * o.u.y);
 		fx = (fx - up * dotp (fx, up)).unit ();
 		Vector fz (crossp (fx, up)), nh (0, 1, 0);
-		double elev = emgr ? emgr->Elevation (la, lo, 0, etile, &nh) : 0.0;
+		double elev = GroundAt (la, lo, etile, nh);
 		double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1);
 		if (slope > 0.6) return;
 		double sink = 0.5 * std::hypot (o.w, o.d) * std::min (slope, 0.35) + 0.3;
@@ -1118,6 +1166,36 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	}
 }
 
+std::shared_ptr<const CityMap::RealBlock> CityMap::WideBlockOf (RealCity *f, uint32_t face, std::vector<ElevationTile> *etile)
+{
+	const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)face << 3) | 1u;
+	{
+		std::unique_lock<std::mutex> lk (netMtx);
+		for (;;) {
+			if (auto it = wideBlocks.find (key); it != wideBlocks.end ()) return it->second;
+			if (wideMaking.insert (key).second) break;
+			netDone.wait (lk);
+		}
+	}
+	auto B = std::make_shared<RealBlock> ();
+	try {
+		MakeRealBlock (f, face, 1, *B, etile);
+	} catch (...) { // (Yield)
+		std::lock_guard<std::mutex> lk (netMtx);
+		wideMaking.erase (key);
+		netDone.notify_all ();
+		throw;
+	}
+	B->b.shrink_to_fit ();
+	std::lock_guard<std::mutex> lk (netMtx);
+	if (wideCount > 200000) wideBlocks.clear (), wideCount = 0; // (some 20 MB)
+	wideCount += B->b.size () + 8;
+	wideBlocks[key] = B;
+	wideMaking.erase (key);
+	netDone.notify_all ();
+	return B;
+}
+
 std::shared_ptr<const CityMap::RealBlock> CityMap::RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile)
 {
 	const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)face << 3) | (uint64_t)what;
@@ -1166,9 +1244,12 @@ bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4], std::
 	return true;
 }
 
-void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
+void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile, OwnBlocks *own)
 {
 	ElevationManager *emgr = planet->ElevMgr ();
+	const double clat = Pi / Rows (), clng = Pi2 / Cols (row), la0 = -Pi05 + row * clat, lo0 = -Pi + col * clng;
+	const Vector cd (Dir (la0 + 0.5 * clat, lo0 + 0.5 * clng)); // (the cell's centre, and its corners' distance squared)
+	const double cr2 = 1.02 * std::max ((Dir (la0, lo0) - cd).length2 (), (Dir (la0 + clat, lo0) - cd).length2 ());
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		double bx[4];
@@ -1187,12 +1268,34 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 		for (uint32_t k : fs) {
 			const OsmCity::Face &F = C.faces[k];
 			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
-			auto B = RealBlockOf (f, k, 1, etile);
+			std::shared_ptr<const RealBlock> B;
+			if (!own) B = RealBlockOf (f, k, 1, etile);
+			else { // (as RealBlockOf, the cache only looked into: a far view's blocks would drive out the near ones)
+				const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)k << 3) | 1u;
+				std::shared_ptr<const RealBlock> &o = (*own)[key];
+				if (!o) {
+					std::lock_guard<std::mutex> lk (netMtx);
+					if (auto it = realBlocks.find (key); it != realBlocks.end ()) o = it->second.first;
+				}
+				if (!o && std::max (F.x1 - F.x0, F.y1 - F.y0) > 400.0f) o = WideBlockOf (f, k, etile);
+				if (!o) {
+					auto m = std::make_shared<RealBlock> ();
+					MakeRealBlock (f, k, 1, *m, etile);
+					o = m;
+				}
+				B = o;
+			}
 			const GroundClearing &g = planet->Clearing ();
 			const bool bases = g.Any (); // [basebuilder] (none on a player's base)
-			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ()) && !(bases && g.Cleared (b.pos.unit ()) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
+			Yield ();
+			for (const Building &b : B->b) {
+				if (b.h - b.sunk < minHeight) continue;
+				const Vector d (b.pos.unit ());
+				if ((d - cd).length2 () > cr2 || !CellHas (row, col, d)) continue; // (a wide block: thousands of things in many cells)
+				if (!(bases && g.Cleared (d) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
+			}
 		}
-		if (minHeight >= 12.0) continue;
+		if (minHeight >= 12.0 || own) continue;
 
 		// bridges, ramps and the quays' walls
 		auto elevAt = [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return (emgr ? emgr->Elevation (a, o, 0, etile) : 0.0) + Carve (a, o); }; // (over water: its banks')
@@ -1306,10 +1409,11 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				}
 			}
 		}
-		if (styles[f->style].american) continue;
+		const bool us = styles[f->style].american; // (its rivers have banks of earth, its harbours walls)
 		const double X = C.hlng * C.kx - 60.0, Y = C.hlat * C.R - 60.0;
-		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t) {
+		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t area) {
 			P2 a{ pa.x, pa.y }, b{ pb.x, pb.y };
+			const uint8_t akind = C.areas[area].kind;
 			if (std::max (fabs (a.x), fabs (b.x)) > X || std::max (fabs (a.y), fabs (b.y)) > Y) return;
 			const double l = Len (b - a);
 			if (l < 0.5) return;
@@ -1332,8 +1436,15 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				const double ta = elevAt (la.x, la.y) + up, tb = elevAt (lb.x, lb.y) + up;
 				double wa, wo, level, deep = RIVER_DEPTH + 5.5;
 				C.ToLatLng (c.x - in.x * 4.0, c.y - in.y * 4.0, wa, wo);
-				if (WaterLevel (wa, wo, level) > 0.0) deep = std::max (deep, std::max (ta, tb) - level + 2.0); // (down into the water)
-				beam (p + off - u * 0.3, q + off + u * 0.3, ta, tb, 3.4, deep, BRIDGE, 2, 0x90a1);
+				const bool wet = WaterLevel (wa, wo, level) > 0.0;
+				if (wet) deep = std::max (deep, std::max (ta, tb) - level + 2.0); // (down into the water)
+				// (a moat's; a pond's low bank is earth, a beach is flat; at the sea's level the map's rivers and basins are a harbour's)
+				const bool harbour = akind == L_SEA || (wet && level < 1.0);
+				if ((us || akind != L_RIVER) && !((wet || harbour) && (harbour || !us) && std::max (ta, tb) - (wet ? level : 0.0) - up > (harbour ? SEA_WALL : STILL_WALL))) continue;
+				// (at a corner that stands out into the water the next one's end is met)
+				auto ext = [&](P2 e, double d) { float s; C.Land (e.x + u.x * d * 1.5, e.y + u.y * d * 1.5, &s); const double a = asin (std::clamp (-s / 1.5, 0.0, 1.0)); return 0.3 + std::min (3.2, 3.0 * tan (0.5 * a)); };
+				const double ea = k ? 0.3 : ext (a, -1.0), eb = k + 1 < m ? 0.3 : ext (b, 1.0);
+				beam (p + off - u * ea, q + off + u * eb, ta, tb, 3.4, deep, BRIDGE, 2, 0x90a1);
 			}
 		});
 	}
@@ -1600,6 +1711,7 @@ void CityMap::Dressing (int row, int col, std::vector<Prop> &out)
 	out.clear ();
 	if (!active || real.empty () || !threadsReady) return;
 	std::vector<ElevationTile> *tl = ThreadTiles ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	Props (row, col, 4, out, tl);
@@ -1621,6 +1733,7 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 		if (it != realTrees.end ()) return it->second;
 	}
 	auto t = std::make_shared<std::vector<Prop>> ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> mk (makeMtx);
 	Props (row, col, 2, *t, etile);

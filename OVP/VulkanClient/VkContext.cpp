@@ -52,13 +52,13 @@ static void VKAPI_PTR OnDeviceFree (VmaAllocator, uint32_t, VkDeviceMemory, VkDe
 namespace memlog {
 	struct Site { void *pc[3] = {}; };
 	struct Tally { size_t count = 0; VkDeviceSize bytes = 0; Site site; };
-	static int enabled = -1;
 	static std::unordered_map<VkBuffer, std::pair<uint64_t, VkDeviceSize>> live; // buffer -> (site key, size)
 	static std::unordered_map<uint64_t, Tally> sites;
+	static std::mutex mtx; // (buffers are made on worker threads too)
 	static bool On ()
 	{
-		if (enabled < 0) { const char *e = getenv ("ORBITER_VK_MEMLOG"); enabled = e && *e && *e != '0'; }
-		return enabled > 0;
+		static const bool on = [] { const char *e = getenv ("ORBITER_VK_MEMLOG"); return e && *e && *e != '0'; } ();
+		return on;
 	}
 	static void Add (VkBuffer b, VkDeviceSize size)
 	{
@@ -70,6 +70,7 @@ namespace memlog {
 		for (int i = 2; i < n && i < 5; i++) s.pc[i - 2] = bt[i];
 #endif
 		uint64_t key = (uint64_t)(uintptr_t)s.pc[0] * 31 + (uint64_t)(uintptr_t)s.pc[1] * 7 + (uint64_t)(uintptr_t)s.pc[2];
+		std::lock_guard<std::mutex> lk (mtx);
 		Tally &t = sites[key];
 		t.site = s, t.count++, t.bytes += size;
 		live[b] = { key, size };
@@ -77,6 +78,7 @@ namespace memlog {
 	static void Remove (VkBuffer b)
 	{
 		if (!On () || !b) return;
+		std::lock_guard<std::mutex> lk (mtx);
 		auto it = live.find (b);
 		if (it == live.end ()) return;
 		Tally &t = sites[it->second.first];
@@ -86,6 +88,7 @@ namespace memlog {
 	static void Log ()
 	{
 		if (!On ()) return;
+		std::lock_guard<std::mutex> lk (mtx);
 		std::multimap<VkDeviceSize, const Tally*, std::greater<VkDeviceSize>> top;
 		for (auto &kv : sites) if (kv.second.count) top.emplace (kv.second.bytes, &kv.second);
 		int k = 0;
@@ -1623,6 +1626,7 @@ Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool 
 	if (hostVisible)
 		aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 	if (pool != GENERAL && size <= POOL_BLOCK / 4) { // (a large one: from the general blocks or its own)
+		std::lock_guard<std::mutex> lk (poolMtx);
 		if (!pools[pool]) {
 			VmaPoolCreateInfo pci{};
 			pci.blockSize = POOL_BLOCK;

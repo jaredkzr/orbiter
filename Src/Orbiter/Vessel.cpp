@@ -5067,7 +5067,9 @@ const std::vector<collision::Hull> &Vessel::Hulls () const
 		}
 		// (made in the mesh's own frame - cached by the mesh, whatever its
 		// transform - then placed)
-		for (const collision::Hull &h : collision::MeshHulls (key, *mesh)) {
+		const std::vector<collision::Hull> &mh = collision::MeshHulls (key, *mesh);
+		hulls.reserve (hulls.size () + mh.size ());
+		for (const collision::Hull &h : mh) {
 			hulls.push_back (ml->meshxf ? collision::Transform (h, hull_meshlin[i], hull_meshofs[i]) : collision::Offset (h, hull_meshofs[i]));
 			hull_mesh.push_back ((int)i);
 		}

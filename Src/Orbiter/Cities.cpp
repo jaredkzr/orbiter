@@ -342,7 +342,10 @@ CityMap::CityMap (const Planet *p): planet (p), R (p->Size()), serial (citySeria
 	Load ();
 }
 
-CityMap::~CityMap () {}
+CityMap::~CityMap ()
+{
+	for (auto &f : real) if (f->job.valid ()) f->job.wait (); // (they use the rest)
+}
 
 void CityMap::Load ()
 {
@@ -917,6 +920,7 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 		}
 	}
 	std::vector<ElevationTile> *tl = ThreadTiles ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	std::vector<Street> s;
@@ -942,10 +946,83 @@ void CityMap::PrefetchNear (const Vector &p, double radius)
 	for (auto &c : rc) Prefetch (c.first, c.second, 0.0, true), Prefetch (c.first, c.second, 0.0, false);
 }
 
-void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
+// The ground's height for the buildings of MakeCells, seen from kilometres off:
+// between points some 50 m apart, without the relief finer than that. (The exact
+// height and slope under each house was a third to a half of the time to make it.)
+namespace {
+	struct RoughGround {
+		bool on = false;
+		std::unordered_map<uint64_t, float> h;
+	};
+	thread_local RoughGround rough;
+	struct GiveWay {}; // (thrown by CityMap::Yield)
+}
+
+void CityMap::Yield () const
+{
+	if (rough.on && (makeWait || Resting ())) throw GiveWay ();
+}
+
+namespace {
+	std::atomic<int64_t> restUntil{ 0 }; // [ns, steady_clock]
+}
+void RestFar (double seconds)
+{
+	const auto t = std::chrono::steady_clock::now ().time_since_epoch () + std::chrono::duration<double> (seconds);
+	restUntil = std::chrono::duration_cast<std::chrono::nanoseconds> (t).count ();
+}
+bool CityMap::Resting () { return restUntil && std::chrono::steady_clock::now ().time_since_epoch () < std::chrono::nanoseconds (restUntil.load ()); }
+
+double CityMap::GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const
+{
+	Yield ();
+	ElevationManager *emgr = planet->ElevMgr ();
+	if (!emgr) return 0.0;
+	if (!rough.on) return emgr->Elevation (lat, lng, 0, etile, &nml);
+	const double R = planet->Size (), step = 50.0;
+	const int band = (int)floor (lat * 100.0); // (the columns are as wide all over a band of latitude)
+	const double kx = R * std::max (0.01, cos ((band + 0.5) * 0.01)) / step, ky = R / step;
+	const double u = (lng + Pi) * kx, v = (lat + Pi05) * ky;
+	const int64_t i = (int64_t)floor (u), j = (int64_t)floor (v);
+	auto at = [&](int64_t a, int64_t b) {
+		auto it = rough.h.try_emplace (((uint64_t)(band & 0x3ff) << 54) | ((uint64_t)b << 27) | (uint64_t)a, 0.0f);
+		if (it.second) it.first->second = (float)emgr->Elevation (b / ky - Pi05, a / kx - Pi, 0, etile);
+		return (double)it.first->second;
+	};
+	const double h00 = at (i, j), h10 = at (i + 1, j), h01 = at (i, j + 1), h11 = at (i + 1, j + 1), fu = u - i, fv = v - j;
+	const double sx = ((h10 - h00) * (1.0 - fv) + (h11 - h01) * fv) / step, sz = ((h01 - h00) * (1.0 - fu) + (h11 - h10) * fu) / step;
+	nml = Vector (-sx, 1.0, -sz).unit ();
+	return (h00 * (1.0 - fu) + h10 * fu) * (1.0 - fv) + (h01 * (1.0 - fu) + h11 * fu) * fv;
+}
+
+void CityMap::MakeCells (const int *cells, int n, double minHeight, std::vector<Building> &out)
+{
+	if (!active || !threadsReady) return;
+	std::vector<ElevationTile> *tl = ThreadTiles ();
+	OwnBlocks own;
+	std::vector<Building> b;
+	rough.on = OsmCity::farAway = true, rough.h.clear ();
+	for (int i = 0; i < n; i++) {
+		ReadFor (CellDir (cells[2*i], cells[2*i+1]), 2e3);
+		while (Resting ()) std::this_thread::sleep_for (std::chrono::milliseconds (5));
+		while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
+		std::shared_lock<std::shared_mutex> lk (makeMtx);
+		try {
+			Make (cells[2*i], cells[2*i+1], minHeight, b, tl, &own);
+		} catch (const GiveWay&) { // (what was made may be of the ground as it was)
+			lk.unlock ();
+			own.clear (), rough.h.clear (), i--;
+			continue;
+		}
+		out.insert (out.end (), b.begin (), b.end ());
+	}
+	rough.on = OsmCity::farAway = false;
+}
+
+void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile, void *own)
 {
 	out.clear();
-	if (!real.empty ()) MakeReal (row, col, minHeight, out, etile);
+	if (!real.empty ()) MakeReal (row, col, minHeight, out, etile, (OwnBlocks*)own);
 	MakeNet (row, col, minHeight, out, etile);
 	ElevationManager *emgr = planet->ElevMgr();
 	Blocks (row, col, [&](const Grid &g, int64_t bi, int64_t bj, const Vector &bdir) {
@@ -1002,7 +1079,7 @@ void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &o
 					Vector fz (crossp (fx, up));
 					// the ground: sunk to its lowest corner; not on steep slopes
 					Vector nh (0, 1, 0);
-					double elev = emgr ? emgr->Elevation (la, lo, 0, etile, &nh) : 0.0;
+					double elev = GroundAt (la, lo, etile, nh);
 					double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1); // (tan)
 					if (slope > (k == HOUSE ? 0.35 : 0.2)) return;
 					double sink = 0.5 * sqrt (w * w + d * d) * slope + 0.3;

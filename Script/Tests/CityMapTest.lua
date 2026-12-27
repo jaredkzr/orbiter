@@ -39,6 +39,18 @@ local function maps(h, want, most)
 	return oapi.city_maps(h), oapi.get_systime() - t0
 end
 
+-- the ground and the water along a line over the Seine
+local function ground(h)
+	local r, wet = {}, 0
+	for i = 0, 60 do
+		local lng, lat = math.rad(2.3370), math.rad(48.8560 + i * 5e-5)
+		local w, level = oapi.is_water(h, lng, lat)
+		if w then wet = wet + 1 end
+		r[#r + 1] = string.format("%.4f %s", oapi.surface_elevation(h, lng, lat), w and string.format("%.4f", level) or "-")
+	end
+	return table.concat(r, " "), wet
+end
+
 local function main()
 	proc.wait_frames(2)
 	local h = oapi.get_objhandle("Earth")
@@ -61,11 +73,30 @@ local function main()
 	check("maps", n == 1, string.format("in memory at Paris: %d after %.0f s", n, t))
 	local k = near(h, 2.3400, 48.8600, 800)
 	check("Paris", k == b, "is still there")
+	local line, wet = ground(h)
+	check("Paris", wet > 10, string.format("has the Seine: %d of 61 points", wet))
 
 	-- far from both, then back: the same town again
 	go(h, -140.0, 60.0)
 	n, t = maps(h, 0, 40)
 	check("maps", n == 0, string.format("in memory in the wilds: %d after %.0f s", n, t))
+	go(h, -80.6758, 28.5227)
+	-- a thread reads the map of Paris while the frames go on; then the ground is the one of before
+	check("ahead", not oapi.ground_ready(h, math.rad(2.34), math.rad(48.86)), "the map of Paris is not there")
+	local fr, worst, from = 0, 0, oapi.get_systime()
+	while not oapi.ground_ready(h, math.rad(2.34), math.rad(48.86)) and oapi.get_systime() - from < 20 do
+		local t0 = oapi.get_systime()
+		proc.wait_frames(1)
+		fr, worst = fr + 1, math.max(worst, oapi.get_systime() - t0)
+	end
+	check("ahead", fr > 1 and worst < 0.3 and oapi.city_maps(h) >= 1, string.format("read within %d frames, the longest %.0f ms", fr, worst * 1e3))
+	check("ahead", ground(h) == line, "the same ground and water")
+	-- asked for, and a ship put there before it is read: the frame waits, the ground is right at once
+	go(h, -140.0, 60.0)
+	n, t = maps(h, 0, 90)
+	check("maps", n == 0, string.format("in memory in the wilds: %d after %.0f s", n, t))
+	check("late", not oapi.ground_ready(h, math.rad(2.34), math.rad(48.86)), "the map of Paris is not there")
+	check("late", ground(h) == line, "the same ground and water while it is read")
 	go(h, -80.6758, 28.5227)
 	local n1, f1 = print_of(h, -80.8080, 28.6120, 1500)
 	check("Titusville", n0 == n1 and f0 == f1, string.format("is the same as before: %d and %d buildings", n0, n1))

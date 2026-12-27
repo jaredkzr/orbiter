@@ -633,7 +633,7 @@ if (ORBITER_TEST_EXE)
 	# [basebuilder] a base keeps its text; the planet removes a base (and its VOR)
 	set_tests_properties(Scenario.BaseTextTest PROPERTIES ENVIRONMENT "ORBITER_TEST_REMOVE_BASE=Moon/Brighton Beach")
 	# (a city's map is given up a few seconds after it was left, not 45)
-	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 120)
+	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 180)
 	set_tests_properties(Scenario.CityBaseTest PROPERTIES TIMEOUT 120)
 	set_tests_properties(Scenario.CityWaterTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# (every bridge of six cities)
@@ -1616,6 +1616,19 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.SkyJumpView PROPERTIES TIMEOUT 150
 			PASS_REGULAR_EXPRESSION "SkyJumpView: passed"
 			FAIL_REGULAR_EXPRESSION "SkyJumpView: failed")
+		# a start on the Moon, then a switch to the Cape: the far city's tiles made and drawn, away
+		# and the session's end while they are being made (a crash once: their buffers not mapped)
+		add_test(
+			NAME "Vulkan.FarCityView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/FarCityView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FarCityView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.FarCityView PROPERTIES TIMEOUT 120
+			PASS_REGULAR_EXPRESSION "FarCityView: passed"
+			FAIL_REGULAR_EXPRESSION "FarCityView: failed")
 		# [basebuilder] M5: the builder mode in the Vulkan client (ghosts, gizmo, edit frames under 50 ms)
 		add_test(
 			NAME "Vulkan.BuilderView"

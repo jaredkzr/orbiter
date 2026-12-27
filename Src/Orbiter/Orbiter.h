@@ -141,6 +141,18 @@ public:
 	// Select a new user-controlled vessel
 	// Return value is old focus object, or 0 if focus hasn't changed
 
+	/// The player's switch to a ship: in the city of a map not read yet, once a thread has read it (up to
+	/// some 1.3 s; the flight goes on meanwhile). A script's SetFocusObject waits in its frame
+	void SwitchTo (Vessel *vessel);
+	/// The camera to a body from outside, the same way
+	void LookAt (Body *body);
+	const Vessel *SwitchingTo () const { return groundWait.f ? groundWait.ship : nullptr; } ///< (only to compare)
+	/// f called now, or between frames as soon as the ground at a place [rad] is there (Planet::GroundAhead);
+	/// the next call or DropGroundWait drops it. Without a graphics client or with fixed steps: always now
+	void WhenGround (const Planet *planet, double lng, double lat, std::function<void ()> f);
+	void WhenGroundOf (const Vessel *vessel, std::function<void (Vessel*)> f); ///< (at the ship's place; it may be gone by then: f not called)
+	void DropGroundWait () { groundWait = GroundWait (); }
+
 	void SetView (Body *body, int mode);
 	// Change camera tracking or cockpit target
 	// mode: 0=internal, 1=external, 2=don't change
@@ -468,6 +480,8 @@ private:
 	void MakeWorldShell ();                     // [start] as a world's session starts
 	bool toWorld = false, mapNext = false, dropWorld = false; // [start]
 	class WorldShell *worldShell = nullptr;     // [start]
+	struct GroundWait { std::function<void ()> f; const Planet *planet = nullptr; double lng = 0, lat = 0; const Vessel *ship = nullptr; } groundWait;
+	void GroundStep (); // (WhenGround)
 	void RunCreator ();                         // [creator] the hangar and the flights started from it (Creator/HangarSession.cpp)
 	bool RunHangar ();                          // [creator] the hangar's session; true: a flight asked for
 	void ApplyVideoSettings ();                 // the window's size and mode from the configuration
