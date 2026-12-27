@@ -214,6 +214,24 @@ template <class G> CityMap::Deck CityMap::DeckOf (const OsmCity &C, const OsmCit
 	return d;
 }
 
+std::shared_ptr<const CityMap::Deck> CityMap::DeckFor (RealCity *f, const OsmCity &C, uint32_t edge, std::vector<ElevationTile> *etile) const
+{
+	{
+		std::lock_guard<std::mutex> lk (f->deckMtx);
+		if (f->deckCity != &C) f->decks.clear (), f->deckCity = &C;
+		auto i = f->decks.find (edge);
+		if (i != f->decks.end ()) return i->second;
+	}
+	const OsmCity::Edge &e = C.edges[edge];
+	const bool water = C.ways[e.way].flags & cities::WF_WATER;
+	ElevationManager *emgr = planet->ElevMgr ();
+	auto ground = [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return emgr ? emgr->Elevation (a, o, 0, etile) : 0.0; };
+	auto end = [&](PF p) { double a, o; C.ToLatLng (p.x, p.y, a, o); const double g = ground (p.x, p.y); return water ? DeckGround (a, o, g) : g + Carve (a, o); };
+	auto d = std::make_shared<const Deck> (DeckOf (C, e, end (C.pts[e.p0]), end (C.pts[e.p0 + e.n - 1]), ground));
+	std::lock_guard<std::mutex> lk (f->deckMtx);
+	return f->deckCity == &C ? f->decks.emplace (edge, d).first->second : d;
+}
+
 // (pieces of a deck are up to 22 m long: the water between a piece's ends counts too, a little less with its distance)
 double CityMap::DeckAt (const Deck &d, double s)
 {

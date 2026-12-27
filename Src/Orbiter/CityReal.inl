@@ -317,6 +317,8 @@ void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_
 		std::lock_guard<std::mutex> fk (f->mtx);
 		Reach &r = rs[f->id];
 		if (r.c = f->city) r.c->ToPlane (la, lo, r.x, r.y);
+		std::lock_guard<std::mutex> dk (f->deckMtx);
+		f->decks.clear ();
 	}
 	std::lock_guard<std::mutex> nk (netMtx);
 	for (auto i = realBlocks.begin (); i != realBlocks.end (); ) {
@@ -1218,11 +1220,10 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			const double far = e.len + 30.0;
 			if ((pa.x < bx[0] - far && pb.x < bx[0] - far) || (pa.x > bx[1] + far && pb.x > bx[1] + far) || (pa.y < bx[2] - far && pb.y < bx[2] - far) || (pa.y > bx[3] + far && pb.y > bx[3] + far)) continue;
 			const double wd = w.w + (bridge ? 2.0 * std::max (0.8, (double)w.walk) : 1.6);
-			auto end = [&](PF p) { double a, o; C.ToLatLng (p.x, p.y, a, o); const double g = emgr ? emgr->Elevation (a, o, 0, etile) : 0.0; return water ? DeckGround (a, o, g) : g + Carve (a, o); };
-			const Deck deck = DeckOf (C, e, end (pa), end (pb), [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return emgr ? emgr->Elevation (a, o, 0, etile) : 0.0; });
+			const std::shared_ptr<const Deck> deck = bridge ? DeckFor (f, C, ei, etile) : nullptr;
 			auto top = [&](double s, P2 p) {
 				double h = C.Height (e, s);
-				double g = bridge ? DeckAt (deck, s) : std::max (elevAt (p.x, p.y), DeckFloor (C, p.x, p.y)); // (a bridge from bank to bank)
+				double g = bridge ? DeckAt (*deck, s) : std::max (elevAt (p.x, p.y), DeckFloor (C, p.x, p.y)); // (a bridge from bank to bank)
 				double lie = !bridge ? -0.05 + 0.11 * std::min (1.0, h / 0.4) : h < 0.1 && (s < 0.1 || s > e.len - 0.1) ? 0.0 : 0.06; // (a ramp's foot runs into the ground)
 				return std::pair<double, double> (g + h + lie, h);
 			};
@@ -1376,12 +1377,11 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			const OsmCity::Edge &e = C.edges[s.edge];
 			const OsmCity::Way &w = C.ways[e.way];
 			const double l = std::hypot (s.b.x - s.a.x, s.b.y - s.a.y);
-			Deck deck{}; // (a bridge: MakeReal's)
-			const bool water = w.flags & WF_WATER, bridge = water || (e.raised && (w.flags & WF_BRIDGE));
+			std::shared_ptr<const Deck> deck; // (a bridge: MakeReal's)
+			const bool bridge = (w.flags & WF_WATER) || (e.raised && (w.flags & WF_BRIDGE));
 			if (bridge) {
 				if (std::max (s.a.x, s.b.x) < bx[0] || std::min (s.a.x, s.b.x) >= bx[1] || std::max (s.a.y, s.b.y) < bx[2] || std::min (s.a.y, s.b.y) >= bx[3]) continue;
-				auto end = [&](PF p) { double la, lo; C.ToLatLng (p.x, p.y, la, lo); const double g = exact (p.x, p.y); return water ? DeckGround (la, lo, g) : g + Carve (la, lo); };
-				deck = DeckOf (C, e, end (C.pts[e.p0]), end (C.pts[e.p0 + e.n - 1]), exact);
+				deck = DeckFor (f, C, s.edge, etile);
 			}
 			// (long pieces, raised ones: in parts, each of the cell its middle is in)
 			const int m = std::max (1, (int)ceil (l / (e.raised || bridge ? 22.0 : 150.0)));
@@ -1395,7 +1395,7 @@ void CityMap::MakeRealStreets (int row, int col, std::vector<Street> &out, std::
 			{
 				double t0 = (double)k / m, t1 = (double)(k + 1) / m, h = C.Height (e, s.s + l * 0.5 * (t0 + t1));
 				Street q;
-				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double d = s.s + l * t, g = C.Height (e, d); return Dir (la, lo) * (R + g + (bridge ? DeckAt (deck, d) : e.raised ? std::max (exact (x, y) + Carve (la, lo), DeckFloor (C, x, y)) : elev (x, y))); };
+				auto on = [&](double t) { double la, lo, x = s.a.x + (s.b.x - s.a.x) * t, y = s.a.y + (s.b.y - s.a.y) * t; C.ToLatLng (x, y, la, lo); double d = s.s + l * t, g = C.Height (e, d); return Dir (la, lo) * (R + g + (bridge ? DeckAt (*deck, d) : e.raised ? std::max (exact (x, y) + Carve (la, lo), DeckFloor (C, x, y)) : elev (x, y))); };
 				q.a = on (t0), q.b = on (t1), q.width = 2.0f * s.half, q.walk = s.walk;
 				q.kind = w.cls <= W_SECONDARY ? 1 : 0, q.cls = w.cls;
 				q.flags = (uint8_t)((w.flags & (WF_ONEWAY | WF_ROUND | WF_RESIDENTIAL)) | (h > 0.3 || (w.flags & WF_WATER) ? STREET_RAISED : 0) | (styles[f->style].american ? STREET_US : 0) | (paved ? STREET_PAVED : 0) | (unlit ? STREET_DARK : 0));

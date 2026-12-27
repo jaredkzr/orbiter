@@ -363,6 +363,9 @@ namespace cities {
 			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
 			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			std::mutex deckMtx;
+			const OsmCity *deckCity = nullptr;   // (whose the decks are)
+			std::unordered_map<uint32_t, std::shared_ptr<const Deck>> decks; // by edge (DeckFor; ForgetReal: made again)
 			bool Hole (double la, double lo) const // (a base's ground)
 			{
 				for (const WayRules::Hole &h : holes) {
@@ -404,6 +407,8 @@ namespace cities {
 		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all);
 		void CutStreets (std::vector<Street> &s) const;  // [basebuilder] (ended at what a player's base clears)
 		void ClearProps (std::vector<Prop> &p) const;
+		/// the deck of a bridge of a map, made once
+		std::shared_ptr<const Deck> DeckFor (RealCity *f, const OsmCity &C, uint32_t edge, std::vector<ElevationTile> *etile) const;
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
 	public:
 		/// [basebuilder] the buildings within radius [m] of a point (planet
