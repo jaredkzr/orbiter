@@ -1098,15 +1098,15 @@ void Field::StartRoads (const VECTOR3 &anchor)
 			rm.posts.push_back (b);
 		}
 		// the towers' red lights (with the far buildings: CityFar has them all)
-		if (reds) for (const CellPtr &c : cl)
-			for (const Inst &x : c->inst) {
-				if (length (x.pos - rm.centre) > 20e3) continue;
-				VECTOR3 q[2];
-				for (int k = 0, n = Kit::RedLights (x.shape, x.bi, q); k < n; k++) {
-					const VECTOR3 r = x.pos + q[k] - rm.centre;
-					rm.lamps.insert (rm.lamps.end (), { (float)r.x, (float)r.y, (float)r.z, 2.0f });
-				}
-			}
+		if (reds) {
+			std::vector<Kit::Tower> tw;
+			std::vector<Kit::RedLamp> red;
+			for (const CellPtr &c : cl)
+				for (const Inst &x : c->inst)
+					if (length (x.pos - rm.centre) <= 20e3) Kit::RedTower (x.shape, x.bi, x.pos - rm.centre, tw);
+			Kit::RedLights (tw, red);
+			for (const Kit::RedLamp &r : red) rm.lamps.insert (rm.lamps.end (), { (float)r.pos.x, (float)r.pos.y, (float)r.pos.z, r.look });
+		}
 		// the coarse level: asphalt (r) and the pavement beside it (g),
 		// antialiased; the lamps' light (b) and its share of LED light (a)
 		const size_t NN = (size_t)ROAD_N * ROAD_N;

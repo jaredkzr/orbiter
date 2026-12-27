@@ -869,7 +869,7 @@ void Scene::CreatePipelines ()
 	particleAdditive = CreateParticlePipeline (true);
 	particleBlend = CreateParticlePipeline (false);
 	// street lamps: instanced glows, positions in a planet frame
-	VkPushConstantRange lpcr{ VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * 64 + 4 * 16 };
+	VkPushConstantRange lpcr{ VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * 64 + 5 * 16 };
 	plci2.pPushConstantRanges = &lpcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci2, nullptr, &lampLayout));
 	lampPipe = CreateParticlePipeline (true, true);
@@ -995,7 +995,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampLayout, 0, 1, &glowTex->set, 0, nullptr);
 	vkCmdBindVertexBuffers (cmd, 0, 1, &buf, &ofs);
-	float pc[48];
+	float pc[52] = {};
 	frameToView.ToFloat (pc);
 	memcpy (pc + 16, proj, sizeof(float) * 16);
 	// (glows at least about 1.5 pixels across)
@@ -1007,6 +1007,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
 	pc[47] = farHold; // (frame.glsl FarFlat)
+	pc[48] = oapiGetTimeAcceleration () > 2.0 ? -1.0f : (float)fmod (oapiGetSimTime (), 1800.0); // (lights that blink; time running fast: none)
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 6, count, 0, 0);
 }

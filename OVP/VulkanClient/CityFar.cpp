@@ -162,7 +162,7 @@ void FarField::Make (const Job &j, Tile &t) const
 	}
 	struct B { FarInst f; float h; uint32_t rnd; VECTOR3 p; };
 	const VECTOR3 c = Centre (j.key);
-	struct Ctx { const Kit *kit; std::vector<B> b; VECTOR3 E, U, N, c; std::vector<VECTOR3> red; } x;
+	struct Ctx { const Kit *kit; std::vector<B> b; VECTOR3 E, U, N, c; std::vector<Kit::Tower> towers; } x;
 	x.kit = kit, x.c = c;
 	const VECTOR3 u = unit (c);
 	const double cl_ = std::hypot (u.x, u.z);
@@ -188,8 +188,7 @@ void FarField::Make (const Job &j, Tile &t) const
 			((Pack (wall) | (Pack (roof) << 16)) & ~0x200020u) | Lights (bi, 0.25f * qh) };
 		o.rnd = Mix (b.seed * 2654435761u + 77u);
 		x.b.push_back (o);
-		VECTOR3 r[2];
-		for (int k = 0, n = Kit::RedLights (shape, bi, r); k < n; k++) x.red.push_back (b.pos + r[k] - x.c);
+		Kit::RedTower (shape, bi, b.pos - x.c, x.towers);
 	}, &x);
 	t.kind = j.kind;
 	t.org = c;
@@ -201,8 +200,10 @@ void FarField::Make (const Job &j, Tile &t) const
 		const bool ha = a.h >= HIGH, hb = b.h >= HIGH;
 		return ha != hb ? ha : ha ? a.h > b.h : a.rnd < b.rnd;
 	});
+	std::vector<Kit::RedLamp> red;
+	Kit::RedLights (x.towers, red);
 	t.n = (uint32_t)x.b.size ();
-	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst) + x.red.size () * 4 * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::STRUCTURES);
+	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst) + red.size () * 4 * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::STRUCTURES);
 	std::vector<FarInst> f;
 	f.reserve (t.n);
 	for (B &b : x.b) {
@@ -216,9 +217,9 @@ void FarField::Make (const Job &j, Tile &t) const
 		f.push_back (b.f);
 	}
 	memcpy (t.buf.mapped, f.data (), f.size () * sizeof(FarInst));
-	t.nRed = (uint32_t)x.red.size ();
+	t.nRed = (uint32_t)red.size ();
 	float *o = (float*)((FarInst*)t.buf.mapped + t.n);
-	for (const VECTOR3 &r : x.red) { const VECTOR3 q = r + c - t.org; *o++ = (float)q.x, *o++ = (float)q.y, *o++ = (float)q.z, *o++ = 2.0f; }
+	for (const Kit::RedLamp &r : red) { const VECTOR3 q = r.pos + c - t.org; *o++ = (float)q.x, *o++ = (float)q.y, *o++ = (float)q.z, *o++ = r.look; }
 }
 
 /// which tiles are to be made, the nearest first; those left behind go
