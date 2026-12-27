@@ -54,7 +54,7 @@ namespace {
 		float toFlow[16]; // view -> flow frame (units of the vessel's size)
 		float tile[4];    // atlas offset (uv), tile scale (uv), WN
 		float box[4];     // s: start, near/far split, end; the streaks' phase
-		float look[4];    // glow, the streaks' stretch, shock layer thickness (units of size), size [m]
+		float look[4];    // glow, the streaks' phase's step per picture, shock layer thickness (units of size), size [m]
 		float misc[4];    // jitter frame, sheet length, wake length (units of size), intensity
 	};
 	static_assert (sizeof (VolPC) <= 128, "push constants");
@@ -460,24 +460,18 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 	if (!enabled || s.glow <= 0.0f || size <= 0.0) return -1;
 	Sheath sh;
 	sh.s = s, sh.size = size, sh.centre = centreView;
-	// the streaks move downstream with the gas streaming off the hull, some
-	// 0.3 of the airspeed - at a fixed rate (some 90 m/s for a glider) the
-	// plasma of a 47 km/s entry crept back in slow motion. Stretched along
-	// the flow by its motion over an exposure of three steps (at least 0.1
-	// s): its blur, and never more than a third of a noise period's move
-	// per frame (faster, it strobed)
+	// the streaks rush downstream at a rate by the airspeed: at Mach 20 some
+	// 28 of the vessel's sizes a second beside it (thousands of m/s would be
+	// past between two pictures: no motion to be seen, only a flicker), past
+	// its own windows some 24 of them a second. In real time, also when time
+	// is accelerated (faster, it strobes)
 	{
-		double Vg = 0.3 * s.speed;
-		double T = std::max (0.1, 3.0 * stepDt);
-		double B = Vg * T / size;             // [sizes] moved over the exposure
-		double g = 1.0 / (1.0 + B / 4.0);    // (the finer layer's period 4 sizes)
+		const double rate = (s.inside ? 1.25 : 1.5) * std::clamp (s.speed / 7400.0, 0.1, 1.5); // [noise periods/s]
+		const double step = rate * stepDt / std::max (1.0, oapiGetTimeAcceleration ());
 		Flow &fl = flows[key];
-		// (past the windows, a metre away, slower: at that rate all the window changed every few frames, a flicker.
-		// Its wisps climb a window in about a third of a second, of real time also when time is accelerated)
-		fl.past = std::fmod (fl.past + 0.15 * 0.10 * g * Vg * stepDt / std::max (1.0, oapiGetTimeAcceleration ()) / size, 2.0);
-		fl.phase = std::fmod (fl.phase + 0.10 * g * Vg * stepDt / size, 2.0); // (the coarse layer's frequency 0.10/size; mod 2: the fine layer's 2.5 times it whole)
+		fl.phase = std::fmod (fl.phase + step, 16.0); // (16: whole for the slowest layer, an eighth of it)
 		fl.seen = lastSimT;
-		sh.phase = (float)(s.inside ? fl.past : fl.phase), sh.stretch = (float)g;
+		sh.phase = (float)fl.phase, sh.phaseStep = (float)step;
 	}
 	sh.px = size / std::max (length (centreView), 1.0);
 	// the flow's frame: s downstream (against the motion through the air),
@@ -660,7 +654,7 @@ void PlasmaRenderer::Draw ()
 		// behind it over more: longer at stronger heating)
 		float Lc = 1.5f + 3.0f * g, Lw = 1.0f + 2.5f * g;
 		p.box[0] = -1.6f, p.box[1] = 4.0f, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
-		p.look[0] = g, p.look[1] = sh.stretch, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
+		p.look[0] = g, p.look[1] = sh.phaseStep, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;

@@ -106,8 +106,8 @@ private:
 		int tile = -1;           // in the atlas; -1: a shell
 		std::vector<MeshRef> meshes;
 		Mat4 toFlow;             // view -> flow frame (units of size)
-		float phase = 0.0f;      // its streaks' along the flow (noise periods, mod 2)
-		float stretch = 1.0f;    // their length's factor (the gas's motion over an exposure)
+		float phase = 0.0f;      // its streaks' along the flow (noise periods, mod 16)
+		float phaseStep = 0.0f;  // its step from the last picture (their blur)
 	};
 	void DrawShell (const Sheath &sh);
 	bool AllocAtlas ();
@@ -136,7 +136,7 @@ private:
 	double lastSimT = -1e30;
 	double stepDt = 0.0;     // the simulation's step this frame [s]
 	// each body's streaks' phase, moved on with its gas (key: AddSheath's)
-	struct Flow { double phase = 0.0, past = 0.0, seen = 0.0; }; // (past: as seen from within, past the windows)
+	struct Flow { double phase = 0.0, seen = 0.0; };
 	std::unordered_map<const void*, Flow> flows;
 	uint32_t count = 0;
 	bool prepared = false;
