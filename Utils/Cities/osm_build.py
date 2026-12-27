@@ -7,6 +7,8 @@ osm_pbf.py took out of a regional extract.
 
     python3 -I osm_build.py <name> <lat> <lng> <km> <raw folder> <out folder>
 
+<km>: the map's side, or <east-west>x<north-south>.
+
 The result is a derivative database of OpenStreetMap: (c) OpenStreetMap
 contributors, Open Database License 1.0. It is no part of the MIT licensed
 code and data; the files' own LICENCE.txt goes with them. This program is not
@@ -18,11 +20,15 @@ areas (2 int32), then six streams, each with its size unpacked and packed
 (2 int32) and packed by zlib: ways' heads (class, flags, layer, lanes, width
 [0.1 m, 0: unknown] as uint8, layer signed; number of points as varint),
 ways' points, areas' heads (kind uint8, number of rings varint, points a ring
-varint), areas' points, and two spare. Points: lat, lng in 2e-6 deg from the
+varint), areas' points, where the map reaches, and one spare. Points: lat, lng in 2e-6 deg from the
 centre, zigzag varints, each the change from the one before it in its stream.
 Ways that meet share a point exactly.
+Where the map reaches: empty (all of the box), or columns, rows (2 uint16) and a
+byte a cell from the south west corner on: 128 and more within, between the
+cells' centres in proportion. An extract ends at a border, not at the box.
 """
 import glob, gzip, json, math, os, struct, sys, zlib
+import numpy as np
 
 U = 2e-6            # unit of the points [deg]
 K = 111195. * U     # ... [m of latitude]
@@ -109,24 +115,42 @@ def join (ways):
 	return rings
 
 def dissolve (areas):
-	"""water areas that share a part of their border made one (a river comes in pieces): the shared parts out"""
-	seen, up = {}, list (range (len (areas)))
+	"""water areas that share a part of their border made one (a river comes in pieces): the shared parts out.
+	One drawn over another (both lie on the same side of a line: a dock that is also a part of its harbour) stays by itself"""
+	edges, size = [], []
+	for _, rs in areas:
+		e = set ()
+		for r in rs:
+			for a, b in zip (r, r[1:]):
+				if a != b: e ^= { (a, b) if a < b else (b, a) } # (twice in one area: between two of its parts)
+		edges.append (e); size.append (abs (sum (r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1] for r in rs[:1] for i in range (len (r) - 1))))
+	seen, up, alone, grid = {}, list (range (len (areas))), set (), {}
+	for i, e in enumerate (edges):
+		for k in e: seen.setdefault (k, []).append (i)
+	def left (i, k): # (whether an area lies to the left of one of its edges)
+		if i not in grid: grid[i] = np.array ([[*a, *b] for a, b in edges[i]])
+		(ay, ax), (by, bx) = k; l = math.hypot (bx - ax, by - ay); y, x = (ay + by) / 2 + (bx - ax) / l * 1e-8, (ax + bx) / 2 - (by - ay) / l * 1e-8
+		g = grid[i]; m = (g[:, 0] > y) != (g[:, 2] > y); g = g[m]
+		return bool (np.count_nonzero (g[:, 1] + (g[:, 3] - g[:, 1]) * (y - g[:, 0]) / (g[:, 2] - g[:, 0]) < x) & 1)
+	for k, v in seen.items ():
+		if len (v) < 2: continue
+		side = {}
+		for i in sorted (v, key=lambda i: -size[i]): # (the largest stays)
+			if i not in alone and side.setdefault (left (i, k), i) != i: alone.add (i)
 	def root (i):
 		while up[i] != i: up[i] = up[up[i]]; i = up[i]
 		return i
-	for i, (_, rs) in enumerate (areas):
-		for r in rs:
-			for a, b in zip (r, r[1:]):
-				k = (a, b) if a < b else (b, a)
-				if k in seen: up[root (i)] = root (seen[k][0])
-				seen.setdefault (k, []).append (i)
+	for v in seen.values ():
+		v = [i for i in v if i not in alone]
+		for i in v[1:]: up[root (i)] = root (v[0])
 	group = {}
 	for i in range (len (areas)): group.setdefault (root (i), []).append (i)
 	for g in group.values ():
 		if len (g) == 1: yield areas[g[0]]; continue
 		kind = RIVER if any (areas[i][0] == RIVER for i in g) else WATER
-		segs = [[a, b] for i in g for r in areas[i][1] for a, b in zip (r, r[1:]) if a != b and len (seen[(a, b) if a < b else (b, a)]) == 1]
-		yield kind, join (segs)
+		e = set ()
+		for i in g: e ^= edges[i]
+		yield kind, join (sorted (e))
 
 def coast (lines, box):
 	"""sea areas (land to the left of a coast line): the lines cut at the box and closed along it, the sea to the right"""
@@ -181,18 +205,49 @@ def coast (lines, box):
 	land = [r for k, r in rings if k == 'land']; sea += [r for k, r in rings if k == 'sea']
 	return sea, land
 
+def cover (n, box, seas):
+	"""where the extract has anything (n: its nodes by cells): gaps of up to 2 km closed, roads that stick out left off, half a cell in from the border; the sea counts"""
+	ny, nx, c = n; m = np.array (c).reshape (ny, nx) >= 25
+	for r in seas: # (even-odd at the cells' centres)
+		la = box[0] + (np.arange (ny) + .5) * (box[1] - box[0]) / ny; ln = box[2] + (np.arange (nx) + .5) * (box[3] - box[2]) / nx; o = np.zeros ((ny, nx), bool)
+		for a, b in zip (r, r[1:] + r[:1]):
+			if a[0] == b[0]: continue
+			j = np.flatnonzero ((la > min (a[0], b[0])) & (la <= max (a[0], b[0])))
+			o[j] ^= ln[None] < (a[1] + (b[1] - a[1]) * (la[j] - a[0]) / (b[0] - a[0]))[:, None]
+		m |= o
+	def reach (m, r, edge): # (what lies within r cells of it)
+		p = np.pad (m, r, constant_values=edge); o = np.zeros_like (m)
+		for y in range (-r, r + 1):
+			for x in range (-r, r + 1):
+				if x * x + y * y <= r * r + 1: o |= p[r + y:r + y + ny, r + x:r + x + nx]
+		return o
+	def fill (m): # (holes: what is not joined to the box's border)
+		out = np.zeros ((ny + 2, nx + 2), bool); out[0] = True; free = np.pad (~m, 1, constant_values=True)
+		while True:
+			g = out.copy (); g[1:] |= out[:-1]; g[:-1] |= out[1:]; g[:, 1:] |= out[:, :-1]; g[:, :-1] |= out[:, 1:]; g &= free
+			if (g == out).all (): return ~out[1:-1, 1:-1]
+			out = g
+	m = ~reach (~reach (m, 4, False), 4, False)  # (closed; the box's border as if it went on)
+	m = fill (m); m = reach (~reach (~m, 3, False), 3, False) # (opened)
+	if m.mean () > .995: return b'', 1.
+	v = np.pad (m.astype (float), 2, 'edge'); k = (1, 4, 6, 4, 1)
+	v = sum (w * v[i:i + ny] for i, w in enumerate (k)) / 16; v = sum (w * v[:, i:i + nx] for i, w in enumerate (k)) / 16
+	v = np.clip ((v - .72) * 4 + .5, 0, 1) # (its middle half a cell further in; steep: whole soon)
+	return struct.pack ('<2H', nx, ny) + np.rint (v * 255).astype (np.uint8).tobytes (), float (m.mean ())
+
 def varint (out, v):
 	v = v << 1 if v >= 0 else (-v << 1) - 1
 	while v > 127: out.append (v & 127 | 128); v >>= 7
 	out.append (v)
 
 def main ():
-	name, lat0, lng0, km, raw, out = sys.argv[1], *map (float, sys.argv[2:5]), sys.argv[5], sys.argv[6]
-	hla = km / 2 / 111.195; hln = hla / math.cos (math.radians (lat0)); kx = K * math.cos (math.radians (lat0))
+	name, lat0, lng0, raw, out = sys.argv[1], *map (float, sys.argv[2:4]), sys.argv[5], sys.argv[6]
+	ew, ns = [float (v) for v in (sys.argv[4].split ('x') * 2)[:2]]
+	hla = ns / 2 / 111.195; hln = ew / 2 / 111.195 / math.cos (math.radians (lat0)); kx = K * math.cos (math.radians (lat0))
 	box = tuple (round (v / U) for v in (-hla, hla, -hln, hln))
-	node, way, rel, date = {}, {}, {}, ''
+	node, way, rel, date, nodes = {}, {}, {}, '', None
 	for f in sorted (glob.glob ('%s/%s_*.json.gz' % (raw, name))):
-		d = json.loads (gzip.open (f).read ()); date = max (date, d['osm3s']['timestamp_osm_base'][:10])
+		d = json.loads (gzip.open (f).read ()); date = max (date, d['osm3s']['timestamp_osm_base'][:10]); nodes = d.get ('nodes', nodes)
 		def pid (g): # (points without numbers: ways that meet share the place exactly)
 			k = (g['lat'], g['lon']); node[k] = (round ((k[0] - lat0) / U), round ((k[1] - lng0) / U)); return k
 		nr = { e['id']: pid (e) for e in d['elements'] if e['type'] == 'node' } # (older answers: numbered nodes)
@@ -290,11 +345,12 @@ def main ():
 			varint (AH, len (r)); nap += len (r)
 			for la, ln in r: varint (AP, la - pla); varint (AP, ln - pln); pla, pln = la, ln
 		na += 1; tot[k] = tot.get (k, 0) + 1
+	CV, share = cover (nodes, box, [r for k, rs in ar if k == SEA for r in rs]) if nodes else (b'', 1.)
 	os.makedirs (out, exist_ok=True); path = '%s/%s.ocm' % (out, name)
 	with open (path + '.part', 'wb') as f:
 		f.write (b'OCM1' + struct.pack ('<4d', lat0, lng0, hla, hln) + date.encode ().ljust (12, b'\0') + struct.pack ('<2i', nw, na))
-		for s in (WH, WP, AH, AP, b'', b''):
+		for s in (WH, WP, AH, AP, CV, b''):
 			z = zlib.compress (bytes (s), 9); f.write (struct.pack ('<2i', len (s), len (z)) + z)
 	os.replace (path + '.part', path)
-	print ('%s: %d ways of %d points, %d areas of %d points %s, data of %s, %.2f MB (%s)' % (path, nw, np, na, nap, tot, date, os.path.getsize (path) / 1e6, ' '.join ('%d' % len (zlib.compress (bytes (s), 9)) for s in (WH, WP, AH, AP))))
+	print ('%s: %d ways of %d points, %d areas of %d points %s, data of %s, %.0f %% of the box covered, %.2f MB (%s)' % (path, nw, np, na, nap, tot, date, share * 100, os.path.getsize (path) / 1e6, ' '.join ('%d' % len (zlib.compress (bytes (s), 9)) for s in (WH, WP, AH, AP))))
 main ()

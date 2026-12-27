@@ -43,9 +43,37 @@ namespace cities {
 	/// kinds of ground (the file's)
 	enum LandKind : uint8_t { L_NONE = 0, L_WATER, L_PARK, L_WOOD, L_GRASS, L_RESIDENTIAL, L_COMMERCE, L_RETAIL, L_INDUSTRY, L_RAILWAY, L_PARKING,
 		L_FARM, L_SCHOOL, L_SQUARE, L_SAND, L_WORKS, L_AIRPORT, L_PITCH, L_CEMETERY, L_SEA, L_RIVER };
+	const uint8_t LAND_GARDENS = 21; ///< (LandMap only: ground of homes or of no use in a style with gardens)
 	inline bool LandWet (uint8_t k) { return k == L_WATER || k == L_SEA || k == L_RIVER; }
 	inline bool LandGreen (uint8_t k) { return k == L_PARK || k == L_WOOD || k == L_GRASS || k == L_PITCH || k == L_CEMETERY || k == L_FARM; }
 	inline bool LandOpen (uint8_t k) { return LandGreen (k) || LandWet (k) || k == L_PARKING || k == L_SQUARE || k == L_SAND || k == L_RAILWAY || k == L_AIRPORT; } ///< (no buildings)
+
+	/// Where a file's map reaches in its box: a regional extract ends at a border (the
+	/// file's: a byte a cell from the south west, 128 and more within, in proportion between the cells' centres)
+	struct Cover {
+		int nx = 0, ny = 0; ///< 0: all of the box
+		std::vector<uint8_t> v;
+		/// u, w: 0 to 1 across the box from the west, from the south
+		bool In (double u, double w) const
+		{
+			if (!nx) return true;
+			double x = u * nx - 0.5, y = w * ny - 0.5;
+			x = x < 0.0 ? 0.0 : x > nx - 1.0 ? nx - 1.0 : x, y = y < 0.0 ? 0.0 : y > ny - 1.0 ? ny - 1.0 : y;
+			const int i = x < nx - 2.0 ? (int)x : nx - 2, j = y < ny - 2.0 ? (int)y : ny - 2;
+			const uint8_t *p = &v[(size_t)j * nx + i];
+			const double f = x - i, g = y - j;
+			return (p[0] * (1.0 - f) + p[1] * f) * (1.0 - g) + (p[nx] * (1.0 - f) + p[nx + 1] * f) * g >= 127.5;
+		}
+		/// all of a part of the box within
+		bool All (double u0, double u1, double w0, double w1) const
+		{
+			if (!nx) return true;
+			auto at = [](double t, int n) { t = t * n - 0.5; return t < 0.0 ? 0 : t > n - 1.0 ? n - 1 : (int)t; };
+			const int i0 = at (u0, nx), i1 = at (u1, nx), j0 = at (w0, ny), j1 = at (w1, ny);
+			for (int j = j0; j <= (j1 < ny - 1 ? j1 + 1 : j1); j++) for (int i = i0; i <= (i1 < nx - 1 ? i1 + 1 : i1); i++) if (v[(size_t)j * nx + i] < 128) return false;
+			return true;
+		}
+	};
 
 	/// how wide the ways are, what crosses over what (a style's)
 	struct WayRules {
@@ -75,9 +103,12 @@ namespace cities {
 		static std::shared_ptr<const OsmCity> Load (const std::string &path, const WayRules &rules, std::string &err);
 		/// the file's centre and half extents [deg], its date
 		static bool Header (const std::string &path, double &lat, double &lng, double &hlat, double &hlng, std::string &date);
+		/// where its map reaches (without reading the rest); false: a broken file
+		static bool ReadCover (const std::string &path, Cover &c);
 
 		double lat0, lng0, hlat, hlng; // [rad]
 		double R, kx;                  // [m]: x = (lng - lng0) kx, y = (lat - lat0) R
+		Cover cover;                   // where the map reaches
 		std::vector<PF> pts;           // the ways' points
 		std::vector<Way> ways;
 		std::vector<Edge> edges;
@@ -149,9 +180,10 @@ namespace cities {
 		/// the shores of the waters but the sea: not where two waters meet, at the map's edge or in a hole
 		void Shores (const std::function<void(PF, PF, uint16_t water)> &fn) const;
 
-		/// in one of the rules' holes
+		/// in one of the rules' holes, or where the map does not reach
 		bool Hole (double x, double y) const
 		{
+			if (cover.nx && !cover.In (0.5 + 0.5 * x / (hlng * kx), 0.5 + 0.5 * y / (hlat * R))) return true;
 			for (const Gap &g : gaps) {
 				double dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, px = x - g.a.x, py = y - g.a.y, l2 = dx * dx + dy * dy;
 				double t = l2 > 1.0 ? (px * dx + py * dy) / l2 : 0.0;
@@ -161,6 +193,8 @@ namespace cities {
 			}
 			return false;
 		}
+		/// none of these in a box (some near it: false too)
+		bool Whole (double x0, double x1, double y0, double y1) const { return gaps.empty () && cover.All (0.5 + 0.5 * x0 / (hlng * kx), 0.5 + 0.5 * x1 / (hlng * kx), 0.5 + 0.5 * y0 / (hlat * R), 0.5 + 0.5 * y1 / (hlat * R)); }
 		size_t Bytes () const;
 		void ToLatLng (double x, double y, double &lat, double &lng) const { lat = lat0 + y / R, lng = lng0 + x / kx; }
 		void ToPlane (double lat, double lng, double &x, double &y) const { x = (lng - lng0) * kx, y = (lat - lat0) * R; }
