@@ -92,7 +92,11 @@ CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float r
 
 // share of the skylight (what stands on the ground, on the night side: the terrain's)
 float ambientShare = 1.0;
-float NightShare (vec3 up) { return mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(up, frame.sunDir.xyz))); } // (tile_main.glsl ambNight)
+float NightShare (vec3 up)
+{
+	float mu = dot(up, frame.sunDir.xyz);
+	return mix(0.15, 1.0, smoothstep(-0.25, 0.0, mu)) * TwilightShare(mu, 0.0);
+} // (tile_main.glsl ambNight)
 bool onGround = false; // a base's: starlight and moonlight as the terrain takes them
 
 float floorShare = 1.0; // (of the floor of light: none on clear glass, a grey film over the night)

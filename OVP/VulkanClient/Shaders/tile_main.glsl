@@ -422,6 +422,10 @@ void main()
 	// regolith of airless bodies: no limb darkening, opposition surge
 	float sunRefl = int(atm.detail.x + 0.5) == DETAIL_AIRLESS && tile.params.z < 0.5
 		? RegolithReflectance(N, L, normalize(-vPosView), Ng) : max(ndl, 0.0);
+	if (hasAtm) { // (clouds: at their height)
+		float r = length(pPlanet);
+		ambNight *= TwilightShare(dot(pPlanet, atm.sunDir.xyz) / r, tile.params.z < 0.5 ? 0.0 : sqrt(2.0 * max(r / atm.radii.x - 1.0, 0.0)));
+	}
 	// under an overcast: the sky-shaped ambient (C3), dimmer towards the ground below
 	vec3 ambT = frame.ambient.rgb;
 	vec3 upV = vec3(0.0, 1.0, 0.0);
