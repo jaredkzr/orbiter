@@ -3,7 +3,7 @@
 # Licensed under the MIT License
 """
 Make a city's map file (Config/Cities/OpenStreetMap/<name>.ocm) from what
-osm_fetch.py fetched.
+osm_pbf.py took out of a regional extract.
 
     python3 -I osm_build.py <name> <lat> <lng> <km> <raw folder> <out folder>
 
