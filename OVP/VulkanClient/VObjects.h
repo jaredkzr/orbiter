@@ -510,6 +510,9 @@ class VBase {
 public:
 	VBase (OBJHANDLE hBase, Scene *scene);
 	~VBase ();
+	/// Its parts made, for some 3 ms at a time (all: now); true: it is
+	/// complete. Nothing else is to be called before
+	bool Make (bool all);
 	OBJHANDLE Handle () const { return hBase; }
 	/// [basebuilder] the base object's revision it was made from (an edited base is a new one)
 	DWORD Revision () const { return revision; }
@@ -521,6 +524,8 @@ public:
 	void CollectLights (std::vector<LightSource> &lights);
 	/// what its lamps light of the ground (LampMap.h), if it is nearer than the nearest yet
 	void CollectLampMap (LampMapRef &ref, double &nearest);
+	/// its lamps, once the thread has placed them (wait: now)
+	void TakeLamps (bool wait);
 	/// its runways and landing pads with markings (from the core:
 	/// oapiGetBaseRunways, oapiGetBasePadSpec), their place in the frame's
 	/// lists kept for Render
@@ -533,18 +538,23 @@ private:
 	struct Flood { VECTOR3 pos, dir; float col[3]; double range, umbra, penumbra; int kind = 0; };
 	std::vector<Light> lights;
 	std::vector<Flood> floods;
-	void ReadLights ();
+	void ReadLights (const std::string &src, const std::string *own); // (its thread: writes lights, floods and areas only)
 	/// what holds each of them (BaseLamps.h)
 	std::unique_ptr<VkMesh> lampMesh;
 	std::vector<vklamps::Extent> lampSeen; // (of each group)
 	bool LampsShown (std::vector<uint8_t> &groups) const;
 	void MakeLamps ();
+	struct Surveyed { std::string name; DWORD revision = 0, ground = 0; std::vector<vklamps::Lamp> asked, lamps; };
+	static std::map<OBJHANDLE, Surveyed> surveyed;
+	std::vector<Light> askedLights; // (until the lamps are taken)
+	std::vector<Flood> askedFloods;
 	/// lamps along its roads that have none (its file's: LAMPROW), and the ground its masts light evenly
 	void RoadLamps ();
 	std::vector<vklamps::GroundArea> areas;
 	/// their light on the ground, summed (made when first near at night)
 	void MakeLampMap ();
-	bool lampMapMade = false;
+	void TakeLampMap (bool wait);
+	bool lampMapMade = false; // (begun)
 	class VkTexture *lampTex = nullptr;
 	LampMapRef lampRef;
 	bool Night () const;
@@ -578,6 +588,14 @@ private:
 	void ReadTrains ();
 	/// the ground's height in the base frame at (x, z) (its elevation there and the curvature)
 	double GroundY (double x, double z) const;
+	/// the same with elevation tiles of its own (thread)
+	struct Plain {
+		Plain (OBJHANDLE hBase, bool thread);
+		double Y (double x, double z) const;
+		OBJHANDLE hp;
+		double R, lng0, lat0;
+		std::shared_ptr<std::vector<ElevationTile>> tiles;
+	};
 	void TrainCars (double t, std::vector<TrainCar> &cars) const;
 	void ReadBuildings ();
 	float BaseHour () const;
@@ -587,6 +605,19 @@ private:
 	std::vector<MarkGpu> marks;     // [basebuilder] M8: its roads and pieces' ground patches
 	int markFirst = 0, markCount = 0;
 	void ReadMarks ();
+	void ReadRunways ();
+	// (Make: how far it is)
+	std::vector<std::pair<MESHHANDLE, bool>> toMake; // (its meshes; true: a structure)
+	bool listed = false;
+	size_t nMade = 0;
+	int stage = 0;
+	std::unique_ptr<Plain> heights; // (while it is made)
+	// (last: their threads read the meshes, waited for before those go)
+	std::future<void> readJob;
+	struct LampJob { std::vector<vklamps::Lamp> lamps; std::vector<vklamps::Extent> seen; std::unique_ptr<VkMesh::Upload> mesh; Surveyed surveyed; };
+	std::future<LampJob> lampJob;
+	struct LampMapJob { vklamps::GroundMap map; VECTOR3 at[4]{}; double flux[4]{}; size_t lamps = 0, walls = 0; double ms = 0.0; };
+	std::future<LampMapJob> lampMapJob;
 };
 
 namespace vksurf { class TileProbe; }
@@ -650,6 +681,7 @@ private:
 	std::unique_ptr<PlanetSurface> clouds;  // tiled cloud layer, if available
 	Atmosphere *veilAir = nullptr;          // (the air its cloud layer is seen through this frame: SetVeilAir)
 	std::vector<std::unique_ptr<VBase>> bases; // bases near the camera
+	std::unique_ptr<VBase> coming;             // (one more, made over some frames)
 	DWORD baseGen = 0;                         // [basebuilder] (the planet's base generation they were checked at)
 	std::vector<std::string> rebuiltBases;     // [basebuilder] (dropped after an edit: logged when made again)
 	DWORD terrainGen = 0;                      // [basebuilder] (the planet's terrain edits taken: surface remeshed there)
@@ -679,6 +711,9 @@ private:
 	void BuildRing (double irad, double orad);
 	void RenderRing ();
 	void UpdateBases ();
+	bool ShipNear ();
+	int shipLook = 0;
+	bool shipNear = false;
 	void RenderGlow ();
 	double terrainTop = -1.0;               // [m] above size no terrain reaches (RayHit's quick reject; -1: not yet known)
 };

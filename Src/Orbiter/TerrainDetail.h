@@ -154,6 +154,10 @@ public:
 	/// asking for bare earth has none until the next load
 	void RebuildBase (const Base *old, const Base *nw);
 
+	/// The levelled ground of all bases made now (any thread), not when a
+	/// height is first asked for: 20 ms on Earth
+	void MakeFlats () const { Flats (); }
+
 	const Params &Prm () const { return prm; }
 	/// the graphics client renders the detail (oapiSurfaceDetailSupported)
 	static bool clientSupport;

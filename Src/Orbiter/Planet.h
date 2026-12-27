@@ -26,6 +26,7 @@
 #include "GroundClearing.h"
 #include <atomic>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 namespace scatter { class GroundScatter; class Cover; }
@@ -253,6 +254,8 @@ public:
 	const ProcTerrain *ProcSurface () const { return proc_.get(); }
 	/// rocks and vegetation on the ground (GroundScatter.h; null if the planet has none)
 	scatter::GroundScatter *Scatter() const;
+	/// Read it on a thread; whether it is there (Scatter waits for it if not)
+	bool ScatterAhead () const;
 	/// (as Scatter, without making it: any thread)
 	scatter::GroundScatter *ScatterIfMade () const { return scatterReady ? scatter_.get() : nullptr; }
 	/// the ground's cover read from the surface texture and water mask tiles
@@ -406,6 +409,7 @@ private:
 	TerrainDetail::Overrides detail_cfg; // its parameters from the configuration file
 	std::unique_ptr<ProcTerrain> proc_;  // procedural relief (SurfaceClass)
 	mutable std::unique_ptr<scatter::GroundScatter> scatter_;
+	mutable std::future<std::unique_ptr<scatter::GroundScatter>> scatterJob; // (ScatterAhead)
 	mutable bool scatterInit = false;
 	mutable std::atomic<bool> scatterReady{ false };
 	mutable std::unique_ptr<scatter::Cover> cover_;

@@ -288,6 +288,12 @@ VkTexture *TextureManager::CreateArrayLinear (uint32_t w, uint32_t h, uint32_t l
 	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, rgba, ofs, (size_t)w * h * 4 * layers, true, nullptr, false, layers);
 }
 
+VkTexture *TextureManager::CreateArrayStaged (uint32_t w, uint32_t h, uint32_t layers, const vkc::Buffer &pixels)
+{
+	std::vector<size_t> ofs = { 0 };
+	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, nullptr, ofs, (size_t)w * h * 4 * layers, true, nullptr, false, layers, false, &pixels);
+}
+
 VkTexture *TextureManager::CreateCoverage (uint32_t w, uint32_t h, const uint8_t *data)
 {
 	std::vector<size_t> ofs = { 0 };
@@ -713,7 +719,10 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 	vkc::Context::Transient tr{};
 	VkBuffer stagingBuf;
 	VkDeviceSize stagingOfs = 0;
-	if (ready) stagingBuf = ready->buffer;
+	if (ready) {
+		stagingBuf = ready->buffer;
+		if (!deferred) staging = *ready; // (given back when it is done)
+	}
 	else if (deferred) {
 		tr = ctx->AllocTransient (dataSize);
 		memcpy (tr.ptr, data, dataSize);

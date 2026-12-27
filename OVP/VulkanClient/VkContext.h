@@ -244,7 +244,7 @@ namespace vkc {
 		/// all heaps' live allocations and memory blocks, and the bytes in blocks
 		void HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes, uint64_t &liveBytes) const;
 		/// destroys waiting for the frames in flight
-		size_t DeferredPending () const { size_t n = 0; for (auto &f : frames) n += f.deferred.size (); return n; }
+		size_t DeferredPending () const { size_t n = dying.size (); for (auto &f : frames) n += f.deferred.size (); return n; }
 		bool MemoryBudgetExt () const { return memoryBudget; }
 		/// the number of frames submitted (EndFrame), and that of the frame
 		/// whose GPU times LastGpuTimes holds
@@ -340,7 +340,8 @@ namespace vkc {
 		bool CreateSwapchain ();
 		void DestroySwapchain ();
 		bool RecreateSwapchain ();
-		void FlushDeferred (uint32_t frame);
+		void FlushDeferred (uint32_t frame, double ms = 0.0); // (ms: for so long at most; 0: all)
+		std::deque<std::function<void()>> dying; // (their frames done: FlushDeferred)
 		void SetViewportScissor (VkExtent2D ext);
 		void BindMain (bool scene, bool withDepth);
 

@@ -39,8 +39,10 @@ namespace vkscatter {
 		~Field ();
 		/// the planet has ground scatter
 		bool Active () const { return active; }
+		/// Its assets made, a few ms a frame (all: now); true: all are there
+		bool Make (bool all);
 		/// cells still to read (the loading's hold: VulkanClient::WarmUp)
-		bool Busy () const { return active && (Pendings () || !inflightKeys.empty ()); }
+		bool Busy () const { return !made || active && (Pendings () || !inflightKeys.empty ()); }
 		/// Read cells, sort the instances, upload them (before the shadow maps)
 		void Prepare ();
 		void Render (RenderPass pass);
@@ -68,6 +70,8 @@ namespace vkscatter {
 			double radius = 0.0;
 			bool allImp = false; // all its instances have impostors (far-set candidates)
 		};
+		bool made = false;       // (Make)
+		VECTOR3 lastP = _V(0, 0, 0); // (the camera, planet frame)
 		std::vector<std::array<float, 3>> tones; // grass colours (GrassTone), made at the start
 		struct Batch { const VkMesh *mesh; uint32_t first, count; int kind; bool impostor = false; float range = 0.0f; const float *tint = nullptr; };
 
@@ -132,6 +136,7 @@ namespace vkscatter {
 		};
 		std::vector<Listing> listing; // per layer
 		bool Pendings () const { for (const Listing &ls : listing) if (!ls.pending.empty ()) return true; return false; }
+		std::vector<int> listOrder;   // (the layers, the fewest cells first)
 		std::vector<int> listCells;   // (a list being made: kept for its memory)
 		std::vector<uint64_t> listKeys;
 		std::vector<Listed> listNew;

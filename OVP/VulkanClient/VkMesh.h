@@ -123,6 +123,8 @@ public:
 	/// Nearest intersection of a ray (mesh frame, |d| = 1) with the mesh
 	/// within maxDist: distance t and the triangle's unit normal n
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const;
+	/// whether RayHit can answer yet (a large mesh's hierarchy is made on a thread, begun here)
+	bool HitsReady () const { return haveBvh || BuildBvh (); }
 	/// the farthest a group's box, placed by xf, reaches from xf's frame's origin (at least its triangles' reach)
 	double GroupReach (uint32_t g, const Mat4 &xf) const;
 	/// the sphere about a group's box (its frame), false if it has no triangles
