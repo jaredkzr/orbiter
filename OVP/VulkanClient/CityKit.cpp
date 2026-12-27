@@ -693,12 +693,32 @@ namespace {
 
 Kit::Kit (vkc::Context *c, TextureManager *t): ctx (c), tm (t)
 {
-	MakeShapes ();
-	MakeTextures ();
+	job = std::async (std::launch::async, [this]() {
+		MakeShapes ();
+		MakeTextures ();
+	});
+}
+
+Kit::Kit (const Kit &k): ctx (k.ctx), tm (k.tm), vb (k.vb), ib (k.ib), cv (k.cv), cidx (k.cidx), tex (k.tex), mean (k.mean), shared (true)
+{
+	std::copy (std::begin (k.range), std::end (k.range), range);
+}
+
+bool Kit::Ready (bool wait)
+{
+	if (!job.valid ()) return true;
+	if (!wait && job.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	job.get ();
+	tex = tm->CreateArrayStaged (TN, TN, 2 * NMAT, texels);
+	texels = vkc::Buffer ();
+	return true;
 }
 
 Kit::~Kit ()
 {
+	if (shared) return;
+	if (job.valid ()) job.get ();
+	if (texels.buffer) ctx->DestroyBuffer (texels);
 	vkc::Buffer b0 = vb, b1 = ib;
 	vkc::Context *cx = ctx;
 	ctx->DeferDestroy ([cx, b0, b1]() mutable { cx->DestroyBuffer (b0); cx->DestroyBuffer (b1); });
@@ -1078,7 +1098,8 @@ void Kit::MakeTextures ()
 	for (auto &j : jobs) j.wait ();
 
 	// per material: albedo (a: 1), normal (x along u, y along v) and roughness
-	std::vector<uint8_t> data ((size_t)TN * TN * 4 * 2 * NMAT);
+	const size_t size = (size_t)TN * TN * 4 * 2 * NMAT;
+	std::vector<uint8_t> data (size);
 	mean.assign (NMAT * 3, 0.0f);
 	auto b8 = [](float x) { return (uint8_t)std::clamp ((int)std::lround (x * 255.0f), 0, 255); };
 	for (int k = 0; k < NMAT; k++) {
@@ -1097,7 +1118,8 @@ void Kit::MakeTextures ()
 				nrm[i*4] = b8 (-sx / l * 0.5f + 0.5f), nrm[i*4+1] = b8 (-sy / l * 0.5f + 0.5f), nrm[i*4+2] = b8 (L.rough[i]), nrm[i*4+3] = 255;
 			}
 	}
-	tex = tm->CreateArrayLinear (TN, TN, 2 * NMAT, data.data());
+	texels = ctx->CreateBuffer (size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+	memcpy (texels.mapped, data.data(), size);
 }
 
 void Kit::SetStyles (OBJHANDLE hPlanet)

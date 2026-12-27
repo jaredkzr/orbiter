@@ -640,6 +640,19 @@ DWORD Base::GetTileList (const SurftileSpec **_tile) const
 	*_tile = tile; return ntile;
 }
 
+bool Base::ReadMeshes (double ms, bool laid) const
+{
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (; !objmsh_valid && objRead < (laid ? 2 * nobj : nobj); objRead++) { // (the meshes, then the others)
+		if (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms) return false;
+		BaseObject *bo = obj[objRead % nobj];
+		const bool file = dynamic_cast<MeshObject*> (bo) != nullptr;
+		// (a beacon array makes its vertices anew each time it is asked)
+		if (file == (objRead < nobj) && !dynamic_cast<BeaconArray*> (bo)) bo->Activate ();
+	}
+	return laid;
+}
+
 void Base::ExportBaseStructures (Mesh ***mesh_us, DWORD *nmesh_us, Mesh ***mesh_os, DWORD *nmesh_os) const
 {
 	ScanObjectMeshes();

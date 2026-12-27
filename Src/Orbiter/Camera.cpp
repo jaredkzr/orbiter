@@ -1779,11 +1779,12 @@ void Camera::KeepAboveTerrain ()
 	double elev = emgr->Elevation (lat, lng, lvl, &clampTile);
 	double rmin = p->Size() + elev + CLEARANCE;
 	// (and above trees, rocks: not inside a crown after a crash)
-	if (h < 100.0) if (scatter::GroundScatter *sc = p->Scatter ()) if (sc->Active ()) {
+	// (once they are made: the picture does not wait for them)
+	if (h < 100.0 && p->ScatterAhead ()) if (scatter::GroundScatter *sc = p->Scatter ()) if (sc->Active ()) {
 		static std::vector<const scatter::Obstacle*> obs;
 		obs.clear ();
 		Vector pl (tmul (p->GRot(), gpos - p->GPos()));
-		sc->Obstacles (pl, 3.0, obs);
+		sc->Obstacles (pl, 3.0, obs, false);
 		Vector upl (pl.unit());
 		for (const scatter::Obstacle *o : obs) {
 			const Vector &c = o->hull.centre;

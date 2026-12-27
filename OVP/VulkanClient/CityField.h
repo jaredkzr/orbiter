@@ -182,6 +182,7 @@ namespace vkcity {
 		uint64_t frame = 0;
 		std::vector<std::pair<Mat4, std::array<float, 3>>> rtThis; // this frame: boxes, their colours
 		VECTOR3 origin{};
+		VECTOR3 lastP{}; // (the camera, planet frame)
 	};
 
 } // namespace vkcity

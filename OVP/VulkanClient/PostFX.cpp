@@ -34,7 +34,7 @@ namespace {
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
-		float sunCap, sunShut, sunOpen;
+		float sunCap, sunShut, sunOpen, cabinExp, cabinLit;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -124,7 +124,7 @@ bool PostFX::Init (vkc::Context *c)
 	lci.pBindings = &sb;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &stateSetLayout));
 
-	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8 * sizeof(float) };
+	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12 * sizeof(float) };
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &setLayout;
@@ -145,7 +145,7 @@ bool PostFX::Init (vkc::Context *c)
 
 	// the state is host-visible so that it can be inspected; it starts at
 	// exposure 1 (log2 0)
-	histBuf = ctx->CreateBuffer (HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+	histBuf = ctx->CreateBuffer (2 * HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 	stateBuf = ctx->CreateBuffer (5 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 	memset (stateBuf.mapped, 0, 5 * sizeof(float));
 	autoExposure = vkc::Gfx ().autoExposure;
@@ -419,7 +419,9 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 		Level &l = levels[i];
 		ctx->BindTarget ({ l.img.image, l.img.view, vkc::HdrFormat (), l.extent });
 		VkExtent2D se = i ? levels[i-1].extent : inputSize;
-		float pc[4] = { 1.0f / se.width, 1.0f / se.height, i ? 0.0f : threshold, 0.5f * threshold };
+		// (the Sun's disc, from the scene itself: sunHold of its light)
+		const float sunR = i || !sunOnScreen || sunHold >= 1.0f ? 0.0f : 1.5f * sunDiscR + 4.0f / se.height;
+		float pc[9] = { 1.0f / se.width, 1.0f / se.height, i ? 0.0f : threshold, 0.5f * threshold, sunUV[0], sunUV[1], sunR, sunHold, 8.0f * preExp };
 		Pass (downPipe, layout, i ? levels[i-1].set : sceneSet, pc, sizeof(pc));
 	}
 	// ... and added back up the chain with a widening blur
@@ -447,7 +449,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 		look.contrast, norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure), 0.0f, 0.0f, 0.0f };
+		std::log2 (floorExposure), sunHold, 0.0f, 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -510,7 +512,7 @@ void PostFX::Meter ()
 	// black and fades in over 20 stops; the scene's first frames - tiles
 	// arriving - each met as they are)
 	if (firstMeterTime < 0.0) firstMeterTime = t;
-	if (t - firstMeterTime < 0.5 || meterCount < 30) dt = 100.0f;
+	if (t - firstMeterTime < 0.5 || meterCount < snapTo) dt = 100.0f;
 	meterCount++;
 
 	// previous frame's use of the histogram and state is complete
@@ -554,6 +556,7 @@ void PostFX::Meter ()
 	ap.litWhite = std::log2 (std::max (look.litWhite, 1e-3f)), ap.litLamps = litLamps, ap.litPart = litPart;
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
+	ap.cabinExp = cabinExp / exposure, ap.cabinLit = cabinLit;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);

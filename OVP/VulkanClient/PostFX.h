@@ -14,6 +14,8 @@
 
 class PostFX {
 public:
+	/// the camera set up anew (at another place): the exposure at its target for this many frames, no adapting from what was seen before
+	void SnapExposure (int frames) { snapTo = std::max (snapTo, meterCount + frames); }
 	bool Init (vkc::Context *ctx);
 	void Shutdown ();
 
@@ -100,9 +102,16 @@ public:
 	float litPart = 0.2f;
 	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	/// in a cockpit: the exposure this frame's displays and cabin lamps were drawn for (Scene::CockpitGain); 0: none
+	/// (adapt.comp CabinMean). And the luminance the light falling on the ship can give its inside
+	float cabinExp = 0.0f, cabinLit = 0.0f;
 	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
 	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
 	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
+	/// where the exposure goes past sunCap, the share of the Sun's light the lens
+	/// scatters (veil, glare, ghosts) that is shown: as bright as at sunCap. Opened
+	/// for a ship in the shadow, the camera had a grey film over the black sky
+	float sunHold = 1.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its
 	/// direction (view space), strength (its irradiance at the lens times
 	/// the share scattered, veilShare) and the projection's 1 / x, y factors
@@ -162,7 +171,7 @@ private:
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
 	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
-	int meterCount = 0;
+	int meterCount = 0, snapTo = 30;
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

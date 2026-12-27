@@ -21,6 +21,8 @@
 
 #include "VkMesh.h"
 #include "VkMath.h"
+#include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -64,8 +66,12 @@ namespace vkscatter {
 		~Library ();
 		/// The assets of a body: rocks made with Blender (Utils/ScatterAssets,
 		/// listed in Config/Scatter/<body>_rocks.cfg) if there are, else
-		/// generated in the given style; vegetation if asked
-		void Generate (const char *body, RockStyle style, bool vegetation, bool ownRocks = true);
+		/// generated in the given style; vegetation if asked. spread: the
+		/// plants are made on threads and uploaded by Continue
+		void Generate (const char *body, RockStyle style, bool vegetation, bool ownRocks = true, bool spread = false);
+		/// a few ms of what is left to do (all: the whole of it); true: done
+		bool Continue (bool all);
+		void Later (std::function<void ()> step) { steps.push_back ({ std::move (step), nullptr }); }
 		/// a rock made with Blender (meshes <stem>_lod0 to _lod2), if not loaded yet
 		bool LoadRock (const std::string &stem, double radius, double height);
 		const std::vector<Asset> &Assets () const { return assets; }
@@ -77,6 +83,8 @@ namespace vkscatter {
 		std::vector<VkTexture*> textures;
 		VkTexture *Texture (uint32_t w, uint32_t h, const std::vector<uint8_t> &rgba);
 		bool LoadRocks (const char *body);
+		struct Step { std::function<void ()> run; std::function<bool ()> ready; }; // (ready: null, or whether it can be done yet)
+		std::deque<Step> steps;
 	};
 
 	/// Preview of the assets in rows on the ground next to the focus vessel

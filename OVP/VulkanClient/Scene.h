@@ -128,21 +128,27 @@ public:
 	/// a planet's plants) may be made now: one a frame
 	bool MayMake ()
 	{
-		if (!shown || warmingUp || vkc::FixedFrames ()) return true;
+		if (MakeNow ()) return true;
 		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
 		held = 0;
 		return madeOne = true;
 	}
+	/// nothing is to be spread over frames: the loading, or a fixed frame time
+	bool MakeNow () const { return !shown || warmingUp || vkc::FixedFrames (); }
 	bool madeOne = false;
 	bool shown = false; // (a picture shown: until then all that is new is the loading's)
 	int held = 0;
 	VECTOR3 updatePos{};
+	OBJHANDLE updateTarget = nullptr;
+	unsigned updates = 0;
+	bool jumped = false; ///< the camera went to another ship far away in this frame (Update)
 	/// [s] since the last frame was rendered: this frame so far
 	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
 	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
 
 	VObject *GetVisual (OBJHANDLE hObj);
-	void DeleteVisual (OBJHANDLE hObj);
+	/// \param later let go in a frame with time for it (a ship's: 5 ms), its object still there
+	void DeleteVisual (OBJHANDLE hObj, bool later = false);
 
 	// --- accessed by visual objects during rendering ---
 	VulkanClient *Client () const { return gc; }
@@ -218,6 +224,7 @@ public:
 		uint32_t count, RenderPass pass, const Mat4 &frameToView, VkDescriptorSet kit, float hour = 12.0f, bool base = false);
 	/// the building kit of the bases' generic buildings (made on first use)
 	vkcity::Kit *BaseKit ();
+	bool BaseKitReady (); // (made: BaseKit does not wait)
 	/// Street lamps of the cities (lamp.vert): count instances in buf (four
 	/// floats each: position, LED or not) in the frame frameToView maps to
 	/// the view, with origin centre (planet frame); sun: direction to the sun
@@ -285,7 +292,7 @@ public:
 	/// the fill light (PostFX::Look) of the objects drawn next, a share of the
 	/// style's (Sunlight sets it to 1): it stands for the light that sunlit
 	/// things about them throw back, so on the ground it goes with the sun's
-	/// height (GroundFill), for a ship with the sun on it too
+	/// height (GroundFill); a ship keeps all of it
 	void SetObjectFill (double f) { objFill = (float)f; }
 	/// the fill light of what stands on the ground at a global position: all of
 	/// it from a sun 9 degrees up, none at the horizon (tile_main.glsl: the same
@@ -369,6 +376,7 @@ public:
 	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
 	void MeterSubject (const std::vector<LightSource> &ls);
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	float subjectLit = 0.0f; // the same meter's light from all sides together (scene units): 0 in the dark
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
 	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
 	float nearGround = 0.0f;
@@ -564,6 +572,8 @@ public:
 	bool SunAtLens (float dir[3], double &irr);
 	/// (TerrainSunVisibility: at the camera)
 	HillSight camHills {0.0}; // (no glare before it is known)
+	double subjectSun = 1.0;         // (how much of the star the hills leave to the ship metered, eased: MeterSubject)
+	OBJHANDLE subjectHill = nullptr; // (that ship)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
@@ -757,7 +767,11 @@ private:
 	void EnsureReactiveMask ();
 	bool cloudsActive = false;   // volumetric clouds this frame
 	float cloudRange = 0.0f;     // their reach [m]
-	double CloudGround (OBJHANDLE hp, const VECTOR3 &cam);
+	bool CloudGround (OBJHANDLE hp, const VECTOR3 &cam, double &ground); // (false: not known yet)
+	struct CloudGroundCell { OBJHANDLE hp; int i, j; double h[4]; };
+	std::future<CloudGroundCell> cloudGroundJob;
+	VECTOR3 cloudGroundAt{}; // (where it was last asked for, and the answer)
+	double cloudGroundLast = 0.0;
 	OBJHANDLE cloudGroundPlanet = NULL; // (its cell: CloudGround)
 	int cloudGroundCell[2] = {};
 	double cloudGround[4] = {};
@@ -865,6 +879,9 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	std::vector<std::pair<OBJHANDLE, std::unique_ptr<VObject>>> leaving; // (no longer shown)
+	int leftFor = 0;
+	void ForgetLeaving (OBJHANDLE hObj);
 	/// a vessel's visual being made over a few frames while the time stands
 	/// (a ship put down on the world map): its meshes took 18 ms in one
 	std::unique_ptr<VVessel> making;

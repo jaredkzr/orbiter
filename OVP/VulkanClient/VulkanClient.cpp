@@ -527,6 +527,10 @@ void VulkanClient::CameraExposure ()
 	postfx->subjectLogLum = scene->subjectLogLum;
 	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
+	// (ORBITER_VK_CABIN_METER=0: a cabin's own light metered as any)
+	static const bool cabinMeter = !getenv ("ORBITER_VK_CABIN_METER") || atoi (getenv ("ORBITER_VK_CABIN_METER"));
+	postfx->cabinExp = cabinMeter && oapiCameraInternal () ? scene->displayExposure : 0.0f;
+	postfx->cabinLit = 4.0f * scene->subjectLit; // (white, square to the sun: 2.5 times the mean surface)
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
 	// its light (ORBITER_VK_VEIL=share)
 	// (the picture style's lens: its veil a share of it)
@@ -555,13 +559,19 @@ void VulkanClient::CameraExposure ()
 	// readable, and without one the ground (adapt.comp SunLimit;
 	// ORBITER_VK_SUN_SHUT=stops,open with a ship, stops,open without)
 	static const std::array<float, 4> shut = [] {
-		std::array<float, 4> s = { 2.0f, 5.0f, 3.0f, 3.5f };
+		std::array<float, 4> s = { 2.0f, 7.0f, 3.0f, 3.5f };
 		if (const char *e = getenv ("ORBITER_VK_SUN_SHUT")) sscanf (e, "%f,%f,%f,%f", &s[0], &s[1], &s[2], &s[3]);
 		return s;
 	} ();
 	const float ship = scene->subjectOnScreen;
 	postfx->sunShut = shut[2] + (shut[0] - shut[2]) * ship;
 	postfx->sunOpen = (shut[3] + (shut[1] - shut[3]) * ship) * outside * scene->nearGround;
+	// (with the exposure as the eye has adapted to it, so that nothing jumps;
+	// ORBITER_VK_SUN_HOLD=0: not held)
+	static const bool hold = !getenv ("ORBITER_VK_SUN_HOLD") || atoi (getenv ("ORBITER_VK_SUN_HOLD"));
+	const float past = hold && postfx->autoExposure && postfx->sunCap < postfx->maxExposure ? std::log2 (scene->displayExposure / (postfx->exposure * postfx->sunCap)) : 0.0f;
+	if (scene->jumped) postfx->SnapExposure (20);
+	postfx->sunHold = std::exp2 (-std::max (past, 0.0f) * outside * scene->nearGround);
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)

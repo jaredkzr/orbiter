@@ -60,8 +60,9 @@ void LogOutVA(const char *format, va_list ap)
 	fputc('\n', f);
 	fclose(f);
 	if (logOut) {
-		vsnprintf(logs, 255, format, ap2);
-		(*logOut)(logs);
+		char line[256]; // (its own: threads write here too)
+		vsnprintf(line, 255, format, ap2);
+		(*logOut)(line);
 	}
 	va_end(ap2);
 }

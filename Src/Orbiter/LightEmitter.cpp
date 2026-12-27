@@ -20,7 +20,7 @@ LightEmitter::LightEmitter ()
 	visibility = VIS_EXTERNAL;
 	hRef = NULL;
 	active = false;
-	enclosed = false;
+	enclosed = ground = false;
 	col_diff.r = col_diff.g = col_diff.b = col_diff.a = 1.0f;
 	col_spec.r = col_spec.g = col_spec.b = col_spec.a = 1.0f;
 	col_ambi.r = col_ambi.g = col_ambi.b = col_ambi.a = 1.0f;
@@ -37,7 +37,7 @@ LightEmitter::LightEmitter (COLOUR4 diffuse, COLOUR4 specular, COLOUR4 ambient)
 	visibility = VIS_EXTERNAL;
 	hRef = NULL;
 	active = false;
-	enclosed = false;
+	enclosed = ground = false;
 	col_diff = diffuse;
 	col_spec = specular;
 	col_ambi = ambient;
