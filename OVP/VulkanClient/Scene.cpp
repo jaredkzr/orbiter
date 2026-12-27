@@ -2359,6 +2359,19 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	if (lightFlux > 0.0) {
 		VECTOR3 s = unit (light.pos - p);
 		double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+		// (in a hill's shadow it is metered as if HILL_STOPS less than the
+		// sunlight fell on it, not by the little that does: with its fill light
+		// it is readable, darker than in the Sun, and a sunlit mountain behind
+		// it keeps its shape. ORBITER_VK_HILL_STOPS=stops, 0: as in the Sun)
+		static const double hillStops = getenv ("ORBITER_VK_HILL_STOPS") ? atof (getenv ("ORBITER_VK_HILL_STOPS")) : 0.75;
+		if (auto it = visuals.find (h); f > 0.0 && hillStops > 0.0 && it != visuals.end ())
+			if (VVessel *vv = dynamic_cast<VVessel*> (it->second.get ())) {
+				// (eased over a second: a knoll's shadow has an edge of a metre)
+				const double seen = vv->SunOverHills (p), least = std::exp2 (-hillStops);
+				subjectSun = subjectHill == h ? subjectSun + (seen - subjectSun) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.8) : seen;
+				subjectHill = h;
+				f *= least + (1.0 - least) * subjectSun;
+			}
 		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) {
 			VECTOR3 pp;
 			oapiGetGlobalPos (hp, &pp);

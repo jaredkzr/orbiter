@@ -929,10 +929,10 @@ void VVessel::Render (RenderPass pass)
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
 	const bool inCabin = scene->CabinOf (vessel);
 	Mat4 mv = scene->ModelView (gpos, grot);
-	if (scene->Sunlight (gpos) > 0.0) { // (the fill light: with the sun on the ship, or on the ground about it)
-		const double g = scene->GroundFill (gpos);
-		scene->SetObjectFill (g < 1.0 ? std::max (g, scene->TerrainSunVisibility (gpos, hills)) : 1.0);
-	}
+	// (all of the fill light, in a hill's shadow and under a sun at the horizon
+	// too, not GroundFill: without it a ship was black before a sunlit mountain,
+	// however far the camera opened)
+	scene->Sunlight (gpos);
 	scene->SetObjectGlassGlow (glassGlow[scene->InView ()]);
 	if (pass == RenderPass::Depth) SetMotion ();
 	SetHeating ();

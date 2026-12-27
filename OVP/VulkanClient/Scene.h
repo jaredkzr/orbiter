@@ -285,7 +285,7 @@ public:
 	/// the fill light (PostFX::Look) of the objects drawn next, a share of the
 	/// style's (Sunlight sets it to 1): it stands for the light that sunlit
 	/// things about them throw back, so on the ground it goes with the sun's
-	/// height (GroundFill), for a ship with the sun on it too
+	/// height (GroundFill); a ship keeps all of it
 	void SetObjectFill (double f) { objFill = (float)f; }
 	/// the fill light of what stands on the ground at a global position: all of
 	/// it from a sun 9 degrees up, none at the horizon (tile_main.glsl: the same
@@ -564,6 +564,8 @@ public:
 	bool SunAtLens (float dir[3], double &irr);
 	/// (TerrainSunVisibility: at the camera)
 	HillSight camHills {0.0}; // (no glare before it is known)
+	double subjectSun = 1.0;         // (how much of the star the hills leave to the ship metered, eased: MeterSubject)
+	OBJHANDLE subjectHill = nullptr; // (that ship)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
