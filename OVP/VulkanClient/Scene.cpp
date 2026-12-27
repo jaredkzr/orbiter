@@ -3012,6 +3012,20 @@ double Scene::AtLampLight () const
 	return lampRef.night * std::clamp (1.0 - d / 4000.0, 0.0, 1.0);
 }
 
+double Scene::PlanetInSky () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody (), par = hp ? oapiGetGbodyParent (hp) : nullptr;
+	if (!par || par == light.body) return 0.0;
+	VECTOR3 gp, pp;
+	oapiGetGlobalPos (hp, &gp), oapiGetGlobalPos (par, &pp);
+	const VECTOR3 up = camPos - gp, to = pp - camPos;
+	const double s = oapiGetSize (par) / std::max (length (to), 1.0), r = length (up);
+	const double dip = std::sqrt (std::max (1.0 - std::pow (oapiGetSize (hp) / std::max (r, 1.0), 2), 0.0));
+	const double seen = std::clamp ((dotp (up, to) / (r * length (to)) + dip + s) / (2.0 * s), 0.0, 1.0); // (over the horizon)
+	const double t = std::clamp ((s - 0.026) / 0.044, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t) * seen;
+}
+
 bool Scene::LocalLights () const
 {
 	const bool *p = (const bool*)gc->GetConfigParam (CFGPRM_LOCALLIGHT);
@@ -3117,7 +3131,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
-	if (!inProbe) nearGround = 0.0f;
+	if (!inProbe) nearGround = inAir = 0.0f;
 	double height = 1e9; // (of the camera over the ground)
 	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
 		VECTOR3 gp;
@@ -3130,9 +3144,10 @@ void Scene::FillFrameUniforms (void *pfu)
 			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
 			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
 			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
-			nearGround = (float)(g * g * (3.0 - 2.0 * g));
+			nearGround = inAir = (float)(g * g * (3.0 - 2.0 * g));
 			height = alt;
 		}
+		if (height < 40e3 && oapiPlanetHasAtmosphere (hp)) inAir = std::max (inAir, (float)std::clamp ((40e3 - height) / 25e3, 0.0, 1.0));
 	}
 	if (!inProbe) farHold = FarHold (height);
 	// (the picture style's floor of light: as bright as the exposure asks,

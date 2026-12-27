@@ -108,6 +108,8 @@ public:
 	float meterFlames = 0.0f;
 	/// how far the rule for lit surfaces (look.litWhite) holds: outside, by night, near the ground; and outside in the sunlight, where most of the picture is dark
 	float litNight = 0.0f, litSun = 0.0f;
+	/// lit surfaces by night this many stops over look.litWhite
+	float litOver = 0.0f;
 	/// the brightest share of the picture that is taken for lamps, windows and glints there, not for lit surfaces
 	float litLamps = 0.0025f;
 	/// what is less than this share of all that lamps light (windows, shops) counts less

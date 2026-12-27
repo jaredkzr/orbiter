@@ -251,6 +251,8 @@ public:
 	void ComposeClouds ();
 	/// how far the camera is at a base whose lamps light its ground (1: over it, 0: 4 km off)
 	double AtLampLight () const;
+	/// a planet that stands large (over some 8 degrees) in a moon's sky, seen from the camera: 1 (Jupiter over Io), under 3 degrees 0 (the Earth over the Moon)
+	double PlanetInSky () const;
 	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
 	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
@@ -392,6 +394,8 @@ public:
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
 	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
 	float nearGround = 0.0f;
+	/// and in an air: 1 up to 15 km, 0 from 40 km up
+	float inAir = 0.0f;
 	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
 	float floorLight = 0.0f, starExposure = 0.0f;
 	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)

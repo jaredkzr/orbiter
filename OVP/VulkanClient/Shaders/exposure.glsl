@@ -44,6 +44,7 @@ layout(push_constant) uniform Params {
 	float balance;             // the balanced picture (PostFX::Look), how far it holds (0: not)
 	float openRate;            // the exposure opens by so many stops a second at most (0: no limit)
 	float brightPull;          // a bright place more than BRIGHT stops over mid-grey takes the exposure down by this share of the stops over
+	float litOver;             // lit surfaces by night this many stops over litWhite (in the sunlight 1.5 with the balanced picture)
 } pc;
 
 struct ExposureState {
