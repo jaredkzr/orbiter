@@ -319,7 +319,7 @@ private:
 	/// what to add to the elevation of a mesh's border node beyond the edge
 	/// of its elevation tile (i, j: -1 .. GRID + 1; 0 for all others)
 	template <class S, class T> double BorderElevT (const S *src, const T *n, int i, int j) const;
-	template <class S> double SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const;
+	template <class S> double SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa, double lmesh = -1.0) const;
 	/// A tile as the mesh jobs see it
 	struct TileGeo {
 		int lvl, ilat, ilng;

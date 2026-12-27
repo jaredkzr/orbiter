@@ -2152,6 +2152,12 @@ DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, d
 DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
 	double lambdaMin, double *amplitude, double *fade, double *playa)
 {
+	return oapiSurfaceDetail (hPlanet, lng, lat, elev, spacing, relief, lambdaMin, amplitude, fade, playa, -1.0);
+}
+
+DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade, double *playa, double lambdaMesh)
+{
 	const TerrainDetail *det = PlanetDetail (hPlanet);
 	if (!det) {
 		if (amplitude) *amplitude = 0.0;
@@ -2159,7 +2165,7 @@ DLLEXPORT double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, d
 		if (playa) *playa = 0.0;
 		return 0.0;
 	}
-	return det->Height (lat, lng, elev, spacing, relief, lambdaMin, amplitude, fade, playa);
+	return det->Height (lat, lng, elev, spacing, relief, lambdaMin, amplitude, fade, playa, lambdaMesh);
 }
 
 DLLEXPORT void oapiSurfaceDetailSupported ()

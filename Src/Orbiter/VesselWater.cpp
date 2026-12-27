@@ -70,7 +70,7 @@ void VesselBase::HydroStep (double h)
 	// second: its impact on the water is found along its path, SurfaceImpact)
 	if ((p1 - p0).length() > OBSTACLE_REACH) { water.wet = false; return; }
 	double size0 = CollisionRadius() > 0.0 ? CollisionRadius() : Size();
-	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0) { water.wet = false; return; } // (well above the sea's surface; no lookups)
+	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0 && (std::min (r0, r1) - R > 5e3 || !sea->Inland (lat, lng))) { water.wet = false; return; } // (well above the sea's surface; no lookups)
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) { water.wet = false; return; }
 	if (sea->GetShelter() && !sw.Calm()) sea->GetShelter()->Prefetch (lat, lng); // (its some tens of ms ahead, on its own thread)

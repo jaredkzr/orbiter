@@ -16,6 +16,8 @@
 //   - Procedural Ice worlds with open water: the open water about the
 //     substellar point, its surface the terrain's elevation.
 //   - A floating deck (ElevationManager::AddDeck) over the water is ground.
+//   - Earth's rivers and lakes in the cities with a map (CityWater.inl): at
+//     their own levels, with a bed of their own and no swell to speak of.
 // Only bodies with a section in Config/Sea.cfg have a sea.
 //
 // The seabed: the procedural worlds' own; elsewhere (no bathymetry in the
@@ -43,6 +45,7 @@
 
 class Planet;
 namespace scatter { class Cover; }
+namespace cities { class CityMap; }
 
 namespace sea {
 
@@ -104,7 +107,11 @@ namespace sea {
 		struct Stats { uint64_t queries = 0, cacheHits = 0, seabedSearches = 0; };
 		const Stats &GetStats () const { return stats; }
 
+		/// within a city's map (with the terrain's detail): its rivers and lakes are water, at their own levels (CityMap::MapWater)
+		const cities::CityMap *Inland (double lat, double lng) const;
+
 	private:
+		bool OnRiver (double lat, double lng) const;
 		bool MaskWater (double lat, double lng, bool &haveData);
 		double ShoreDistance (double lat, double lng, double maxDist);
 		const Planet *planet;

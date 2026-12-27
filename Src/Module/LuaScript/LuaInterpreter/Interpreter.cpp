@@ -7131,7 +7131,7 @@ int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L
 int Interpreter::oapi_city_maps (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityMaps (h) : 0); return 1; }
 /*** @function city_streets @tparam handle hplanet @tparam number lng @tparam number lat @tparam number radius
   @treturn table the pieces of streets with their middle within radius: lng, lat, length, width, class (-1: made up),
-  raised, walk (the pavement's width), hdg (which way it runs [rad]), dist */
+  raised, walk (the pavement's width), elev (its height over the datum), hdg (which way it runs [rad]), dist */
 int Interpreter::oapi_city_streets (lua_State *L)
 {
 	OBJHANDLE hPlanet = lua_toObject (L, 1);
@@ -7160,6 +7160,7 @@ int Interpreter::oapi_city_streets (lua_State *L)
 			lua_pushinteger (L, q.cls); lua_setfield (L, -2, "class");
 			lua_pushboolean (L, q.cls >= 0 && (q.flags & 128)); lua_setfield (L, -2, "raised");
 			lua_pushnumber (L, q.walk); lua_setfield (L, -2, "walk");
+			lua_pushnumber (L, r - R); lua_setfield (L, -2, "elev");
 			const VECTOR3 d = q.b - q.a, e = unit (_V(-m.z, 0, m.x)), nn = crossp (e, m * (1.0 / r));
 			lua_pushnumber (L, atan2 (dotp (d, e), dotp (d, nn) * (nn.y < 0.0 ? -1.0 : 1.0))); lua_setfield (L, -2, "hdg");
 			lua_pushnumber (L, dist); lua_setfield (L, -2, "dist");
