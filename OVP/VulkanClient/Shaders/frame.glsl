@@ -228,6 +228,15 @@ vec3 SkyAmbient (vec3 N)
 	float c = clamp((dot(N, frame.planetDir.xyz) + s) / (1.0 + s), 0.0, 1.0);
 	return max(a, vec3(0.0)) * (1.0 - s * s * c * c);
 }
+// share of the daylight sky's light (frame.ambient) where the sun has set (mu:
+// the sine of its height; dip: how far below the horizon it is still seen
+// from there). The ambient is for the camera's height: from 10 km, with the
+// sun still up there, the ground 3 degrees into the dusk was lit as by day
+float TwilightShare (float mu, float dip)
+{
+	float x = max(-mu - dip - 0.005, 0.0); // (3 stops in the first degree after sunset, then 2.6 a degree)
+	return exp2(-150.0 * x - 3.0 + 3.0 * exp(-100.0 * x));
+}
 // the picture style's floor of light, so that the night side and what is in
 // the shade stay readable: from above (up: the zenith) and more from the
 // side of the sun, so that slopes keep their shape

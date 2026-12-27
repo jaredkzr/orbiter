@@ -18,7 +18,7 @@ const float ZMIN = -16.0;                // the first one's brightness [stops ov
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 1) readonly buffer State { float logExposure; } state;
 layout(set = 0, binding = 2) buffer Cells { uint cells[]; }; // (count, sum of (l - ZMIN) * 16)
-layout(set = 0, binding = 3, rg16f) uniform writeonly image3D grid;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D grid;
 
 layout(push_constant) uniform Params {
 	float logScale;   // log2 of what the scene image is multiplied by besides the adapted exposure
@@ -55,13 +55,17 @@ void main ()
 			}
 		col[z] = s;
 	}
-	// (as shares of the samples about the column: all of one brightness, 1)
+	// (as shares of the samples about the column: all of one brightness, 1;
 	vec2 size = floor (vec2 (textureSize (scene, 0)) / 6.0);
 	float all = size.x * size.y / float (GX * GY) * 7.52;
-	for (int z = 0; z < GZ; z++) {
+	// and, third, of what is as bright or brighter: a lamp's rim takes no less
+	// of what the lamp is brought down by, or it had shone brighter than the lamp)
+	float over = 0.0;
+	for (int z = GZ - 1; z >= 0; z--) {
 		vec2 s = col[z];
 		if (z > 0) s += 0.4966 * col[z - 1];
 		if (z < GZ - 1) s += 0.4966 * col[z + 1];
-		imageStore (grid, ivec3 (c, z), vec4 (s / all, 0.0, 0.0));
+		over += col[z].y;
+		imageStore (grid, ivec3 (c, z), vec4 (s / all, max (over, s.y) / all, 0.0));
 	}
 }

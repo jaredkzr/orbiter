@@ -168,7 +168,9 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 				float S = dot (ph, exp (-od * vec3 (1.0, 0.45, 0.2))) + 0.24 / (1.0 + 0.15 * od);
 				float hc = clamp ((h - w.b) / max (w.g - w.b, 0.02), 0.0, 1.0);
 				float sunUp = max (dot (p, sun) / r, 0.0);
-				src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
+				// (the sky's light where the sun has set, frame.glsl TwilightShare)
+				float xd = max (-mus - sqrt (2.0 * max (r / atm.radii.x - 1.0, 0.0)) - 0.005, 0.0), dusk = exp2 (-150.0 * xd - 3.0 + 3.0 * exp (-100.0 * xd));
+				src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * dusk * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
 			}
 			L += we * src;
 			tWeighted += we * t;

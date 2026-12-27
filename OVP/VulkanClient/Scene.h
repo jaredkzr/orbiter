@@ -104,6 +104,7 @@ struct GroupTexOverride {
 	uint32_t group;
 	VkTexture *tex;
 	bool additive;
+	bool off = false; // (a display switched off: dark)
 };
 
 class Scene {
@@ -252,6 +253,8 @@ public:
 	void ComposeClouds ();
 	/// how far the camera is at a base whose lamps light its ground (1: over it, 0: 4 km off)
 	double AtLampLight () const;
+	/// a planet that stands large (over some 8 degrees) in a moon's sky, seen from the camera: 1 (Jupiter over Io), under 3 degrees 0 (the Earth over the Moon)
+	double PlanetInSky () const;
 	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
 	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
@@ -357,7 +360,14 @@ public:
 	void SetInside (bool on);
 	/// the next meshes were moved in this frame, as a whole, from was to now (VESSEL::SetMeshTransform; null: not)
 	void SetMoved (const Mat4 *was, const Mat4 *now) { objWas = was, objNow = now; }
-	void SetCabin (bool on) { objCabin = on, cabinDrawn |= on, displayGain = on ? CockpitGain () : 1.0f; }
+	void SetCabin (bool on)
+	{
+		objCabin = on, cabinDrawn |= on;
+		displayGain = on ? CockpitGain () : objOldCabin ? std::min (CockpitGain (), 1.0f) : 1.0f;
+	}
+	/// Before SetCabin: the next mesh is an older ship's cockpit, seen from inside. Lit as any mesh, but what it emits - its
+	/// displays, and its walls, all of them self-lit - not over what the exposure takes: by night they were white
+	void SetOldCabin (bool on) { objOldCabin = on; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
 	/// aerodynamic heating glow of subsequent DrawMesh calls: windward
@@ -395,14 +405,20 @@ public:
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
 	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
 	float nearGround = 0.0f;
+	/// and in an air: 1 up to 15 km, 0 from 40 km up
+	float inAir = 0.0f;
 	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
 	float floorLight = 0.0f, starExposure = 0.0f;
+	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
+	float bandShown = 1.0f, airglowShown = 1.0f;
 	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
 	float floorCap = 0.0f;
 	/// the light from all sides at the camera, as subjectLit
 	float cameraLit = 0.0f;
 	/// how far the ship in focus is seen from outside, be it small (a hundredth of the screen's height: all)
 	float subjectSeen = 0.0f;
+	/// how strongly the gas around it glows as it reenters (SheathState::glow), 0..1
+	float subjectGas = 0.0f;
 	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])
 	float flamePower = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
@@ -945,7 +961,7 @@ private:
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)
-	bool objCabin = false;
+	bool objCabin = false, objOldCabin = false;
 	const Mat4 *objWas = nullptr, *objNow = nullptr;
 	/// a cabin's things that move, for its lighting (RTLighting::AddMoving)
 	void AddMovingGroups (const VkMesh *mesh, const Mat4 &modelView, const std::vector<Mat4> *now, const std::vector<Mat4> *was, const std::vector<uint8_t> *visible);

@@ -169,18 +169,22 @@ float LocalGain (vec3 c, float exposure)
 		// the place's own gain: by its own light it had stayed as bright as
 		// the place itself, the Moon's rim in teeth)
 		vec2 px = 1.5 / vec2 (textureSize (scene, 0));
-		float m = 0.0;
+		float m = 0.0, n = 1e30;
 		for (int i = 0; i < 4; i++) {
 			vec2 o = i < 2 ? vec2 (i == 0 ? px.x : -px.x, 0.0) : vec2 (0.0, i == 2 ? px.y : -px.y);
-			m = max (m, dot (textureLod (scene, vUV + o, 0.0).rgb, LUM));
+			float s = dot (textureLod (scene, vUV + o, 0.0).rgb, LUM);
+			m = max (m, s), n = min (n, s);
 		}
-		top = max (l, log2 (max (m * pc.invPreExp * exposure, 1e-20)));
+		// (an edge only where the other side is dark: in the soft light about
+		// a lamp, bright to its rim, it drew rings)
+		float e = smoothstep (2.0, 5.0, l - log2 (max (n * pc.invPreExp * exposure, 1e-20)));
+		top += e * max (log2 (max (m * pc.invPreExp * exposure, 1e-20)) - l, 0.0);
 	}
-	vec2 g = textureLod (localGrid, vec3 (vUV, (top - ZMIN) / GZ), 0.0).rg; // (g: its share of the picture about it)
+	vec3 g = textureLod (localGrid, vec3 (vUV, (top - ZMIN) / GZ), 0.0).rgb; // (g: its share of the picture about it, b: and of what is brighter)
 	float d = (g.y > 1e-5 ? g.x / g.y + ZMIN : top) - log2 (0.18);
 	if (d > pc.hiPivot) {
 		float x = d - pc.hiPivot, shown = x * BRIGHT_MOST / (BRIGHT_MOST / pc.hiSlope + x);
-		return exp2 ((shown - x) * smoothstep (0.003, 0.03, g.y));
+		return exp2 ((shown - x) * smoothstep (0.003, 0.03, g.z));
 	}
 	float x = (LOPIVOT - d) * (1.0 - pc.loSlope) / max (pc.loMost, 1e-3);
 	return x > 0.0 ? exp2 (pc.loMost * x / (1.0 + x) * smoothstep (-10.0, -5.0, d)) : 1.0;

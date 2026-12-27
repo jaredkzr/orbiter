@@ -2414,7 +2414,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
 	const double RHO = 12.5 * PI / 330.0;
 	cameraLit = (float)(RHO * DayLight (camPos));
-	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = 0.0f;
+	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = subjectGas = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2444,6 +2444,11 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	if (inside) v = -fwd, w = 1.0;
 	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
 	subjectOnScreen = (float)w;
+	if (auto it = visuals.find (h); it != visuals.end ())
+		if (const VVessel *vv = dynamic_cast<VVessel*> (it->second.get ())) {
+			SheathState gas;
+			if (vv->Sheath (gas)) subjectGas = gas.glow;
+		}
 	if (w <= 0.0 && subjectSeen <= 0.0f) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
@@ -3012,6 +3017,20 @@ double Scene::AtLampLight () const
 	return lampRef.night * std::clamp (1.0 - d / 4000.0, 0.0, 1.0);
 }
 
+double Scene::PlanetInSky () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody (), par = hp ? oapiGetGbodyParent (hp) : nullptr;
+	if (!par || par == light.body) return 0.0;
+	VECTOR3 gp, pp;
+	oapiGetGlobalPos (hp, &gp), oapiGetGlobalPos (par, &pp);
+	const VECTOR3 up = camPos - gp, to = pp - camPos;
+	const double s = oapiGetSize (par) / std::max (length (to), 1.0), r = length (up);
+	const double dip = std::sqrt (std::max (1.0 - std::pow (oapiGetSize (hp) / std::max (r, 1.0), 2), 0.0));
+	const double seen = std::clamp ((dotp (up, to) / (r * length (to)) + dip + s) / (2.0 * s), 0.0, 1.0); // (over the horizon)
+	const double t = std::clamp ((s - 0.026) / 0.044, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t) * seen;
+}
+
 bool Scene::LocalLights () const
 {
 	const bool *p = (const bool*)gc->GetConfigParam (CFGPRM_LOCALLIGHT);
@@ -3117,7 +3136,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
-	if (!inProbe) nearGround = 0.0f;
+	if (!inProbe) nearGround = inAir = 0.0f;
 	double height = 1e9; // (of the camera over the ground)
 	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
 		VECTOR3 gp;
@@ -3130,9 +3149,10 @@ void Scene::FillFrameUniforms (void *pfu)
 			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
 			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
 			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
-			nearGround = (float)(g * g * (3.0 - 2.0 * g));
+			nearGround = inAir = (float)(g * g * (3.0 - 2.0 * g));
 			height = alt;
 		}
+		if (height < 40e3 && oapiPlanetHasAtmosphere (hp)) inAir = std::max (inAir, (float)std::clamp ((40e3 - height) / 25e3, 0.0, 1.0));
 	}
 	if (!inProbe) farHold = FarHold (height);
 	// (the picture style's floor of light: as bright as the exposure asks,
@@ -4151,7 +4171,7 @@ void Scene::Render ()
 		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = skyGain;
+			d.gain = skyGain, d.band = bandShown;
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
@@ -4489,7 +4509,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 		const GroupTexOverride *ovr = nullptr;
 		if (texOverride)
 			for (auto &o : *texOverride)
-				if (o.group == g) { ovr = &o; break; }
+				if (o.group == g && !(o.off && grp.tex)) { ovr = &o; break; }
 		bool transparent = ovr ? ovr->additive : grp.transparent;
 		if (transparent != (pass == RenderPass::Transparent)) continue;
 		// (a runway marked out on bare ground: its lines blended over the
@@ -4534,7 +4554,11 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			Mat4 mv = (groupTransforms && g < groupTransforms->size()) ? modelView * (*groupTransforms)[g] : modelView;
 			mv.ToFloat (pc.modelView);
 			pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
-			pc.emissive[0] = m.emissive.r * displayGain, pc.emissive[1] = m.emissive.g * displayGain, pc.emissive[2] = m.emissive.b * displayGain;
+			// (an old cockpit: its walls no more than 0.4 of what its displays - black but for their light - show; its head-up glass hardly any)
+			float glow = displayGain;
+			if (objOldCabin && (transparent || std::max ({ m.diffuse.r, m.diffuse.g, m.diffuse.b }) > 0.05f))
+				glow = std::min (CockpitGain () * std::min ((transparent ? 0.04f : 0.4f) / std::max ({ m.emissive.r, m.emissive.g, m.emissive.b, 1e-3f }), 1.0f), 1.0f);
+			pc.emissive[0] = m.emissive.r * glow, pc.emissive[1] = m.emissive.g * glow, pc.emissive[2] = m.emissive.b * glow;
 			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : objFill - 1.0f; // (lit: less than all of the fill light)
 			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
 			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
@@ -4543,7 +4567,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			const PBRParams &pp = mesh->PBR (mat);
 			pc.pbr[0] = pp.metalness, pc.pbr[1] = pp.roughness, pc.pbr[2] = pp.reflectivity, pc.pbr[3] = pp.f0;
 			memcpy (pc.heat, objHeat, sizeof(objHeat));
-			pc.maps[0] = (float)((maps ? maps->flags : 0u) | (objCabin ? MAP_CABIN_BIT : 0u));
+			pc.maps[0] = (float)((maps ? maps->flags : 0u) | (objCabin ? MAP_CABIN_BIT : objOldCabin ? MAP_OLDCABIN_BIT : 0u));
 			pc.maps[1] = transparent || decal ? 1.0f : 0.0f; // not in the prepass: no ambient occlusion
 			if ((grp.usrFlag & VkMesh::GRP_ADDITIVE) && (hiddenGroups & VkMesh::GRP_OUTSIDE)) pc.maps[1] = 2.0f; // (a head-up display's glass)
 			pc.maps[2] = grp.alphaTest;
@@ -4561,7 +4585,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			if (transparent && !ovr)
 				for (int k = 0; k < 3; k++) pc.emissive[k] += objGlassGlow[k];
 			if (ovr) { // self-illuminated display
-				pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = displayGain;
+				pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = ovr->off ? 0.005f * displayGain : displayGain;
 				pc.diffuse[3] = 1.0f;
 				pc.emissive[3] = 1.0f;
 			}

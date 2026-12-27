@@ -517,7 +517,7 @@ void VulkanClient::CameraExposure ()
 	// accretion disc
 	const float outside = oapiCameraInternal () ? 0.0f : 1.0f;
 	const double big = bigFlames;
-	postfx->litNight = outside * (float)(night * (1.0 - big)) * scene->nearGround;
+	postfx->litNight = outside * (float)(night * (1.0 - big)) * (postfx->look.balanced ? scene->inAir : scene->nearGround);
 	// (balanced: at any height, for what a ship's own lamps light on it)
 	if (postfx->look.balanced) postfx->litNight = std::max (postfx->litNight, outside * (float)(night * (1.0 - big)) * scene->subjectOnScreen);
 	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
@@ -538,17 +538,32 @@ void VulkanClient::CameraExposure ()
 	// it asks for, however small it is; and the exposure opens steadily
 	const PostFX::Look &look = postfx->look;
 	const float bal = look.balanced ? (float)(1.0 - big) : 0.0f;
+	// (what lamps light - a town, a base, the ground under a parked ship - a
+	// little under white: 1.5 stops over, houses and quays were white. Those
+	// are for a planet that lights the ground it stands over, which the local
+	// exposure brings in, and for a ship by its own lamps in flight)
+	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
 	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 6.0f * bal;
+	// (a ship in the glowing gas of its reentry: that light counts as a lit
+	// town's would, the exposure opens no further than GAS_EV. What is held to
+	// the exposure as drawn - the gas itself - does not close it: by night it
+	// opened as for the stars, the upper air grey and the jets white)
+	static const float gasEV = getenv ("ORBITER_VK_GAS_EV") ? (float)atof (getenv ("ORBITER_VK_GAS_EV")) : -1.0f;
+	if (const float g = bal * std::max (scene->subjectSeen, 1.0f - outside) * std::clamp (scene->subjectGas / 0.5f, 0.0f, 1.0f); g > 0.0f) {
+		const float now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + g * std::min ((float)std::log2 (exposureAt (gasEV)) - now, 0.0f)), postfx->minExposure);
+	}
 	auto capFor = [&look](float lit) { return std::log2 (12.5f / 120.0f / std::max (lit, 1e-30f)) + look.shipOver; };
 	const float open = std::log2 (postfx->maxExposure);
 	if (bal > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f)
 		postfx->maxExposure = std::max (std::exp2 (open + bal * scene->subjectSeen * std::min (capFor (scene->subjectLit) - open, 0.0f)), postfx->minExposure);
 	// (and by a planet's light it is night: the ground, the ship under the
 	// Earth on the Moon no more over what that light asks for than leaves
-	// it so, and its bright slopes in detail)
+	// it so, and its bright slopes in detail. High in the air a part of that:
+	// still in the sunlight there, the ground below in the dusk stays dusky)
 	if (bal > 0.0f && outside > 0.0f && scene->cameraLit > 0.0f) {
 		const float over = look.shipNight * std::clamp (-8.3f - std::log2 (scene->cameraLit), 0.0f, 12.0f), cap = capFor (scene->cameraLit) - over, now = std::log2 (postfx->maxExposure);
-		postfx->maxExposure = std::max (std::exp2 (now + bal * std::max (scene->nearGround, scene->subjectSeen) * std::min (cap - now, 0.0f)), postfx->minExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + bal * std::max ({ scene->nearGround, scene->subjectSeen, 0.7f * scene->inAir }) * std::min (cap - now, 0.0f)), postfx->minExposure);
 	}
 	if (outside > 0.0f) postfx->subjectWeight *= 1.0f + (look.shipShare - 1.0f) * bal;
 	// the floor of light (Scene::floorCap): in full at the exposure that the
@@ -611,6 +626,7 @@ void VulkanClient::CameraExposure ()
 	scene->fillLight = postfx->look.fill;
 	scene->floorLight = look.floorLight * bal;
 	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
+	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;
 }
 
 void VulkanClient::WarmUp ()
