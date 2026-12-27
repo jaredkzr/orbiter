@@ -2347,7 +2347,7 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
-	subjectWeight = subjectOnScreen = 0.0f;
+	subjectWeight = subjectOnScreen = subjectLit = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2483,6 +2483,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	w *= smooth (q, 0.08, 0.25);
 	const double RHO = 12.5 * PI / 330.0;
 	subjectLogLum = (float)std::log2 (std::max (RHO * E, 1e-37));
+	subjectLit = (float)(RHO * Etot);
 	subjectWeight = (float)w;
 }
 

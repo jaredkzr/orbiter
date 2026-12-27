@@ -110,6 +110,7 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 	if (!C->gaps.empty ()) C->Cut ();
 	C->Graph (rules);
 	C->Index ();
+	C->Waters ();
 	C->Lift (rules);
 	C->Junctions (rules);
 	C->Walks ();
@@ -646,10 +647,12 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 		const int M = LN + 1;
 		std::vector<float> d (M * M, LAND_FAR);
 		std::vector<uint8_t> in (M * M, 0);
+		std::vector<uint16_t> dw (rv ? 0 : M * M, 0), iw (dw); // (the water of the nearest edge, of the area)
 		for (uint32_t c = c0; c < c1; c++) {
 			const Area &a = areas[tileArea[c]];
+			const uint16_t wk = waterOf[tileArea[c]];
 			if (!LandWet (a.kind) || (rv && a.kind != L_RIVER)) continue;
-			paint (a, 0.0, M, st, [&](int i) { in[i] = 1; });
+			paint (a, 0.0, M, st, [&](int i) { in[i] = 1; if (!rv) iw[i] = wk; });
 			for (int row = std::max (0, tj - 1 - a.j0); row <= std::min (a.nj - 1, tj + 1 - a.j0); row++) {
 				for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
 					if (inner[rowEdge[i].second]) continue;
@@ -662,11 +665,12 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 							double ex = ox + x * st - s.x, ey = oy + y * st - s.y, t = std::clamp ((ex * dx + ey * dy) / l2, 0.0, 1.0);
 							float v = (float)std::hypot (ex - t * dx, ey - t * dy);
 							float &o = d[y * M + x];
-							if (v < o) o = v;
+							if (v < o) { o = v; if (!rv) dw[y * M + x] = wk; }
 						}
 				}
 			}
 		}
+		if (!rv) { for (int i = 0; i < M * M; i++) if (in[i]) dw[i] = iw[i]; T->water = std::move (dw); }
 		std::vector<int8_t> &o = rv ? T->rd : T->sd;
 		o.resize (M * M);
 		if (!gaps.empty ()) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
@@ -677,12 +681,13 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 	return tiles.emplace (key, T).first->second;
 }
 
-uint8_t OsmCity::Land (double x, double y, float *sd, float *river) const
+uint8_t OsmCity::Land (double x, double y, float *sd, float *river, uint16_t *water) const
 {
 	double u = (x - gx0) / LTILE, v = (y - gy0) / LTILE;
 	int i = (int)floor (u), j = (int)floor (v);
 	if (sd) *sd = LAND_FAR;
 	if (river) *river = LAND_FAR;
+	if (water) *water = 0;
 	if (i < 0 || j < 0 || i >= lx || j >= ly) return L_NONE;
 	// (the thread's last tiles: most calls find them)
 	struct Last { uint64_t owner = 0; int key = -1; std::shared_ptr<const LandTile> t; };
@@ -706,6 +711,12 @@ uint8_t OsmCity::Land (double x, double y, float *sd, float *river) const
 		*o = (float)(0.25 * ((p[0] * (1 - fu) + p[1] * fu) * (1 - fv) + (p[M] * (1 - fu) + p[M + 1] * fu) * fv));
 	};
 	at (t->sd, sd), at (t->rd, river);
+	if (water && !t->water.empty ()) { // (of its four points the one farthest in the water)
+		const int M = LN + 1, q[4] = { b * M + a, b * M + a + 1, (b + 1) * M + a, (b + 1) * M + a + 1 };
+		int n = 0;
+		for (int k = 1; k < 4; k++) if (t->sd[q[k]] < t->sd[q[n]]) n = k;
+		*water = t->water[q[n]];
+	}
 	return t->kind.size () == 1 ? t->kind[0] : t->kind[b * LN + a];
 }
 
@@ -795,6 +806,74 @@ void OsmCity::Banks (double x0, double x1, double y0, double y1, const std::func
 				fn (s, e, k);
 			}
 		}
+	}
+}
+
+void OsmCity::Shores (const std::function<void(PF, PF, uint16_t)> &fn) const
+{
+	const double X = hlng * kx - 3.0, Y = hlat * R - 3.0;
+	for (uint32_t k = 0; k < areas.size (); k++) {
+		if (!waterOf[k]) continue;
+		for (uint32_t r = areas[k].r0; r < areas[k].r0 + areas[k].nr; r++) {
+			const Ring &g = rings[r];
+			PF p = apts[g.p0 + g.n - 1];
+			for (uint32_t i = 0; i < g.n; i++) {
+				PF s = p, e = apts[g.p0 + i];
+				p = e;
+				if (inner[g.p0 + i] || Hole (0.5 * (s.x + e.x), 0.5 * (s.y + e.y))) continue;
+				if ((fabs (s.x) > X && fabs (e.x) > X) || (fabs (s.y) > Y && fabs (e.y) > Y)) continue; // (cut there)
+				if (s.x != e.x || s.y != e.y) fn (s, e, waterOf[k]);
+			}
+		}
+	}
+}
+
+/// which areas are one water: those that share a point, or a place of a 8 m grid
+void OsmCity::Waters ()
+{
+	std::vector<uint32_t> up (areas.size ());
+	for (uint32_t i = 0; i < up.size (); i++) up[i] = i;
+	auto root = [&](uint32_t i) { while (up[i] != i) i = up[i] = up[up[i]]; return i; };
+	auto join = [&](uint32_t a, uint32_t b) { a = root (a), b = root (b); if (a != b) up[std::max (a, b)] = std::min (a, b); };
+	const double G = 8.0;
+	const int nu = (int)(2.0 * (hlng * kx + 40.0) / G) + 1, nv = (int)(2.0 * (hlat * R + 40.0) / G) + 1;
+	std::vector<uint32_t> cell ((size_t)nu * nv, 0); // (area + 1)
+	std::unordered_map<uint64_t, uint32_t> at;
+	std::vector<float> xs;
+	auto one = [&](uint32_t k) { return LandWet (areas[k].kind) && areas[k].kind != L_SEA; };
+	for (uint32_t k = 0; k < areas.size (); k++) {
+		const Area &a = areas[k];
+		if (!one (k)) continue;
+		for (uint32_t r = a.r0; r < a.r0 + a.nr; r++) for (uint32_t i = 0; i < rings[r].n; i++) {
+			uint64_t b;
+			memcpy (&b, &apts[rings[r].p0 + i], 8);
+			auto [it, fresh] = at.try_emplace (b, k);
+			if (!fresh) join (it->second, k);
+		}
+		for (int j = std::max (0, (int)ceil ((a.y0 - gy0) / G)); j <= std::min (nv - 1, (int)floor ((a.y1 - gy0) / G)); j++) {
+			const float y = (float)(gy0 + j * G);
+			const int row = (int)floor ((y - gy0) / LTILE) - a.j0;
+			if (row < 0 || row >= a.nj) continue;
+			xs.clear ();
+			for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
+				PF p = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
+				if ((p.y > y) != (q.y > y)) xs.push_back (p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y));
+			}
+			std::sort (xs.begin (), xs.end ());
+			for (size_t i = 0; i + 1 < xs.size (); i += 2)
+				for (int x = std::max (0, (int)ceil ((xs[i] - gx0) / G)); x < nu && gx0 + x * G < xs[i + 1]; x++) {
+					uint32_t &c = cell[(size_t)j * nu + x];
+					if (c) join (c - 1, k); else c = k + 1;
+				}
+		}
+	}
+	waterOf.assign (areas.size (), 0);
+	waters.assign (1, { false });
+	for (uint32_t k = 0; k < areas.size (); k++) if (one (k)) {
+		const uint32_t r = root (k); // (the first of them: numbered already)
+		if (r == k) { if (waters.size () < 65535) waters.push_back ({ false }); waterOf[k] = (uint16_t)(waters.size () - 1); }
+		else waterOf[k] = waterOf[r];
+		waters[waterOf[k]].river |= areas[k].kind == L_RIVER;
 	}
 }
 

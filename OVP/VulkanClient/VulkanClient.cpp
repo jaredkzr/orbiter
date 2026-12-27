@@ -527,6 +527,10 @@ void VulkanClient::CameraExposure ()
 	postfx->subjectLogLum = scene->subjectLogLum;
 	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
+	// (ORBITER_VK_CABIN_METER=0: a cabin's own light metered as any)
+	static const bool cabinMeter = !getenv ("ORBITER_VK_CABIN_METER") || atoi (getenv ("ORBITER_VK_CABIN_METER"));
+	postfx->cabinExp = cabinMeter && oapiCameraInternal () ? scene->displayExposure : 0.0f;
+	postfx->cabinLit = 4.0f * scene->subjectLit; // (white, square to the sun: 2.5 times the mean surface)
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
 	// its light (ORBITER_VK_VEIL=share)
 	// (the picture style's lens: its veil a share of it)

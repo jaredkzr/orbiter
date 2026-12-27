@@ -15,7 +15,7 @@
 layout(local_size_x = 1) in;
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
-layout(set = 0, binding = 1) buffer Histogram { uint bins[HIST_BINS]; } hist;
+layout(set = 0, binding = 1) buffer Histogram { uint bins[HIST_BINS]; uint cabin[HIST_BINS]; } hist;
 layout(set = 0, binding = 2) buffer State { ExposureState s; } state;
 
 // The Sun where it stands on the screen: the brightest pixel about it (its
@@ -102,6 +102,29 @@ float SunLimit (float want)
 	return min (pc.sunCap + open * pow (1.0 + pow (open / pc.sunOpen, 4.0), -0.25), pc.maxLogExp);
 }
 
+float NightBias (float avg) { return -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0); }
+
+// The frame's mean (log2) in a cockpit. Its displays and lamps are drawn as
+// bright as the exposure asks (Scene::CockpitGain): metered as drawn, the
+// exposure followed itself. Beside enough light from outside it crept to
+// where the two together give the key, else it wandered, for minutes, up or
+// down with what the displays show. That place is worked out here instead:
+// what they show, at most CABIN_MOST of the key, leaves the rest for the
+// light from outside. What the light falling on the ship can account for in
+// the cabin (cabinLit: the sun through the canopy) is not its own
+// outside, cabin: their parts of the mean
+float CabinMean (float outside, float cabin)
+{
+	const float CABIN_MOST = 0.75;
+	float own = max (cabin - pc.cabinLit, 0.0);
+	float o = max (outside + cabin - own, 1e-20), shown = own * pc.cabinExp, avg = log2 (o);
+	for (int i = 0; i < 4; i++) { // (the night's lower key goes with the mean)
+		float key = pc.key * exp2 (NightBias (avg));
+		avg = log2 (key * o / (key - min (shown, CABIN_MOST * key)));
+	}
+	return avg;
+}
+
 void main ()
 {
 	SunSeen ();
@@ -139,13 +162,14 @@ void main ()
 	float all = first > 0 ? total + dark : total;
 	if (pc.flameFrac > 0.0) total = max (total - pc.flameFrac * all, 0.2 * total);
 	float lo = total * pc.lowPct, hi = total * pc.highPct;
-	float acc = 0.0, sum = 0.0, wsum = 0.0;
+	float acc = 0.0, sum = 0.0, wsum = 0.0, cabin = 0.0;
 	for (int i = first; i < HIST_BINS; i++) {
 		float n = float (hist.bins[i]);
 		// part of this bin inside the window [lo, hi]
 		float w = max (min (acc + n, hi) - max (acc, lo), 0.0);
 		float logLum = i == 0 ? pc.logLumMin : pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
 		sum += w * (pc.arithmetic > 0.5 ? exp2 (logLum) : logLum);
+		if (n > 0.0) cabin += w * float (hist.cabin[i]) / n * exp2 (logLum);
 		wsum += w;
 		acc += n;
 	}
@@ -161,6 +185,7 @@ void main ()
 	// (the camera: the subject metered by the light falling on it, as an
 	// incident-light meter at it, in place of the frame's mean as far as
 	// it fills the screen - the subject properly exposed, whatever is behind)
+	if (pc.cabinExp > 0.0 && cabin > 0.0 && pc.arithmetic > 0.5) avg = CabinMean ((sum - cabin) / wsum, cabin / wsum);
 	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
 	avg -= even * (1.0 - 0.5 * pc.subjectWeight); // (a ship there by its own light, half as much more)
 	// (in the dark the light falling on the subject from outside can be many
@@ -181,7 +206,7 @@ void main ()
 	}
 	// (the picture style: night stays night - the key falls as the metered
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
-	float bias = -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0);
+	float bias = NightBias (avg);
 	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
 	float maxLog = SunLimit (target);
 	target = min (target, maxLog);

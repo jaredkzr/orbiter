@@ -253,6 +253,21 @@ namespace cities {
 		/// How much lower the ground is at a point than the banks about it [m]:
 		/// in the rivers and ponds of a city's map (any thread)
 		double Carve (double lat, double lng) const;
+		/// how far the ground at a point [rad] is lowered to the level of a map's water (0 its banks: 1 the water itself);
+		/// level: its height over the datum [m]; depth: of the water there; over: how far that is below Ground;
+		/// rim: the ground beside it is no lower than this [m]
+		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr) const;
+		/// where a bridge's deck over water starts from at a point [rad] (elev: the ground's height there)
+		double DeckGround (double lat, double lng, double elev) const;
+		struct Deck { double ea, eb, arch, len, step; std::vector<float> floor; }; // (floor: the lowest it may be, every step [m]; -1e30: any)
+		/// ground(x, y): the ground's height in the map's plane
+		template <class G> Deck DeckOf (const OsmCity &C, const OsmCity::Edge &e, double ea, double eb, G ground) const;
+		static double DeckAt (const Deck &d, double s); ///< its height s along it
+		double DeckFloor (const OsmCity &C, double x, double y) const;
+		/// the water of a city's map at a point [rad]: its level, its bed's height (Sea::At); false: none
+		bool MapWater (double lat, double lng, double &level, double &bed) const;
+		/// within a city's map? (quick; also in the holes for its bases)
+		bool OverMap (double lat, double lng) const { return !real.empty () && RealAt (lat, lng); }
 		/// The map's ground on n x n points step [m] apart about c (planet
 		/// frame), columns along X, rows along Y (unit vectors): its kind
 		/// (LandKind), the signed distance to the water (known within reach
@@ -348,6 +363,9 @@ namespace cities {
 			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
 			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			std::mutex deckMtx;
+			const OsmCity *deckCity = nullptr;   // (whose the decks are)
+			std::unordered_map<uint32_t, std::shared_ptr<const Deck>> decks; // by edge (DeckFor; ForgetReal: made again)
 			bool Hole (double la, double lo) const // (a base's ground)
 			{
 				for (const WayRules::Hole &h : holes) {
@@ -359,6 +377,8 @@ namespace cities {
 				return false;
 			}
 		};
+		struct WaterLevels;
+		const WaterLevels &Levels (const OsmCity &C, bool quay) const;
 		void LoadReal (const std::string &dir);
 		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;
@@ -387,6 +407,8 @@ namespace cities {
 		void ForgetReal (const Vector &p, double radius, const std::set<uint64_t> &near, bool all);
 		void CutStreets (std::vector<Street> &s) const;  // [basebuilder] (ended at what a player's base clears)
 		void ClearProps (std::vector<Prop> &p) const;
+		/// the deck of a bridge of a map, made once
+		std::shared_ptr<const Deck> DeckFor (RealCity *f, const OsmCity &C, uint32_t edge, std::vector<ElevationTile> *etile) const;
 		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
 	public:
 		/// [basebuilder] the buildings within radius [m] of a point (planet

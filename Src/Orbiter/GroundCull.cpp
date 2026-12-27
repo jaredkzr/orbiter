@@ -32,7 +32,7 @@ GroundCeiling::Cell GroundCeiling::Ground (double lat, double lng, int reslvl) c
 	double e = planet->ElevMgr ()->ElevationUnder (lat, lng, 1e30, reslvl, nullptr, &nh);
 	// (under water the seabed, as Look has it: at the sea's surface all of a
 	// wreck in the water was near the ground)
-	if (sea::Sea *sea = fabs (e) < 1.0 ? planet->GetSea () : nullptr) {
+	if (sea::Sea *sea = planet->GetSea (); sea && (fabs (e) < 1.0 || sea->Inland (lat, lng))) {
 		const sea::Point w = sea->At (lat, lng);
 		if (w.water) return Cell { (float)w.seabed, 1.0f };
 	}

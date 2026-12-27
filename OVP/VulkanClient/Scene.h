@@ -376,6 +376,7 @@ public:
 	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
 	void MeterSubject (const std::vector<LightSource> &ls);
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	float subjectLit = 0.0f; // the same meter's light from all sides together (scene units): 0 in the dark
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
 	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
 	float nearGround = 0.0f;

@@ -102,6 +102,9 @@ public:
 	float litPart = 0.2f;
 	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	/// in a cockpit: the exposure this frame's displays and cabin lamps were drawn for (Scene::CockpitGain); 0: none
+	/// (adapt.comp CabinMean). And the luminance the light falling on the ship can give its inside
+	float cabinExp = 0.0f, cabinLit = 0.0f;
 	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
 	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
 	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;

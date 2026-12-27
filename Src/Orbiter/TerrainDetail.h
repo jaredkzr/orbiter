@@ -190,9 +190,11 @@ public:
 	/// \param amplitude if set, receives the noise amplitude factor A [m]:
 	///   octave wavelength lambda has amplitude A*(lambda/spacing)^Hurst
 	/// \param fade if set, receives the fade factor of the craters, pebbles and micro relief (bases, sea)
+	/// \param lmesh shortest wavelength the mesh can show [m], if another one than lmin (a client that
+	///   adds the finer detail itself): decides whether the rivers of a city's map are cut in
 	/// \param playa if set, receives the playa weight pl*(1-wp) (0-1; no base fade: 0 on landing pads, where there is no playa and where the function returns before pl is known)
 	double Height (double lat, double lng, double elev, double spacing, double relief, double lmin = 0.0,
-		double *amplitude = nullptr, double *fade = nullptr, double *playa = nullptr) const;
+		double *amplitude = nullptr, double *fade = nullptr, double *playa = nullptr, double lmesh = -1.0) const;
 
 	/// The playa factor (0-1) at a point (see the header comment): the
 	/// texture's colour, the snow line, the data's relief

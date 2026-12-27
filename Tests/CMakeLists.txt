@@ -635,6 +635,9 @@ if (ORBITER_TEST_EXE)
 	# (a city's map is given up a few seconds after it was left, not 45)
 	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 120)
 	set_tests_properties(Scenario.CityBaseTest PROPERTIES TIMEOUT 120)
+	set_tests_properties(Scenario.CityWaterTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
+	# (every bridge of six cities)
+	set_tests_properties(Scenario.CityDecksTest PROPERTIES TIMEOUT 600)
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
 	set_tests_properties(Scenario.TransferMarsFlightTest PROPERTIES TIMEOUT 400)
@@ -1679,6 +1682,17 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "ViewerFrames: passed"
 				FAIL_REGULAR_EXPRESSION "ViewerFrames: failed")
+			# the exposure in a cockpit at night: one level for a page, whatever was
+			# looked at before
+			add_test(
+				NAME "Vulkan.CockpitLevel"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/CockpitLevel.py ${CMAKE_CURRENT_BINARY_DIR}/CockpitLevel
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.CockpitLevel PROPERTIES TIMEOUT 300
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "CockpitLevel: passed"
+				FAIL_REGULAR_EXPRESSION "CockpitLevel: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(

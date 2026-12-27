@@ -259,6 +259,9 @@ namespace {
 static const double LEVEL_SPACING = 200.0;
 // ... and its noise subdued (fully below half of it)
 static const double BUILT_SPACING = 400.0;
+// the rivers of the cities' maps: none in meshes of this shortest wavelength [m], whole in meshes of
+// this one (oapiSurfaceDetail's lambdaMesh; the client's RIVER_MESH)
+static const double RIVER_MESH_NONE = 400.0, RIVER_MESH_FULL = 200.0;
 
 bool TerrainDetail::clientSupport = false;
 
@@ -938,7 +941,7 @@ double TerrainDetail::Playa (double lat, double lng, double elev, double relief,
 }
 
 double TerrainDetail::Height (double lat, double lng, double elev, double spacing, double relief, double lmin,
-	double *amplitude, double *fade, double *playa) const
+	double *amplitude, double *fade, double *playa, double lmesh) const
 {
 	if (amplitude) *amplitude = 0.0;
 	if (fade) *fade = 0.0;
@@ -965,8 +968,13 @@ double TerrainDetail::Height (double lat, double lng, double elev, double spacin
 	}
 	// the rivers and ponds of a city's map lie lower than their banks (where the mesh can show them)
 	if (cities && spacing < LEVEL_SPACING) {
-		double wc = SmoothStep (110.0, 50.0, lmin);
-		if (wc > 0.0) lev -= wc * cities->Carve (ll[0], ll[1]);
+		double wc = SmoothStep (RIVER_MESH_NONE, RIVER_MESH_FULL, lmesh >= 0.0 ? lmesh : lmin);
+		if (wc > 0.0) {
+			double level, rim;
+			const double w = wc * cities->WaterLevel (ll[0], ll[1], level, nullptr, nullptr, &rim);
+			if (elev + lev < rim) lev += wc * (rim - elev - lev);
+			if (w > 0.0) lev = lev * (1.0 - w) + w * (level - elev), f *= 1.0 - w;
+		}
 	}
 	// landing pads: level
 	double gp, wp = PadLevel (dir, gp);

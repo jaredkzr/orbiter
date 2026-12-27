@@ -1321,6 +1321,7 @@ const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)
 
 #include "CityNet.inl"
 #include "CityReal.inl"
+#include "CityWater.inl"
 
 void CityMap::Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out)
 {
