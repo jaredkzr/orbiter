@@ -224,7 +224,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 	float invN = 1.0 / float (N);
 	vec3 Tc = vec3 (1.0); // transmittance from the camera to the start of the step
 	vec3 sumR = vec3 (0.0), sumM = vec3 (0.0), sumMS = vec3 (0.0), sumH = vec3 (0.0);
-	float sa = t0;
+	float sa = t0, nMs = float (textureSize (atmMultiscat, 0).x);
 	for (int i = 0; i < N; i++) {
 		float sb = t0 + len * pow (float (i + 1) * invN, pexp); // (exactly t1 at the last step)
 		float ds = sb - sa;
@@ -253,7 +253,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 		// all higher orders, isotropic; under an overcast (Venus, Titan) the
 		// diffuse field the table cannot carry through the thick haze
 		// (where the sun is up)
-		vec3 psi = textureLod (atmMultiscat, AtmMultiscatUv (clamp (r, Rg, Rt), muS, Rg, Rt), 0.0).rgb;
+		vec3 psi = textureLod (atmMultiscat, AtmMultiscatUv (clamp (r, Rg, Rt), muS, Rg, Rt, nMs), 0.0).rgb;
 		psi += atm.surfPrm.yzw * smoothstep (-0.1, 0.15, muS);
 		sumMS += Tv * scat * psi;
 	}

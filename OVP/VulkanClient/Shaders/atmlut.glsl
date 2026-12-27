@@ -11,7 +11,7 @@
 // Rg, Rt: planet and atmosphere radius [m]
 
 const vec2 ATM_TRANSMITTANCE_SIZE = vec2 (256.0, 64.0);
-const vec2 ATM_MULTISCAT_SIZE = vec2 (32.0, 32.0);
+const vec2 ATM_MULTISCAT_SIZE = vec2 (32.0, 32.0); // (a wider one: AtmMultiscatMu)
 
 // texture coordinate of a value in [0,1], covering texel centres only
 float AtmUnitToUv (float x, float n) { return 0.5 / n + x * (1.0 - 1.0 / n); }
@@ -50,9 +50,19 @@ void AtmTransmittanceRMu (vec2 uv, float Rg, float Rt, out float r, out float mu
 	mu = clamp (mu, -1.0, 1.0);
 }
 
-vec2 AtmMultiscatUv (float r, float muS, float Rg, float Rt)
+// the sun's zenith cosine of a table n wide at x in [0,1]: even steps - at 32
+// of them 3.7 degrees at the horizon, where the light falls to a tenth in 3,
+// so that dusk was up to twice as bright between two steps - or, wider
+// (Earth's), closer together the lower the sun: half a degree at most by dusk
+float AtmMultiscatMu (float x, float n)
 {
-	return vec2 (AtmUnitToUv (clamp (muS * 0.5 + 0.5, 0.0, 1.0), ATM_MULTISCAT_SIZE.x),
+	float m = x * 2.0 - 1.0;
+	return n > ATM_MULTISCAT_SIZE.x ? m * abs (m) : m;
+}
+vec2 AtmMultiscatUv (float r, float muS, float Rg, float Rt, float n)
+{
+	float m = n > ATM_MULTISCAT_SIZE.x ? sign (muS) * sqrt (abs (muS)) : muS;
+	return vec2 (AtmUnitToUv (clamp (m * 0.5 + 0.5, 0.0, 1.0), n),
 	             AtmUnitToUv (clamp ((r - Rg) / (Rt - Rg), 0.0, 1.0), ATM_MULTISCAT_SIZE.y));
 }
 

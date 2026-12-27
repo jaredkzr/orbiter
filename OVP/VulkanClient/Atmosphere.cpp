@@ -608,7 +608,7 @@ void AtmosphereRenderer::WriteGround (VkDescriptorSet set, VkTexture *west, VkTe
 	vkUpdateDescriptorSets (ctx->device, 0, nullptr, 2, cp);
 }
 
-void AtmosphereRenderer::ComputeLuts (const LutParams &p, const vkc::Image &trans, const vkc::Image &ms)
+void AtmosphereRenderer::ComputeLuts (const LutParams &p, const vkc::Image &trans, const vkc::Image &ms, uint32_t msWidth)
 {
 	// one-off (at the creation of a planet's visual): a temporary descriptor
 	// pool, executed and waited for
@@ -653,7 +653,7 @@ void AtmosphereRenderer::ComputeLuts (const LutParams &p, const vkc::Image &tran
 			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mp);
 		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &s[1], 0, nullptr);
-		vkCmdDispatch (cmd, MULTISCAT_SIZE.width, MULTISCAT_SIZE.height, 1);
+		vkCmdDispatch (cmd, msWidth, MULTISCAT_SIZE.height, 1);
 		vkc::ImageBarrier (cmd, mi, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
 			VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
@@ -876,13 +876,16 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 			return im;
 		};
 		transmittanceLut = image (TRANSMITTANCE_SIZE);
-		multiscatLut = image (MULTISCAT_SIZE);
+		// (Earth's with close steps about the horizon: atmlut.glsl AtmMultiscatMu)
+		VkExtent2D msSize = MULTISCAT_SIZE;
+		if (ozone[3] == 0.0f && ozone[0] > 0.0f && !(getenv ("ORBITER_VK_FINE_DUSK") && !atoi (getenv ("ORBITER_VK_FINE_DUSK")))) msSize.width = 128;
+		multiscatLut = image (msSize);
 		AtmosphereRenderer::LutParams lp{};
 		memcpy (lp.betaR, betaR, sizeof(betaR));
 		memcpy (lp.betaM, betaM, sizeof(betaM));
 		memcpy (lp.ozone, ozone, sizeof(ozone));
 		lp.radii[0] = (float)radius, lp.radii[1] = (float)atmRadius, lp.radii[2] = groundAlbedo, lp.radii[3] = mieG;
-		ar->ComputeLuts (lp, transmittanceLut, multiscatLut);
+		ar->ComputeLuts (lp, transmittanceLut, multiscatLut, msSize.width);
 	}
 	CreateSkyLut ();
 	for (uint32_t i = 0; i < NSETS; i++) {

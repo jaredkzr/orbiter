@@ -108,7 +108,7 @@ public:
 	/// Compute the transmittance and multiple-scattering tables of an
 	/// atmosphere (images created by the caller, storage usage)
 	struct LutParams { float betaR[4], betaM[4], ozone[4], radii[4]; };
-	void ComputeLuts (const LutParams &p, const vkc::Image &transmittance, const vkc::Image &multiscat);
+	void ComputeLuts (const LutParams &p, const vkc::Image &transmittance, const vkc::Image &multiscat, uint32_t msWidth);
 	/// sampler of the tables (linear, clamped)
 	VkSampler LutSampler () const { return lutSampler; }
 
