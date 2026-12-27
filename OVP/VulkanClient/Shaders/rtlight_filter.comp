@@ -42,8 +42,8 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 		// met only those traced in the same frame)
 		vec3 ka = pass == 0 ? vec3 (1.0, 0.5, 0.5) : pass == 1 ? vec3 (0.0, 1.0, 1.0) : pass == 2 ? ya : vec3 (0.0);
 		vec4 kl = max (pass == 0 ? vec4 (1.0) : pass == 2 ? yl : vec4 (0.0), g);
-		for (int i = 0; i < (pass == 0 ? 13 : 12); i++) {
-			ivec2 e = pass == 0 ? NEAR[i] : ivec2 (round (SPIRAL[i] * (pass == 1 ? 5.0 : pass == 2 ? 10.0 : 26.0)));
+		for (int i = 0; i < (pass == 0 ? 13 : pass == 3 ? 8 : 12); i++) {
+			ivec2 e = pass == 0 ? NEAR[i] : ivec2 (round (SPIRAL[i] * (pass == 1 ? 5.0 : pass == 2 ? 10.0 : 34.0)));
 			ivec2 q = clamp (p + e, ivec2 (0), sz - 1);
 			vec4 aq = imageLoad (accA, q); // (w: the depth)
 			if (abs (aq.w - d.w) > 0.03 * d.w + 0.02 || aq.w <= 0.0) continue;
@@ -54,7 +54,7 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 			Counts (cq.x, nq, mq);
 			vec3 va = w * ka * nq;
 			sa += aq.xyz * va, wa += va;
-			if (pass != 1 || glow) {
+			if (pass != 1) {
 				vec4 vl = w * kl * mq;
 				sl += imageLoad (accL, q) * vl, wl += vl;
 			}
