@@ -844,6 +844,15 @@ public:
 	void SetEnclosed (bool enc) { enclosed = enc; }
 	bool IsEnclosed () const { return enclosed; }
 
+	/**
+	 * \brief Declare the light source to light the ground about its vessel (area lights).
+	 * \param g if \e true, seen from the vessel's own cockpit the ground it lights
+	 *   is held a little below white.
+	 * \note For graphics clients that expose for the cockpit; others ignore it.
+	 */
+	void SetGroundLight (bool g) { ground = g; }
+	bool IsGroundLight () const { return ground; }
+
 	const COLOUR4 &GetDiffuseColour() const { return col_diff; }
 	const COLOUR4 &GetSpecularColour() const { return col_spec; }
 	const COLOUR4 &GetAmbientColour() const { return col_ambi; }
@@ -995,7 +1004,7 @@ protected:
 	VISIBILITY visibility;
 	OBJHANDLE hRef;
 	bool active;
-	bool enclosed; // (in the padding after active: the layout is that of older modules)
+	bool enclosed, ground; // (in the padding after active: the layout is that of older modules)
 	COLOUR4 col_diff;
 	COLOUR4 col_spec;
 	COLOUR4 col_ambi;

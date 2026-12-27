@@ -111,6 +111,7 @@ namespace {
 		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
 		float probePos[4];     // the reflections' probe: its place (view), w: 1/range [1/m]
 		float lampMap[3][4];   // the base's lamps on the ground: the map's centre (view), w: 1/size (0: none); its axes x, z (view), w: how far they are on
+		float down[4];         // to the centre of the body nearby (view), w: there is one
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -3131,6 +3132,8 @@ void Scene::FillFrameUniforms (void *pfu)
 	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
 		VECTOR3 pp;
 		oapiGetGlobalPos (hp, &pp);
+		const VECTOR3 down = view.TransformPoint (unit (pp - camPos));
+		fu.down[0] = (float)down.x, fu.down[1] = (float)down.y, fu.down[2] = (float)down.z, fu.down[3] = 1.0f;
 		double s = std::clamp ((dotp (unit (camPos - pp), sunDir) + 0.25) / 0.25, 0.0, 1.0);
 		fu.ambient[3] = (float)std::max (0.15 + 0.85 * s * s * (3.0 - 2.0 * s), SunVisibility (camPos));
 		// (contrails: at night about a fifth, so that they darken or lighten

@@ -12,7 +12,7 @@ void RoomLight::Init (vkc::Context *c)
 	ici.format = VK_FORMAT_R32_SFLOAT;
 	ici.extent = { SIZE, SIZE, 1 };
 	ici.mipLevels = 1;
-	ici.arrayLayers = LAMPS * PARTS;
+	ici.arrayLayers = LAYERS;
 	ici.samples = VK_SAMPLE_COUNT_1_BIT;
 	ici.tiling = VK_IMAGE_TILING_OPTIMAL;
 	ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -23,7 +23,7 @@ void RoomLight::Init (vkc::Context *c)
 	vci.image = map.image;
 	vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 	vci.format = ici.format;
-	vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, LAMPS * PARTS };
+	vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, LAYERS };
 	VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &map.view));
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
@@ -38,7 +38,7 @@ void RoomLight::Init (vkc::Context *c)
 		b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
 		b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 		b.image = map.image;
-		b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, LAMPS * PARTS };
+		b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, LAYERS };
 		VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
 		dep.imageMemoryBarrierCount = 1;
 		dep.pImageMemoryBarriers = &b;
@@ -151,7 +151,19 @@ void RoomLight::Trace (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDescri
 			vkCmdDispatch (cmd, SIZE / 8, SIZE / 8, 1);
 		}
 	}
+	// (the tables, from all four of each)
 	b.srcStageMask = CS, b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+	b.dstStageMask = CS, b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+	vkCmdPipelineBarrier2 (cmd, &dep);
+	for (int32_t step = -1; step >= -2; step--) {
+		for (uint32_t i = 0; i < (uint32_t)LAMPS; i++) {
+			if (!(used & (1u << i))) continue;
+			const int32_t pc[2] = { (int32_t)i, step };
+			vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), pc);
+			vkCmdDispatch (cmd, SIZE / 32, SIZE / 32, 1);
+		}
+		if (step == -1) vkCmdPipelineBarrier2 (cmd, &dep);
+	}
 	b.dstStageMask = ALL, b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
 	vkCmdPipelineBarrier2 (cmd, &dep);
 }

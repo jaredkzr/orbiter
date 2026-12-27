@@ -80,6 +80,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// the ground light of the lamps of the base nearby (LampMap; lights.glsl LampLight): its map's centre
 	// (view space), w: 1/size [1/m] (0: none); its axes x, z (view space), w of the first: how far the lamps are on
 	vec4 lampMap[3];
+	vec4 down;         // to the centre of the body nearby (view space; planetDir is its light's direction), w: 1 = there is one
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)

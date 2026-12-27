@@ -697,7 +697,7 @@ void CityMap::Invalidate (const Vector &p, double radius, bool layout)
 		prefCells.clear (), prefStreets.clear ();
 		ForgetReal (p, radius, near, layout);
 	}
-	auto forget = [this] (int what, uint64_t key) { std::lock_guard<std::mutex> pk (prefMtx); had[what].erase (key); };
+	auto forget = [this] (int what, uint64_t key) { std::lock_guard<std::mutex> pk (prefMtx); had[what].erase (key), wanted[what].erase (key); };
 	for (auto i = cells.begin (); i != cells.end (); )
 		if (near.count (i->first & RC)) cellAge.things -= std::min (cellAge.things, i->second.b.size ()), forget (0, i->first), i = cells.erase (i); else ++i;
 	for (auto i = streetCells.begin (); i != streetCells.end (); )
@@ -910,7 +910,8 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 		// (one thread makes a cell, the others that want it wait for it)
 		std::unique_lock<std::mutex> pk (prefMtx);
 		for (;;) {
-			if (had[what].count (key) || (doStreets ? prefStreets.count (key) : prefCells.count (key))) return;
+			if (had[what].count (key)) { wanted[what].insert (key); return; } // (it stays until it is read)
+			if (doStreets ? prefStreets.count (key) : prefCells.count (key)) return;
 			if (prefMaking[what].insert (key).second) break;
 			prefDone.wait (pk);
 		}
@@ -1164,7 +1165,7 @@ template<class Map, class Ageing, class Count, class Forget> static void DropOld
 		return;
 	}
 	while (i != m.end () && n++ < 128)
-		if (i->second.used <= g.limit) g.things -= std::min (g.things, count (i->second)), g.old.push_back (std::move (i->second)), forget (i->first), i = m.erase (i); else ++i;
+		if (i->second.used <= g.limit && forget (i->first)) g.things -= std::min (g.things, count (i->second)), g.old.push_back (std::move (i->second)), i = m.erase (i); else ++i;
 	if (i != m.end ()) { g.at = i->first; return; }
 	g.pass = 0, g.at = 0;
 	gone = std::async (std::launch::async, [o = std::move (g.old)]() mutable { o.clear (); });
@@ -1184,7 +1185,7 @@ const std::vector<Street> &CityMap::Streets (int row, int col)
 		return it->second.s;
 	}
 	DropOld (streetCells, MAX_STREETS, streetAge, clock, gone, [](const StreetCell &c) { return c.s.size (); },
-		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); had[1].erase (k); });
+		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); if (wanted[1].erase (k)) return false; had[1].erase (k); return true; });
 	StreetCell &sc = streetCells[key];
 	sc.used = ++clock;
 	{
@@ -1285,7 +1286,7 @@ void CityMap::CutStreets (std::vector<Street> &out) const
 void CityMap::Trim ()
 {
 	DropOld (cells, MAX_BUILDINGS, cellAge, clock, gone, [](const CellData &c) { return c.b.size (); },
-		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); had[0].erase (k); });
+		[this](uint64_t k) { std::lock_guard<std::mutex> pk (prefMtx); if (wanted[0].erase (k)) return false; had[0].erase (k); return true; });
 }
 
 const std::vector<Building> &CityMap::Cell (int row, int col, double minHeight)

@@ -933,7 +933,7 @@ void VVessel::Render (RenderPass pass)
 	// too, not GroundFill: without it a ship was black before a sunlit mountain,
 	// however far the camera opened)
 	scene->Sunlight (gpos);
-	scene->SetObjectGlassGlow (glassGlow);
+	scene->SetObjectGlassGlow (glassGlow[scene->InView ()]);
 	if (pass == RenderPass::Depth) SetMotion ();
 	SetHeating ();
 
@@ -3268,7 +3268,8 @@ double VVessel::LightExit (const LightEmitter *le)
 
 void VVessel::CollectLights (std::vector<LightSource> &lights)
 {
-	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
+	float (&glow)[3] = glassGlow[scene->InView ()];
+	glow[0] = glow[1] = glow[2] = 0.0f;
 	bool internal = scene->CockpitOf (hObj);
 	VECTOR3 cam = scene->CameraPos();
 	bool cabin = false;
@@ -3285,12 +3286,25 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		const double shed = in; // (not held: the same from the main view and the probe, which both set the glow)
 		// (a cabin seen through its windows: its lamps held as its walls, a metre
 		// away and 0.3 bright, would be shown - DeltaGlider V's light the cockpit
 		// and the outside; engines' lights and floodlights the outside only)
 		if (!internal && (spill || ((vis & LightEmitter::VIS_COCKPIT) && le->GetType () == LightEmitter::LT_POINT))) {
 			const COLOUR4 &c = le->GetDiffuseColour ();
 			in *= scene->Held (0.3 * in * std::max ({c.r, c.g, c.b}), Scene::HELD_ROOM);
+		}
+		else if (internal && le->IsEnclosed () && le->GetType () == LightEmitter::LT_SPOT) {
+			// (area lights, bay lamps: not in the cockpit's reflections. The probe has no ship in it, so they lit the
+			// ground through the hull, and the cabin's metal and panes mirrored that. A photograph has them all)
+			if (scene->InProbe () && !scene->InView ()) continue;
+			// (the ground a ship's own area lights light, seen from its cockpit, which is exposed for the cabin and
+			// the night: held a little under white where it comes into view over the sill - 10 m away, lit from
+			// 2.3 m up, 0.3 bright. The bay's lamps stay as they are)
+			if (le->IsGroundLight ()) {
+				const COLOUR4 &c = le->GetDiffuseColour ();
+				in *= scene->Held (0.3 * 2.3 / 1000.0 * in * std::max ({c.r, c.g, c.b}), 0.9);
+			}
 		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
@@ -3324,7 +3338,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		const COLOUR4 &c = le->GetDiffuseColour();
 		l.col[0] = (float)(c.r * in), l.col[1] = (float)(c.g * in), l.col[2] = (float)(c.b * in);
 		if (spill)
-			for (int k = 0; k < 3; k++) glassGlow[k] += l.col[k] * INTERIOR_GLASS_GLOW;
+			for (int k = 0; k < 3; k++) glow[k] += (float)((&c.r)[k] * shed) * INTERIOR_GLASS_GLOW;
 		lights.push_back (l);
 	}
 
