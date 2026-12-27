@@ -512,7 +512,7 @@ void PostFX::Meter ()
 	// black and fades in over 20 stops; the scene's first frames - tiles
 	// arriving - each met as they are)
 	if (firstMeterTime < 0.0) firstMeterTime = t;
-	if (t - firstMeterTime < 0.5 || meterCount < 30) dt = 100.0f;
+	if (t - firstMeterTime < 0.5 || meterCount < snapTo) dt = 100.0f;
 	meterCount++;
 
 	// previous frame's use of the histogram and state is complete
