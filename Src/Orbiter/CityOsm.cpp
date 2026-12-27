@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <queue>
+#include <thread>
 
 namespace cities {
 
@@ -52,6 +54,23 @@ bool OsmCity::Header (const std::string &path, double &lat, double &lng, double 
 	return fabs (lat) < 85.0 && fabs (lng) <= 180.0 && hla > 0.0 && hla < 1.0 && hln > 0.0 && hln < 5.0;
 }
 
+bool OsmCity::ReadCover (const std::string &path, Cover &c)
+{
+	c = Cover ();
+	std::ifstream f (path, std::ios::binary);
+	f.seekg (56);
+	int32_t n[2];
+	for (int i = 0; i < 4; i++) if (!f.read ((char*)n, 8) || n[1] < 0 || !f.seekg (n[1], std::ios::cur)) return false;
+	std::vector<uint8_t> s;
+	if (!Raw (f, s)) return false;
+	if (s.empty ()) return true;
+	if (s.size () < 4) return false;
+	const int x = s[0] | s[1] << 8, y = s[2] | s[3] << 8;
+	if (x < 2 || y < 2 || s.size () != 4 + (size_t)x * y) return false;
+	c.nx = x, c.ny = y, c.v.assign (s.begin () + 4, s.end ());
+	return true;
+}
+
 std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const WayRules &rules, std::string &err)
 {
 	auto C = std::make_shared<OsmCity> ();
@@ -64,6 +83,7 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 	std::vector<uint8_t> s[4];
 	if (!f.read ((char*)cnt, 8) || cnt[0] < 0 || cnt[1] < 0) return nullptr;
 	for (auto &x : s) if (!Raw (f, x)) return nullptr;
+	if (!ReadCover (path, C->cover)) return nullptr;
 	C->lat0 *= DEG_, C->lng0 *= DEG_, C->hlat *= DEG_, C->hlng *= DEG_;
 	C->R = EARTH, C->kx = EARTH * cos (C->lat0), C->serial = osmSerial++;
 	const double ux = UNIT * C->kx, uy = UNIT * EARTH;
@@ -107,18 +127,23 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 		q.r = (float)g.r;
 		C->gaps.push_back (q);
 	}
-	if (!C->gaps.empty ()) C->Cut ();
+	if (!C->gaps.empty () || C->cover.nx) C->Cut ();
+	// (a frame may wait for this - a ship put down there with no notice: what does not hang together side by side)
+	C->Grid ();
+	auto land = std::async (std::launch::async, [&] { C->IndexLand (); C->Waters (); });
 	C->Graph (rules);
-	C->Index ();
-	C->Waters ();
+	C->IndexWays ();
+	land.get ();
+	C->BridgeTiles ();
 	C->Lift (rules);
-	C->Junctions (rules);
+	auto ends = std::async (std::launch::async, [&] { C->Junctions (rules); });
 	C->Walks ();
+	ends.get ();
 	err.clear ();
 	return C;
 }
 
-// the ways end at the holes
+// the ways end at the holes, and where the map does
 void OsmCity::Cut ()
 {
 	std::vector<Way> to;
@@ -126,6 +151,11 @@ void OsmCity::Cut ()
 	for (const Way &w : ways) {
 		Way v = w;
 		v.p0 = (uint32_t)out.size ();
+		if (gaps.empty ()) { // (most lie well within)
+			float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+			for (uint32_t k = w.p0; k < w.p0 + w.n; k++) x0 = std::min (x0, pts[k].x), x1 = std::max (x1, pts[k].x), y0 = std::min (y0, pts[k].y), y1 = std::max (y1, pts[k].y);
+			if (Whole (x0, x1, y0, y1)) { out.insert (out.end (), pts.begin () + w.p0, pts.begin () + w.p0 + w.n), to.push_back (v); continue; }
+		}
 		auto end = [&]() {
 			v.n = (uint32_t)out.size () - v.p0;
 			if (v.n < 2) out.resize (v.p0); else to.push_back (v);
@@ -218,10 +248,15 @@ void OsmCity::Graph (const WayRules &rules)
 	}
 }
 
-void OsmCity::Index ()
+void OsmCity::Grid ()
 {
 	const double X = hlng * kx + 40.0, Y = hlat * R + 40.0;
 	gx0 = -X, gy0 = -Y, nx = (int)(2.0 * X / GCELL) + 1, ny = (int)(2.0 * Y / GCELL) + 1;
+	lx = (int)(2.0 * X / LTILE) + 1, ly = (int)(2.0 * Y / LTILE) + 1;
+}
+
+void OsmCity::IndexWays ()
+{
 	auto each = [&](auto fn) {
 		for (uint32_t i = 0; i < segs.size (); i++) {
 			const Seg &s = segs[i];
@@ -240,7 +275,10 @@ void OsmCity::Index ()
 	cellSeg.resize (cellStart.back ());
 	std::vector<uint32_t> at (cellStart.begin (), cellStart.end () - 1);
 	each ([&](size_t c, uint32_t i) { cellSeg[at[c]++] = i; });
+}
 
+void OsmCity::IndexLand ()
+{
 	// lines two waters have in common: a river's mouth in the sea, or one shore drawn by both (below)
 	inner.assign (apts.size (), 0);
 	std::vector<std::pair<uint32_t, uint32_t>> twice;
@@ -275,7 +313,6 @@ void OsmCity::Index ()
 		rowStart.push_back ((uint32_t)rowEdge.size ());
 	}
 
-	lx = (int)(2.0 * X / LTILE) + 1, ly = (int)(2.0 * Y / LTILE) + 1;
 	auto tl = [&](double v, double o, int n) { return std::clamp ((int)floor ((v - o) / LTILE), 0, n - 1); };
 	auto each2 = [&](auto fn) {
 		for (uint32_t i = 0; i < areas.size (); i++) {
@@ -342,6 +379,28 @@ double OsmCity::Height (const Edge &e, double s) const
 	double h = std::max ({ e.ha - k * s, e.hb - k * (L - s), hs });
 	if (ways[e.way].flags & WF_BRIDGE) h = std::max (h, e.ha + (e.hb - e.ha) * s / L);
 	return h;
+}
+
+// The land's tiles under the bridges, which Lift asks for one after another: made by several threads
+void OsmCity::BridgeTiles () const
+{
+	std::vector<int> keys;
+	for (const Edge &e : edges) if (ways[e.way].flags & WF_BRIDGE) for (uint32_t k = 0; k + 1 < e.n; k++) {
+		const PF a = pts[e.p0 + k], b = pts[e.p0 + k + 1];
+		const int m = 1 + (int)(Dist (a, b) / 50.0);
+		for (int i = 0; i <= m; i++) {
+			const int ti = (int)floor ((a.x + (b.x - a.x) * i / m - gx0) / LTILE), tj = (int)floor ((a.y + (b.y - a.y) * i / m - gy0) / LTILE);
+			if (ti >= 0 && tj >= 0 && ti < lx && tj < ly) keys.push_back (tj * lx + ti);
+		}
+	}
+	std::sort (keys.begin (), keys.end ()), keys.erase (std::unique (keys.begin (), keys.end ()), keys.end ());
+	if (keys.size () > 2900) keys.resize (2900); // (as many as are kept: Tile)
+	std::atomic<size_t> next{ 0 };
+	auto work = [&] { for (size_t i; (i = next++) < keys.size (); ) Tile (keys[i] % lx, keys[i] / lx); };
+	std::vector<std::future<void>> t;
+	for (unsigned i = 1; i < std::clamp (std::thread::hardware_concurrency () / 2, 1u, 8u); i++) t.push_back (std::async (std::launch::async, work));
+	work ();
+	for (auto &x : t) x.get ();
 }
 
 // The big bridges: runs of bridge pieces with water under them. They climb to
@@ -655,6 +714,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 	auto T = std::make_shared<LandTile> ();
 	const double ox = gx0 + ti * LTILE, oy = gy0 + tj * LTILE, st = LTILE / LN;
 	const uint32_t c0 = tileStart[key], c1 = tileStart[key + 1];
+	const bool whole = Whole (ox, ox + LTILE, oy, oy + LTILE);
 	std::vector<uint8_t> k (LN * LN, 0);
 	bool wet = false, river = false;
 	// (kept by the thread: the ground's threads make many of these at a time, each waiting for the
@@ -685,7 +745,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 			wet |= w, river |= a.kind == L_RIVER;
 			paint (a, 0.5 * st, LN, st, [&](int i) { k[i] = a.kind; });
 		}
-	if (!gaps.empty ()) for (int j = 0; j < LN; j++) for (int i = 0; i < LN; i++) if (Hole (ox + (i + 0.5) * st, oy + (j + 0.5) * st)) k[j * LN + i] = L_NONE;
+	if (!whole) for (int j = 0; j < LN; j++) for (int i = 0; i < LN; i++) if (Hole (ox + (i + 0.5) * st, oy + (j + 0.5) * st)) k[j * LN + i] = L_NONE;
 	if (std::all_of (k.begin (), k.end (), [&](uint8_t v) { return v == k[0]; })) k.resize (1);
 	T->kind = std::move (k);
 	for (int rv = 0; rv < 2; rv++) {
@@ -733,7 +793,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 		std::vector<int8_t> &o = rv ? T->rd : T->sd;
 		o.resize (M * M);
 		for (float &v : d) v = std::sqrt (v);
-		if (!gaps.empty ()) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
+		if (!whole) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
 		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
 	}
 	std::unordered_map<int, std::shared_ptr<const LandTile>> old; // (let go after the lock)
@@ -769,7 +829,7 @@ void OsmCity::WaterNear (double x, double y, float &sd, uint16_t &water) const
 			}
 		if (odd) inside = in ? std::min (inside, wk) : wk, in = true; // (0: the sea)
 	}
-	if (!gaps.empty () && Hole (x, y)) return;
+	if ((!gaps.empty () || cover.nx) && Hole (x, y)) return;
 	sd = in ? -sqrtf (best) : sqrtf (best);
 	water = in ? inside : near;
 }
@@ -972,7 +1032,7 @@ void OsmCity::Waters ()
 
 size_t OsmCity::Bytes () const
 {
-	size_t n = pts.size () * 8 + ways.size () * sizeof (Way) + edges.size () * sizeof (Edge) + segs.size () * sizeof (Seg) + areas.size () * sizeof (Area) + rings.size () * 8 + apts.size () * 8
+	size_t n = cover.v.size () + pts.size () * 8 + ways.size () * sizeof (Way) + edges.size () * sizeof (Edge) + segs.size () * sizeof (Seg) + areas.size () * sizeof (Area) + rings.size () * 8 + apts.size () * 8
 		+ walk.size () * 4 + faces.size () * sizeof (Face) + (cellStart.size () + cellSeg.size () + tileStart.size () + tileArea.size () + rowStart.size () + 2 * rowEdge.size ()) * 4;
 	for (auto &v : node) n += sizeof (v) + v.capacity () * 4;
 	return n;

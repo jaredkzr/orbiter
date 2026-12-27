@@ -14,6 +14,7 @@ local MAPS = { -- (name, middle, half its height and width [deg]: the .ocm files
 	{ "Orlando", -81.4, 28.5, 0.1979, 0.2251 },
 	{ "Titusville", -80.72, 28.47, 0.2248, 0.2558 },
 	{ "Houston", -95.45, 29.76, 0.2158, 0.2486 },
+	{ "London", -0.088, 51.489, 0.2064, 0.4268 },
 }
 local STEP = 1000.0
 

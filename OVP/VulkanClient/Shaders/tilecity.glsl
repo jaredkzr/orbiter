@@ -428,9 +428,15 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		float close = 1.0 - smoothstep(1800.0, 5000.0, dist), k = mapped * dry * close;
 		// lawns, a mown tint over the photograph, near with blades and clover
 		float fn = 1.0 - smoothstep(0.05, 0.4, px), g2 = fn > 0.0 && k > 0.0 ? CityNoise(p, 0.6, 52.0) : 0.5;
+		float bare = 0.0;
+		if (frame.city[0].w > 2.5) { // (gardens: a site that was cleared for building when the photograph was taken is near white in it)
+			float l = dot(base, vec3(0.3, 0.59, 0.11));
+			bare = smoothstep(0.12, 0.28, l);
+			base *= mix(1.0, 0.18 / max(l, 0.18), 0.85 * k);
+		}
 		if (green * k > 0.01) {
 			vec3 lawn = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), px < 8.0 ? CityNoise(p, 8.0, 51.0) : 0.5) * mix(1.0, 0.65 + 0.7 * g2, fn);
-			base = mix(base, lawn, 0.72 * green * k);
+			base = mix(base, lawn, mix(0.72, 0.96, bare) * green * k);
 		}
 		// paving: worn asphalt and concrete, stains
 		if (hard * k > 0.01) {

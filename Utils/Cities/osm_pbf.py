@@ -7,7 +7,10 @@ Take what a city's map file needs out of a regional extract of OpenStreetMap
 
     python3 -I osm_pbf.py <name> <lat> <lng> <km> <file.osm.pbf> <raw folder>
 
-Writes <raw folder>/<name>_pbf.json.gz, which osm_build.py reads. It downloads
+<km>: the map's side, or <east-west>x<north-south>.
+
+Writes <raw folder>/<name>_pbf.json.gz, which osm_build.py reads: also how many
+nodes the file has in every 250 m of the box, which shows where the extract ends. It downloads
 nothing. The data are (c) OpenStreetMap contributors, Open Database License 1.0
 (https://www.openstreetmap.org/copyright). The format:
 https://wiki.openstreetmap.org/wiki/PBF_Format
@@ -121,10 +124,12 @@ class Block:
 def text (t): return { k.decode ('utf-8', 'replace'): v.decode ('utf-8', 'replace') for k, v in t.items () }
 
 def main ():
-	name, lat, lng, km, path, out = sys.argv[1], *map (float, sys.argv[2:5]), sys.argv[5], sys.argv[6]
+	name, lat, lng, path, out = sys.argv[1], *map (float, sys.argv[2:4]), sys.argv[5], sys.argv[6]
+	ew, ns = [float (v) for v in (sys.argv[4].split ('x') * 2)[:2]]
 	if not re.fullmatch (r'[a-z0-9]+', name): sys.exit ('a name of small letters and digits')
-	h = km / 2 / 111.195; w = h / math.cos (math.radians (lat))
+	h = ns / 2 / 111.195; w = ew / 2 / 111.195 / math.cos (math.radians (lat))
 	box = [round (v * 1e7) for v in (lat - h, lat + h, lng - w, lng + w)]
+	cny, cnx = int (ns * 4), int (ew * 4); count = np.zeros (cny * cnx, np.int64)
 	date, rels, member = '', [], set ()
 	# the relations
 	for kind, raw in blobs (path):
@@ -166,8 +171,11 @@ def main ():
 		if kind != b'OSMData' or not len (need): continue
 		B = Block (raw)
 		def put (ids, la, ln):
+			la, ln = (np.rint ((o + B.gran * v) / 100).astype (np.int64) for o, v in ((B.la0, la), (B.ln0, ln)))
+			j, i = (la - box[0]) * cny // (box[1] - box[0]), (ln - box[2]) * cnx // (box[3] - box[2]); m = (j >= 0) & (j < cny) & (i >= 0) & (i < cnx)
+			np.add.at (count, j[m] * cnx + i[m], 1)
 			at = np.minimum (np.searchsorted (need, ids), len (need) - 1); m = need[at] == ids; at = at[m]
-			pla[at] = np.rint ((B.la0 + B.gran * la[m]) / 100).astype (np.int64); pln[at] = np.rint ((B.ln0 + B.gran * ln[m]) / 100).astype (np.int64)
+			pla[at] = la[m]; pln[at] = ln[m]
 		for g in B.groups:
 			for n, v in fields (g):
 				if n == 2:
@@ -184,7 +192,7 @@ def main ():
 	geom = lambda p: [{ 'lat': a / 1e7, 'lon': o / 1e7 } for a, o in zip (p[0].tolist (), p[1].tolist ())]
 	n = [0, 0]
 	with gzip.open ('%s/%s_pbf.json.gz' % (out, name), 'wt', compresslevel=6) as f:
-		f.write ('{"osm3s":{"timestamp_osm_base":%s},"elements":[' % json.dumps (date)); sep = ''
+		f.write ('{"osm3s":{"timestamp_osm_base":%s},"nodes":%s,"elements":[' % (json.dumps (date), json.dumps ([cny, cnx, count.tolist ()], separators=(',', ':')))); sep = ''
 		for i, (t, refs) in ways.items ():
 			if t is None: continue
 			p = line (refs)

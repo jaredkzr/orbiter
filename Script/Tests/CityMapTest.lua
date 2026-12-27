@@ -76,6 +76,13 @@ local function main()
 	local line, wet = ground(h)
 	check("Paris", wet > 10, string.format("has the Seine: %d of 61 points", wet))
 
+	-- London's map ends at the county's border, within its box: the town goes on there, made up
+	b, s = near(h, 0.0150, 51.4050, 800)
+	check("London", b > 100 and s > 100, string.format("has %d buildings, %d pieces of streets", b, s))
+	b, s = near(h, -0.4150, 51.3850, 1500)
+	check("London", b > 50, string.format("goes on past the map's border: %d buildings", b))
+	check("London", oapi.is_water(h, math.rad(-0.1235), math.rad(51.5010)) and not oapi.is_water(h, math.rad(-0.0886), math.rad(51.5133)), "has the Thames where it is")
+
 	-- far from both, then back: the same town again
 	go(h, -140.0, 60.0)
 	n, t = maps(h, 0, 40)

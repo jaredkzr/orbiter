@@ -254,7 +254,7 @@ public:
 	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
 	bool LocalLights () const;
 	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
-		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, bool quays = false);
+		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, int rules = 1);
 	/// The camera's altitude above the ground of the planet with cities [m]
 	/// (CityField, every frame; 0: none): the shaders' hand-off from the
 	/// procedural city to the night light texture (frame.city[3].w)
@@ -767,7 +767,7 @@ private:
 	OBJHANDLE cityPlanet = nullptr;
 	VECTOR3 cityCentre{}, cityX{}, cityY{};
 	double citySize[3] = { 1.0, 1.0, 1.0 };
-	bool cityQuays = false; // (its rivers run between walls)
+	int cityRules = 1; // (1 American, 2 its rivers run between walls, 3 and grass behind the houses)
 	float cityAlt = 0.0f; // (SetCityAltitude)
 	float cityNear[2] = { 0.0f, 0.0f }; // (SetCityNear)
 	float farHold = 0.0f; // (FarHold, this frame's)

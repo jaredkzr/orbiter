@@ -2656,12 +2656,12 @@ void Scene::WriteSSRDescriptors ()
 }
 
 void Scene::SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
-	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, bool quays)
+	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, int rules)
 {
 	for (int k = 0; k < 5; k++) cityMap[k] = map[k];
 	cityPlanet = hPlanet;
 	cityCentre = centre, cityX = X, cityY = Y;
-	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize, cityQuays = quays;
+	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize, cityRules = rules;
 }
 
 void Scene::WriteCityDescriptors ()
@@ -3030,7 +3030,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		VECTOR3 o = view.TransformPoint (gp + mul (Rp, cityCentre) - camPos);
 		VECTOR3 x = view.TransformPoint (mul (Rp, cityX)), y = view.TransformPoint (mul (Rp, cityY));
 		for (int k = 0; k < 3; k++) fu.city[0][k] = (float)o.data[k], fu.city[1][k] = (float)x.data[k], fu.city[2][k] = (float)y.data[k];
-		fu.city[0][3] = cityQuays ? 2.0f : 1.0f;
+		fu.city[0][3] = (float)cityRules;
 		fu.city[3][0] = (float)(1.0 / citySize[0]), fu.city[3][1] = (float)(1.0 / citySize[1]), fu.city[3][2] = (float)(1.0 / citySize[2]);
 	}
 	fu.city[1][3] = cityNear[0], fu.city[2][3] = cityNear[1]; // (cityreach.glsl)

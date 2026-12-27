@@ -93,10 +93,10 @@
 51.511   -0.150   700 rows      4:6  london     Mayfair
 51.512   -0.133   600 rows      4:6  london     Soho
 51.506   -0.137   500 rows      5:7  stucco     St James's
-51.500   -0.130   600 rows      6:8  stucco     Westminster
+51.500   -0.130   600 rows      5:7  london     Westminster
 51.520   -0.125   900 rows      4:6  london     Bloomsbury
 51.515   -0.110   800 rows      5:7  london     Holborn
-51.514   -0.088   900 rows      5:9  stucco     City
+51.514   -0.088   900 rows      5:9  london     City
 51.524   -0.100  1000 rows      4:6  london     Clerkenwell
 51.535   -0.105  1100 terraces  3:4  london     Islington
 51.540   -0.142  1000 terraces  3:4  london     Camden

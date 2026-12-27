@@ -138,7 +138,7 @@ void CityMap::LoadReal (const std::string &dir)
 	for (auto &p : files) {
 		auto f = std::make_unique<RealCity> ();
 		std::string date;
-		if (!OsmCity::Header (p, f->lat, f->lng, f->hlat, f->hlng, date)) { LOGOUT_WARN ("Cities of %s: cannot read %s", planet->Name (), p.c_str ()); continue; }
+		if (!OsmCity::Header (p, f->lat, f->lng, f->hlat, f->hlng, date) || !OsmCity::ReadCover (p, f->cover)) { LOGOUT_WARN ("Cities of %s: cannot read %s", planet->Name (), p.c_str ()); continue; }
 		f->path = p, f->lat *= RAD, f->lng *= RAD, f->hlat *= RAD, f->hlng *= RAD;
 		f->style = StyleAt (f->lat, f->lng);
 		for (auto &m : mapStyles) if (m.first == std::filesystem::path (p).stem ().string ()) f->style = m.second;
@@ -303,6 +303,7 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 		double z = dotp (d, c.unit ());
 		u = dotp (d, X) / z * k + 0.5 * n, v = dotp (d, Y) / z * k + 0.5 * n;
 	}, reach, kind, sd);
+	if (styles[f->style].gardens) for (size_t i = 0, m = (size_t)n * n; i < m; i++) if (kind[i] == L_RESIDENTIAL || kind[i] == L_WORKS) kind[i] = LAND_GARDENS;
 	// (beyond the map: 255; its plane from the corners, within some metres)
 	double cx[4], cy[4];
 	for (int i = 0; i < 4; i++) {
@@ -321,7 +322,7 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 				if (uint8_t &q = kind[(size_t)y * n + x]; !LandWet (q) && g.Cleared ((o + X * (x * step) + Y * (y * step)).unit ()) < CLEAR_MARGIN) q = 254;
 		}
 	}
-	bool in = f->holes.empty ();
+	bool in = C->Whole (std::min ({ cx[0], cx[1], cx[2], cx[3] }), std::max ({ cx[0], cx[1], cx[2], cx[3] }), std::min ({ cy[0], cy[1], cy[2], cy[3] }), std::max ({ cy[0], cy[1], cy[2], cy[3] }));
 	for (int i = 0; i < 4; i++) in = in && fabs (cx[i]) < ex && fabs (cy[i]) < ey;
 	for (int y = 0; y < n && !in; y++)
 		for (int x = 0; x < n; x++) {
@@ -457,7 +458,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	auto open = [&](P2 p, double shore) { float sd; uint8_t k = C.Land (p.x, p.y, &sd); return sd < shore || LandOpen (k); };
 	auto onLand = [&](const Obb &o) {
 		Yield ();
-		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R) return false;
+		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R || (C.cover.nx && C.Hole (o.c.x, o.c.y))) return false;
 		if (open (o.c, 2.0)) return false;
 		const double bank = us ? 0.0 : 9.0; // [m] (the quays are free)
 		P2 z{ -o.u.y, o.u.x };
@@ -497,6 +498,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		q.pos = up, q.fwd = (East (lo) * u.x + North (la, lo) * u.y).unit (), q.l = (float)l, q.w = (float)w, q.h = (float)h, q.kind = kind, q.seed = (uint32_t)s;
 		out.p.push_back (q);
 	};
+	auto tree = [&](P2 p, P2 u, double l, double w, double h, uint64_t s) { if ((what & 2) && clearWays ({ p, u, 1.0, 1.0 }, true)) prop (PROP_TREE, p, u, l, w, h, s); }; // (not on a road or a track)
 	// free ground from p along d: to the next way's pavement
 	auto room = [&](P2 p, P2 d, double most) {
 		double best = most;
@@ -777,7 +779,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 					if (onLand (y) && clearWays (y, false) && clearOf (y, 1.0, (int)box.size () - 1, (int)box.size () - 1)) { put (y); yard = true, emit (y, g * st.storey + r (0.4, 0.9), LOWRISE, g, st.storey), yard = false; break; }
 				}
 				nth++;
-				if (in > 9.0 && r () < 0.35) prop (PROP_TREE, m + t * (o.d + 0.7 * in), u, 0, 0, r (7.0, 12.0), r.s);
+				if (in > 9.0 && r () < 0.35) tree (m + t * (o.d + 0.7 * in), u, 0, 0, r (7.0, 12.0), r.s);
 				break; }
 			case HIGH: {
 				if (!place (o, depth, 1.0, false)) { nth += 2; break; }
@@ -800,7 +802,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				if (st.even) r.s = Hash (bseed, 0xa110 + c); // (one builder: the same depth and roof)
 				if (!place (o, depth * r (0.88, 1.08), 0.8, false)) { nth++; break; }
 				put (o), emit (o, s * 3.0 + r (0.8, 2.5), LOWRISE, s, 3.0);
-				if (0.5 * avail - o.d > 7.0 && r () < 0.4) prop (PROP_TREE, m + t * (o.d + r (4.0, 7.0)), u, 0, 0, r (5.0, 9.0), r.s);
+				if (0.5 * avail - o.d > 7.0 && r () < 0.4) tree (m + t * (o.d + r (4.0, 7.0)), u, 0, 0, r (5.0, 9.0), r.s);
 				break; }
 			case BLOCKS: {
 				if (r () > pLot) { nth++; break; }
@@ -809,7 +811,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				o.w = std::min (w * r (0.62, 0.85), 58.0);
 				if (!place (o, depth, 0.0, true)) { nth++; break; }
 				put (o), emit (o, s * st.storey + 1.5, MIDRISE, s, st.storey);
-				for (int i = 0; i < 3; i++) prop (PROP_TREE, m + u * (r (-0.5, 0.5) * w) + t * (i ? o.d + r (4.0, 12.0) : -0.4 * set), u, 0, 0, r (7.0, 13.0), r.s);
+				for (int i = 0; i < 3; i++) tree (m + u * (r (-0.5, 0.5) * w) + t * (i ? o.d + r (4.0, 12.0) : -0.4 * set), u, 0, 0, r (7.0, 13.0), r.s);
 				break; }
 			case SHEDS: {
 				if (r () > pLot) { nth++; break; }
@@ -959,7 +961,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 			const Dist z = district (p);
 			if (z.clr < 0.5 || r () > std::max (SmoothStep (0.05, 0.3, z.lit), z.dt)) continue;
 			if (small) {
-				if (r () > st.courts * 1.5) { if (r () < 0.25) prop (PROP_TREE, p, ax, 0, 0, r (4.0, 7.0), r.s); continue; }
+				if (r () > st.courts * 1.5) { if (r () < 0.25) tree (p, ax, 0, 0, r (4.0, 7.0), r.s); continue; }
 				o.w = st.houseW * r (0.85, 1.2), o.d = st.houseD * r (0.8, 1.15);
 				if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -0.7, INT_MAX, 0)) { o.w *= 0.8, o.d *= 0.8; if (!onLand (o) || !clearWays (o, true) || !clearOf (o, -0.7, INT_MAX, 0)) continue; }
 				const int s = r () < st.houseStoreys - 1.0 ? 2 : r () < 0.5 ? 1 : 3;
@@ -967,11 +969,13 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 				if (r () < 0.22) { const int fl = r () < 0.6 ? 3 : 4; emit (o, fl * st.storey + 0.9, LOWRISE, fl, st.storey); }
 				else emit (o, s * 2.8 + r (1.6, 2.8), HOUSE, s, 2.8);
 			} else if (court) {
-				if (z.dt < 0.4 && z.lit < 0.6) continue;
-				if (r () > (infill ? 0.85 : st.courts)) { if (r () < 0.4) prop (PROP_TREE, p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
+				const bool works = st.fill > 0.0 && (k == L_SCHOOL || k == L_COMMERCE || k == L_RETAIL || k == L_INDUSTRY || k == L_WORKS); // (schools, hospitals, offices)
+				if (!works && z.dt < 0.4 && z.lit < 0.6) continue;
+				if (r () > (works ? st.fill : infill ? 0.85 : st.courts)) { if (r () < 0.4) tree (p, ax, 0, 0, r (7.0, 13.0), r.s); continue; }
 				o.w = r (12.0, 26.0), o.d = r (8.0, 11.0);
 				if (infill) o.w = r (9.0, 18.0), o.d = r (8.0, 13.0);
-				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, infill ? -1.0 : -2.5, INT_MAX, 0); };
+				if (works) o.w = r (20.0, 46.0), o.d = r (11.0, 17.0);
+				auto fits = [&] { return onLand (o) && clearWays (o, true) && clearOf (o, infill ? -1.0 : works ? -6.0 : -2.5, INT_MAX, 0); };
 				if (!fits ()) { o.w *= 0.6; if (!fits ()) { o.u = P2{ -o.u.y, o.u.x }; if (!fits ()) continue; } }
 				int s = (int)floor (infill ? r (3.0, 8.99) : r (2.0, 5.99));
 				put (o), emit (o, s * st.storey + 1.0, s < 3 ? LOWRISE : MIDRISE, s, st.storey);

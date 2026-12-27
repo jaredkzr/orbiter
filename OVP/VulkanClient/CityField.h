@@ -132,6 +132,7 @@ namespace vkcity {
 			Plane wide;                  // the same far: water, green, paving; whether there is a map
 			std::vector<BInst> posts; // the posts of the lamps near, the cars, the fences and hedges
 			bool quays = false;       // the map's rivers run between walls
+			bool gardens = false;     // its style has gardens
 			uint32_t nPost = 0;
 			std::vector<Batch> dress; // the cars, fences and hedges among them (relative to centre)
 			uint64_t nShadow = 0;     // (bits: those that cast shadows)
