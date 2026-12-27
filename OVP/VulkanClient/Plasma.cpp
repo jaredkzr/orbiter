@@ -473,8 +473,8 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 		double g = 1.0 / (1.0 + B / 4.0);    // (the finer layer's period 4 sizes)
 		Flow &fl = flows[key];
 		// (past the windows, a metre away, slower: at that rate all the window changed every few frames, a flicker.
-		// Its wisps climb a window in about a third of a second)
-		fl.past = std::fmod (fl.past + 0.15 * 0.10 * g * Vg * stepDt / size, 2.0);
+		// Its wisps climb a window in about a third of a second, of real time also when time is accelerated)
+		fl.past = std::fmod (fl.past + 0.15 * 0.10 * g * Vg * stepDt / std::max (1.0, oapiGetTimeAcceleration ()) / size, 2.0);
 		fl.phase = std::fmod (fl.phase + 0.10 * g * Vg * stepDt / size, 2.0); // (the coarse layer's frequency 0.10/size; mod 2: the fine layer's 2.5 times it whole)
 		fl.seen = lastSimT;
 		sh.phase = (float)(s.inside ? fl.past : fl.phase), sh.stretch = (float)g;

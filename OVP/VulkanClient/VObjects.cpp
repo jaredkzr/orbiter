@@ -3457,7 +3457,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		}
 		// (its own cabin, through the windows: the gas past them, brightest where it comes from; flickering a little)
 		if (cabin && !scene->InProbe () && !scene->InView () && scene->RaysInCabin ()) {
-			const double t = oapiGetSimTime (), flicker = 1.0 + 0.06 * sin (17.0 * t) * sin (3.1 * t) + 0.05 * sin (29.0 * t + 1.0) * sin (4.7 * t) + 0.05 * sin (7.3 * t);
+			const double t = oapiGetSimTime (), flicker = 1.0 + (0.06 * sin (17.0 * t) * sin (3.1 * t) + 0.05 * sin (29.0 * t + 1.0) * sin (4.7 * t) + 0.05 * sin (7.3 * t)) / std::max (1.0, oapiGetTimeAcceleration ());
 			LightSource w{};
 			w.owner = id, w.cabin = w.window = true;
 			w.pos = cam, w.range = 1e6;
