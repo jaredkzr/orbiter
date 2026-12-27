@@ -1389,7 +1389,7 @@ void Field::Render (RenderPass pass)
 		far->Render (pass, Rp, gp, cam, (float)fmod (12.0 + dl * 12.0 / PI + 48.0, 24.0));
 		scene->SetObjectLight (was);
 	}
-	if (!set.id || set.batches.empty() || camAlt >= TALL_HI) return; // (the buildings' own fade, building.vert, has them gone by then)
+	if (!set.id || set.batches.empty() || camAlt >= TALL_HI + (far ? 200.0 : 0.0)) return; // (the buildings' own fade, building.vert, has them gone by then; with the far ones the bridges' reach)
 	// the local (solar) time at the anchor [h]: east of the subsolar point, later
 	double dl = atan2 (set.anchor.z, set.anchor.x) - atan2 (sun.z, sun.x);
 	double hour = fmod (12.0 + dl * 12.0 / PI + 48.0, 24.0);

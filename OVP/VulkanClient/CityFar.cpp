@@ -23,7 +23,7 @@ namespace {
 	const double KEEP = 1.3;             // (kept so many times as far)
 	const double REPLAN = 400.0;         // [m]
 	const double GONE_LO = 13000.0, GONE_HI = 17000.0; // [m] altitude: thinning out to none
-	double PIXELS = 2.6;                 // a house of 12 m drawn no smaller than so many pixels: fewer, wider ones beyond
+	double PIXELS = 3.2;                 // a house of 12 m drawn no smaller than so many pixels: fewer, wider ones beyond
 
 	double Env (const char *name, double v) { const char *e = getenv (name); return e && *e ? atof (e) : v; }
 	inline uint64_t Key (int tr, int tc) { return ((uint64_t)(uint32_t)tr << 32) | (uint32_t)tc; }

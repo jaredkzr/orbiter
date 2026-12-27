@@ -49,9 +49,9 @@ float BuildingReach (float cut)
 bool BuildingGone (float d, float alt, vec3 limit, uint bits)
 {
 	float h = instDim.z + instDim.w;
-	if (limit.x > 0.0 && instDim.w >= 0.0) {
+	if (limit.x > 0.0) { // (a bridge, a car: to its own reach)
 		float c = float((bits >> 16) & 255u) / 255.0;
-		return d > CityReach(h, c, limit.xy) || mix(1.0, CityAltFade(h, alt), limit.z) <= c * 0.996;
+		return d > (instDim.w < 0.0 ? -instDim.w : CityReach(h, c, limit.xy)) || mix(1.0, CityAltFade(h, alt), limit.z) <= c * 0.996;
 	}
 	float cut = fract(sin(dot(vec3(inst0.x, instDim.x, instDim.y), vec3(127.1, 311.7, 74.7))) * 43758.5453);
 	return d > BuildingReach(cut) || CityAltFade(h, alt) <= cut * 0.999;

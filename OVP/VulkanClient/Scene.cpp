@@ -3531,7 +3531,7 @@ void Scene::RenderPrepass ()
 		ssr->SetRTSets (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), camAtmSet);
 	}
 	ssr->colScale = preExp / preExpLast, ssr->preExp = preExp;
-	ssr->cityWater = cityMap[4] != nullptr;
+	ssr->cityWater = cityMap[4] && cityAlt < 8500.0f; // (prepass_tile.frag)
 	if (!relOn) ssr->Compute (proj[0], -proj[5], jitter, cameraCut);
 	ctx->GpuMark ("ssr");
 	{
