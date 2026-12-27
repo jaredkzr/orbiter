@@ -139,7 +139,8 @@ void main ()
 				vec3 q = ViewPos (c + 0.5, zMin);
 				// a hit if the ray is not too far behind the surface, and in
 				// front of the reflecting surface's plane
-				if (min (za, zb) <= zMin * (1.0 + pc.thickness) && dot (q - P, Ng) > 0.01 * z) {
+				// (a city's water is level: the foot of a wall in it counts from its line on)
+				if (min (za, zb) <= zMin * (1.0 + pc.thickness) && dot (q - P, Ng) > (cityPass ? 0.0015 : 0.01) * z) {
 					hit = true;
 					hitPix = c + 0.5;
 					hitZ = zMin;

@@ -21,7 +21,7 @@
 
 namespace {
 	const double LOW = 0.5;                 // [m] (over the sea's surface, which would show in it)
-	const double QUAY_IN = 1.0, BANK_IN = 4.0, POND_IN = 2.5; // [m] from the edge to the level
+	const double QUAY_IN = 1.0, BANK_IN = 4.0, POND_IN = 2.5, SEA_IN = 2.5; // [m] from the edge to the level
 	const double BANK_DEPTH = 2.5;          // [m] a natural river below its banks
 	const double RIM = 0.3, RIM_WIDE = 6.0, RIM_SLOPE = 0.35; // [m] a dyke: its top over the water, its width, its slope outside
 	const double DECK_OVER = 2.6;           // [m] a bridge's deck over the water, where its length allows it
@@ -116,7 +116,7 @@ const CityMap::WaterLevels &CityMap::Levels (const OsmCity &C, bool quay) const
 	return *std::static_pointer_cast<const WaterLevels> (C.levels);
 }
 
-double CityMap::WaterLevel (double lat, double lng, double &level, double *depth, double *over, double *rim) const
+double CityMap::WaterLevel (double lat, double lng, double &level, double *depth, double *over, double *rim, bool sparse) const
 {
 	if (rim) *rim = -1e30;
 	RealCity *f = active ? RealAt (lat, lng) : nullptr;
@@ -124,21 +124,26 @@ double CityMap::WaterLevel (double lat, double lng, double &level, double *depth
 	if (!C) return 0.0;
 	double x, y;
 	C->ToPlane (lat, lng, x, y);
-	float sd, rd;
+	float sd;
 	uint16_t k;
-	C->Land (x, y, &sd, &rd, &k);
+	if (sparse) C->WaterNear (x, y, sd, k); else C->Land (x, y, &sd, nullptr, &k);
 	const bool quay = !styles[f->style].american;
 	if (rim && k && sd > 0.0f && sd < OsmCity::LAND_FAR - 0.5f)
 		if (const double l = Levels (*C, quay).At (k, x, y); !std::isnan (l)) *rim = l + RIM * SmoothStep (0.0, 1.0, sd) - RIM_SLOPE * std::max (0.0, sd - RIM_WIDE);
 	if (sd > 0.5f) return 0.0;
 	const double g = ground->Ground (lat, lng);
 	double w;
-	if (!k) { // (the sea, wherever the elevations put their own shore; where they have it too it is the planet's)
-		if (std::isnan (g) || g <= LOW || g > 25.0) return 0.0;
-		level = LOW, w = SmoothStep (0.3, g > 4.0 ? -25.0 : -9.0, sd);
+	// (LOW over the sea's level on what the elevations have as land; at 0 where they have the sea too (NaN: no land
+	// near), one water with the planet's. About it they are uneven: pits of metres in a harbour, slopes under water)
+	const double sea = std::isnan (g) || g < 0.05 ? 0.0 : LOW * SmoothStep (0.0, 1.5, g);
+	if (!k) { // (the sea, wherever the elevations put their own shore)
+		if (g > 25.0) return 0.0;
+		level = sea, w = SmoothStep (0.3, -SEA_IN, sd);
 	} else {
 		level = Levels (*C, quay).At (k, x, y);
 		if (std::isnan (level)) return 0.0;
+		// (a river at the sea's level is one water with it: no step between them, across a harbour)
+		if (!(g > 25.0)) level += SmoothStep (2.0, 1.0, level) * (sea - level);
 		const bool river = C->waters[k].river;
 		w = river && quay ? SmoothStep (0.3, -QUAY_IN, sd) : river ? SmoothStep (0.5, -BANK_IN, sd) : SmoothStep (0.3, -POND_IN, sd);
 	}

@@ -78,13 +78,38 @@ float CityWater (vec3 posView, out float sd)
 		sd = mix(sd, n, smoothstep(0.5, 0.47, ef));
 	}
 	// (the ground falls to the water just inside its edge: water is level)
-	if (sd < 0.0 && sd > -12.0) {
-		cityBank = 1.0 - smoothstep(0.93, 0.98, abs(dot(normalize(vNormalView), normalize(cross(frame.city[1].xyz, frame.city[2].xyz)))));
+	if (sd < 0.0 && sd > -12.0) { // (4 m at most; a gentle slope farther out is a coarse mesh's, water)
+		float c = abs(dot(normalize(vNormalView), normalize(cross(frame.city[1].xyz, frame.city[2].xyz))));
+		cityBank = max(smoothstep(-5.0, -4.0, sd) * (1.0 - smoothstep(0.93, 0.98, c)), smoothstep(-12.0, -10.0, sd) * (1.0 - smoothstep(0.84, 0.92, c)));
 		sd = mix(sd, 1.0, cityBank);
 	}
 	cityWaterSd = sd;
 	cityWaterW = w.a * smoothstep(0.5, 0.47, ed) * cityP;
 	return cityWaterW;
+}
+
+// How much of a ray from a city's water its bank stops (1: all), by the map: for what the
+// screen has not (a wall beyond the picture's edge, or behind another). R: up from the water
+vec2 CityBankRay (vec3 posView, vec3 R) // (y: the houses behind it, as a mean)
+{
+	vec3 d = posView - frame.city[0].xyz;
+	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), r = vec2(dot(R, frame.city[1].xyz), dot(R, frame.city[2].xyz));
+	float h = length(r);
+	if (h < 1e-3) return vec2(0.0);
+	r /= h;
+	float rise = abs(dot(R, normalize(cross(frame.city[1].xyz, frame.city[2].xyz)))) / h, H = frame.city[0].w > 1.5 ? 4.6 : 3.0, t = 0.5; // (quays; banks)
+	for (int i = 0; i < 12 && t * rise < 26.0; i++) {
+		vec2 q = p + r * t, uf = q * frame.city[3].x + 0.5, ud = q * frame.city[3].z + 0.5;
+		if (max(abs(ud.x - 0.5), abs(ud.y - 0.5)) > 0.485) return vec2(0.0);
+		float s = max(abs(uf.x - 0.5), abs(uf.y - 0.5)) < 0.49 ? (textureLod(cityMap[3], uf, 0.0).g - 0.5) * 32.0 : 99.0;
+		if (abs(s) > 15.0) s = (textureLod(cityMap[4], ud, 0.0).r - 0.5) * 256.0;
+		if (s > -0.5) {
+			float town = smoothstep(0.15, 0.45, textureLod(cityMap[2], ud + r * (40.0 * frame.city[3].z), 0.0).r);
+			return vec2(smoothstep(H, 0.85 * H, t * rise), town * smoothstep(26.0, 12.0, (t + 25.0) * rise));
+		}
+		t += max(-s, 0.6);
+	}
+	return vec2(0.0);
 }
 
 // The streets near the camera (CityField's fine map: r the distance into the
@@ -208,8 +233,12 @@ void CityStreets (vec2 p, vec2 uf, float px, float share, inout vec3 base)
 	bool lot = kind >= 10;
 	if (under != 0 || (((code >> 4) & 7) == 7 && f.r < 0.25)) { // (a lot's texel beside a street's, or a city's core: slabs on from the pavement's edge)
 		vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0; // (its pattern: the maps between the texels are a street's half way)
-		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), under == 0 || under >= 16 ? 13 : under >= 14 ? 10 : under, 1.0, px, share, base);
+		// (a car park ends where its cover does, not at the texels)
+		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), under == 0 || under >= 16 ? 13 : under >= 14 ? 10 : under, under == 0 || under >= 16 ? 1.0 : cityNear.a, px, share, base);
 		if (lot) return;
+	} else if (!lot && f.r < 0.25 && cityNear.a > 0.42 && cityNear.b < 0.16) { // (... and goes on under the pavement's edge)
+		vec2 q = mod(p + 0.5 / frame.city[3].x, 12.0) / 6.0;
+		CityLot(p, vec4(0.0, 0.0, min(q, 2.0 - q)), 10, cityNear.a, px, share, base);
 	}
 	float d = f.r * 16.0 - 4.0, along = f.g * 32.0, tri = f.a * 6.0, e = 0.5 * px + 0.01;
 	float fine = 1.0 - smoothstep(0.02, 0.12, px), mid = 1.0 - smoothstep(0.15, 0.8, px);

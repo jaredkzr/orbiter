@@ -19,6 +19,8 @@ struct CityMap::RealBlock { std::vector<Building> b; std::vector<Prop> p; };
 
 namespace {
 	const double RIVER_DEPTH = 4.6, POND_DEPTH = 0.7; // [m] the water below its banks
+	const double SEA_WALL = 0.7;                      // [m] a city's ground this high over the sea at its edge ends in a wall
+	const double STILL_WALL = 2.2;                    // [m] a still water's bank higher than this has a wall, where rivers have quays
 	const double LIT_MIN = 0.06;     // night lights (Lights::Sample) under which a road is out of the town: no lamps
 
 	struct Obb { P2 c, u; double w, d; };
@@ -1364,10 +1366,11 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				}
 			}
 		}
-		if (styles[f->style].american) continue;
+		const bool us = styles[f->style].american; // (its rivers have banks of earth, its harbours walls)
 		const double X = C.hlng * C.kx - 60.0, Y = C.hlat * C.R - 60.0;
-		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t) {
+		C.Banks (bx[0] - 200.0, bx[1] + 200.0, bx[2] - 200.0, bx[3] + 200.0, [&](PF pa, PF pb, uint32_t area) {
 			P2 a{ pa.x, pa.y }, b{ pb.x, pb.y };
+			const uint8_t akind = C.areas[area].kind;
 			if (std::max (fabs (a.x), fabs (b.x)) > X || std::max (fabs (a.y), fabs (b.y)) > Y) return;
 			const double l = Len (b - a);
 			if (l < 0.5) return;
@@ -1390,8 +1393,15 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 				const double ta = elevAt (la.x, la.y) + up, tb = elevAt (lb.x, lb.y) + up;
 				double wa, wo, level, deep = RIVER_DEPTH + 5.5;
 				C.ToLatLng (c.x - in.x * 4.0, c.y - in.y * 4.0, wa, wo);
-				if (WaterLevel (wa, wo, level) > 0.0) deep = std::max (deep, std::max (ta, tb) - level + 2.0); // (down into the water)
-				beam (p + off - u * 0.3, q + off + u * 0.3, ta, tb, 3.4, deep, BRIDGE, 2, 0x90a1);
+				const bool wet = WaterLevel (wa, wo, level) > 0.0;
+				if (wet) deep = std::max (deep, std::max (ta, tb) - level + 2.0); // (down into the water)
+				// (a moat's; a pond's low bank is earth, a beach is flat; at the sea's level the map's rivers and basins are a harbour's)
+				const bool harbour = akind == L_SEA || (wet && level < 1.0);
+				if ((us || akind != L_RIVER) && !((wet || harbour) && (harbour || !us) && std::max (ta, tb) - (wet ? level : 0.0) - up > (harbour ? SEA_WALL : STILL_WALL))) continue;
+				// (at a corner that stands out into the water the next one's end is met)
+				auto ext = [&](P2 e, double d) { float s; C.Land (e.x + u.x * d * 1.5, e.y + u.y * d * 1.5, &s); const double a = asin (std::clamp (-s / 1.5, 0.0, 1.0)); return 0.3 + std::min (3.2, 3.0 * tan (0.5 * a)); };
+				const double ea = k ? 0.3 : ext (a, -1.0), eb = k + 1 < m ? 0.3 : ext (b, 1.0);
+				beam (p + off - u * ea, q + off + u * eb, ta, tb, 3.4, deep, BRIDGE, 2, 0x90a1);
 			}
 		});
 	}

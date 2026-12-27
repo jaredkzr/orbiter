@@ -262,7 +262,7 @@ namespace cities {
 		/// how far the ground at a point [rad] is lowered to the level of a map's water (0 its banks: 1 the water itself);
 		/// level: its height over the datum [m]; depth: of the water there; over: how far that is below Ground;
 		/// rim: the ground beside it is no lower than this [m]
-		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr) const;
+		double WaterLevel (double lat, double lng, double &level, double *depth = nullptr, double *over = nullptr, double *rim = nullptr, bool sparse = false) const; ///< sparse: one of points far apart (some 20 m)
 		/// where a bridge's deck over water starts from at a point [rad] (elev: the ground's height there)
 		double DeckGround (double lat, double lng, double elev) const;
 		struct Deck { double ea, eb, arch, len, step; std::vector<float> floor; }; // (floor: the lowest it may be, every step [m]; -1e30: any)

@@ -327,7 +327,7 @@ void Field::Prepare ()
 		VECTOR3 gp;
 		oapiGetGlobalPos (hPlanet, &gp);
 		Mat4 toCam = Mat4::FromRotTrans (Rp, gp + mul (Rp, set.anchor) - cam);
-		for (size_t i = 0; i + 12 <= set.rt.size() && rtThis.size() < RT_MAX; i += 12) {
+		for (size_t i = 0; i + 15 <= set.rt.size() && rtThis.size() < RT_MAX; i += 15) {
 			const float *row = &set.rt[i];
 			Mat4 L;
 			for (int a = 0; a < 3; a++) {
@@ -335,7 +335,7 @@ void Field::Prepare ()
 				L.m[12+a] = row[a*4+3];
 			}
 			L.m[3] = L.m[7] = L.m[11] = 0.0, L.m[15] = 1.0;
-			rtThis.push_back ({ box.get(), toCam * L });
+			rtThis.push_back ({ toCam * L, { row[12], row[13], row[14] } });
 		}
 	}
 }
@@ -700,6 +700,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
 			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) if (rail) rails[j*M+i] += l; else all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l, paved[j*M+i] += s.flags & 64 ? l : 0.0f;
 	}
+	rm.quays = !us;
 	auto lives = [&](double x, double y, double *streets_ = nullptr) { // (x, y: from the centre [m]; interpolated)
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
 		int i = (int)u, j = (int)v;
@@ -1349,7 +1350,7 @@ void Field::FinishRoads ()
 		if (VkTexture *t = roadTex[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 		roadTex[i] = roadNew[i], roadNew[i] = nullptr;
 	}
-	scene->SetCityMap (roadTex, hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR);
+	scene->SetCityMap (roadTex, hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR, rm.quays);
 	// the lamps
 	if (lampBuf.buffer) {
 		vkc::Buffer old = lampBuf;
@@ -1418,7 +1419,7 @@ void Field::Render (RenderPass pass)
 	}
 	scene->SetObjectLight (before);
 	if (pass == RenderPass::Depth)
-		for (auto &r : rtThis) scene->AddMeshRT (r.first, scene->View () * r.second);
+		for (auto &r : rtThis) scene->AddMeshRT (box.get (), scene->View () * r.first, false, r.second.data ());
 }
 
 void Field::RenderShadow (ShadowMap &sm)

@@ -346,6 +346,10 @@ void main()
 		if (PartOn(16384)) siteSmooth = max(siteSmooth, 0.95 * GroundMaterials(vPosView, N, base, land, playa, clamp(vDetailA.y, 0.0, 1.0), detailShadow, detailSky));
 #endif
 		if (PartOn(128)) cityLight = CityGround(vPosView, base, cityCover);
+		if (PartOn(128)) { // (a city's water is level, also over the step at the height data's own shore, the bank inside its edge aside)
+			float sdW, onMap = CityWater(vPosView, sdW);
+			if (onMap > 0.5 && sdW < 0.0) N = Ng = normalize((mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz) * mat3(atm.viewToPlanet));
+		}
 		if (cityFlat > 0.0) N = normalize(mix(N, Ng, 0.85 * cityFlat)), detailShadow = mix(detailShadow, 1.0, cityFlat), detailSky = mix(detailSky, 1.0, cityFlat);
 #ifdef TERRAIN_DETAIL
 		// (a river in a town: its photograph is mixed with the banks', tan as the ground)
@@ -410,6 +414,7 @@ void main()
 	// at night on airless bodies, specks some 10^4 times the earthshine)
 	if (tile.params.z < 0.5) sunT *= smoothstep(-0.02, 0.01, dot(Ng, L));
 	float ao = tile.params.z < 0.5 ? AmbientOcclusion() : 1.0; // clouds are not in the prepass
+	if (cityWaterW > 0.5 && cityWaterSd < -12.0) ao = 1.0; // (a city's open water)
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// the night side gets no skylight: only a fraction of the ambient level
 	// remains (moon and starlight)
@@ -621,6 +626,13 @@ void main()
 				vec3 dN = Nw - N;
 				vec4 s = ScreenReflection(vec2(dN.x, -dN.y) * 0.03);
 				s *= 1.0 - 0.8 * rgh; // (rgb is premultiplied: rough water breaks up the vessel's image)
+				if (cityMapS > 0.5 && s.a < 0.99 && dist < 2000.0) { // (where the screen has no hit: a city's bank rather than the sky)
+					vec3 Rw = reflect(-V, N), wn = -normalize(Rw - N * dot(Rw, N) + 1e-5);
+					vec2 bank = CityBankRay(vPosView, Rw);
+					vec3 lit = 0.6 * frame.ambient.rgb * ambNight + frame.sunColor.rgb * sunT * max(dot(wn, L), 0.0);
+					sky = mix(sky, vec3(0.20, 0.18, 0.16) * lit, bank.y);
+					sky = mix(sky, (frame.city[0].w > 1.5 ? vec3(0.34, 0.29, 0.21) : vec3(0.20, 0.19, 0.17)) * lit, bank.x);
+				}
 				sky = sky * (1.0 - s.a) + s.rgb;
 				if (frame.probe.w > 0.5) { // debug view
 					outColor = vec4(PreExp(s.rgb + vec3(0.0, 0.0, 0.3) * (1.0 - s.a)), 1.0);
