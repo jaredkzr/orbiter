@@ -305,6 +305,10 @@ public:
 	/// for the ground itself)
 	/// how many times brighter than the camera's exposure has them the stars are drawn
 	float StarsShown () const;
+	/// the light from all sides at p, without lamps: the star's, the planets', the sky's
+	double DayLight (const VECTOR3 &p) const;
+	/// what the air of body hp leaves of the star's light at p
+	double AirClear (OBJHANDLE hp, const VECTOR3 &p) const;
 	double GroundFill (const VECTOR3 &gpos) const;
 	/// what TerrainSunVisibility keeps of a place between its searches
 	struct HillSight {
@@ -390,6 +394,10 @@ public:
 	float nearGround = 0.0f;
 	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
 	float floorLight = 0.0f, starExposure = 0.0f;
+	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
+	float floorCap = 0.0f;
+	/// the light from all sides at the camera, as subjectLit
+	float cameraLit = 0.0f;
 	/// how far the ship in focus is seen from outside, be it small (a hundredth of the screen's height: all)
 	float subjectSeen = 0.0f;
 	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])

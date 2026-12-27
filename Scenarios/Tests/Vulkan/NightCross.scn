@@ -1,0 +1,28 @@
+BEGIN_DESC
+A DeltaGlider V over the lunar south pole, for Vulkan.NightCross: southwards from Shackleton into the night
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51985.85
+END_ENVIRONMENT
+BEGIN_FOCUS
+  Ship GL-1
+END_FOCUS
+BEGIN_CAMERA
+  TARGET GL-1
+  MODE Extern
+  POS 4 0 -14
+  FOV 50
+END_CAMERA
+BEGIN_SHIPS
+GL-1:DeltaGliderV
+  STATUS Orbiting Moon
+  RPOS 0 -1770000 0
+  RVEL 1660 0 0
+  AROT 0 0 0
+  GEAR 0.0000 0
+  PRPLEVEL 0:0.500 1:1.000
+  SYS PRESET running
+END
+END_SHIPS

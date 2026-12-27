@@ -445,7 +445,7 @@ void main()
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
 	if (tile.params.z < 0.5) irr += SkyAmbient(N) * (ao * frame.skyBodyDir.w); // (starlight, as on a base)
 	// (from near by; by day a part of it, in the shade of a body without air)
-	if (tile.params.z < 0.5) irr += FloorLight(N, upV) * (ao * mix(hasAtm ? 0.0 : 0.35, hasAtm ? 0.5 : 1.0, smoothstep(0.02, -0.06, dot(upV, L))) * smoothstep(1.35, 1.15, length(atm.camPos.xyz) / atm.radii.x));
+	if (tile.params.z < 0.5) irr += FloorLight(N, upV) * (ao * mix(hasAtm ? 0.0 : 0.75, hasAtm ? 0.5 : 1.0, smoothstep(hasAtm ? 0.06 : 0.02, hasAtm ? -0.03 : -0.06, dot(upV, L))) * smoothstep(1.35, 1.15, length(atm.camPos.xyz) / atm.radii.x));
 	// (the picture style's fill light, on the day side's shadows: the light
 	// that the sunlit ground about them throws back, so with the sun's height
 	// over the horizon. By the slope alone, shaded hillsides that face a sun a

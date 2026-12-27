@@ -95,6 +95,8 @@ float ambientShare = 1.0;
 float NightShare (vec3 up) { return mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(up, frame.sunDir.xyz))); } // (tile_main.glsl ambNight)
 bool onGround = false; // a base's: starlight and moonlight as the terrain takes them
 
+float floorShare = 1.0; // (of the floor of light: none on clear glass, a grey film over the night)
+
 // Light reflected by a surface of albedo base at vPosView: sun (shadows,
 // eclipses, extinction), local lights, ambient, planet light, environment
 // reflections. sun receives the sunlight reaching it; debug is set (and the
@@ -152,7 +154,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	// (the stars' and the Milky Way's light: deep space, night)
 	amb = (onGround ? amb * ambientShare + SkyAmbient(N) * frame.skyBodyDir.w : (amb + SkyAmbient(N)) * ambientShare) * outside;
-	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * outside;
+	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare);
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
 	CabinLight cl;

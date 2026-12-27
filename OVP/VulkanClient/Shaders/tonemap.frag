@@ -15,7 +15,7 @@
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
-layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak, darkLift; } autoExp; // (adapt.comp)
+layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak, slow, since, count, opening, darkLift; } autoExp; // (adapt.comp)
 layout(set = 3, binding = 0) uniform sampler2D surround; // the light about each place (PostFX::eyeLevel)
 layout(set = 4, binding = 0) uniform sampler3D localGrid; // the light of each place (localgrid.comp)
 
@@ -43,6 +43,7 @@ layout(push_constant) uniform Params {
 	float sunHold;                   // the share of the Sun's stray light and ghosts shown (PostFX::sunHold)
 	float loSlope, hiSlope;          // the local exposure: how much of the contrast between the picture's dark and bright places is kept (1: all)
 	float loMost, hiPivot;           // a dark place is shown at most so many stops lighter; bright: from so many stops over mid-grey on
+	float balance;                   // how far the local exposure holds (0: the eye's adaptation in its place: a launcher's flames)
 } pc;
 
 #include "veil.glsl"
@@ -152,18 +153,37 @@ float EyeGain (float L)
 }
 
 // The local exposure: the stops between the places of the picture drawn
-// together - the light of a place (its mean, bilateral grid) beyond a pivot
-// either side of mid-grey counts only in part -, the contrast within a place kept
+// together, by the light of each place (its mean, bilateral grid) against
+// mid-grey, the contrast within a place kept. A bright place - a planet over
+// a dark ground, a lit wall - is brought to at most BRIGHT_MOST over the
+// pivot, short of white; what is only a point or two - lamps, the Sun's
+// disc - stays as bright as it is. A dark place is lifted, but black stays
+// black (a film of grey over the night sky, over glass)
 float LocalGain (vec3 c, float exposure)
 {
 	const float ZMIN = -16.0, GZ = 40.0, LOPIVOT = -1.5; // (localgrid.comp)
-	float l = log2 (max (dot (c, LUM) * exposure, 1e-20));
-	vec2 g = textureLod (localGrid, vec3 (vUV, (l - ZMIN) / GZ), 0.0).rg;
-	float b = g.y > 1e-4 ? g.x / g.y + ZMIN : l;
-	float d = mix (l, b, smoothstep (1e-4, 1e-2, g.y)) - log2 (0.18);
-	if (d > pc.hiPivot) return exp2 ((d - pc.hiPivot) * (pc.hiSlope - 1.0));
+	const float BRIGHT_MOST = 0.9;
+	float l = log2 (max (dot (c, LUM) * exposure, 1e-20)), top = l;
+	if (l - log2 (0.18) > pc.hiPivot) {
+		// (the edge of a bright place, mixed with the dark beside it, takes
+		// the place's own gain: by its own light it had stayed as bright as
+		// the place itself, the Moon's rim in teeth)
+		vec2 px = 1.5 / vec2 (textureSize (scene, 0));
+		float m = 0.0;
+		for (int i = 0; i < 4; i++) {
+			vec2 o = i < 2 ? vec2 (i == 0 ? px.x : -px.x, 0.0) : vec2 (0.0, i == 2 ? px.y : -px.y);
+			m = max (m, dot (textureLod (scene, vUV + o, 0.0).rgb, LUM));
+		}
+		top = max (l, log2 (max (m * pc.invPreExp * exposure, 1e-20)));
+	}
+	vec2 g = textureLod (localGrid, vec3 (vUV, (top - ZMIN) / GZ), 0.0).rg; // (g: its share of the picture about it)
+	float d = (g.y > 1e-5 ? g.x / g.y + ZMIN : top) - log2 (0.18);
+	if (d > pc.hiPivot) {
+		float x = d - pc.hiPivot, shown = x * BRIGHT_MOST / (BRIGHT_MOST / pc.hiSlope + x);
+		return exp2 ((shown - x) * smoothstep (0.003, 0.03, g.y));
+	}
 	float x = (LOPIVOT - d) * (1.0 - pc.loSlope) / max (pc.loMost, 1e-3);
-	return x > 0.0 ? exp2 (pc.loMost * x / (1.0 + x)) : 1.0;
+	return x > 0.0 ? exp2 (pc.loMost * x / (1.0 + x) * smoothstep (-10.0, -5.0, d)) : 1.0;
 }
 
 void main ()
@@ -209,7 +229,7 @@ void main ()
 		// had drawn a dark ring about the light)
 		glare *= EyeGain (L);
 		float k = EyeGain (min (L, local));
-		if (pc.loSlope < 1.0) k = LocalGain (c, exposure);
+		if (pc.balance > 0.0) k = exp2 (mix (log2 (k), log2 (LocalGain (c, exposure)), pc.balance));
 		base = exp2 (local) * k + dot (glare, LUM) * exposure;
 		c *= k;
 		glow *= min (k, 1.0); // (what the eye has adapted to does not glow over itself: floodlit walls had burnt out flat)
@@ -229,7 +249,7 @@ void main ()
 		// up to LIFT_STOPS lighter - by the light of the place, the mean of
 		// what is about as bright round the pixel: its detail is kept, and
 		// nothing bleeds over an edge)
-		float lift = pc.autoExposure > 0.5 && pc.eyeStrength > 0.0 && pc.loSlope >= 1.0 ? autoExp.darkLift : 0.0;
+		float lift = pc.autoExposure > 0.5 && pc.eyeStrength > 0.0 && pc.balance <= 0.0 ? autoExp.darkLift : 0.0;
 		if (l < 0.18) k = mix (k, 1.0, lift);
 		float g = pow (clamp (l / 0.18, 1e-4, 4.0), k - 1.0);
 		if (lift > 0.0) g *= exp2 (LIFT_STOPS * lift * smoothstep (1.5, 7.0, -log2 (max (base, 1e-9) / 0.18)));

@@ -2378,12 +2378,42 @@ float Scene::StarsShown () const
 	}
 	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
 	const double a = acos (std::clamp (dotp (fwd, unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
-	share *= 0.25 + 0.75 * std::clamp ((a - 25.0) / 45.0, 0.0, 1.0);
+	share *= 1.0 - 0.75 * (1.0 - std::clamp ((a - 25.0) / 45.0, 0.0, 1.0)) * SunVisibility (camPos); // (not with the Sun behind a planet)
 	return (float)std::exp2 (share * std::max (std::log2 (starExposure / std::max (displayExposure, 1e-9f)), 0.0f));
+}
+
+double Scene::DayLight (const VECTOR3 &p) const
+{
+	auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	const double lightFlux = light.flux * light.flare;
+	double E = lum (ambientRGB);
+	if (lightFlux <= 0.0) return E;
+	double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
+		if (hp != light.body && oapiPlanetHasAtmosphere (hp)) f *= AirClear (hp, p);
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (p, rgb, vec, tot);
+		E += tot;
+	}
+	return E + f;
+}
+
+double Scene::AirClear (OBJHANDLE hp, const VECTOR3 &p) const
+{
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	ATMPARAM prm;
+	oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
+	double zen = acos (std::clamp (dotp (unit (p - pp), unit (light.pos - p)), -1.0, 1.0)) * DEG;
+	double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
+	return exp (-0.2 * prm.p / 101325.0 * am);
 }
 
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
+	const double RHO = 12.5 * PI / 330.0;
+	cameraLit = (float)(RHO * DayLight (camPos));
 	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
@@ -2441,15 +2471,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 				subjectHill = h;
 				f *= least + (1.0 - least) * subjectSun;
 			}
-		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) {
-			VECTOR3 pp;
-			oapiGetGlobalPos (hp, &pp);
-			ATMPARAM prm;
-			oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
-			double zen = acos (std::clamp (dotp (unit (p - pp), s), -1.0, 1.0)) * DEG;
-			double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
-			f *= exp (-0.2 * prm.p / 101325.0 * am);
-		}
+		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) f *= AirClear (hp, p);
 		E += f * dome (s), Etot += f;
 	}
 	Es = E;
@@ -2520,7 +2542,6 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double q = Etot > 0.0 ? E / Etot : 0.0;
 	if (dbg) oapiWriteLogV ("subject meter: front share %.3f", q);
 	w *= smooth (q, 0.08, 0.25);
-	const double RHO = 12.5 * PI / 330.0;
 	subjectLogLum = (float)std::log2 (std::max (RHO * E, 1e-37));
 	subjectLit = (float)(RHO * Etot);
 	subjectWeight = (float)w;
@@ -3116,7 +3137,12 @@ void Scene::FillFrameUniforms (void *pfu)
 	if (!inProbe) farHold = FarHold (height);
 	// (the picture style's floor of light: as bright as the exposure asks,
 	// like a cockpit's displays (CockpitGain); the real light is there besides)
-	fu.skyBodyLight[3] = inProbe ? 0.0f : floorLight / std::max (displayExposure, 1e-6f);
+	{
+		// (in full to two stops below the exposure the light there allows (floorCap), less from there on: the water beside a lit city stays dark;
+		// but a ship before a planet's bright rings is seen too)
+		const float e = std::log2 (std::max (displayExposure, 1e-9f));
+		fu.skyBodyLight[3] = inProbe ? 0.0f : floorLight * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
+	}
 	fu.camera[0] = inProbe ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {

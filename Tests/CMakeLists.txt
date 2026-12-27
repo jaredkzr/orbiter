@@ -1706,6 +1706,16 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "CockpitLevel: passed"
 				FAIL_REGULAR_EXPRESSION "CockpitLevel: failed")
+			# from Shackleton into the night: ship, ground and stars readable all the way, no jump
+			add_test(
+				NAME "Vulkan.NightCross"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/NightCross.py ${CMAKE_CURRENT_BINARY_DIR}/NightCross
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.NightCross PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=1;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "NightCross: passed"
+				FAIL_REGULAR_EXPRESSION "NightCross: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(

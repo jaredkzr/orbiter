@@ -65,8 +65,10 @@ public:
 		float nightBias = 0.0f;     ///< the key lower by this many stops per stop the light is below EV100 10
 		float litWhite = 0.0f;      ///< lit surfaces in a dark picture shown at most at this share of white, before the print (0: no such rule)
 		/// The balanced picture: ship, ground, the planet in the sky and the stars in one exposure
+		bool balanced = false;
+		float flameContrast = 1.0f; ///< the print's contrast where it does not hold (PostFX::balance)
 		float loSlope = 1.0f, hiSlope = 1.0f; ///< the local exposure (tonemap.frag LocalGain): the share of the stops between dark, bright places that is kept (1: off)
-		float loMost = 0.0f, hiPivot = 2.0f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on
+		float loMost = 0.0f, hiPivot = 2.0f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on, less and less
 		float floorLight = 0.0f;    ///< a white surface is shown at least at this share of white, by day in the shade a part of it (Scene::floorLight)
 		float shipOver = 0.0f;      ///< the exposure is at most so many stops over what the light on the ship asks for (0: any)
 		float nightEV = -8.0f;      ///< the exposure opens no further than this EV100
@@ -114,8 +116,9 @@ public:
 	/// in a cockpit: the exposure this frame's displays and cabin lamps were drawn for (Scene::CockpitGain); 0: none
 	/// (adapt.comp CabinMean). And the luminance the light falling on the ship can give its inside
 	float cabinExp = 0.0f, cabinLit = 0.0f;
-	/// what is shown darker than this share of white is not metered (the floor light, the stars' and the Milky Way's shown light); so many stops a second as the exposure opens at most (0: any; adapt.comp)
-	float darkShown = 0.0f, openRate = 0.0f, brightPull = 0.0f;
+	/// the balanced picture (look.balanced): how far it holds (0: before a launcher's flames, the night launch keeps its look);
+	/// so many stops a second as the exposure opens at most (0: any), look.brightPull as it holds (adapt.comp)
+	float balance = 1.0f, openRate = 0.0f, brightPull = 0.0f;
 	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
 	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
 	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
@@ -131,9 +134,15 @@ public:
 	/// the camera's pre-exposure: the scene image holds P times the light (Scene::preExp, M3)
 	float preExp = 1.0f;
 
+	/// the exposure snaps to what is asked for (the first frames, and after SnapExposure)
+	bool Snapping () const { return meterCount < snapTo; }
+
 	/// adapted exposure and metered scene luminance (log2), as of the last
 	/// completed frame
 	void ExposureState (float &logExposure, float &avgLogLum) const;
+	/// the exposure (log2) the frame now drawn will be shown with: the last known, ahead by the frames since then
+	/// at the rate it moves (20 stops into a planet's shadow: displays and stars drawn for the last known one flashed)
+	float ShownLogExposure ();
 
 private:
 	static constexpr int LEVELS = 6;
@@ -193,6 +202,7 @@ private:
 	double lastMeterTime = -1.0;
 	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
 	int meterCount = 0, snapTo = 30;
+	float seenExp = 0.0f, seenCount = 0.0f, seenRate = 0.0f; // (ShownLogExposure)
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

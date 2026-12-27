@@ -36,7 +36,7 @@ namespace {
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
 		float sunCap, sunShut, sunOpen, cabinExp, cabinLit;
-		float darkShown, openRate, brightPull;
+		float balance, openRate, brightPull;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -73,18 +73,14 @@ void PostFX::SetStyle (int style)
 		look.glow = 0.3f;
 		look.glareScale = 0.4f, look.glareFalloff = 0.6f, look.veilScale = 0.25f;
 	}
-	// (ORBITER_VK_BALANCE=1..3: the balanced picture, mild, medium, strong)
-	static const int balance = getenv ("ORBITER_VK_BALANCE") ? std::clamp (atoi (getenv ("ORBITER_VK_BALANCE")), 0, 3) : 0;
-	if (style == vkc::GfxSettings::STYLE_CINEMATIC && balance) {
-		const int i = balance - 1;
-		constexpr float V[11][3] = {
-			{ 0.75f, 0.60f, 0.45f }, { 0.32f, 0.24f, 0.18f }, { 1.5f, 2.5f, 3.5f }, { 1.7f, 1.4f, 1.1f }, // local exposure: loSlope, hiSlope, loMost, hiPivot
-			{ 0.05f, 0.10f, 0.17f }, { 3.0f, 2.5f, 2.0f }, { -5.5f, -4.75f, -4.25f }, { -4.5f, -5.5f, -6.5f }, // floorLight, shipOver, nightEV, starEV
-			{ 1.3f, 1.22f, 1.15f }, { 0.45f, 0.45f, 0.45f }, { 0.8f, 0.65f, 0.5f }, // contrast, brightPull, shipShare
-		};
-		look.loSlope = V[0][i], look.hiSlope = V[1][i], look.loMost = V[2][i], look.hiPivot = V[3][i];
-		look.floorLight = V[4][i], look.shipOver = V[5][i], look.nightEV = V[6][i], look.starEV = V[7][i];
-		look.contrast = V[8][i], look.brightPull = V[9][i], look.shipShare = V[10][i];
+	// (the balanced picture; ORBITER_VK_BALANCE=0: without it, for pictures of before and after)
+	static const bool balanced = !getenv ("ORBITER_VK_BALANCE") || atoi (getenv ("ORBITER_VK_BALANCE"));
+	if (style == vkc::GfxSettings::STYLE_CINEMATIC && balanced) {
+		look.balanced = true;
+		look.flameContrast = look.contrast, look.contrast = 1.22f;
+		look.loSlope = 0.6f, look.loMost = 2.5f, look.hiPivot = 1.2f, look.hiSlope = 0.75f;
+		look.floorLight = 0.1f, look.shipOver = 2.5f, look.shipShare = 0.65f, look.brightPull = 0.45f;
+		look.nightBias = 0.14f, look.nightEV = -4.75f, look.starEV = -5.5f;
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
 			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.shipOver, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.shipShare);
 	}
@@ -149,7 +145,7 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	VkDescriptorSetLayout five[5] = { setLayout, setLayout, stateSetLayout, setLayout, setLayout }; // (scene, glare, exposure, the eye's local adaptation, the local exposure's grid)
-	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 30 * sizeof(float) }; // (tonemap.frag)
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 31 * sizeof(float) }; // (tonemap.frag)
 	plci.pPushConstantRanges = &tpcr;
 	plci.setLayoutCount = 5;
 	plci.pSetLayouts = five;
@@ -196,8 +192,8 @@ bool PostFX::Init (vkc::Context *c)
 	// the state is host-visible so that it can be inspected; it starts at
 	// exposure 1 (log2 0)
 	histBuf = ctx->CreateBuffer (2 * HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-	stateBuf = ctx->CreateBuffer (5 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-	memset (stateBuf.mapped, 0, 5 * sizeof(float));
+	stateBuf = ctx->CreateBuffer (9 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+	memset (stateBuf.mapped, 0, 9 * sizeof(float));
 	autoExposure = vkc::Gfx ().autoExposure;
 
 	vs = ctx->CreateShaderModule (spv_post_vert, spv_post_vert_size);
@@ -320,6 +316,20 @@ void PostFX::ExposureState (float &logExposure, float &avgLogLum) const
 	const float *s = (const float*)stateBuf.mapped;
 	logExposure = s ? s[0] : 0.0f;
 	avgLogLum = s ? s[1] : 0.0f;
+}
+
+float PostFX::ShownLogExposure ()
+{
+	const float *s = (const float*)stateBuf.mapped;
+	if (!s) return 0.0f;
+	const float e = s[0], n = s[6];
+	if (n != seenCount) {
+		const float d = std::fmod (n - seenCount + 65536.0f, 65536.0f);
+		seenRate = d < 8.0f ? (e - seenExp) / d : 0.0f;
+		seenExp = e, seenCount = n;
+	}
+	const float ahead = std::fmod ((float)(meterCount % 65536) + 1.0f - n + 65536.0f, 65536.0f);
+	return e + std::clamp (seenRate * (ahead < 8.0f ? ahead : 0.0f), -2.0f, 2.0f);
 }
 
 VkDescriptorSet PostFX::AllocSet (VkImageView view)
@@ -475,7 +485,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	if (rel.on && rel.prepass) Doppler (input, inputSize); // (relativistic view: shifted before the exposure)
 	SelectInput (input);
 	if (autoExposure) Meter ();
-	if (look.loSlope < 1.0f) LocalGrid ();
+	if (look.balanced && balance > 0.0f) LocalGrid ();
 
 	// the lens's glare: the scene downsampled into the level chain (no
 	// threshold - the lens spreads a share of all light) ...
@@ -510,12 +520,13 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	for (int i = eyeLevel; i < LEVELS; i++) eyeNorm += std::pow (falloff, (float)(i - eyeLevel));
 	// (the look's white: the shoulder's span to it, 0: never)
 	const float whiteX = look.white > 1.0f ? (look.white - 0.6f) / 0.4f : 0.0f;
-	float pc[30] = { exposure, glare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
+	const float bal = look.balanced ? balance : 0.0f;
+	float pc[31] = { exposure, glare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
-		look.contrast, norm, sunDiscR, look.saturation,
+		look.flameContrast + (look.contrast - look.flameContrast) * (look.balanced ? bal : 1.0f), norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure), sunHold, look.loSlope, look.hiSlope, look.loMost, look.hiPivot };
+		std::log2 (floorExposure), sunHold, look.loSlope, look.hiSlope, look.loMost, look.hiPivot, bal };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
@@ -648,7 +659,7 @@ void PostFX::Meter ()
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
 	ap.cabinExp = cabinExp / exposure, ap.cabinLit = cabinLit;
-	ap.darkShown = darkShown, ap.openRate = openRate, ap.brightPull = brightPull;
+	ap.balance = look.balanced ? balance : 0.0f, ap.openRate = openRate, ap.brightPull = brightPull;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);

@@ -147,7 +147,6 @@ void main ()
 		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
 		darkLog = max (darkLog, topLog - pc.rangeStops);
 	}
-	if (pc.darkShown > 0.0) darkLog = max (darkLog, log2 (pc.darkShown) - state.s.logExposure);
 	int firstLit = int (ceil ((darkLog - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2) + 1.0));
 	for (int i = 0; i < min (firstLit, HIST_BINS); i++) dark += float (hist.bins[i]);
 	int first = 0;
@@ -213,11 +212,11 @@ void main ()
 	// limb: between the two, for the local exposure to bring both in. The
 	// brightest 0.2 % of the picture, flames left out)
 	if (pc.brightPull > 0.0) {
-		const float BRIGHT = 5.0;
+		const float BRIGHT = 7.0;
 		// (a small bright thing alone in the dark does not set the exposure
 		// for itself: it opens as far as the local exposure brings that in)
-		if (pc.flameFrac <= 0.0) target = min (target + 3.0 * smoothstep (0.6, 0.95, dark / all) * (1.0 - pc.subjectWeight), pc.maxLogExp);
-		target = max (target - pc.brightPull * max (Top ((0.002 + pc.flameFrac) * all) + target - log2 (0.18) - BRIGHT, 0.0), pc.minLogExp);
+		if (pc.flameFrac <= 0.0) target = min (target + 3.0 * pc.balance * smoothstep (0.6, 0.95, dark / all) * (1.0 - pc.subjectWeight), pc.maxLogExp);
+		target = max (target - pc.brightPull * max (Top ((max (0.002, pc.litLamps) + pc.flameFrac) * all) + target - log2 (0.18) - BRIGHT, 0.0), pc.minLogExp);
 	}
 	float maxLog = SunLimit (target);
 	target = min (target, maxLog);
@@ -233,7 +232,7 @@ void main ()
 	if (max (pc.litNight, pc.litSun) > 0.0) {
 		float share, l = LitSurfaces (all, share);
 		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
-		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + (pc.brightPull > 0.0 ? 1.5 : 0.0) - l), w), pc.minLogExp, maxLog);
+		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + 1.5 * pc.balance - l), w), pc.minLogExp, maxLog);
 		lit = clamp (target - held, 0.0, 1.0);
 		target = held;
 		// (and what is dark in such a picture - moonlit ground beside a
@@ -252,6 +251,17 @@ void main ()
 	}
 
 	float cur = state.s.logExposure;
+	if (!(abs (target) < 1e3)) target = cur; // (no number)
+	// (the balanced picture: a strobe's flash on the wing, a glint, a lamp
+	// passing do not move the exposure - it follows what lasts longer than a
+	// moment, or is many stops away)
+	if (pc.balance > 0.0) {
+		float d = target - state.s.slow;
+		state.s.since = abs (d) > 0.25 ? min (state.s.since + pc.dt, 2.0) : max (state.s.since - 4.0 * pc.dt, 0.0);
+		float rate = abs (d) > 6.0 ? 40.0 : mix (1.0, 10.0, smoothstep (0.3, 0.8, state.s.since));
+		state.s.slow += clamp (d, -rate * pc.dt, rate * pc.dt);
+		target = mix (target, state.s.slow, pc.balance);
+	} else state.s.slow = target, state.s.since = 0.0;
 	float rate = target < cur ? pc.speedUp : pc.speedDown; // scene brighter: exposure falls
 	float adapt = (target - cur) * (1.0 - exp (-pc.dt * rate));
 	// (a lit wall coming into a dark view, up to 12 stops brighter: white for
@@ -259,8 +269,14 @@ void main ()
 	// but no jump: what is gained so is at most 15 stops a second in all)
 	if (target < cur) adapt = min (adapt, max ((target - cur) * (1.0 - exp (-pc.dt * rate * (1.0 + 1.5 * lit))), -15.0 * pc.dt));
 	// (from the sunlight into the night it opens by 20 stops: over a few seconds, not in one)
-	if (pc.openRate > 0.0) adapt = min (adapt, pc.openRate * pc.dt);
+	// - and setting out gently: what is drawn as bright as the exposure asks (stars, displays) is drawn for the one
+	// of some frames ago, carried on (PostFX::ShownLogExposure)
+	if (pc.openRate > 0.0) {
+		adapt = min (adapt, min (pc.openRate, state.s.opening + 8.0 * pc.dt) * pc.dt);
+		state.s.opening = max (adapt, 0.0) / max (pc.dt, 1e-4);
+	} else state.s.opening = 0.0;
 	state.s.logExposure = cur + adapt;
 	state.s.darkLift += (lift - state.s.darkLift) * (1.0 - exp (-pc.dt * (lift > state.s.darkLift ? pc.speedUp : pc.speedDown)));
 	state.s.avgLogLum = avg;
+	state.s.count = mod (state.s.count + 1.0, 65536.0);
 }
