@@ -36,6 +36,7 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 	vec4 g = vec4 (equal (vec4 (pc.glow), vec4 (1.0, 2.0, 3.0, 4.0)));
 	bool glow = pc.glow > 0.5;
 	for (int pass = 0; pass < (glow ? 4 : young > 0.0 ? 3 : 2); pass++) {
+		if (pass == 2 && !(young > 0.0)) continue;
 		// (shadows' edges: the close neighbours; ambient occlusion and planet
 		// light: wider. The wide ones in a spiral: in steps of two pixels they
 		// met only those traced in the same frame)

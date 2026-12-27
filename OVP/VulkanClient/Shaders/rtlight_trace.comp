@@ -231,6 +231,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 				vec4 r = Rand (p, uint (s - 2) + 101u);
 				if (l.dir.w > 2.5 && l.spot.w < -0.5) {
 					if (!WindowGlow (N, l.dir.xyz, r.xyz, dir)) { lv[s - 2] = 0.0; continue; }
+					far = 40.0; // (past the ship itself)
 				}
 				else if (l.dir.w > 2.5) dir = InCone (l.dir.xyz, sin (l.att.w), r.xy);
 				else {
