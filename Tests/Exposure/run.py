@@ -49,7 +49,8 @@ EV_TOL, STILL_TOL, STILL_FRAMES, MOMENT_TOL = 0.5, 0.05, 60, 0.3
 
 def check(run):
 	"""The metered EV100 of each scene against expected.csv (the camera as
-	approved at gates G2 and G3, 2026-12-17/18). Prints 'ExposureCheck: passed' or
+	approved at gates G2 and G3, 2026-12-17/18; from 2026-12-27 as the balanced
+	picture gives it). Prints 'ExposureCheck: passed' or
 	'ExposureCheck: failed'."""
 	render(run, {"ORBITER_VK_UPSCALER": "taa"}, None)
 	fails = 0

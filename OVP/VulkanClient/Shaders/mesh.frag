@@ -252,5 +252,7 @@ void main()
 		col += vec3(1.0, 0.18 + 0.30 * t, 0.04 + 0.10 * t) * (0.5 * t * t * f * 12.0); // (exposure plan M2: a 1900 K hull of emissivity 0.8 about 6 at its peak)
 	}
 
+	// (balanced picture: a head-up display's glass throws back less, or with the dark lifted it was a grey pane)
+	if (draw.maps.y > 1.5 && frame.skyBodyLight.w > 0.0) col *= 0.25;
 	outColor = vec4(PreExp(AerialPerspective(col)), alpha); // (the camera: pre-exposed, M3)
 }

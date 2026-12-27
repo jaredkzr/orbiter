@@ -4530,6 +4530,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			memcpy (pc.heat, objHeat, sizeof(objHeat));
 			pc.maps[0] = (float)((maps ? maps->flags : 0u) | (objCabin ? MAP_CABIN_BIT : 0u));
 			pc.maps[1] = transparent || decal ? 1.0f : 0.0f; // not in the prepass: no ambient occlusion
+			if ((grp.usrFlag & VkMesh::GRP_ADDITIVE) && (hiddenGroups & VkMesh::GRP_OUTSIDE)) pc.maps[1] = 2.0f; // (a head-up display's glass)
 			pc.maps[2] = grp.alphaTest;
 			// (a base's ground: its detail; -1 - (first + 512 count + 262144 kind) its
 			// runways' (kind 0) or pads' (1) markings, its roads' (2) or patches' (3)
