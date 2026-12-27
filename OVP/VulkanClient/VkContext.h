@@ -13,6 +13,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -198,7 +199,9 @@ namespace vkc {
 		/// pool: device memory of their own for the buffers that come and go in numbers while
 		/// flying. Mixed with everything else, they left the general blocks half empty: flying low
 		/// over the Cape these grew from 4.7 to 8.6 GB in 90 s with 5.8 GB in use
-		enum Pool { GENERAL, TERRAIN, STRUCTURES, NPOOL };
+		/// (each of one kind of memory, that of its first buffer: host-visible ones and others never share one.
+		/// CITYFAR's are made on worker threads)
+		enum Pool { GENERAL, TERRAIN, STRUCTURES, CITYFAR, NPOOL };
 		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
@@ -412,6 +415,7 @@ namespace vkc {
 		struct { Target color, depth; bool active = false, cleared = false; } redirect;
 		VkCommandPool uploadPool = VK_NULL_HANDLE;
 		VmaPool pools[NPOOL] = {};
+		std::mutex poolMtx;                      // (they are made by whichever thread needs one first)
 		static constexpr VkDeviceSize POOL_BLOCK = 64ull << 20;
 		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; std::vector<Buffer> staging; VkDeviceSize size = 0; uint64_t first = 0, serial = 0; };
 		PendingUpload batch;                     // being recorded (cmd: some are)

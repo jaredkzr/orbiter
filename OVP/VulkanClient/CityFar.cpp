@@ -203,7 +203,7 @@ void FarField::Make (const Job &j, Tile &t) const
 	std::vector<Kit::RedLamp> red;
 	Kit::RedLights (x.towers, red);
 	t.n = (uint32_t)x.b.size ();
-	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst) + red.size () * 4 * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::STRUCTURES);
+	t.buf = ctx->CreateBuffer (t.n * sizeof(FarInst) + red.size () * 4 * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, false, vkc::Context::CITYFAR);
 	std::vector<FarInst> f;
 	f.reserve (t.n);
 	for (B &b : x.b) {

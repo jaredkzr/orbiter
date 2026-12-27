@@ -1623,6 +1623,7 @@ Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool 
 	if (hostVisible)
 		aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 	if (pool != GENERAL && size <= POOL_BLOCK / 4) { // (a large one: from the general blocks or its own)
+		std::lock_guard<std::mutex> lk (poolMtx);
 		if (!pools[pool]) {
 			VmaPoolCreateInfo pci{};
 			pci.blockSize = POOL_BLOCK;
