@@ -77,7 +77,7 @@ namespace {
 	// (LAMP_LUX, tilecity.glsl) on main and side streets and car parks, the
 	// limit of their sum [lx], and how far a side street's reaches [m] (its
 	// houses stand in the way: the courts behind are not lit by it)
-	const double LAMP_LUX = 28.6, LAMP_MAIN = 1.3, LAMP_SIDE = 0.55, LAMP_LOT = 0.28, LAMP_SUM = 13.0, LAMP_POOL_SIDE = 28.0; // (some 11 lx on the mean of a main street, 5 of a side street; at 20 and more its pavement was white from the air)
+	const double LAMP_LUX = 28.6, LAMP_MAIN = 0.40, LAMP_SIDE = 0.26, LAMP_LOT = 0.16, LAMP_SUM = 6.0, LAMP_POOL_SIDE = 28.0; // (some 4 lx on the mean of a main street, 2 of a side street; at 11 its pavement and the fronts were near white)
 	const float LED_MAIN = 0.35f, LED_SIDE = 0.10f; // (its streets all warm, the main ones less orange: one colour along a street)
 	const double POST_RANGE = 700.0; // [m] lamps with posts
 	const double PROP_SHADOW = 260.0, PROP_CELLS = 1700.0; // [m] the dressing (cars, fences) casting shadows; the cells it is read from
@@ -1155,6 +1155,7 @@ void Field::StartRoads (const VECTOR3 &anchor)
 						if (q2 >= 1.0) continue;
 						double b = 1.0 + q2 * 6.0; // (12 m: a quarter)
 						float f = pl.k * (float)((1.0 - q2) / (b * b)), *l = &light[((size_t)y * ROAD_N + x) * 2];
+						if (warm) f *= f; // (their squares: a boulevard's carriageways and a quay's roads side by side, each with its lamps, are little brighter than one street)
 						l[0] += f, l[1] += f * pl.led;
 					}
 			}
@@ -1166,9 +1167,11 @@ void Field::StartRoads (const VECTOR3 &anchor)
 				}
 				float l = light[i*2];
 				if (l <= 0.0f) continue;
+				const float led = light[i*2+1] / l;
+				if (warm) l = sqrtf (l);
 				const float sum = warm ? l / sqrtf (1.0f + l * l * (float)(LAMP_LUX * LAMP_LUX / (LAMP_SUM * LAMP_SUM))) : std::min (1.0f, l / sqrtf (1.0f + l * l / (most * most)));
 				out[i*4+2] = (uint8_t)(sum * 255.0f + 0.5f);
-				out[i*4+3] = (uint8_t)(light[i*2+1] / l * 255.0f + 0.5f);
+				out[i*4+3] = (uint8_t)(led * 255.0f + 0.5f);
 			}
 			// the roofs (colour times cover, cover): each texel by 3 x 3 points
 			uint8_t *roof = out.data() + NN * 4;
