@@ -310,6 +310,10 @@ namespace cities {
 			uint64_t used = 0;
 		};
 		void Load ();
+		/// In MakeCells: gives up (an exception it catches) when someone waits to
+		/// change the ground. A cell far off can take tens of ms, and the frame
+		/// that puts a ship down waited for it
+		void Yield () const;
 		/// the ground under a building [m] and its normal (as Elevation; in MakeCells: roughly)
 		double GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const;
 		/// (both: any thread, with PrepareThreads done; etile: the thread's elevation tiles)

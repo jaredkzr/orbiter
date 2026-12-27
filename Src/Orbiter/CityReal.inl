@@ -411,6 +411,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	};
 	auto open = [&](P2 p, double shore) { float sd; uint8_t k = C.Land (p.x, p.y, &sd); return sd < shore || LandOpen (k); };
 	auto onLand = [&](const Obb &o) {
+		Yield ();
 		if (fabs (o.c.x) > C.hlng * C.kx || fabs (o.c.y) > C.hlat * C.R) return false;
 		if (open (o.c, 2.0)) return false;
 		const double bank = us ? 0.0 : 9.0; // [m] (the quays are free)
@@ -1132,7 +1133,14 @@ std::shared_ptr<const CityMap::RealBlock> CityMap::WideBlockOf (RealCity *f, uin
 		}
 	}
 	auto B = std::make_shared<RealBlock> ();
-	MakeRealBlock (f, face, 1, *B, etile);
+	try {
+		MakeRealBlock (f, face, 1, *B, etile);
+	} catch (...) { // (Yield)
+		std::lock_guard<std::mutex> lk (netMtx);
+		wideMaking.erase (key);
+		netDone.notify_all ();
+		throw;
+	}
 	B->b.shrink_to_fit ();
 	std::lock_guard<std::mutex> lk (netMtx);
 	if (wideCount > 200000) wideBlocks.clear (), wideCount = 0; // (some 20 MB)

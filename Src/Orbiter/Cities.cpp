@@ -951,10 +951,17 @@ namespace {
 		std::unordered_map<uint64_t, float> h;
 	};
 	thread_local RoughGround rough;
+	struct GiveWay {}; // (thrown by CityMap::Yield)
+}
+
+void CityMap::Yield () const
+{
+	if (rough.on && makeWait) throw GiveWay ();
 }
 
 double CityMap::GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const
 {
+	Yield ();
 	ElevationManager *emgr = planet->ElevMgr ();
 	if (!emgr) return 0.0;
 	if (!rough.on) return emgr->Elevation (lat, lng, 0, etile, &nml);
@@ -984,7 +991,12 @@ void CityMap::MakeCells (const int *cells, int n, double minHeight, std::vector<
 	for (int i = 0; i < n; i++) {
 		while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 		std::shared_lock<std::shared_mutex> lk (makeMtx);
-		Make (cells[2*i], cells[2*i+1], minHeight, b, tl, &own);
+		try {
+			Make (cells[2*i], cells[2*i+1], minHeight, b, tl, &own);
+		} catch (const GiveWay&) { // (what was made may be of the ground as it was)
+			own.clear (), rough.h.clear (), i--;
+			continue;
+		}
 		out.insert (out.end (), b.begin (), b.end ());
 	}
 	rough.on = false;
