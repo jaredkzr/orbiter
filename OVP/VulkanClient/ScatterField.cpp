@@ -334,10 +334,8 @@ void Field::Prepare ()
 	VECTOR3 cam = scene->CameraPos (), P;
 	oapiGlobalToLocal (hPlanet, &cam, &P);
 	double alt = length (P) - R;
-	// (come to another place in the frame that makes the ship there: from the next one on)
 	const bool jumped = length (P - lastP) > maxRange;
 	lastP = P;
-	if (jumped && scene->madeOne && !scene->MakeNow ()) return;
 	auto clear = [this] () {
 		if (fb.job) for (auto &kv : cells) if (!kv.second.inst.empty()) gone.push_back (std::move (kv.second.inst));
 		cells.clear();
@@ -345,6 +343,11 @@ void Field::Prepare ()
 		inflightKeys.clear ();
 		for (Listing &ls : listing) ls = Listing();
 	};
+	// (cells of a place far from here: begun anew, as on a first visit, the
+	// nearest waited for; not from above, where the world map is looked at)
+	if (!cells.empty () && alt <= maxRange + 10e3 && !listing.empty () && listing[0].valid && length (P - listing[0].P) > 2.0 * maxRange) clear ();
+	// (in the frame that makes the ship there: from the next one on)
+	if (jumped && scene->madeOne && !scene->MakeNow ()) return;
 	if (alt > maxRange + 10e3) { // (far above: nothing to draw; cells kept a while)
 		// (and those about the ship flown, while its pilot looks at the world
 		// map: there at once on stepping back in)
