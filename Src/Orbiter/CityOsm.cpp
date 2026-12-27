@@ -601,20 +601,24 @@ void OsmCity::FacesNear (double x0, double x1, double y0, double y1, std::vector
 // ----------------------------------------------------------------------
 // the ground
 
+thread_local bool OsmCity::farAway = false;
+
 std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 {
 	const int key = tj * lx + ti;
 	{
 		std::lock_guard<std::mutex> lk (tileMtx);
-		auto it = tiles.find (key);
-		if (it != tiles.end ()) return it->second;
+		for (const auto &m : tiles) { auto it = m.find (key); if (it != m.end ()) return it->second; }
 	}
 	auto T = std::make_shared<LandTile> ();
 	const double ox = gx0 + ti * LTILE, oy = gy0 + tj * LTILE, st = LTILE / LN;
 	const uint32_t c0 = tileStart[key], c1 = tileStart[key + 1];
 	std::vector<uint8_t> k (LN * LN, 0);
 	bool wet = false, river = false;
-	std::vector<float> xs;
+	// (kept by the thread: the ground's threads make many of these at a time, each waiting for the
+	// allocator's lock, and the main thread with them)
+	thread_local std::vector<float> xs, d;
+	thread_local std::vector<uint8_t> in;
 	auto paint = [&](const Area &a, double off, int n, double step, auto put) { // (the points of an n x n grid from (ox, oy) + off inside)
 		int j0 = std::max (0, (int)ceil ((a.y0 - oy - off) / step)), j1 = std::min (n - 1, (int)floor ((a.y1 - oy - off) / step));
 		for (int j = j0; j <= j1; j++) {
@@ -645,8 +649,8 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 	for (int rv = 0; rv < 2; rv++) {
 		if (rv ? !river : !wet) continue;
 		const int M = LN + 1;
-		std::vector<float> d (M * M, LAND_FAR * LAND_FAR); // (squares, until all edges are through)
-		std::vector<uint8_t> in (M * M, 0);
+		d.assign (M * M, LAND_FAR * LAND_FAR); // (squares, until all edges are through)
+		in.assign (M * M, 0);
 		std::vector<uint16_t> dw (rv ? 0 : M * M, 0), iw (dw); // (the water of the nearest edge, of the area)
 		for (uint32_t c = c0; c < c1; c++) {
 			const Area &a = areas[tileArea[c]];
@@ -690,9 +694,11 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 		if (!gaps.empty ()) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
 		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
 	}
+	std::unordered_map<int, std::shared_ptr<const LandTile>> old; // (let go after the lock)
 	std::lock_guard<std::mutex> lk (tileMtx);
-	if (tiles.size () > 3000) tiles.clear (); // (some 40 MB)
-	return tiles.emplace (key, T).first->second;
+	auto &mine = tiles[farAway ? 1 : 0];
+	if (mine.size () > 3000) old.swap (mine); // (some 40 MB)
+	return mine.emplace (key, T).first->second;
 }
 
 uint8_t OsmCity::Land (double x, double y, float *sd, float *river, uint16_t *water) const

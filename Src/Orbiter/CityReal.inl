@@ -1202,6 +1202,9 @@ bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4], std::
 void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile, OwnBlocks *own)
 {
 	ElevationManager *emgr = planet->ElevMgr ();
+	const double clat = Pi / Rows (), clng = Pi2 / Cols (row), la0 = -Pi05 + row * clat, lo0 = -Pi + col * clng;
+	const Vector cd (Dir (la0 + 0.5 * clat, lo0 + 0.5 * clng)); // (the cell's centre, and its corners' distance squared)
+	const double cr2 = 1.02 * std::max ((Dir (la0, lo0) - cd).length2 (), (Dir (la0 + clat, lo0) - cd).length2 ());
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		double bx[4];
@@ -1239,7 +1242,13 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 			}
 			const GroundClearing &g = planet->Clearing ();
 			const bool bases = g.Any (); // [basebuilder] (none on a player's base)
-			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ()) && !(bases && g.Cleared (b.pos.unit ()) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
+			Yield ();
+			for (const Building &b : B->b) {
+				if (b.h - b.sunk < minHeight) continue;
+				const Vector d (b.pos.unit ());
+				if ((d - cd).length2 () > cr2 || !CellHas (row, col, d)) continue; // (a wide block: thousands of things in many cells)
+				if (!(bases && g.Cleared (d) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
+			}
 		}
 		if (minHeight >= 12.0 || own) continue;
 

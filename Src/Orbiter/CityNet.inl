@@ -233,7 +233,7 @@ void CityMap::SitesNear (const Vector &dir, double radius, std::vector<NetSite> 
 	std::vector<std::pair<int,int>> rc;
 	CellsNear (dir * R, radius, rc);
 	out.clear();
-	for (auto &c : rc) { auto s = Sites (c.first, c.second); for (const NetSite &x : *s) if ((x.dir - dir).length() * R < radius) out.push_back (x); }
+	for (auto &c : rc) { Yield (); auto s = Sites (c.first, c.second); for (const NetSite &x : *s) if ((x.dir - dir).length() * R < radius) out.push_back (x); }
 }
 
 /// an upper bound of the heights in a district (before it is made)
@@ -270,6 +270,10 @@ std::shared_ptr<const District> CityMap::NetDistrict (const NetSite &s)
 			netDone.wait (lk);
 		}
 	}
+	struct Making { // (given up on the way, Yield: another may make it)
+		CityMap *m; uint64_t id; bool done = false;
+		~Making () { if (!done) { std::lock_guard<std::mutex> lk (m->netMtx); m->netMaking.erase (id); m->netDone.notify_all (); } }
+	} making{ this, s.id };
 	auto D = std::make_shared<District> ();
 	D->g = GridOf (s.owner), D->seed = s.seed;
 	const Grid &g = D->g;
@@ -305,6 +309,7 @@ std::shared_ptr<const District> CityMap::NetDistrict (const NetSite &s)
 	if (P.e.size() >= 3) {
 		D->outer = P;
 		auto ground = [&](P2 p, double &water, double &park, double &tone) {
+			Yield ();
 			double la, lo;
 			LatLng (g.ToDir (p.x, p.y), la, lo);
 			if (GroundAt (la, lo, water, park, tone)) return;
@@ -515,7 +520,7 @@ std::shared_ptr<const District> CityMap::NetDistrict (const NetSite &s)
 		uint64_t lim = u[u.size() / 2];
 		for (auto i = netDistricts.begin(); i != netDistricts.end(); ) if (i->second.second <= lim) i = netDistricts.erase (i); else ++i;
 	}
-	netMaking.erase (s.id);
+	netMaking.erase (s.id), making.done = true;
 	netDone.notify_all ();
 	auto &slot = netDistricts[s.id];
 	if (!slot.first) slot.first = D;
@@ -558,6 +563,7 @@ void CityMap::MakeNet (int row, int col, double minHeight, std::vector<Building>
 	NetDistricts (row, col, minHeight, ds);
 	ElevationManager *emgr = planet->ElevMgr ();
 	for (auto &sd : ds) {
+		Yield ();
 		const NetSite &site = sd.first;
 		const District &D = *sd.second;
 		const Grid &g = D.g;

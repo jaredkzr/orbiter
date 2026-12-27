@@ -16,6 +16,7 @@
 #include "elevmgr.h"
 #include "BuilderView.h"
 #include "LaunchSpawn.h"
+#include "Cities.h"
 #include "SettingsUI.h"
 #include "DlgMgr.h"
 #include "GraphicsAPI.h"
@@ -622,6 +623,7 @@ void WorldShell::Put (bool getIn)
 	const std::string name = worldstart::ShipName (k.prefix.empty () ? k.title : k.prefix, taken);
 	Vessel *before = g_focusobj;
 	launch::Result r;
+	cities::RestFar (0.6); // (this frame and the next few are long)
 	launch::focusNow = !getIn || td.FixedStep ();
 	switch (site.kind) {
 	case Site::PAD: r = launch::OnPad (pl, base, site.index, k.cls, name); break;

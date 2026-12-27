@@ -83,6 +83,9 @@ class GroundFilter;
 namespace scatter { class Cover; }
 
 namespace cities {
+	/// [any thread] no cells far off are made for so long (CityMap::MakeCells): the main
+	/// thread has much to do, and they would slow it down
+	void RestFar (double seconds);
 
 	struct Grid; struct Zone; struct NetSite; struct District; // (Cities.cpp, CityNet.inl)
 
@@ -314,6 +317,7 @@ namespace cities {
 		/// change the ground. A cell far off can take tens of ms, and the frame
 		/// that puts a ship down waited for it
 		void Yield () const;
+		static bool Resting (); // (RestFar)
 		/// the ground under a building [m] and its normal (as Elevation; in MakeCells: roughly)
 		double GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const;
 		/// (both: any thread, with PrepareThreads done; etile: the thread's elevation tiles)

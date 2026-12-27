@@ -956,8 +956,18 @@ namespace {
 
 void CityMap::Yield () const
 {
-	if (rough.on && makeWait) throw GiveWay ();
+	if (rough.on && (makeWait || Resting ())) throw GiveWay ();
 }
+
+namespace {
+	std::atomic<int64_t> restUntil{ 0 }; // [ns, steady_clock]
+}
+void RestFar (double seconds)
+{
+	const auto t = std::chrono::steady_clock::now ().time_since_epoch () + std::chrono::duration<double> (seconds);
+	restUntil = std::chrono::duration_cast<std::chrono::nanoseconds> (t).count ();
+}
+bool CityMap::Resting () { return restUntil && std::chrono::steady_clock::now ().time_since_epoch () < std::chrono::nanoseconds (restUntil.load ()); }
 
 double CityMap::GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const
 {
@@ -987,19 +997,21 @@ void CityMap::MakeCells (const int *cells, int n, double minHeight, std::vector<
 	std::vector<ElevationTile> *tl = ThreadTiles ();
 	OwnBlocks own;
 	std::vector<Building> b;
-	rough.on = true, rough.h.clear ();
+	rough.on = OsmCity::farAway = true, rough.h.clear ();
 	for (int i = 0; i < n; i++) {
+		while (Resting ()) std::this_thread::sleep_for (std::chrono::milliseconds (5));
 		while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 		std::shared_lock<std::shared_mutex> lk (makeMtx);
 		try {
 			Make (cells[2*i], cells[2*i+1], minHeight, b, tl, &own);
 		} catch (const GiveWay&) { // (what was made may be of the ground as it was)
+			lk.unlock ();
 			own.clear (), rough.h.clear (), i--;
 			continue;
 		}
 		out.insert (out.end (), b.begin (), b.end ());
 	}
-	rough.on = false;
+	rough.on = OsmCity::farAway = false;
 }
 
 void CityMap::Make (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile, void *own)

@@ -188,7 +188,12 @@ namespace cities {
 		struct LandTile { std::vector<uint8_t> kind; std::vector<int8_t> sd, rd; std::vector<uint16_t> water; }; // (kind: 1 or LN^2; sd, rd (rivers), water: none or (LN+1)^2, 1/4 m)
 		std::shared_ptr<const LandTile> Tile (int i, int j) const;
 		mutable std::mutex tileMtx;
-		mutable std::unordered_map<int, std::shared_ptr<const LandTile>> tiles;
+		mutable std::unordered_map<int, std::shared_ptr<const LandTile>> tiles[2]; ///< (made near, and by threads that are farAway)
+	public:
+		/// this thread makes things far off, over a whole city (CityMap::MakeCells): its
+		/// tiles do not push out those near the camera
+		static thread_local bool farAway;
+	private:
 		uint64_t serial = 0;
 	};
 
