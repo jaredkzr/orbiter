@@ -99,8 +99,7 @@ void SheathState::GasColour (float glow, float rgb[3])
 {
 	// (the layer's mean: red-pink, towards orange as its hot core grows)
 	float g = std::clamp (glow, 0.0f, 1.0f);
-	if (Style () == 1) rgb[0] = 1.0f, rgb[1] = 0.26f + 0.14f * g, rgb[2] = 0.20f - 0.06f * g;
-	else rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
+	rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
 }
 
 double SheathState::Hold (double display, float glow)
@@ -112,14 +111,7 @@ double SheathState::Hold (double display, float glow)
 
 void SheathState::TrailColour (const float hull[3], float rgb[3])
 {
-	if (Style () == 1) rgb[0] = hull[0], rgb[1] = 0.40f * hull[1], rgb[2] = 0.05f + 0.15f * hull[2];
-	else rgb[0] = hull[0], rgb[1] = 0.22f * hull[1], rgb[2] = 0.17f + 0.20f * hull[2];
-}
-
-int SheathState::Style ()
-{
-	static const int s = getenv ("ORBITER_VK_PLASMA_STYLE") ? atoi (getenv ("ORBITER_VK_PLASMA_STYLE")) : 0;
-	return s;
+	rgb[0] = hull[0], rgb[1] = 0.22f * hull[1], rgb[2] = 0.17f + 0.20f * hull[2];
 }
 
 double SheathState::Thickness (double size) const
@@ -205,15 +197,11 @@ bool PlasmaRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, V
 	VkFormat formats[2] = { ctx->sceneFormat, VK_FORMAT_R8_UNORM }; // (Scene::REACTIVE_FORMAT)
 	rci.colorAttachmentCount = 2, rci.pColorAttachmentFormats = formats;
 	rci.depthAttachmentFormat = ctx->depthFormat;
-	// (constant 0: the gas's colours, SheathState::Style)
-	const int style = SheathState::Style ();
-	const VkSpecializationMapEntry se{ 0, 0, sizeof (int) };
-	const VkSpecializationInfo si{ 1, &se, sizeof (int), &style };
-	auto stagesOf = [this, &si](const unsigned char *v, size_t vn, const unsigned char *f, size_t fn, VkShaderModule mods[2],
+	auto stagesOf = [this](const unsigned char *v, size_t vn, const unsigned char *f, size_t fn, VkShaderModule mods[2],
 		VkPipelineShaderStageCreateInfo st[2]) {
 		mods[0] = ctx->CreateShaderModule (v, vn), mods[1] = ctx->CreateShaderModule (f, fn);
 		st[0] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, mods[0], "main" };
-		st[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1], "main", &si };
+		st[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1], "main" };
 	};
 	VkShaderModule mods[2];
 	VkPipelineShaderStageCreateInfo stages[2];

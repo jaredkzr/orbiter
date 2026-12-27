@@ -56,8 +56,6 @@ struct SheathState {
 	static double Hold (double display, float glow);
 	/// colour of the afterglow it leaves, by its hull's (Colour)
 	static void TrailColour (const float hull[3], float rgb[3]);
-	/// 0: as Starship's (red-pink), 1: more orange (ORBITER_VK_PLASMA_STYLE)
-	static int Style ();
 	/// thickness of the shell [m] for a vessel of radius size
 	double Thickness (double size) const;
 	/// mean radiance of the windward glow (for its light)

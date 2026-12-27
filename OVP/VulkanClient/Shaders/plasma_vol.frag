@@ -23,8 +23,6 @@
 #include "frame.glsl"
 #include "gashue.glsl"
 
-layout(constant_id = 0) const int STYLE = 0; // (SheathState::Style)
-
 layout(set = 1, binding = 0) uniform sampler2D fieldTex;   // r: distance to the outline, g, b: windward, leeward s, a: incidence
 layout(set = 1, binding = 1) uniform sampler2D prepass;    // view depth (w; 0: none)
 layout(set = 1, binding = 2) uniform sampler3D detailNoise;
@@ -62,11 +60,9 @@ vec3 Ramp (float c)
 {
 	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.62, 0.22), vec3 (1.00, 0.20, 0.07), vec3 (1.00, 0.10, 0.14),
 		vec3 (0.95, 0.07, 0.26), vec3 (0.45, 0.08, 0.50));
-	const vec3 B[5] = vec3[5] (vec3 (1.00, 0.68, 0.26), vec3 (1.00, 0.34, 0.05), vec3 (1.00, 0.18, 0.04),
-		vec3 (1.00, 0.09, 0.08), vec3 (0.60, 0.07, 0.25));
 	c = clamp (c, 0.0, 1.0) * 4.0;
 	int i = min (int (c), 3);
-	return STYLE == 1 ? mix (B[i], B[i + 1], c - float (i)) : mix (A[i], A[i + 1], c - float (i));
+	return mix (A[i], A[i + 1], c - float (i));
 }
 
 // streaks along the flow, moving downstream with the gas, longer the faster
@@ -133,10 +129,10 @@ vec3 Emit (vec3 q)
 	float N = Streaks (q);
 	// (yellow-white and orange over the layer's inner half and where the
 	// sheets leave the hull)
-	float root = (STYLE == 1 ? 0.06 : 0.20) * smoothstep (0.0, 0.2, uu / Lc);
+	float root = 0.20 * smoothstep (0.0, 0.2, uu / Lc);
 	return Ramp (0.9 * xS * xS + shift) * (eS * (0.8 + 0.2 * N))
-		+ Ramp (root + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, STYLE == 1 ? 0.68 : 0.55)) * (0.3 * N * N * eC)
-		+ (STYLE == 1 ? vec3 (1.00, 0.32, 0.14) : vec3 (1.00, 0.18, 0.28)) * (0.055 * N * eW);
+		+ Ramp (root + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, 0.55)) * (0.3 * N * N * eC)
+		+ vec3 (1.00, 0.18, 0.28) * (0.055 * N * eW);
 }
 
 void main ()
