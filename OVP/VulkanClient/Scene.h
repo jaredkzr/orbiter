@@ -414,6 +414,8 @@ public:
 	float cameraLit = 0.0f;
 	/// how far the ship in focus is seen from outside, be it small (a hundredth of the screen's height: all)
 	float subjectSeen = 0.0f;
+	/// how strongly the gas around it glows as it reenters (SheathState::glow), 0..1
+	float subjectGas = 0.0f;
 	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])
 	float flamePower = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas

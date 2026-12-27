@@ -544,6 +544,15 @@ void VulkanClient::CameraExposure ()
 	// exposure brings in, and for a ship by its own lamps in flight)
 	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
 	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 6.0f * bal;
+	// (a ship in the glowing gas of its reentry: that light counts as a lit
+	// town's would, the exposure opens no further than GAS_EV. What is held to
+	// the exposure as drawn - the gas itself - does not close it: by night it
+	// opened as for the stars, the upper air grey and the jets white)
+	static const float gasEV = getenv ("ORBITER_VK_GAS_EV") ? (float)atof (getenv ("ORBITER_VK_GAS_EV")) : -1.0f;
+	if (const float g = bal * std::max (scene->subjectSeen, 1.0f - outside) * std::clamp (scene->subjectGas / 0.5f, 0.0f, 1.0f); g > 0.0f) {
+		const float now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + g * std::min ((float)std::log2 (exposureAt (gasEV)) - now, 0.0f)), postfx->minExposure);
+	}
 	auto capFor = [&look](float lit) { return std::log2 (12.5f / 120.0f / std::max (lit, 1e-30f)) + look.shipOver; };
 	const float open = std::log2 (postfx->maxExposure);
 	if (bal > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f)

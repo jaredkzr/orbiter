@@ -105,6 +105,8 @@ public:
 	/// later: without its meshes (MakeMeshes)
 	VVessel (OBJHANDLE hObj, Scene *scene, bool later = false);
 	~VVessel ();
+	/// aerodynamic heating now (Sutton-Graves): false while too weak to glow
+	bool Sheath (struct SheathState &s) const;
 	/// Its meshes, some: about 2 ms of them a call, the next with the next
 	/// one; true once all are there, as the vessel has them then
 	bool MakeMeshes (bool some);
@@ -249,8 +251,6 @@ private:
 	void UpdateTracks ();
 	void RenderExhaust ();
 	void SetHeating ();
-	/// aerodynamic heating now (Sutton-Graves): false while too weak to glow
-	bool Sheath (struct SheathState &s) const;
 	/// the class keeps its add-on reentry streams (no sheath): -1 not known yet
 	int reentryLegacy = -1;
 

@@ -2414,7 +2414,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
 	const double RHO = 12.5 * PI / 330.0;
 	cameraLit = (float)(RHO * DayLight (camPos));
-	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = 0.0f;
+	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = subjectGas = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2444,6 +2444,11 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	if (inside) v = -fwd, w = 1.0;
 	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
 	subjectOnScreen = (float)w;
+	if (auto it = visuals.find (h); it != visuals.end ())
+		if (const VVessel *vv = dynamic_cast<VVessel*> (it->second.get ())) {
+			SheathState gas;
+			if (vv->Sheath (gas)) subjectGas = gas.glow;
+		}
 	if (w <= 0.0 && subjectSeen <= 0.0f) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
