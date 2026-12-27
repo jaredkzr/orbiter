@@ -543,6 +543,13 @@ void VulkanClient::CameraExposure ()
 	const float open = std::log2 (postfx->maxExposure);
 	if (bal > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f)
 		postfx->maxExposure = std::max (std::exp2 (open + bal * scene->subjectSeen * std::min (capFor (scene->subjectLit) - open, 0.0f)), postfx->minExposure);
+	// (and by a planet's light it is night: the ground, the ship under the
+	// Earth on the Moon no more over what that light asks for than leaves
+	// it so, and its bright slopes in detail)
+	if (bal > 0.0f && outside > 0.0f && scene->cameraLit > 0.0f) {
+		const float over = look.shipNight * std::clamp (-8.3f - std::log2 (scene->cameraLit), 0.0f, 12.0f), cap = capFor (scene->cameraLit) - over, now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + bal * std::max (scene->nearGround, scene->subjectSeen) * std::min (cap - now, 0.0f)), postfx->minExposure);
+	}
 	if (outside > 0.0f) postfx->subjectWeight *= 1.0f + (look.shipShare - 1.0f) * bal;
 	// the floor of light (Scene::floorCap): in full at the exposure that the
 	// light there - on the ship, or at the camera - allows; into a shadow

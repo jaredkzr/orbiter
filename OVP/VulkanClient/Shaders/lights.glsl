@@ -38,7 +38,7 @@ const int ROOM_LAMPS = 32, ROOM_CELL = 4;       // (RoomLight::LAMPS; the table:
 const float ROOM_LENS = 0.05, ROOM_SOFT = 0.06;  // a lamp's radius [m]: the soft edges; the widest of them [rad]
 const float ROOM_REACH = 1.1 * ROOM_SOFT;        // how far about a direction the map is read [rad]
 ivec3 RoomCell (int slot) { return ivec3 ((slot & 3) * 64, (slot >> 2 & 3) * 64, ROOM_LAMPS * 4 + (slot >> 4)); }
-float RoomBelow (vec3 g) { return dot (g, mat3 (frame.viewToGlobal) * frame.down.xyz) * frame.down.w; } // how steeply down
+float RoomBelow (vec3 g) { return dot (g, mat3 (frame.viewToGlobal) * frame.down.xyz) * min (frame.down.w, 1.0); } // how steeply down
 vec3 RoomDir (vec2 u)
 {
 	if (u.x < 0.0 || u.x > 1.0) u = vec2 (u.x < 0.0 ? -u.x : 2.0 - u.x, 1.0 - u.y); // (over the edge)

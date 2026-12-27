@@ -73,6 +73,7 @@ public:
 		float shipOver = 0.0f;      ///< the exposure is at most so many stops over what the light on the ship asks for (0: any)
 		float nightEV = -8.0f;      ///< the exposure opens no further than this EV100
 		float brightPull = 0.0f;    ///< a bright place (a planet in the sky, lit walls) far over white pulls the exposure down by this share of the stops
+		float shipNight = 0.0f;     ///< ... shown so many stops darker per stop the light on it is below EV100 10, as nightBias
 		float shipShare = 1.0f;     ///< how much the light on the ship counts at most, against the picture's mean
 		float starEV = -99.0f;      ///< the stars are shown as at this EV100 (away from an air lit by day) where the exposure is less
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels

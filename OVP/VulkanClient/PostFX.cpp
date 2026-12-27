@@ -80,7 +80,7 @@ void PostFX::SetStyle (int style)
 		look.flameContrast = look.contrast, look.contrast = 1.22f;
 		look.loSlope = 0.6f, look.loMost = 2.5f, look.hiPivot = 1.2f, look.hiSlope = 0.75f;
 		look.floorLight = 0.1f, look.shipOver = 2.5f, look.shipShare = 0.65f, look.brightPull = 0.45f;
-		look.nightBias = 0.14f, look.nightEV = -4.75f, look.starEV = -5.5f;
+		look.shipNight = 0.2f, look.nightEV = -4.75f, look.starEV = -5.5f;
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
 			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.shipOver, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.shipShare);
 	}
@@ -650,6 +650,8 @@ void PostFX::Meter ()
 	// the frame's: an incident reading shows a white surface facing the
 	// light near white - look.subjectStops brighter)
 	ap.subjectLogLum = subjectLogLum + std::log2 (look.key * 120.0f / 12.5f) - look.subjectStops, ap.subjectWeight = subjectWeight;
+	// (balanced: by the Earth's light on the Moon it is night for the ship as for the ground)
+	if (look.balanced) ap.subjectLogLum += balance * look.shipNight * std::clamp (-8.3f - subjectLogLum, 0.0f, 12.0f);
 	ap.veilX = veilDir[0], ap.veilY = veilDir[1], ap.veilZ = veilDir[2], ap.veilK = veilK;
 	ap.invProjX = invProj[0], ap.invProjY = invProj[1];
 	ap.invPreExp = 1.0f / preExp;

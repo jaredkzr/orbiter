@@ -81,7 +81,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// the ground light of the lamps of the base nearby (LampMap; lights.glsl LampLight): its map's centre
 	// (view space), w: 1/size [1/m] (0: none); its axes x, z (view space), w of the first: how far the lamps are on
 	vec4 lampMap[3];
-	vec4 down;         // to the centre of the body nearby (view space; planetDir is its light's direction), w: 1 = there is one
+	vec4 down;         // to the centre of the body nearby (view space; planetDir is its light's direction), w: 1 = there is one, 2 = one with air
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
@@ -237,6 +237,13 @@ vec3 FloorLight (vec3 N, vec3 up)
 	vec3 h = frame.sunDir.xyz - up * dot(frame.sunDir.xyz, up);
 	float x = max(dot(N, normalize(up + 0.9 * h)), 0.0);
 	return vec3(0.92, 0.97, 1.07) * (frame.skyBodyLight.w * (0.15 + 0.85 * x * x));
+}
+// ... how much of it the ground takes under a sky (mu: the sine of the sun's
+// height): none by day, and at night less than at dusk, when it lies dark
+// under a sky still bright
+float FloorInAir (float mu)
+{
+	return smoothstep(0.06, -0.03, mu) * mix(0.5, 0.18, smoothstep(-0.08, -0.25, mu));
 }
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)

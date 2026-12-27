@@ -3234,7 +3234,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		VECTOR3 pp;
 		oapiGetGlobalPos (hp, &pp);
 		const VECTOR3 down = view.TransformPoint (unit (pp - camPos));
-		fu.down[0] = (float)down.x, fu.down[1] = (float)down.y, fu.down[2] = (float)down.z, fu.down[3] = 1.0f;
+		fu.down[0] = (float)down.x, fu.down[1] = (float)down.y, fu.down[2] = (float)down.z, fu.down[3] = oapiPlanetHasAtmosphere (hp) ? 2.0f : 1.0f;
 		double s = std::clamp ((dotp (unit (camPos - pp), sunDir) + 0.25) / 0.25, 0.0, 1.0);
 		fu.ambient[3] = (float)std::max (0.15 + 0.85 * s * s * (3.0 - 2.0 * s), SunVisibility (camPos));
 		// (contrails: at night about a fifth, so that they darken or lighten
