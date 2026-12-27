@@ -26,6 +26,7 @@
 #include "VkMesh.h"
 #include "Scene.h"
 #include "CityKit.h"
+#include "CityFar.h"
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -175,6 +176,7 @@ namespace vkcity {
 		double camAlt = 0.0;     // the camera's altitude above the ground [m] (Prepare)
 		std::unique_ptr<VkMesh> box;   // (ray tracing)
 		std::unique_ptr<Kit> kit;
+		std::unique_ptr<FarField> far;   // (null: not asked for)
 		std::unordered_map<uint64_t, CellPtr> cells;
 		unsigned generation = 0;
 		uint64_t frame = 0;

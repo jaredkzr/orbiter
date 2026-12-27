@@ -48,11 +48,16 @@ float BuildingReach (float cut)
 	float h = instDim.z + instDim.w;
 	return h < 10.0 ? mix(2900.0, 4800.0, cut) : h < 35.0 ? mix(5200.0, 8200.0, cut) : mix(20000.0, 24000.0, cut);
 }
+#include "cityreach.glsl"
+
 /// gone at the distance d [m] from the camera at the altitude alt [m]: whole
 /// buildings, the same ones in every pass (a building's number: from its
-/// direction and size)
-bool BuildingGone (float d, float alt)
+/// direction and size). limit: with the far buildings drawn (CityFar; else 0)
+/// how far this set goes; beyond, each is one of those, whatever the altitude
+/// (its number then from its seed, bits: CityKit.h)
+bool BuildingGone (float d, float alt, vec2 limit, uint bits)
 {
+	if (limit.x > 0.0 && instDim.w >= 0.0) return d > CityReach(instDim.z + instDim.w, float((bits >> 16) & 255u) / 255.0, limit);
 	float cut = fract(sin(dot(vec3(inst0.x, instDim.x, instDim.y), vec3(127.1, 311.7, 74.7))) * 43758.5453);
 	return d > BuildingReach(cut) || BuildingAltFade(alt) <= cut * 0.999;
 }

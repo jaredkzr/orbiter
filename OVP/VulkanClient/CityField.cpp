@@ -47,6 +47,7 @@ namespace {
 	// above RELEASE_ALT (rebuilt on the way down)
 	const double FADE_LO = 3000.0, FADE_HI = 6000.0, TALL_HI = 8000.0;
 	const double BUILD_MAX_ALT = 8500.0, RELEASE_ALT = 10000.0;
+	const double FAR_BUILD = 16000.0, FAR_RELEASE = 18000.0; // (with the far buildings, CityFar)
 	// the road map: two levels of ROAD_N x ROAD_N texels, ROAD_FINE and
 	// ROAD_COARSE m wide. The fine one, the streets' geometry (tilecity.glsl
 	// CityStreets has the same numbers): r the distance into the asphalt from
@@ -63,6 +64,10 @@ namespace {
 	const double MAP_STEP = 480.0; // [m] the maps' centre moves by (whole texels; tilecity.glsl CITY_STEP)
 	const double ROAD_FAR = 24576.0;
 	const double ROAD_RANGE = 0.71 * ROAD_FAR + 600.0; // [m] cells whose streets go into the maps
+	// ... with the far buildings (CityFar): beyond these ranges each is one of those
+	const double NO_BUILDINGS = 1e9; // (only the streets, for the maps)
+	const Tier FAR_TIERS[] = { { 0.0, 2500.0 }, { 0.0, 3700.0 }, { 10.0, 6400.0 }, { NO_BUILDINGS, ROAD_RANGE } };
+	const float FAR_LOW = 2900.0f, FAR_HIGH = 5700.0f; // [m] (the farthest drawn in full: cityreach.glsl)
 	const double LAMP_SEG_RANGE = 0.71 * ROAD_COARSE + 600.0; // [m] streets with lamps (to the coarse level's edge)
 	// street lamps: spacing along avenues (both sides) and streets
 	// (alternate sides) [m], the radius of their pool of light [m], the range
@@ -166,6 +171,7 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 	auto t0 = std::chrono::steady_clock::now();
 	kit = std::make_unique<Kit> (scene->Client()->Ctx(), scene->Client()->TexMgr());
 	kit->SetStyles (hPlanet);
+	if (FarField::Wanted ()) far = std::make_unique<FarField> (scene, hPlanet, kit.get ());
 	active = true;
 	char name[64];
 	oapiGetObjectName (hPlanet, name, 64);
@@ -175,7 +181,8 @@ Field::Field (Scene *s, OBJHANDLE hp): scene (s), hPlanet (hp)
 
 Field::~Field ()
 {
-	scene->SetCityAltitude (0.0f);
+	far.reset ();
+	scene->SetCityAltitude (0.0f), scene->SetCityNear (0.0f, 0.0f);
 	vkc::Context *ctx = scene->Client()->Ctx();
 	Cancel ();
 	for (auto &w : oldWork) for (auto &t : w->threads) t.wait ();
@@ -212,7 +219,9 @@ void Field::Fetch (uint64_t key, Cell &c)
 {
 	int tier = (int)(key >> 56), row = (int)((key >> 28) & 0xfffffff), col = (int)(key & 0xfffffff);
 	c.tier = tier;
-	double minH = TIERS[tier].minHeight;
+	double minH = (far ? FAR_TIERS : TIERS)[tier].minHeight;
+	c.inst.clear();
+	if (minH >= NO_BUILDINGS) return;
 	int n = oapiCityCell (hPlanet, row, col, minH, nullptr, 0);
 	std::vector<CITYBUILDING> in (n);
 	if (n) oapiCityCell (hPlanet, row, col, minH, in.data(), n);
@@ -246,11 +255,22 @@ void Field::Prepare ()
 	} else {
 		scene->SetCityAltitude ((float)alt); // (the shaders' hand-off to the night light texture)
 		camAlt = alt;
-		if (alt > RELEASE_ALT) {
+		if (far) {
+			// how far the set goes about the camera now: beyond, the far ones
+			VECTOR3 look;
+			MATRIX3 Rp;
+			oapiCameraGlobalDir (&look);
+			oapiGetRotationMatrix (hPlanet, &Rp);
+			far->Prepare (P, alt, tmul (Rp, look));
+			static const double k = getenv ("ORBITER_VK_CITY_NEAR") ? atof (getenv ("ORBITER_VK_CITY_NEAR")) : 1.0;
+			const double off = set.id ? length (P - set.anchor) + 0.75 * cellSize : 1e30, end = set.whole ? 0.0 : NEAR_RANGE;
+			scene->SetCityNear ((float)std::clamp ((end > 0.0 ? end : FAR_TIERS[1].range) - off, 1.0, FAR_LOW * k), (float)std::clamp ((end > 0.0 ? end : FAR_TIERS[2].range) - off, 1.0, FAR_HIGH * k));
+		}
+		if (alt > (far ? FAR_RELEASE : RELEASE_ALT)) {
 			Release ();
 			return;
 		}
-		if (alt > BUILD_MAX_ALT) { // (what exists is kept, a running road job finishes; no new set)
+		if (alt > (far ? FAR_BUILD : BUILD_MAX_ALT)) { // (what exists is kept, a running road job finishes; no new set)
 			FinishRoads ();
 			return;
 		}
@@ -262,6 +282,7 @@ void Field::Prepare ()
 		// made again from the others while the old one is drawn (all: the history lost)
 		int na = cells.empty () ? -1 : oapiCityChanges (hPlanet, generation, nullptr, nullptr, 0);
 		if (na < 0) {
+			if (far) far->Clear ();
 			Cancel ();
 			cells.clear();
 			set.id = 0; // (rebuilt at once)
@@ -271,6 +292,7 @@ void Field::Prepare ()
 			std::vector<VECTOR3> ap (na);
 			std::vector<double> ar (na);
 			if (na) oapiCityChanges (hPlanet, generation, ap.data (), ar.data (), na);
+			if (far) far->Changed (ap, ar);
 			std::unordered_set<uint64_t> drop; // (row, column)
 			std::vector<int> cl;
 			for (int a = 0; a < na; a++) {
@@ -390,18 +412,19 @@ void Field::Start (const VECTOR3 &P)
 {
 	Step step ("start");
 	build.active = true;
-	build.whole = set.id != 0 && length (P - set.anchor) < TIERS[NTIER - 1].range; // (none about: the near cells first)
+	const Tier *tiers = far ? FAR_TIERS : TIERS;
+	build.whole = set.id != 0 && length (P - set.anchor) < tiers[NTIER - 1].range; // (none about: the near cells first)
 	build.id = std::max (set.id, build.id) + 1;
 	build.anchor = P;
 	build.keys.clear(), build.cells.clear(), build.kept.clear(), build.keptStreets.clear(), build.streets = false;
 	build.next = 0;
 	build.start = std::chrono::steady_clock::now();
 	roadSegs.clear(), roadWaiting = false;
-	const double range = build.whole ? TIERS[NTIER - 1].range : NEAR_RANGE;
+	const double range = build.whole ? tiers[NTIER - 1].range : NEAR_RANGE;
 	oapiCityCells (hPlanet, P, 0.0, nullptr, 0); // (the core made ready for threads)
 	// (some 10000 cells, whether anything stands in them or not: listed beside the
 	// frame. It reads `cells` and `streets`: they are left alone until it is done)
-	build.plan = std::async (std::launch::async, [this, P, range]() {
+	build.plan = std::async (std::launch::async, [this, P, range, tiers]() {
 		const int n = oapiCityCells (hPlanet, P, range, nullptr, 0);
 		std::vector<int> cl (2 * n);
 		oapiCityCells (hPlanet, P, range, cl.data(), n);
@@ -410,7 +433,7 @@ void Field::Start (const VECTOR3 &P)
 		for (int i = 0; i < n; i++) {
 			double d = length (CellCentre (cl[2*i], cl[2*i+1]) - P);
 			int t = 0;
-			while (t < NTIER && d > TIERS[t].range) t++;
+			while (t < NTIER && d > tiers[t].range) t++;
 			if (t < NTIER) order.push_back ({ d, Key (t, cl[2*i], cl[2*i+1]) });
 		}
 		std::sort (order.begin(), order.end());
@@ -421,10 +444,10 @@ void Field::Start (const VECTOR3 &P)
 		w->keys.reserve (order.size ()), w->items.reserve (order.size ());
 		for (auto &o : order) {
 			int t = (int)(o.second >> 56), row = (int)((o.second >> 28) & 0xfffffff), col = (int)(o.second & 0xfffffff);
-			bool cell = !cells.count (o.second), near = o.first < ROAD_RANGE;
+			bool cell = !cells.count (o.second) && tiers[t].minHeight < NO_BUILDINGS, near = o.first < ROAD_RANGE;
 			bool str = near && !streets.count (((uint64_t)(uint32_t)row << 28) | (uint64_t)(uint32_t)col);
 			w->keys.push_back (o.second);
-			w->items.push_back ({ row, col, TIERS[t].minHeight, cell, str, near });
+			w->items.push_back ({ row, col, tiers[t].minHeight, cell, str, near });
 			if (cell || str) nNew++;
 		}
 		w->done.reset (new std::atomic<bool>[w->items.size()]);
@@ -1358,6 +1381,13 @@ void Field::Render (RenderPass pass)
 			scene->DrawLamps (lampBuf.buffer, lampCount, fv, lampCentre, sun, LAMP_FADE, LAMP_RANGE, LAMP_SIZE, LAMP_GLOW * p);
 		}
 		return;
+	}
+	if (far) {
+		const VECTOR3 P = tmul (Rp, cam - gp);
+		const double dl = atan2 (P.z, P.x) - atan2 (sun.z, sun.x), was = scene->ObjectLight ();
+		scene->Sunlight (gp + mul (Rp, unit (P) * (length (P) - camAlt + 30.0)));
+		far->Render (pass, Rp, gp, cam, (float)fmod (12.0 + dl * 12.0 / PI + 48.0, 24.0));
+		scene->SetObjectLight (was);
 	}
 	if (!set.id || set.batches.empty() || camAlt >= TALL_HI) return; // (the buildings' own fade, building.vert, has them gone by then)
 	// the local (solar) time at the anchor [h]: east of the subsolar point, later

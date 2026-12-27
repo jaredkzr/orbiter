@@ -17,6 +17,7 @@ layout(push_constant) uniform Prepass {
 } pp;
 
 #include "building.glsl"
+layout(location = 9) in uvec2 instBits; // looks (CityKit.h)
 
 layout(location = 0) out vec3 vPosView;
 layout(location = 1) out vec3 vNormalView;
@@ -31,7 +32,7 @@ void main()
 	// (gone beyond its reach, by the hand-off to the night light texture: as in
 	// the colour pass, building.vert)
 	mat4 M = BuildingFrame();
-	if (pp.maps.w < 0.5 && BuildingGone(length((pp.modelView * vec4(M[3].xyz, 1.0)).xyz), frame.city[3].w)) {
+	if (pp.maps.w < 0.5 && BuildingGone(length((pp.modelView * vec4(M[3].xyz, 1.0)).xyz), frame.city[3].w, vec2(frame.city[1].w, frame.city[2].w), instBits.y)) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // (outside: none)
 		vPosView = vNormalView = vec3(0.0), vClip = vPrevClip = vec4(0.0), vUV = vec2(0.0);
 		return;

@@ -24,13 +24,17 @@ float cityHere = 0.0;       // (CityGround: 1 where the city is drawn, 0 beyond 
 // its lit windows, the streets, their lamps' light) fades out over 3 to 6
 // km (CityField FADE_LO, FADE_HI; building.vert has the same numbers), the
 // texture takes over (CityHandOff, 0 below 3 km, 1 from 6 km up)
+// With the far buildings drawn (CityFar) all of this goes with them, higher up
+bool CityFarOn() { return frame.city[1].w > 0.0; }
 float CityHandOff()
 {
+	if (CityFarOn()) return smoothstep(12000.0, 16000.0, frame.city[3].w);
 	return smoothstep(3000.0, 6000.0, frame.city[3].w);
 }
 // Under a city's map its waters, and by day its streets and roofs, stay longer
 float CityMapStay()
 {
+	if (CityFarOn()) return 1.0 - smoothstep(13000.0, 17000.0, frame.city[3].w);
 	return 1.0 - smoothstep(5500.0, 8400.0, frame.city[3].w);
 }
 
@@ -337,7 +341,7 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 	// (the coarse map's second half), beyond that map as many of the mean
 	// colour, so that the city drawn in three dimensions continues; lit
 	// windows at night (cityEmis)
-	float wc = max(smoothstep(2900.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w)) * cityP;
+	float wc = (CityFarOn() ? smoothstep(11500.0, 19000.0, dist) : max(smoothstep(2900.0, 4800.0, dist), smoothstep(2600.0, 4500.0, frame.city[3].w))) * cityP;
 	// (the lamps drawn, CityField LAMP_FADE to LAMP_RANGE; beyond them the
 	// carpet's own points: the night light texture is all but dark this near)
 	float lamps = 1.0 - smoothstep(5000.0, 8000.0, dist);

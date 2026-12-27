@@ -64,6 +64,10 @@
 #include "building.vert.h"
 #include "building.frag.h"
 #include "prepass_building.vert.h"
+#include "cityfar.vert.h"
+#include "cityfar.frag.h"
+#include "prepass_cityfar.vert.h"
+#include "prepass_cityfar.frag.h"
 #include "lamp.vert.h"
 #include "lamp.frag.h"
 #include "prepass.frag.h"
@@ -638,7 +642,7 @@ void Scene::Shutdown ()
 	if (probe) probe->Shutdown ();
 	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
-	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
+	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, farOpaque, farPrepass, lampPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, meshLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, particleLayout, nullptr);
@@ -665,8 +669,11 @@ void Scene::Shutdown ()
 
 VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader, bool depthEqual)
 {
-	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask;
-	VkShaderModule vs = building ?
+	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask, far_ = shader == MeshShader::FarBuilding;
+	VkShaderModule vs = far_ ?
+		(prepass ? ctx->CreateShaderModule (spv_prepass_cityfar_vert, spv_prepass_cityfar_vert_size)
+		         : ctx->CreateShaderModule (spv_cityfar_vert, spv_cityfar_vert_size)) :
+		building ?
 		(prepass ? ctx->CreateShaderModule (spv_prepass_building_vert, spv_prepass_building_vert_size)
 		         : ctx->CreateShaderModule (spv_building_vert, spv_building_vert_size)) :
 		shader != MeshShader::Mesh && shader != MeshShader::Star && !display ? ctx->CreateShaderModule (spv_ring_vert, spv_ring_vert_size) :
@@ -682,6 +689,8 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 		shader == MeshShader::Star ? ctx->CreateShaderModule (spv_star_frag, spv_star_frag_size) :
 		shader == MeshShader::Ring ? ctx->CreateShaderModule (spv_ring_frag, spv_ring_frag_size) :
 		shader == MeshShader::RingShadow ? ctx->CreateShaderModule (spv_ringshadow_frag, spv_ringshadow_frag_size) :
+		far_ ? (prepass ? ctx->CreateShaderModule (spv_prepass_cityfar_frag, spv_prepass_cityfar_frag_size)
+		                : ctx->CreateShaderModule (spv_cityfar_frag, spv_cityfar_frag_size)) :
 		prepass ? ctx->CreateShaderModule (spv_prepass_frag, spv_prepass_frag_size) :
 		building ? ctx->CreateShaderModule (spv_building_frag, spv_building_frag_size)
 		         : ctx->CreateShaderModule (spv_mesh_frag, spv_mesh_frag_size);
@@ -724,11 +733,17 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 		{ 8, 1, VK_FORMAT_R32G32_SFLOAT, 64 },
 		{ 9, 1, VK_FORMAT_R32G32_UINT, 72 }
 	};
+	// the far ones: boxes from the index (cityfar.glsl)
+	VkVertexInputBindingDescription fbind = { 0, 16, VK_VERTEX_INPUT_RATE_INSTANCE };
+	VkVertexInputAttributeDescription fattr = { 0, 0, VK_FORMAT_R32G32B32A32_UINT, 0 };
 	if (building) {
 		vi.vertexBindingDescriptionCount = 2;
 		vi.pVertexBindingDescriptions = bbind;
-		vi.vertexAttributeDescriptionCount = prepass ? 8 : 10;
+		vi.vertexAttributeDescriptionCount = 10;
 		vi.pVertexAttributeDescriptions = battr;
+	} else if (far_) {
+		vi.vertexBindingDescriptionCount = vi.vertexAttributeDescriptionCount = 1;
+		vi.pVertexBindingDescriptions = &fbind, vi.pVertexAttributeDescriptions = &fattr;
 	}
 
 	VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -740,7 +755,7 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 
 	VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
 	rs.polygonMode = VK_POLYGON_MODE_FILL;
-	rs.cullMode = VK_CULL_MODE_BACK_BIT;
+	rs.cullMode = far_ ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
 	// Orbiter meshes use clockwise front faces in a left-handed frame; with the
 	// y flip of the projection they remain clockwise in framebuffer coordinates
 	rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
@@ -838,6 +853,8 @@ void Scene::CreatePipelines ()
 	meshEqualImp = CreateMeshPipeline (false, false, false, false, true, true, MeshShader::Mesh, true);
 	buildOpaque = CreateMeshPipeline (false, false, true, false, true, false, MeshShader::Building);
 	buildPrepass = CreateMeshPipeline (false, false, true, true, true, false, MeshShader::Building);
+	farOpaque = CreateMeshPipeline (false, false, true, false, false, false, MeshShader::FarBuilding);
+	farPrepass = CreateMeshPipeline (false, false, true, true, false, false, MeshShader::FarBuilding);
 
 	// billboards: view-space vertices, one texture
 	VkDescriptorSetLayout texLayout = gc->TexMgr()->Layout();
@@ -2943,6 +2960,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		fu.city[0][3] = 1.0f;
 		fu.city[3][0] = (float)(1.0 / citySize[0]), fu.city[3][1] = (float)(1.0 / citySize[1]), fu.city[3][2] = (float)(1.0 / citySize[2]);
 	}
+	fu.city[1][3] = cityNear[0], fu.city[2][3] = cityNear[1]; // (cityreach.glsl)
 	fu.city[3][3] = cityAlt; // (the hand-off to the night light texture: with or without the maps)
 	// relativistic view: the camera's velocity, its own vessel (seen as it is)
 	if (relOn) {
@@ -4651,6 +4669,36 @@ void Scene::DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32
 		vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	}
 	vkCmdDrawIndexed (cmd, nIndex, count, firstIndex, 0, 0);
+}
+
+void Scene::DrawFarBuildings (VkBuffer ib, VkBuffer inst, uint32_t count, RenderPass pass, const Mat4 &frameToView, const float thin[4], float hour)
+{
+	if (!count || pass == RenderPass::Transparent) return;
+	VkCommandBuffer cmd = ctx->Cmd();
+	VkDeviceSize ofs = 0;
+	VkDescriptorSet sets[4] = { FrameSet (), gc->TexMgr()->White()->set, camAtmSet, gc->TexMgr()->DefaultMapSet() };
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 4, sets, 0, nullptr);
+	vkCmdBindVertexBuffers (cmd, 0, 1, &inst, &ofs);
+	vkCmdBindIndexBuffer (cmd, ib, 0, VK_INDEX_TYPE_UINT16);
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == RenderPass::Depth ? farPrepass : farOpaque);
+	if (pass == RenderPass::Depth) {
+		float pr[40] = {};
+		frameToView.ToFloat (pr);
+		memcpy (pr + 16, objMotion, sizeof(objMotion));
+		memcpy (pr + 32, thin, 4 * sizeof(float));
+		vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pr), pr);
+	} else {
+		MeshPushConstants pc{};
+		frameToView.ToFloat (pc.modelView);
+		memcpy (pc.diffuse, thin, 4 * sizeof(float));
+		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
+		pc.light[3] = objNight;
+		pc.emissive[3] = groundFill - 1.0f;
+		pc.pbr[1] = 0.85f, pc.pbr[3] = 1.0f;
+		pc.heat[0] = hour;
+		vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+	}
+	vkCmdDrawIndexed (cmd, 18, count, 0, 0, 0);
 }
 
 void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly)

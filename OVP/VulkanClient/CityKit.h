@@ -129,6 +129,8 @@ namespace vkcity {
 		static void RTBoxes (int shape, const BInst &inst, std::vector<float> &rows);
 		/// A city building's roof as seen from above (linear colour; any thread)
 		void RoofColour (int shape, const BInst &inst, float rgb[3]) const;
+		/// ... and its walls from afar: the material, its windows among it
+		void WallColour (const BInst &inst, float rgb[3]) const;
 
 	private:
 		void MakeShapes ();

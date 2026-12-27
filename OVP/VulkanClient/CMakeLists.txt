@@ -91,6 +91,10 @@ set(SHADER_SRC
 	Shaders/building.vert
 	Shaders/building.frag
 	Shaders/prepass_building.vert
+	Shaders/cityfar.vert
+	Shaders/cityfar.frag
+	Shaders/prepass_cityfar.vert
+	Shaders/prepass_cityfar.frag
 	Shaders/shadow_building.vert
 	Shaders/lamp.vert
 	Shaders/lamp.frag
@@ -284,6 +288,7 @@ add_library(VulkanClient SHARED
 	ScatterAssets.cpp
 	ScatterField.cpp
 	CityField.cpp
+	CityFar.cpp
 	CityKit.cpp
 	TestInput.cpp
 	RemoteControl.cpp

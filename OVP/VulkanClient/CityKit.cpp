@@ -747,6 +747,17 @@ void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
 	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * t[c]);
 }
 
+void Kit::WallColour (const BInst &bi, float rgb[3]) const
+{
+	// (building.frag's WS_W x WS_H: the windows' share)
+	static const float GLASS[16] = { 0.15f, 0.16f, 0.21f, 0.25f, 0.21f, 0.46f, 0.75f, 0.33f, 0.14f, 0.12f, 0.28f, 0.21f, 0.10f, 0.04f, 0.0f, 0.29f };
+	const float g = GLASS[(bi.bits[0] >> 16) & 15u];
+	const uint32_t t = bi.bits[1] & 0xffffu;
+	const float tint[3] = { ((t >> 11) & 31u) / 31.0f, ((t >> 5) & 63u) / 63.0f, (t & 31u) / 31.0f }, pane[3] = { 0.10f, 0.125f, 0.17f }; // (the sky in it)
+	const int m = (bi.bits[0] >> 8) & 15u;
+	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * tint[c]) * (1.0f - g) + pane[c] * g;
+}
+
 void Kit::RTBoxes (int shape, const BInst &bi, std::vector<float> &rows)
 {
 	float H = bi.dim[2];
