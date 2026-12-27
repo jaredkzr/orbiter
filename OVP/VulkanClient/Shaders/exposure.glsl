@@ -41,6 +41,9 @@ layout(push_constant) uniform Params {
 	float sunOpen;             // ... but at most this many stops over sunCap (0: held to sunCap itself)
 	float cabinExp;            // in a cockpit: the exposure its displays and lamps were drawn for (PostFX::cabinExp; 0: none)
 	float cabinLit;            // and what the light falling on the ship can make of its inside (luminance, scene units)
+	float darkShown;           // what is shown darker than this share of white counts as black (0: none): the style's floor light and the stars, as bright as the exposure asks
+	float openRate;            // the exposure opens by so many stops a second at most (0: no limit)
+	float brightPull;          // a bright place more than BRIGHT stops over mid-grey takes the exposure down by this share of the stops over
 } pc;
 
 struct ExposureState {

@@ -103,6 +103,7 @@ set(SHADER_SRC
 	Shaders/doppler.frag
 	Shaders/histogram.comp
 	Shaders/adapt.comp
+	Shaders/localgrid.comp
 	Shaders/prepass.vert
 	Shaders/prepass.frag
 	Shaders/ao.comp

@@ -492,7 +492,7 @@ void VulkanClient::CameraExposure ()
 	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
 	fill = fill * fill * (3.0 - 2.0 * fill);
 	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
-	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo);
+	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (std::max (evLo, (double)postfx->look.nightEV));
 	postfx->minExposure = (float)exposureAt (evHi + nd);
 	postfx->adaptStrength = 1.0f;
 	// an averaging meter over the lit samples (the darkest and the
@@ -516,6 +516,8 @@ void VulkanClient::CameraExposure ()
 	const float outside = oapiCameraInternal () ? 0.0f : 1.0f;
 	const double big = std::clamp ((std::log2 (std::max (scene->flamePower, 1e-9f)) - 11.0) / 2.0, 0.0, 1.0);
 	postfx->litNight = outside * (float)(night * (1.0 - big)) * scene->nearGround;
+	// (balanced: at any height, for what a ship's own lamps light on it)
+	if (postfx->look.shipOver > 0.0f) postfx->litNight = std::max (postfx->litNight, outside * (float)(night * (1.0 - big)) * scene->subjectOnScreen);
 	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
 	// (more in the sunlight, for glints; a ship's own lit windows, near; and flames, which meterFlames leaves out by night only)
 	postfx->litPart = (float)(0.2 - 0.14 * scene->AtLampLight ());
@@ -529,6 +531,19 @@ void VulkanClient::CameraExposure ()
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
 	// (ORBITER_VK_CABIN_METER=0: a cabin's own light metered as any)
 	static const bool cabinMeter = !getenv ("ORBITER_VK_CABIN_METER") || atoi (getenv ("ORBITER_VK_CABIN_METER"));
+	// the balanced picture (PostFX::Look): a ship seen from outside is never
+	// more than shipOver stops over what the light on it asks for, however
+	// small it is; what the style itself lights is not metered; the exposure
+	// opens steadily
+	const PostFX::Look &bal = postfx->look;
+	if (bal.shipOver > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f) {
+		const float most = std::log2 (postfx->maxExposure), ship = std::log2 (12.5f / 120.0f / scene->subjectLit) + bal.shipOver;
+		postfx->maxExposure = std::max (std::exp2 (most + scene->subjectSeen * std::min (ship - most, 0.0f)), postfx->minExposure);
+	}
+	postfx->darkShown = bal.floorLight > 0.0f ? 0.25f * bal.floorLight : 0.0f;
+	postfx->brightPull = bal.brightPull * (float)(1.0 - big);
+	if (outside > 0.0f) postfx->subjectWeight *= bal.shipShare;
+	postfx->openRate = bal.shipOver > 0.0f ? 6.0f : 0.0f;
 	postfx->cabinExp = cabinMeter && oapiCameraInternal () ? scene->displayExposure : 0.0f;
 	postfx->cabinLit = 4.0f * scene->subjectLit; // (white, square to the sun: 2.5 times the mean surface)
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
@@ -576,6 +591,8 @@ void VulkanClient::CameraExposure ()
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
 	scene->fillLight = postfx->look.fill;
+	scene->floorLight = postfx->look.floorLight;
+	scene->starExposure = postfx->look.starEV > -90.0f ? (float)exposureAt (postfx->look.starEV) : 0.0f;
 }
 
 void VulkanClient::WarmUp ()

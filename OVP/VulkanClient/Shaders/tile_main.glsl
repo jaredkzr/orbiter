@@ -420,10 +420,22 @@ void main()
 		if (hasAtm && frame.overcast.w > 0.0 && AtmOvercast())
 			ambT += OvercastAmbientDelta(frame.overcast.rgb, frame.overcast.rgb, base, clamp(dot(N, upV), -1.0, 1.0));
 	}
+	// (nor with the sun behind the body itself: a slope steeper than the sun is
+	// low faced it, and a shadow ray that met no ground - tiles out of sight
+	// are not there - left it in full sunlight in the middle of the night,
+	// 20 stops over the rest. The line to the sun against a sphere below the
+	// lowest ground: 6 to 3 km under the Moon's mean radius, more on small bodies)
+	if (tile.params.z < 0.5 && !hasAtm) {
+		float rp = length(mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz), mu = dot(upV, L), Rg = atm.radii.x;
+		float low = min(6e3 + max(1e6 - Rg, 0.0) * 0.03, 0.25 * Rg);
+		if (mu < 0.0) sunT *= smoothstep(Rg - low, Rg - 0.5 * low, rp * sqrt(1.0 - mu * mu));
+	}
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
 	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;
 	if (tile.params.z < 0.5) irr += SkyAmbient(N) * (ao * frame.skyBodyDir.w); // (starlight, as on a base)
+	// (from near by; by day a part of it, in the shade of a body without air)
+	if (tile.params.z < 0.5) irr += FloorLight(N, upV) * (ao * mix(hasAtm ? 0.0 : 0.35, hasAtm ? 0.5 : 1.0, smoothstep(0.02, -0.06, dot(upV, L))) * smoothstep(1.35, 1.15, length(atm.camPos.xyz) / atm.radii.x));
 	// (the picture style's fill light, on the day side's shadows: the light
 	// that the sunlit ground about them throws back, so with the sun's height
 	// over the horizon. By the slope alone, shaded hillsides that face a sun a

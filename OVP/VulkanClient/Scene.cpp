@@ -2345,9 +2345,28 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 	}
 }
 
+float Scene::StarsShown () const
+{
+	if (starExposure <= 0.0f || inProbe) return 1.0f;
+	double share = 1.0;
+	if (OBJHANDLE hp = oapiCameraProxyGbody (); hp && oapiPlanetHasAtmosphere (hp)) {
+		const ATMCONST *ac = oapiGetPlanetAtmConstants (hp);
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		ATMPARAM prm;
+		oapiGetPlanetAtmParams (hp, length (camPos - pp), &prm);
+		const double x = ac && ac->rho0 > 0.0 ? prm.rho / ac->rho0 : 0.0; // (none below 40 km on the Earth, all from 80 km up)
+		share = std::clamp ((-2.5 - std::log10 (std::max (x, 1e-9))) / 2.0, 0.0, 1.0);
+	}
+	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
+	const double a = acos (std::clamp (dotp (fwd, unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
+	share *= 0.25 + 0.75 * std::clamp ((a - 25.0) / 45.0, 0.0, 1.0);
+	return (float)std::exp2 (share * std::max (std::log2 (starExposure / std::max (displayExposure, 1e-9f)), 0.0f));
+}
+
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
-	subjectWeight = subjectOnScreen = subjectLit = 0.0f;
+	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2367,7 +2386,9 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double off = acos (std::clamp (dotp (fwd, -v), -1.0, 1.0)) - a;
 	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
 	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
-	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
+	const double on = 1.0 - smooth (off, corner, corner + 0.1);
+	double w = smooth (diam, 0.03, 0.15) * on;
+	subjectSeen = inside ? 0.0f : (float)(smooth (diam, 0.004, 0.02) * on);
 	// (the cockpit: a dome facing back along the view - what lies ahead, as
 	// lit from the camera's side; and going over to it close outside, within
 	// the vessel's size of its centre: it had not been metered there at all,
@@ -2375,7 +2396,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	if (inside) v = -fwd, w = 1.0;
 	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
 	subjectOnScreen = (float)w;
-	if (w <= 0.0) return;
+	if (w <= 0.0 && subjectSeen <= 0.0f) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
 	auto dome = [&](const VECTOR3 &d) { return 0.5 * (1.0 + dotp (d, v)); };
@@ -3064,6 +3085,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
 		VECTOR3 P = tmul (R, camPos - gp);
 		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
+		height = alt;
 		if (alt < 15e3) {
 			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
 			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
@@ -3073,6 +3095,9 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	if (!inProbe) farHold = FarHold (height);
+	// (the picture style's floor of light: as bright as the exposure asks,
+	// like a cockpit's displays (CockpitGain); the real light is there besides)
+	fu.skyBodyLight[3] = inProbe ? 0.0f : floorLight / std::max (displayExposure, 1e-6f);
 	fu.camera[0] = inProbe ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
@@ -4058,9 +4083,15 @@ void Scene::Render ()
 			for (int j = 0; j < 3; j++)
 				R[i][j] = G[i][0] * camRot.data[j] + G[i][1] * camRot.data[3 + j] + G[i][2] * camRot.data[6 + j];
 		float gain = (float)S10_RADIANCE * OutP (); // (pre-exposed, M3)
+		// (the balanced picture: the stars as at their own exposure where the
+		// camera's is less, in vacuum - by day in an air its light hides them -,
+		// fainter as the camera looks towards the Sun; the Milky Way less so)
+		const float shown = StarsShown ();
+		const float skyGain = gain * std::max (shown * 0.3f, 1.0f);
+		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = gain;
+			d.gain = skyGain;
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)

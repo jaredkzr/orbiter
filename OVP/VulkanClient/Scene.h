@@ -297,6 +297,8 @@ public:
 	/// the fill light of what stands on the ground at a global position: all of
 	/// it from a sun 9 degrees up, none at the horizon (tile_main.glsl: the same
 	/// for the ground itself)
+	/// how many times brighter than the camera's exposure has them the stars are drawn
+	float StarsShown () const;
 	double GroundFill (const VECTOR3 &gpos) const;
 	/// what TerrainSunVisibility keeps of a place between its searches
 	struct HillSight {
@@ -380,6 +382,10 @@ public:
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
 	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
 	float nearGround = 0.0f;
+	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
+	float floorLight = 0.0f, starExposure = 0.0f;
+	/// how far the ship in focus is seen from outside, be it small (a hundredth of the screen's height: all)
+	float subjectSeen = 0.0f;
 	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])
 	float flamePower = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas

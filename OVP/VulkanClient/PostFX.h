@@ -64,6 +64,15 @@ public:
 		float fill = 0.0f;          ///< the fill light: a share of the sunlight on a vessel (Scene)
 		float nightBias = 0.0f;     ///< the key lower by this many stops per stop the light is below EV100 10
 		float litWhite = 0.0f;      ///< lit surfaces in a dark picture shown at most at this share of white, before the print (0: no such rule)
+		/// The balanced picture: ship, ground, the planet in the sky and the stars in one exposure
+		float loSlope = 1.0f, hiSlope = 1.0f; ///< the local exposure (tonemap.frag LocalGain): the share of the stops between dark, bright places that is kept (1: off)
+		float loMost = 0.0f, hiPivot = 2.0f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on
+		float floorLight = 0.0f;    ///< a white surface is shown at least at this share of white, by day in the shade a part of it (Scene::floorLight)
+		float shipOver = 0.0f;      ///< the exposure is at most so many stops over what the light on the ship asks for (0: any)
+		float nightEV = -8.0f;      ///< the exposure opens no further than this EV100
+		float brightPull = 0.0f;    ///< a bright place (a planet in the sky, lit walls) far over white pulls the exposure down by this share of the stops
+		float shipShare = 1.0f;     ///< how much the light on the ship counts at most, against the picture's mean
+		float starEV = -99.0f;      ///< the stars are shown as at this EV100 (away from an air lit by day) where the exposure is less
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
 		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
 	} look;
@@ -105,6 +114,8 @@ public:
 	/// in a cockpit: the exposure this frame's displays and cabin lamps were drawn for (Scene::CockpitGain); 0: none
 	/// (adapt.comp CabinMean). And the luminance the light falling on the ship can give its inside
 	float cabinExp = 0.0f, cabinLit = 0.0f;
+	/// what is shown darker than this share of white is not metered (the floor light, the stars' and the Milky Way's shown light); so many stops a second as the exposure opens at most (0: any; adapt.comp)
+	float darkShown = 0.0f, openRate = 0.0f, brightPull = 0.0f;
 	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
 	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
 	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
@@ -134,7 +145,8 @@ private:
 	void CreateTargets ();
 	void DestroyTargets ();
 	VkPipeline CreatePipeline (const unsigned char *fs, size_t fsSize, VkFormat fmt, bool additive, VkPipelineLayout layout);
-	VkPipeline CreateComputePipeline (const unsigned char *cs, size_t csSize);
+	VkPipeline CreateComputePipeline (const unsigned char *cs, size_t csSize, VkPipelineLayout layout);
+	static constexpr uint32_t GRID_X = 40, GRID_Y = 24, GRID_Z = 40; // (localgrid.comp)
 	void Meter ();
 	VkDescriptorSet AllocSet (VkImageView view);
 	void Pass (VkPipeline pipe, VkPipelineLayout layout, VkDescriptorSet src, const void *pc, uint32_t pcSize);
@@ -155,9 +167,17 @@ private:
 	VkPipelineLayout dopplerLayout = VK_NULL_HANDLE;
 	VkPipeline dopplerPipe = VK_NULL_HANDLE;
 	void Doppler (VkImageView &input, VkExtent2D &inputSize);
+	// the local exposure's bilateral grid (localgrid.comp)
+	void LocalGrid ();
+	VkDescriptorSetLayout gridSetLayout = VK_NULL_HANDLE;
+	VkPipelineLayout gridLayout = VK_NULL_HANDLE;
+	VkPipeline gridPipe = VK_NULL_HANDLE;
+	vkc::Image gridImg;
+	vkc::Buffer gridBuf;
+	VkDescriptorSet gridSet = VK_NULL_HANDLE; // (tone mapping's)
 	VkDescriptorSet sceneSet = VK_NULL_HANDLE;
 	// descriptor sets of input images (scene image, temporal history)
-	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; };
+	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; VkDescriptorSet grid; };
 	std::vector<InputSets> inputs;
 	VkImageView rawView = VK_NULL_HANDLE; // the scene as drawn
 	void SelectInput (VkImageView view);
@@ -168,6 +188,7 @@ private:
 	VkPipelineLayout meterLayout = VK_NULL_HANDLE;
 	VkPipeline histPipe = VK_NULL_HANDLE, adaptPipe = VK_NULL_HANDLE;
 	vkc::Buffer histBuf, stateBuf;
+	VkDescriptorSet gridIn = VK_NULL_HANDLE; // (localgrid.comp's for the input selected)
 	VkDescriptorSet meterSet = VK_NULL_HANDLE, stateSet = VK_NULL_HANDLE;
 	double lastMeterTime = -1.0;
 	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)

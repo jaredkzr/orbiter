@@ -147,6 +147,7 @@ void main ()
 		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
 		darkLog = max (darkLog, topLog - pc.rangeStops);
 	}
+	if (pc.darkShown > 0.0) darkLog = max (darkLog, log2 (pc.darkShown) - state.s.logExposure);
 	int firstLit = int (ceil ((darkLog - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2) + 1.0));
 	for (int i = 0; i < min (firstLit, HIST_BINS); i++) dark += float (hist.bins[i]);
 	int first = 0;
@@ -208,6 +209,16 @@ void main ()
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
 	float bias = NightBias (avg);
 	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
+	// (the balanced picture: a planet over a ground lit by it alone, a bright
+	// limb: between the two, for the local exposure to bring both in. The
+	// brightest 0.2 % of the picture, flames left out)
+	if (pc.brightPull > 0.0) {
+		const float BRIGHT = 5.0;
+		// (a small bright thing alone in the dark does not set the exposure
+		// for itself: it opens as far as the local exposure brings that in)
+		if (pc.flameFrac <= 0.0) target = min (target + 3.0 * smoothstep (0.6, 0.95, dark / all) * (1.0 - pc.subjectWeight), pc.maxLogExp);
+		target = max (target - pc.brightPull * max (Top ((0.002 + pc.flameFrac) * all) + target - log2 (0.18) - BRIGHT, 0.0), pc.minLogExp);
+	}
 	float maxLog = SunLimit (target);
 	target = min (target, maxLog);
 
@@ -222,7 +233,7 @@ void main ()
 	if (max (pc.litNight, pc.litSun) > 0.0) {
 		float share, l = LitSurfaces (all, share);
 		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
-		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun - l), w), pc.minLogExp, maxLog);
+		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + (pc.brightPull > 0.0 ? 1.5 : 0.0) - l), w), pc.minLogExp, maxLog);
 		lit = clamp (target - held, 0.0, 1.0);
 		target = held;
 		// (and what is dark in such a picture - moonlit ground beside a
@@ -247,6 +258,8 @@ void main ()
 	// a moment only, the exposure closing 2.5 times as fast as otherwise;
 	// but no jump: what is gained so is at most 15 stops a second in all)
 	if (target < cur) adapt = min (adapt, max ((target - cur) * (1.0 - exp (-pc.dt * rate * (1.0 + 1.5 * lit))), -15.0 * pc.dt));
+	// (from the sunlight into the night it opens by 20 stops: over a few seconds, not in one)
+	if (pc.openRate > 0.0) adapt = min (adapt, pc.openRate * pc.dt);
 	state.s.logExposure = cur + adapt;
 	state.s.darkLift += (lift - state.s.darkLift) * (1.0 - exp (-pc.dt * (lift > state.s.darkLift ? pc.speedUp : pc.speedDown)));
 	state.s.avgLogLum = avg;

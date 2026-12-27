@@ -152,6 +152,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
 	// (the stars' and the Milky Way's light: deep space, night)
 	amb = (onGround ? amb * ambientShare + SkyAmbient(N) * frame.skyBodyDir.w : (amb + SkyAmbient(N)) * ambientShare) * outside;
+	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * outside;
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
 	CabinLight cl;

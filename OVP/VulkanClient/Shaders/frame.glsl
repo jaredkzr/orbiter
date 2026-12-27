@@ -72,6 +72,7 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	// base: 1 near the ground, 0 from the air, where the wide dark ground
 	// would count in the camera's metering and open it by stops (the Cape at night)
 	vec4 skyBodyDir;
+	// w: the picture style's floor of light (FloorLight)
 	vec4 skyBodyLight;
 	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
 	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
@@ -226,6 +227,16 @@ vec3 SkyAmbient (vec3 N)
 	float s = frame.planetLight.w > 0.5 ? frame.planetDir.w : 0.0;
 	float c = clamp((dot(N, frame.planetDir.xyz) + s) / (1.0 + s), 0.0, 1.0);
 	return max(a, vec3(0.0)) * (1.0 - s * s * c * c);
+}
+// the picture style's floor of light, so that the night side and what is in
+// the shade stay readable: from above (up: the zenith) and more from the
+// side of the sun, so that slopes keep their shape
+vec3 FloorLight (vec3 N, vec3 up)
+{
+	if (frame.skyBodyLight.w <= 0.0) return vec3(0.0);
+	vec3 h = frame.sunDir.xyz - up * dot(frame.sunDir.xyz, up);
+	float x = max(dot(N, normalize(up + 0.9 * h)), 0.0);
+	return vec3(0.92, 0.97, 1.07) * (frame.skyBodyLight.w * (0.15 + 0.85 * x * x));
 }
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)

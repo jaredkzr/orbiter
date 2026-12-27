@@ -1,0 +1,57 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The light of each place, for the local exposure (tonemap.frag): a
+// bilateral grid. The picture in cells of 1/40 of its width by one stop of
+// brightness; each holds the mean of the log luminance that falls into it.
+// Smoothed over the neighbouring cells and read back at a pixel's own
+// brightness, it gives the mean of what is about as bright round the pixel:
+// nothing bleeds over an edge, so a bright limb or a lamp has no halo.
+
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int GX = 40, GY = 24, GZ = 40;     // cells: across, down, stops
+const float ZMIN = -16.0;                // the first one's brightness [stops over white] (localtone.glsl)
+
+layout(set = 0, binding = 0) uniform sampler2D scene;
+layout(set = 0, binding = 1) readonly buffer State { float logExposure; } state;
+layout(set = 0, binding = 2) buffer Cells { uint cells[]; }; // (count, sum of (l - ZMIN) * 16)
+layout(set = 0, binding = 3, rg16f) uniform writeonly image3D grid;
+
+layout(push_constant) uniform Params {
+	float logScale;   // log2 of what the scene image is multiplied by besides the adapted exposure
+	int mode;         // 0: into the cells, 1: smoothed into the grid, 2: cleared
+} pc;
+
+int At (ivec3 c) { return 2 * ((c.z * GY + c.y) * GX + c.x); }
+
+void main ()
+{
+	if (pc.mode == 0) {
+		// (every fourth pixel each way)
+		ivec2 size = textureSize (scene, 0), p = ivec2 (gl_GlobalInvocationID.xy) * 4 + 1;
+		if (p.x >= size.x || p.y >= size.y) return;
+		float l = log2 (max (dot (texelFetch (scene, p, 0).rgb, vec3 (0.2126, 0.7152, 0.0722)), 1e-30)) + pc.logScale + state.logExposure - ZMIN;
+		if (l < 0.0) return; // (black)
+		l = min (l, float (GZ) - 0.01);
+		int k = At (ivec3 (p * ivec2 (GX, GY) / size, int (l)));
+		atomicAdd (cells[k], 1u), atomicAdd (cells[k + 1], uint (l * 16.0 + 0.5));
+		return;
+	}
+	ivec3 c = ivec3 (gl_GlobalInvocationID.xy, 0);
+	if (c.x >= GX || c.y >= GY) return;
+	for (c.z = 0; c.z < GZ; c.z++) {
+		vec2 s = vec2 (0.0);
+		for (int z = -1; z <= 1; z++)
+			for (int y = -2; y <= 2; y++)
+				for (int x = -2; x <= 2; x++) {
+					ivec3 q = c + ivec3 (x, y, z);
+					if (any (lessThan (q, ivec3 (0))) || q.x >= GX || q.y >= GY || q.z >= GZ) continue;
+					int k = At (q);
+					s += exp (-0.4 * float (x * x + y * y) - 0.7 * float (z * z)) * vec2 (float (cells[k + 1]) / 16.0, float (cells[k]));
+				}
+		imageStore (grid, c, vec4 (s * (1.0 / 64.0), 0.0, 0.0));
+	}
+}

@@ -15,6 +15,7 @@
 #include "doppler.frag.h"
 #include "histogram.comp.h"
 #include "adapt.comp.h"
+#include "localgrid.comp.h"
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -35,6 +36,7 @@ namespace {
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
 		float sunCap, sunShut, sunOpen, cabinExp, cabinLit;
+		float darkShown, openRate, brightPull;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -71,6 +73,21 @@ void PostFX::SetStyle (int style)
 		look.glow = 0.3f;
 		look.glareScale = 0.4f, look.glareFalloff = 0.6f, look.veilScale = 0.25f;
 	}
+	// (ORBITER_VK_BALANCE=1..3: the balanced picture, mild, medium, strong)
+	static const int balance = getenv ("ORBITER_VK_BALANCE") ? std::clamp (atoi (getenv ("ORBITER_VK_BALANCE")), 0, 3) : 0;
+	if (style == vkc::GfxSettings::STYLE_CINEMATIC && balance) {
+		const int i = balance - 1;
+		constexpr float V[11][3] = {
+			{ 0.75f, 0.60f, 0.45f }, { 0.32f, 0.24f, 0.18f }, { 1.5f, 2.5f, 3.5f }, { 1.7f, 1.4f, 1.1f }, // local exposure: loSlope, hiSlope, loMost, hiPivot
+			{ 0.05f, 0.10f, 0.17f }, { 3.0f, 2.5f, 2.0f }, { -5.5f, -4.75f, -4.25f }, { -4.5f, -5.5f, -6.5f }, // floorLight, shipOver, nightEV, starEV
+			{ 1.3f, 1.22f, 1.15f }, { 0.45f, 0.45f, 0.45f }, { 0.8f, 0.65f, 0.5f }, // contrast, brightPull, shipShare
+		};
+		look.loSlope = V[0][i], look.hiSlope = V[1][i], look.loMost = V[2][i], look.hiPivot = V[3][i];
+		look.floorLight = V[4][i], look.shipOver = V[5][i], look.nightEV = V[6][i], look.starEV = V[7][i];
+		look.contrast = V[8][i], look.brightPull = V[9][i], look.shipShare = V[10][i];
+		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
+			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.shipOver, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.shipShare);
+	}
 	if (const char *e = getenv ("ORBITER_VK_LOOK"))
 		sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f", &look.key, &look.contrast, &look.saturation, &look.fill, &look.nightBias, &look.glow, &look.subjectStops, &look.white);
 	if (const char *e = getenv ("ORBITER_VK_LIT_WHITE")) look.litWhite = (float)atof (e); // (0: no rule)
@@ -102,10 +119,10 @@ bool PostFX::Init (vkc::Context *c)
 	lci.pBindings = &b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &setLayout));
 
-	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAX_STORAGE } };
+	VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * MAX_SETS }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * MAX_STORAGE }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_SETS } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = MAX_SETS;
-	pci.poolSizeCount = 2;
+	pci.poolSizeCount = 3;
 	pci.pPoolSizes = ps;
 	VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &pool));
 
@@ -131,17 +148,50 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pushConstantRangeCount = 1;
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
-	VkDescriptorSetLayout four[4] = { setLayout, setLayout, stateSetLayout, setLayout }; // (scene, glare, exposure, the eye's local adaptation)
-	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 28 * sizeof(float) }; // (tonemap.frag)
+	VkDescriptorSetLayout five[5] = { setLayout, setLayout, stateSetLayout, setLayout, setLayout }; // (scene, glare, exposure, the eye's local adaptation, the local exposure's grid)
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 30 * sizeof(float) }; // (tonemap.frag)
 	plci.pPushConstantRanges = &tpcr;
-	plci.setLayoutCount = 4;
-	plci.pSetLayouts = four;
+	plci.setLayoutCount = 5;
+	plci.pSetLayouts = five;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &toneLayout));
 	VkPushConstantRange cpcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(AdaptParams) };
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &meterSetLayout;
 	plci.pPushConstantRanges = &cpcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &meterLayout));
+
+	// the local exposure's grid: scene, exposure, cells, grid
+	{
+		VkDescriptorSetLayoutBinding gb[4] = {
+			{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+			{ 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+			{ 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+			{ 3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } };
+		lci.bindingCount = 4, lci.pBindings = gb;
+		VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &gridSetLayout));
+		VkPushConstantRange gpcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 8 };
+		plci.setLayoutCount = 1, plci.pSetLayouts = &gridSetLayout, plci.pPushConstantRanges = &gpcr;
+		VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &gridLayout));
+		gridPipe = CreateComputePipeline (spv_localgrid_comp, spv_localgrid_comp_size, gridLayout);
+		gridBuf = ctx->CreateBuffer (2 * GRID_X * GRID_Y * GRID_Z * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+		ici.imageType = VK_IMAGE_TYPE_3D, ici.format = VK_FORMAT_R16G16_SFLOAT;
+		ici.extent = { GRID_X, GRID_Y, GRID_Z };
+		ici.mipLevels = ici.arrayLayers = 1, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+		ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+		VmaAllocationCreateInfo aci{};
+		aci.usage = VMA_MEMORY_USAGE_AUTO;
+		VK_CHECK(vmaCreateImage (ctx->allocator, &ici, &aci, &gridImg.image, &gridImg.alloc, nullptr));
+		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+		vci.image = gridImg.image, vci.viewType = VK_IMAGE_VIEW_TYPE_3D, vci.format = ici.format;
+		vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &gridImg.view));
+		VkImage img = gridImg.image;
+		ctx->ImmediateSubmit ([img](VkCommandBuffer cmd) {
+			vkc::ImageBarrier (cmd, img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+				VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+		});
+	}
 
 	// the state is host-visible so that it can be inspected; it starts at
 	// exposure 1 (log2 0)
@@ -164,8 +214,8 @@ bool PostFX::Init (vkc::Context *c)
 		VK_CHECK(vkCreatePipelineLayout (ctx->device, &dlci, nullptr, &dopplerLayout));
 		dopplerPipe = CreatePipeline (spv_doppler_frag, spv_doppler_frag_size, vkc::HdrFormat (), false, dopplerLayout);
 	}
-	histPipe = CreateComputePipeline (spv_histogram_comp, spv_histogram_comp_size);
-	adaptPipe = CreateComputePipeline (spv_adapt_comp, spv_adapt_comp_size);
+	histPipe = CreateComputePipeline (spv_histogram_comp, spv_histogram_comp_size, meterLayout);
+	adaptPipe = CreateComputePipeline (spv_adapt_comp, spv_adapt_comp_size, meterLayout);
 	return true;
 }
 
@@ -173,7 +223,7 @@ void PostFX::Shutdown ()
 {
 	if (!ctx) return;
 	DestroyTargets ();
-	VkPipeline pipes[] = { downPipe, upPipe, tonePipe, histPipe, adaptPipe, dopplerPipe };
+	VkPipeline pipes[] = { downPipe, upPipe, tonePipe, histPipe, adaptPipe, dopplerPipe, gridPipe };
 	for (auto p : pipes) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyShaderModule (ctx->device, vs, nullptr);
 	vkDestroyPipelineLayout (ctx->device, layout, nullptr);
@@ -182,6 +232,10 @@ void PostFX::Shutdown ()
 	vkDestroyPipelineLayout (ctx->device, meterLayout, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, meterSetLayout, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, stateSetLayout, nullptr);
+	vkDestroyPipelineLayout (ctx->device, gridLayout, nullptr);
+	vkDestroyDescriptorSetLayout (ctx->device, gridSetLayout, nullptr);
+	ctx->DestroyBuffer (gridBuf);
+	ctx->DestroyImage (gridImg);
 	ctx->DestroyBuffer (histBuf);
 	ctx->DestroyBuffer (stateBuf);
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -249,12 +303,12 @@ VkPipeline PostFX::CreatePipeline (const unsigned char *fsCode, size_t fsSize, V
 	return pipe;
 }
 
-VkPipeline PostFX::CreateComputePipeline (const unsigned char *code, size_t size)
+VkPipeline PostFX::CreateComputePipeline (const unsigned char *code, size_t size, VkPipelineLayout pl)
 {
 	VkShaderModule cs = ctx->CreateShaderModule (code, size);
 	VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 	cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
-	cpi.layout = meterLayout;
+	cpi.layout = pl;
 	VkPipeline pipe = VK_NULL_HANDLE;
 	VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe));
 	vkDestroyShaderModule (ctx->device, cs, nullptr);
@@ -332,6 +386,7 @@ void PostFX::CreateTargets ()
 	wr.dstSet = stateSet, wr.dstBinding = 0, wr.descriptorCount = 1;
 	wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wr.pBufferInfo = &sbi;
 	vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+	gridSet = AllocSet (gridImg.view);
 	generation = ctx->SwapchainGeneration();
 }
 
@@ -345,7 +400,7 @@ void PostFX::DestroyTargets ()
 		ctx->DestroyImage (l.img);
 		l.set = VK_NULL_HANDLE;
 	}
-	sceneSet = meterSet = stateSet = VK_NULL_HANDLE;
+	sceneSet = meterSet = stateSet = gridIn = gridSet = VK_NULL_HANDLE;
 	if (relImg.image) ctx->DestroyImage (relImg);
 	relImg = vkc::Image ();
 	relSet = prepassSet = VK_NULL_HANDLE, prepassView = VK_NULL_HANDLE;
@@ -362,10 +417,10 @@ void PostFX::SelectInput (VkImageView view)
 {
 	for (auto &in : inputs)
 		if (in.view == view && in.raw == rawView) {
-			sceneSet = in.scene, meterSet = in.meter;
+			sceneSet = in.scene, meterSet = in.meter, gridIn = in.grid;
 			return;
 		}
-	InputSets in{ view, AllocSet (view), VK_NULL_HANDLE, rawView };
+	InputSets in{ view, AllocSet (view), VK_NULL_HANDLE, rawView, VK_NULL_HANDLE };
 	VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 	dai.descriptorPool = pool;
 	dai.descriptorSetCount = 1;
@@ -381,8 +436,18 @@ void PostFX::SelectInput (VkImageView view)
 	wr[1].dstBinding = 1, wr[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wr[1].pBufferInfo = &hbi;
 	wr[2].dstBinding = 2, wr[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wr[2].pBufferInfo = &sbi;
 	vkUpdateDescriptorSets (ctx->device, 4, wr, 0, nullptr);
+	dai.pSetLayouts = &gridSetLayout;
+	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &in.grid));
+	setsMade++;
+	VkDescriptorBufferInfo cbi{ gridBuf.buffer, 0, VK_WHOLE_SIZE };
+	VkDescriptorImageInfo gii{ VK_NULL_HANDLE, gridImg.view, VK_IMAGE_LAYOUT_GENERAL };
+	for (auto &w : wr) w.dstSet = in.grid;
+	wr[1].dstBinding = 1, wr[1].pBufferInfo = &sbi;
+	wr[2].dstBinding = 2, wr[2].pBufferInfo = &cbi;
+	wr[3].dstBinding = 3, wr[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wr[3].pImageInfo = &gii;
+	vkUpdateDescriptorSets (ctx->device, 4, wr, 0, nullptr);
 	inputs.push_back (in);
-	sceneSet = in.scene, meterSet = in.meter;
+	sceneSet = in.scene, meterSet = in.meter, gridIn = in.grid;
 }
 
 void PostFX::Pass (VkPipeline pipe, VkPipelineLayout pl, VkDescriptorSet src, const void *pc, uint32_t pcSize)
@@ -401,7 +466,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	// input image - a scene's, a history's, a prepass's - takes sets of its
 	// own, and the pool cannot free one by one. Here, before this frame binds
 	// any of them)
-	if (generation != ctx->SwapchainGeneration() || setsMade + 4 > MAX_SETS) {
+	if (generation != ctx->SwapchainGeneration() || setsMade + 5 > MAX_SETS) {
 		DestroyTargets ();
 		CreateTargets ();
 	}
@@ -410,6 +475,7 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	if (rel.on && rel.prepass) Doppler (input, inputSize); // (relativistic view: shifted before the exposure)
 	SelectInput (input);
 	if (autoExposure) Meter ();
+	if (look.loSlope < 1.0f) LocalGrid ();
 
 	// the lens's glare: the scene downsampled into the level chain (no
 	// threshold - the lens spreads a share of all light) ...
@@ -437,21 +503,46 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tonePipe);
 	// (the eye's local adaptation: level eyeLevel of the glare chain holds
 	// the scene averaged over it and the coarser levels, weights falloff^j)
-	VkDescriptorSet sets[4] = { sceneSet, levels[0].set, stateSet, levels[eyeLevel].set };
-	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 4, sets, 0, nullptr);
+	VkDescriptorSet sets[5] = { sceneSet, levels[0].set, stateSet, levels[eyeLevel].set, gridSet };
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, toneLayout, 0, 5, sets, 0, nullptr);
 	float norm = 0.0f, eyeNorm = 0.0f;
 	for (int i = 0; i < LEVELS; i++) norm += std::pow (falloff, (float)i);
 	for (int i = eyeLevel; i < LEVELS; i++) eyeNorm += std::pow (falloff, (float)(i - eyeLevel));
 	// (the look's white: the shoulder's span to it, 0: never)
 	const float whiteX = look.white > 1.0f ? (look.white - 0.6f) / 0.4f : 0.0f;
-	float pc[28] = { exposure, glare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
+	float pc[30] = { exposure, glare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
 		look.contrast, norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure), sunHold, 0.0f, 0.0f };
+		std::log2 (floorExposure), sunHold, look.loSlope, look.hiSlope, look.loMost, look.hiPivot };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
+}
+
+void PostFX::LocalGrid ()
+{
+	ctx->EndTarget ();
+	VkCommandBuffer cmd = ctx->Cmd();
+	auto image = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 s0, VkAccessFlags2 a0, VkPipelineStageFlags2 s1, VkAccessFlags2 a1) {
+		vkc::ImageBarrier (cmd, gridImg.image, VK_IMAGE_ASPECT_COLOR_BIT, from, to, s0, a0, s1, a1);
+	};
+	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	vkCmdFillBuffer (cmd, gridBuf.buffer, 0, VK_WHOLE_SIZE, 0);
+	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+	image (VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, gridPipe);
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, gridLayout, 0, 1, &gridIn, 0, nullptr);
+	struct { float logScale; int mode; } pc = { std::log2 (exposure / preExp), 0 };
+	if (!autoExposure) pc.logScale -= ((const float*)stateBuf.mapped)[0];
+	VkExtent2D e = ctx->Extent();
+	vkCmdPushConstants (cmd, gridLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdDispatch (cmd, (e.width / 4 + 8) / 8, (e.height / 4 + 8) / 8, 1);
+	MemoryBarrier (cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	pc.mode = 1;
+	vkCmdPushConstants (cmd, gridLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdDispatch (cmd, (GRID_X + 7) / 8, (GRID_Y + 7) / 8, 1);
+	image (VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 void PostFX::Doppler (VkImageView &input, VkExtent2D &inputSize)
@@ -557,6 +648,7 @@ void PostFX::Meter ()
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
 	ap.cabinExp = cabinExp / exposure, ap.cabinLit = cabinLit;
+	ap.darkShown = darkShown, ap.openRate = openRate, ap.brightPull = brightPull;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);
