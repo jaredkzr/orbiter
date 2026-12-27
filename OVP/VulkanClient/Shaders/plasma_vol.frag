@@ -131,8 +131,11 @@ vec3 Emit (vec3 q)
 	eS *= rim, eC *= rim, eW *= rim;
 	if (eS + eC + eW < 1e-3) return vec3 (0.0);
 	float N = Streaks (q);
-	return Ramp (0.9 * xS + shift) * (eS * (0.8 + 0.2 * N))
-		+ Ramp ((STYLE == 1 ? 0.06 : 0.20) + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, STYLE == 1 ? 0.68 : 0.55)) * (0.3 * N * N * eC)
+	// (yellow-white and orange over the layer's inner half and where the
+	// sheets leave the hull)
+	float root = (STYLE == 1 ? 0.06 : 0.20) * smoothstep (0.0, 0.2, uu / Lc);
+	return Ramp (0.9 * xS * xS + shift) * (eS * (0.8 + 0.2 * N))
+		+ Ramp (root + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, STYLE == 1 ? 0.68 : 0.55)) * (0.3 * N * N * eC)
 		+ (STYLE == 1 ? vec3 (1.00, 0.32, 0.14) : vec3 (1.00, 0.18, 0.28)) * (0.055 * N * eW);
 }
 
