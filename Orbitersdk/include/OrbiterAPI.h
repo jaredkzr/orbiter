@@ -5938,6 +5938,17 @@ OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s
 OAPIFUNC void oapiCityPrefetchCell (OBJHANDLE hPlanet, int row, int col, double minHeight, bool streets);
 
 /**
+ * \brief The buildings of some city cells at least minHeight [m] tall, made on
+ *   the calling thread (any) and not kept by the core: for a client that draws
+ *   a city far beyond the cells it reads with oapiCityCell. The same buildings
+ *   as oapiCityCell's; bridges and quays left out where the city has a map.
+ *   oapiCityCells is called first (on the main thread).
+ * \param cells pairs (row, column)
+ * \param put called for each building
+ */
+OAPIFUNC void oapiCityMakeCells (OBJHANDLE hPlanet, const int *cells, int nCells, double minHeight, void (*put)(const CITYBUILDING &b, void *context), void *context);
+
+/**
  * \brief Incremented whenever cells of the planet's cities change (e.g. the
  *   ground cleared under a vessel placed there): cells kept by a client
  *   must then be read again.

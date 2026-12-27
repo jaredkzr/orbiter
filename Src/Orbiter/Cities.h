@@ -236,6 +236,9 @@ namespace cities {
 		/// the buildings and streets about a point made ahead (any thread)
 		void PrefetchNear (const Vector &p, double radius);
 		void PrepareThreads () const;
+		/// The buildings of some cells (pairs row, column), made here and not
+		/// kept (any thread, after PrepareThreads); without bridges and quays
+		void MakeCells (const int *cells, int n, double minHeight, std::vector<Building> &out);
 		/// The obstacles within radius [m] of a point (planet frame)
 		void Obstacles (const Vector &p, double radius, std::vector<const convex::Polytope*> &out);
 		/// Built-up share of the ground at a point (0-1; for the vegetation)
@@ -307,8 +310,10 @@ namespace cities {
 			uint64_t used = 0;
 		};
 		void Load ();
+		/// the ground under a building [m] and its normal (as Elevation; in MakeCells: roughly)
+		double GroundAt (double lat, double lng, std::vector<ElevationTile> *etile, Vector &nml) const;
 		/// (both: any thread, with PrepareThreads done; etile: the thread's elevation tiles)
-		void Make (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		void Make (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile, void *own = nullptr); // (own: OwnBlocks)
 		void MakeStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		/// the street grid a point belongs to (index of its centre; -1: none near)
 		int Owner (const Vector &dir) const;
@@ -388,13 +393,21 @@ namespace cities {
 		bool RealBox (const RealCity *f, int row, int col, double box[4], std::shared_ptr<const OsmCity> &C) const;
 		void MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &out, std::vector<ElevationTile> *etile);
 		std::shared_ptr<const RealBlock> RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile);
-		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile);
+		typedef std::unordered_map<uint64_t, std::shared_ptr<const RealBlock>> OwnBlocks; ///< (MakeCells: those not in the cache)
+		void MakeReal (int row, int col, double minHeight, std::vector<Building> &b, std::vector<ElevationTile> *etile, OwnBlocks *own = nullptr);
 		void MakeRealStreets (int row, int col, std::vector<Street> &s, std::vector<ElevationTile> *etile);
 		void Props (int row, int col, int what, std::vector<Prop> &out, std::vector<ElevationTile> *etile);
 		std::vector<std::unique_ptr<RealCity>> real;
 		std::unordered_map<uint64_t, std::pair<std::shared_ptr<const RealBlock>, uint64_t>> realBlocks; // last use
 		std::set<uint64_t> realMaking;
 		size_t realCount = 0, realTreeCount = 0;
+		/// Blocks more than 400 m wide made for MakeCells, kept for its next calls:
+		/// open country's are kilometres across, and each call that touched one made
+		/// it anew (the ground's tiles were made 18 times over for a city's surroundings)
+		std::shared_ptr<const RealBlock> WideBlockOf (RealCity *f, uint32_t face, std::vector<ElevationTile> *etile);
+		std::unordered_map<uint64_t, std::shared_ptr<const RealBlock>> wideBlocks;
+		std::unordered_set<uint64_t> wideMaking;
+		size_t wideCount = 0;
 		std::future<void> gone; // (what the caches dropped, being freed)
 		std::future<void> away; // (a map given up)
 		std::atomic<uint32_t> tick{ 1 }; // [s] (Age)

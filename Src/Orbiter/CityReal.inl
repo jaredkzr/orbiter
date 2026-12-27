@@ -225,6 +225,7 @@ void CityMap::Age (const Vector &cam)
 		Real (nullptr); // (this thread's hold)
 		{ // (its blocks)
 			std::lock_guard<std::mutex> nk (netMtx);
+			wideBlocks.clear (), wideCount = 0;
 			for (auto i = realBlocks.begin (); i != realBlocks.end (); )
 				if ((int)(i->first >> 40) == f->id) realCount -= i->second.first->b.size () + i->second.first->p.size () + 8, i = realBlocks.erase (i); else ++i;
 		}
@@ -321,6 +322,7 @@ void CityMap::ForgetReal (const Vector &p, double radius, const std::set<uint64_
 		f->decks.clear ();
 	}
 	std::lock_guard<std::mutex> nk (netMtx);
+	wideBlocks.clear (), wideCount = 0;
 	for (auto i = realBlocks.begin (); i != realBlocks.end (); ) {
 		const Reach &r = rs[i->first >> 40];
 		const uint32_t k = (uint32_t)(i->first >> 3);
@@ -426,7 +428,7 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 		Vector fx (East (lo) * o.u.x + North (la, lo) * o.u.y);
 		fx = (fx - up * dotp (fx, up)).unit ();
 		Vector fz (crossp (fx, up)), nh (0, 1, 0);
-		double elev = emgr ? emgr->Elevation (la, lo, 0, etile, &nh) : 0.0;
+		double elev = GroundAt (la, lo, etile, nh);
 		double slope = sqrt (std::max (0.0, 1.0 - nh.y * nh.y)) / std::max (nh.y, 0.1);
 		if (slope > 0.6) return;
 		double sink = 0.5 * std::hypot (o.w, o.d) * std::min (slope, 0.35) + 0.3;
@@ -1118,6 +1120,29 @@ void CityMap::MakeRealBlock (RealCity *f, uint32_t face, int what, RealBlock &ou
 	}
 }
 
+std::shared_ptr<const CityMap::RealBlock> CityMap::WideBlockOf (RealCity *f, uint32_t face, std::vector<ElevationTile> *etile)
+{
+	const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)face << 3) | 1u;
+	{
+		std::unique_lock<std::mutex> lk (netMtx);
+		for (;;) {
+			if (auto it = wideBlocks.find (key); it != wideBlocks.end ()) return it->second;
+			if (wideMaking.insert (key).second) break;
+			netDone.wait (lk);
+		}
+	}
+	auto B = std::make_shared<RealBlock> ();
+	MakeRealBlock (f, face, 1, *B, etile);
+	B->b.shrink_to_fit ();
+	std::lock_guard<std::mutex> lk (netMtx);
+	if (wideCount > 200000) wideBlocks.clear (), wideCount = 0; // (some 20 MB)
+	wideCount += B->b.size () + 8;
+	wideBlocks[key] = B;
+	wideMaking.erase (key);
+	netDone.notify_all ();
+	return B;
+}
+
 std::shared_ptr<const CityMap::RealBlock> CityMap::RealBlockOf (RealCity *f, uint32_t face, int what, std::vector<ElevationTile> *etile)
 {
 	const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)face << 3) | (uint64_t)what;
@@ -1166,7 +1191,7 @@ bool CityMap::RealBox (const RealCity *f, int row, int col, double box[4], std::
 	return true;
 }
 
-void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile)
+void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building> &out, std::vector<ElevationTile> *etile, OwnBlocks *own)
 {
 	ElevationManager *emgr = planet->ElevMgr ();
 	for (auto &fp : real) {
@@ -1187,12 +1212,28 @@ void CityMap::MakeReal (int row, int col, double minHeight, std::vector<Building
 		for (uint32_t k : fs) {
 			const OsmCity::Face &F = C.faces[k];
 			if (F.x1 + 60.0f < bx[0] || F.x0 - 60.0f > bx[1] || F.y1 + 60.0f < bx[2] || F.y0 - 60.0f > bx[3]) continue;
-			auto B = RealBlockOf (f, k, 1, etile);
+			std::shared_ptr<const RealBlock> B;
+			if (!own) B = RealBlockOf (f, k, 1, etile);
+			else { // (as RealBlockOf, the cache only looked into: a far view's blocks would drive out the near ones)
+				const uint64_t key = ((uint64_t)f->id << 40) | ((uint64_t)k << 3) | 1u;
+				std::shared_ptr<const RealBlock> &o = (*own)[key];
+				if (!o) {
+					std::lock_guard<std::mutex> lk (netMtx);
+					if (auto it = realBlocks.find (key); it != realBlocks.end ()) o = it->second.first;
+				}
+				if (!o && std::max (F.x1 - F.x0, F.y1 - F.y0) > 400.0f) o = WideBlockOf (f, k, etile);
+				if (!o) {
+					auto m = std::make_shared<RealBlock> ();
+					MakeRealBlock (f, k, 1, *m, etile);
+					o = m;
+				}
+				B = o;
+			}
 			const GroundClearing &g = planet->Clearing ();
 			const bool bases = g.Any (); // [basebuilder] (none on a player's base)
 			for (const Building &b : B->b) if (b.h - b.sunk >= minHeight && CellHas (row, col, b.pos.unit ()) && !(bases && g.Cleared (b.pos.unit ()) < CLEAR_MARGIN + 0.5 * std::hypot (b.w, b.d))) out.push_back (b);
 		}
-		if (minHeight >= 12.0) continue;
+		if (minHeight >= 12.0 || own) continue;
 
 		// bridges, ramps and the quays' walls
 		auto elevAt = [&](double x, double y) { double a, o; C.ToLatLng (x, y, a, o); return (emgr ? emgr->Elevation (a, o, 0, etile) : 0.0) + Carve (a, o); }; // (over water: its banks')

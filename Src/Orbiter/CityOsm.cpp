@@ -645,7 +645,7 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 	for (int rv = 0; rv < 2; rv++) {
 		if (rv ? !river : !wet) continue;
 		const int M = LN + 1;
-		std::vector<float> d (M * M, LAND_FAR);
+		std::vector<float> d (M * M, LAND_FAR * LAND_FAR); // (squares, until all edges are through)
 		std::vector<uint8_t> in (M * M, 0);
 		std::vector<uint16_t> dw (rv ? 0 : M * M, 0), iw (dw); // (the water of the nearest edge, of the area)
 		for (uint32_t c = c0; c < c1; c++) {
@@ -656,23 +656,37 @@ std::shared_ptr<const OsmCity::LandTile> OsmCity::Tile (int ti, int tj) const
 			for (int row = std::max (0, tj - 1 - a.j0); row <= std::min (a.nj - 1, tj + 1 - a.j0); row++) {
 				for (uint32_t i = rowStart[a.row0 + row]; i < rowStart[a.row0 + row + 1]; i++) {
 					if (inner[rowEdge[i].second]) continue;
-					PF s = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
-					double rx0 = std::min (s.x, q.x) - LAND_FAR - ox, rx1 = std::max (s.x, q.x) + LAND_FAR - ox, ry0 = std::min (s.y, q.y) - LAND_FAR - oy, ry1 = std::max (s.y, q.y) + LAND_FAR - oy;
-					if (rx1 < 0.0 || ry1 < 0.0 || rx0 > LTILE || ry0 > LTILE) continue;
+					const PF s = apts[rowEdge[i].first], q = apts[rowEdge[i].second];
+					const double rx0 = std::min (s.x, q.x) - LAND_FAR - ox, rx1 = std::max (s.x, q.x) + LAND_FAR - ox;
+					if (rx1 < 0.0 || rx0 > LTILE) continue;
+					const double ry0 = std::min (s.y, q.y) - LAND_FAR - oy, ry1 = std::max (s.y, q.y) + LAND_FAR - oy;
+					if (ry1 < 0.0 || ry0 > LTILE) continue;
 					double dx = q.x - s.x, dy = q.y - s.y, l2 = std::max (1e-9, dx * dx + dy * dy);
-					for (int y = std::max (0, (int)ceil (ry0 / st)); y <= std::min (LN, (int)floor (ry1 / st)); y++)
-						for (int x = std::max (0, (int)ceil (rx0 / st)); x <= std::min (LN, (int)floor (rx1 / st)); x++) {
-							double ex = ox + x * st - s.x, ey = oy + y * st - s.y, t = std::clamp ((ex * dx + ey * dy) / l2, 0.0, 1.0);
-							float v = (float)std::hypot (ex - t * dx, ey - t * dy);
-							float &o = d[y * M + x];
-							if (v < o) { o = v; if (!rv) dw[y * M + x] = wk; }
+					const int x0 = std::max (0, (int)ceil (rx0 / st)), x1 = std::min (LN, (int)floor (rx1 / st));
+					const double tx = dx / l2, ty = dy / l2, len = std::sqrt (l2), far = (LAND_FAR + 0.01) * len;
+					for (int y = std::max (0, (int)ceil (ry0 / st)), y1 = std::min (LN, (int)floor (ry1 / st)); y <= y1; y++) {
+						const double ey = oy + y * st - s.y;
+						// (of a slanting edge only the points of the row that are near its line)
+						int xa = x0, xb = x1;
+						if (fabs (dy) > 1e-3 * len) {
+							const double m = (s.x - ox + ey * dx / dy) / st, w = fabs (far / dy) / st;
+							xa = std::max (xa, (int)ceil (std::max (m - w, -1.0))), xb = std::min (xb, (int)floor (std::min (m + w, LN + 1.0)));
 						}
+						float *o = &d[y * M];
+						for (int x = xa; x <= xb; x++) {
+							const double ex = ox + x * st - s.x, t = std::clamp (ex * tx + ey * ty, 0.0, 1.0);
+							const double px = ex - t * dx, py = ey - t * dy;
+							const float v = (float)(px * px + py * py);
+							if (v < o[x]) { o[x] = v; if (!rv) dw[y * M + x] = wk; }
+						}
+					}
 				}
 			}
 		}
 		if (!rv) { for (int i = 0; i < M * M; i++) if (in[i]) dw[i] = iw[i]; T->water = std::move (dw); }
 		std::vector<int8_t> &o = rv ? T->rd : T->sd;
 		o.resize (M * M);
+		for (float &v : d) v = std::sqrt (v);
 		if (!gaps.empty ()) for (int i = 0; i < M * M; i++) if (Hole (ox + (i % M) * st, oy + (i / M) * st)) in[i] = 0, d[i] = LAND_FAR;
 		for (int i = 0; i < M * M; i++) o[i] = (int8_t)lround (std::min (d[i], LAND_FAR) * (in[i] ? -4.0f : 4.0f));
 	}
