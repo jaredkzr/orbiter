@@ -65,8 +65,8 @@ void main ()
 	vInfo = info;
 	vFlags = pt.flags;
 	vec4 posAge = pt.posAge, velLife = pt.velLife, shape = pt.shape;
-	// (the camera in a cockpit: no chip or fleck in there with it)
-	if ((pc.flags & 256u) != 0u && ParticleClass (pt.flags) == PC_FRAGMENT && dot (posAge.xyz, posAge.xyz) < 2.5 * 2.5) { gl_Position = vec4 (0.0, 0.0, -2.0, 1.0); return; }
+	// (the camera in a cockpit: no chip or spark in there with it)
+	if ((pc.flags & 256u) != 0u && (ParticleClass (pt.flags) == PC_FRAGMENT || ParticleClass (pt.flags) == PC_SPARK) && dot (posAge.xyz, posAge.xyz) < 2.5 * 2.5) { gl_Position = vec4 (0.0, 0.0, -2.0, 1.0); return; }
 	float age = posAge.w, life = velLife.w;
 	float tl = life > 0.0 ? age / life : 1.0;
 	float a = life > 0.0 ? pc.alpha * min (ParticleAlpha (pt), 1.0) : 0.0; // (a narrow jet's smoke: over 1)

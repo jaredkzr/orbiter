@@ -1208,19 +1208,18 @@ void VVessel::EmitWake (double dt)
 
 void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt)
 {
-	// flecks: flakes of ice and of the heat shield shed by the hull as it
-	// heats (Starship's onboard views: a snow of sunlit specks drifting past
-	// the flaps) - tiny, lit by the sun and the gas, leaving its surface at
-	// a few m/s, slowed by the thin air and falling back past it over a
-	// second or two
+	// sparks: glowing bits shed by the hull as it heats, torn away by the
+	// flow at thousands of m/s^2 - short bright streaks, past the ship within
+	// a tenth of a second or two (flakes of ice drifting by for seconds were
+	// round pebbles in a breeze)
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	flecks.accum += 60.0 * sh.glow * std::min ((double)sys->density, 4.0) * dt;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.3;
+	flecks.accum += 240.0 * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
-	const double life = 2.5;
-	if (!n || !sys->Reserve (flecks, 60.0 * std::min ((double)sys->density, 4.0), life, ParticleSystem::Class::Fragment, 0.0, scene->FragmentTexture ()))
+	if (!n || !sys->Reserve (flecks, 240.0 * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
@@ -1235,15 +1234,15 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		e.v0 = 4.0, e.spread = 3.0;
-		e.lifetime = life * (0.6 + 0.4 * (U (rng) + 1.0) * 0.5);
-		e.size = 0.035 + 0.03 * (U (rng) + 1.0), e.growth = 0.0;
-		e.alpha = 1.0;
-		e.slowdown = 0.0025; // (some 15 m/s^2 against 7 km/s of air: drifting back past the hull)
-		e.tinted = true, e.cold = true, e.speck = true, e.spherical = true;
-		e.albedo[0] = 0.92f, e.albedo[1] = 0.94f, e.albedo[2] = 0.97f; // (ice, white tile)
-		e.streak = -1.0f;
-		e.cls = ParticleSystem::Class::Fragment;
+		e.v0 = 40.0, e.spread = 12.0;
+		e.lifetime = life;
+		e.size = 0.016 + 0.008 * (U (rng) + 1.0), e.growth = 0.0;
+		e.alpha = 0.6 + 0.4 * U (rng);
+		e.slowdown = 0.35 * V / 7400.0; // (some 2500 m/s^2: 12 m behind in a tenth of a second)
+		e.emissive = e.bright = true, e.tinted = true, e.speck = true, e.spherical = true;
+		e.albedo[0] = 1.0f, e.albedo[1] = 0.56f, e.albedo[2] = 0.24f;
+		e.streak = (float)std::clamp (dt, 1.0 / 60.0, 1.0 / 30.0); // (their way during a picture)
+		e.cls = ParticleSystem::Class::Spark;
 		sys->Emit (flecks, e, 1);
 	}
 }
@@ -4178,7 +4177,7 @@ void VVessel::DrawParticles ()
 	for (const auto &c : contrails) c.Draw (sys, scene->FrameSet ());
 	water.Draw (scene);
 	if (wake.sys == sys) sys->Draw (wake, scene->FireballTexture (5), true, scene->FrameSet ()); // (EmitWake)
-	if (flecks.sys == sys) sys->Draw (flecks, scene->FragmentTexture (), false, scene->FrameSet ());
+	if (flecks.sys == sys) sys->Draw (flecks, scene->SparkTexture (), true, scene->FrameSet ());
 }
 
 void VVessel::RenderExhaust ()
