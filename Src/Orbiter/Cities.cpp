@@ -351,7 +351,7 @@ void CityMap::Load ()
 	if (const char *nc = getenv ("ORBITER_NO_CITIES"))
 		if (*nc && *nc != '0') return;
 	std::string cfgName = std::string ("Cities/") + planet->Name() + ".cfg";
-	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigPathNoext (cfgName.c_str()));
+	std::ifstream ifs (g_pOrbiter->Cfg()->ConfigFile (cfgName));
 	if (!ifs.good()) return; // (a planet without cities)
 	std::string line, centresFile, downtownsFile, mapsDir, quartersFile;
 	while (std::getline (ifs, line)) {
@@ -374,7 +374,7 @@ void CityMap::Load ()
 		}
 		else if (tok == "GROUND") {
 			std::string f;
-			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + f).c_str()))) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
+			if ((ss >> f) && !LoadGround (g_pOrbiter->Cfg()->ConfigFile ("Cities/" + f).c_str())) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), f.c_str());
 		}
 		else if (tok == "STYLE") {
 			Style s;
@@ -436,11 +436,11 @@ void CityMap::Load ()
 		}
 	}
 	if (styles.empty()) styles.push_back (Style ());
-	if (!quartersFile.empty ()) LoadQuarters (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + quartersFile).c_str()));
-	if (!mapsDir.empty ()) LoadReal (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + mapsDir).c_str()));
+	if (!quartersFile.empty ()) LoadQuarters (g_pOrbiter->Cfg()->ConfigFile ("Cities/" + quartersFile));
+	if (!mapsDir.empty ()) LoadReal (g_pOrbiter->Cfg()->ConfigFile ("Cities/" + mapsDir));
 	for (const Style &st : styles) if (st.net != Style::NONE) netReach = std::max (netReach, 1.6 * st.netSize);
 	if (centresFile.empty()) return;
-	std::ifstream cf (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + centresFile).c_str()));
+	std::ifstream cf (g_pOrbiter->Cfg()->ConfigFile ("Cities/" + centresFile));
 	if (!cf.good()) { LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), centresFile.c_str()); return; }
 	auto frame = [&](Centre &c, double th) {
 		Vector E (East (c.lng)), N (North (c.lat, c.lng));
@@ -468,7 +468,7 @@ void CityMap::Load ()
 	// catalogue's centres about them yield (removed near them, no main
 	// centre within reach)
 	if (!downtownsFile.empty()) {
-		std::ifstream df (g_pOrbiter->Cfg()->ConfigPathNoext (("Cities/" + downtownsFile).c_str()));
+		std::ifstream df (g_pOrbiter->Cfg()->ConfigFile ("Cities/" + downtownsFile));
 		if (!df.good()) LOGOUT_WARN ("Cities of %s: cannot read Config/Cities/%s", planet->Name(), downtownsFile.c_str());
 		std::vector<Centre> dts;
 		while (std::getline (df, line)) {
