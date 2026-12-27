@@ -742,8 +742,13 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		static const float G[21] = { 0, 0, 0.95f, 0.8f, 0.9f, 0, 0, 0, 0, 0.1f, 0, 0.5f, 0.4f, 0, 0, 0, 0.6f, 1.0f, 0.7f, 0, 0 };
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
 		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
-		if ((k == 0 || k == 5) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
-		if (!near && inCore (k, x, y)) green = 0.0f, hard = 0.85f; // (slabs; near: block by block, below)
+		if ((k == 0 || k == 5 || k == 21) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
+		if (k == 21) { // (gardens: grass behind the houses, yards of stone and tarmac in the dense parts; open country as elsewhere)
+			double t;
+			lives (x, y, &t);
+			hard = all[cell] > 0.0f ? (float)(0.85 * Smooth (500.0, 1500.0, t)) : 0.0f;
+			green = all[cell] > 0.0f ? 0.85f - hard : 0.15f;
+		} else if (!near && inCore (k, x, y)) green = 0.0f, hard = 0.85f; // (slabs; near: block by block, below)
 		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
 			lives (x, y, &t);

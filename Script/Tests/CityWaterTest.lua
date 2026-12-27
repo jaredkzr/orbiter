@@ -14,6 +14,8 @@ local PLACES = { -- (name, lng, lat, half the side looked at [m], a water of the
 	{ "Tokyo", 139.7600, 35.6800, 2500 },
 	{ "New York", -73.9700, 40.7750, 2500, -73.9632, 40.7857 },
 	{ "Houston", -95.3700, 29.7600, 2500 },
+	{ "London", -0.1000, 51.5050, 3000, -0.1235, 51.5010 },
+	{ "London docks", -0.0100, 51.4980, 3000, -0.0190, 51.5020 },
 }
 local STEP = 25.0
 

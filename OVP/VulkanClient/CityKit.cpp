@@ -508,8 +508,8 @@ namespace {
 				break; }
 			case R_LONDON: case R_STUCCO: { // (between the wars: brick below, render above, brown tiles)
 				int k = pick ({ 0.45f, 0.35f, 0.20f });
-				L.wall = k == 0 ? M_BRICK : k == 1 ? M_PLASTER : M_BRICK_BUFF, L.tint = k == 1 ? Col{ 0.96f, 0.93f, 0.86f } : PickCol (r, NEUTRAL);
-				L.roof = M_ROOF_TILE, L.roofCol = r () < 0.6f ? RC_REDBROWN : RC_BROWN, L.pitch = 0.85f, L.shape = r () < 0.65f ? S_HIP : S_GABLE;
+				L.wall = k == 0 ? M_BRICK : k == 1 ? M_PLASTER : M_BRICK_BUFF, L.tint = k == 1 ? Col{ 0.84f, 0.80f, 0.72f } : PickCol (r, NEUTRAL);
+				L.roof = r () < 0.3f ? M_ROOF_SLATE : M_ROOF_TILE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.6f ? RC_GREY : RC_MAUVE, L.pitch = 0.85f, L.shape = r () < 0.65f ? S_HIP : S_GABLE;
 				break; }
 			case R_NAMERICA: case R_OCEANIA: {
 				int k = pick ({ 0.6f, 0.3f, 0.1f });
@@ -588,18 +588,19 @@ namespace {
 				L.shape = r () < 0.82f && storeys < 9 ? S_BAYS : S_ROW, L.door = !mid, L.shop = mid && L.shop;
 				break; }
 			case R_LONDON: { // (yellow stock brick gone grey, red brick; slates or tiles)
-				int k = pick ({ 0.52f, 0.33f, 0.15f });
+				int k = storeys > 4 ? pick ({ 0.34f, 0.26f, 0.06f, 0.34f }) : pick ({ 0.58f, 0.34f, 0.08f, 0.0f }); // (Portland stone in the centre)
 				float w = 0.78f + 0.18f * r ();
-				L.wall = k == 0 ? M_BRICK_BUFF : k == 1 ? M_BRICK : M_PLASTER;
-				L.tint = k == 0 ? Col{ 0.92f * w, 0.90f * w, 0.88f * w } : k == 1 ? Col{ w, 0.95f * w, 0.92f * w } : Col{ 0.97f, 0.95f, 0.90f };
+				L.wall = k == 0 ? M_BRICK_BUFF : k == 1 ? M_BRICK : k == 2 ? M_PLASTER : M_STONE;
+				L.tint = k == 0 ? Col{ 0.92f * w, 0.90f * w, 0.88f * w } : k == 1 ? Col{ w, 0.95f * w, 0.92f * w } : k == 2 ? Col{ 0.86f, 0.83f, 0.76f } : Col{ 0.80f * w, 0.81f * w, 0.82f * w };
 				L.win = W_CLASSIC, L.door = !mid, L.shop = mid && L.shop;
-				if (storeys <= 5) L.shape = S_TERRACE, L.roof = r () < 0.62f ? M_ROOF_SLATE : M_ROOF_TILE, L.roofCol = L.roof == M_ROOF_TILE ? RC_BROWN : RC_NONE, L.pitch = 0.62f;
-				else L.shape = r () < 0.5f ? S_PLANT : S_FLAT, L.win = r () < 0.5f ? W_APART : W_CLASSIC;
+				if (storeys <= 5) L.shape = S_TERRACE, L.roof = r () < 0.80f ? M_ROOF_SLATE : M_ROOF_TILE, L.roofCol = L.roof == M_ROOF_TILE ? RC_GREY : RC_NONE, L.pitch = 0.62f;
+				else L.shape = r () < 0.5f ? S_PLANT : S_FLAT, L.win = r () < 0.5f ? W_APART : W_CLASSIC, L.roofCol = RC_GREY;
 				break; }
 			case R_STUCCO: { // (Belgravia, Kensington: white stucco, a few in brick)
-				if (r () < 0.8f) L.wall = M_PLASTER, L.tint = { 1.05f, 1.02f, 0.94f }; else L.wall = M_BRICK, L.tint = { 0.92f, 0.86f, 0.83f };
+				if (r () < 0.8f) L.wall = M_PLASTER, L.tint = { 0.80f, 0.77f, 0.69f }; else L.wall = M_BRICK, L.tint = { 0.92f, 0.86f, 0.83f };
 				L.win = W_CLASSIC, L.door = !mid, L.shop = mid && r () < 0.4f;
-				L.shape = r () < 0.5f ? S_ROW : S_TERRACE, L.roof = M_ROOF_SLATE, L.pitch = 0.5f;
+				L.shape = r () < 0.3f ? S_ROW : S_TERRACE, L.roof = M_ROOF_SLATE, L.pitch = 0.5f;
+				if (L.shape == S_ROW) L.roofCol = RC_MIDGREY;
 				break; }
 			case R_FLORIDA:
 				L.wall = r () < 0.8f ? M_PLASTER : M_CONCRETE, L.tint = PickCol (r, SUN);
@@ -673,10 +674,15 @@ namespace {
 			break; }
 		case CITY_DECK:
 			L.wall = concrete ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_DECK, L.deco = 5;
+			if (region == R_LONDON || region == R_STUCCO) { // (granite; the railways on viaducts of sooty stock brick)
+				if ((storeys & 15) >= 12) L.wall = M_BRICK_BUFF, L.tint = { 0.50f, 0.47f, 0.44f };
+				else L.tint = { 0.70f, 0.71f, 0.72f };
+			}
 			break;
 		case CITY_BRIDGE:
 			L.wall = concrete ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_BOX, L.deco = 5;
 			L.tint = { 0.86f, 0.82f, 0.74f };
+			if (region == R_LONDON || region == R_STUCCO) L.tint = { 0.62f, 0.61f, 0.60f };
 			break;
 		case CITY_INDUSTRIAL:
 		default:

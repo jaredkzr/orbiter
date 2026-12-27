@@ -170,6 +170,8 @@ namespace cities {
 		double uneven = 0.0;    ///< share of a closed row's houses with storeys of their own
 		double trees = 1.0;     ///< how many trees about the houses
 		bool paved = false;     ///< little green about the houses
+		bool gardens = false;   ///< grass behind the houses (LandMap: LAND_GARDENS), yards in the dense parts
+		double fill = 0.0;      ///< share of the free ground of schools, hospitals, offices and works that is built on
 		bool left = false;      ///< traffic on the left
 		double lane = 0.0, walk = 0.0; ///< width of side streets, of their pavements [m] (0: the usual)
 		double spans = 0.0;     ///< how high big bridges rise over the water [m] (0: level with the banks)
@@ -381,6 +383,7 @@ namespace cities {
 			std::mutex mtx;
 			uint64_t uid = 0;                    // (for the threads' holds)
 			std::vector<WayRules::Hole> holes;   // the bases in it
+			Cover cover;                         // where its map reaches
 			std::shared_ptr<const OsmCity> city; // (null: not read yet, or left behind)
 			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
 			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
@@ -390,8 +393,9 @@ namespace cities {
 			std::mutex deckMtx;
 			const OsmCity *deckCity = nullptr;   // (whose the decks are)
 			std::unordered_map<uint32_t, std::shared_ptr<const Deck>> decks; // by edge (DeckFor; ForgetReal: made again)
-			bool Hole (double la, double lo) const // (a base's ground)
+			bool Hole (double la, double lo) const // (a base's ground; beyond the map)
 			{
+				if (cover.nx && !cover.In (0.5 + 0.5 * std::remainder (lo - lng, 6.283185307179586) / hlng, 0.5 + 0.5 * (la - lat) / hlat)) return true;
 				for (const WayRules::Hole &h : holes) {
 					const double kx = 6.371e6 * cos (lat), ky = 6.371e6;
 					double dx = (h.lng1 - h.lng0) * kx, dy = (h.lat1 - h.lat0) * ky, px = std::remainder (lo - h.lng0, 6.283185307179586) * kx, py = (la - h.lat0) * ky, l2 = dx * dx + dy * dy;

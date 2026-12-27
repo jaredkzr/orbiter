@@ -430,7 +430,9 @@ vec3 CityGround (vec3 posView, inout vec3 base, out float cover)
 		float fn = 1.0 - smoothstep(0.05, 0.4, px), g2 = fn > 0.0 && k > 0.0 ? CityNoise(p, 0.6, 52.0) : 0.5;
 		if (green * k > 0.01) {
 			vec3 lawn = mix(vec3(0.060, 0.078, 0.028), vec3(0.092, 0.094, 0.040), px < 8.0 ? CityNoise(p, 8.0, 51.0) : 0.5) * mix(1.0, 0.65 + 0.7 * g2, fn);
-			base = mix(base, lawn, 0.72 * green * k);
+			// (outside America: where the photograph is bright - a site since built over - little of it is left)
+			float bare = frame.city[0].w > 1.5 ? smoothstep(0.12, 0.28, dot(base, vec3(0.3, 0.59, 0.11))) : 0.0;
+			base = mix(base, lawn, mix(0.72, 0.96, bare) * green * k);
 		}
 		// paving: worn asphalt and concrete, stains
 		if (hard * k > 0.01) {

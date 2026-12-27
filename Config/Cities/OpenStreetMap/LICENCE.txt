@@ -20,19 +20,21 @@ Contents
   newyork.ocm   44 x 44 km about 40.73 N, 73.96 W
   orlando.ocm   44 x 44 km about 28.50 N, 81.40 W
   titusville.ocm  50 x 50 km about 28.47 N, 80.72 W (Titusville, Cocoa, Cape Canaveral)
+  london.ocm    59.1 x 45.9 km about 51.489 N, 0.088 W (as far as Greater London reaches)
 
-Source   the maps listed above: the Overpass API, https://overpass-api.de; maps made
-         since come from regional extracts, https://download.geofabrik.de
+Source   London: Geofabrik's extract of Greater London, https://download.geofabrik.de;
+         the others: the Overpass API, https://overpass-api.de
 Date     the maps of 2026-12-25 (Paris, Houston) and 2026-12-26 (the others)
-Made by  Utils/Cities/osm_pbf.py (what a map needs, out of an extract) and
-         Utils/Cities/osm_build.py (the file)
+Made by  Utils/Cities/osm_city.py: osm_pbf.py (what a map needs, out of an
+         extract) and osm_build.py (the file)
 
 What was changed: only streets, railways, waters, green areas and land use were
 taken, without names; no buildings and no points of interest. Lines were
 simplified (0.3 m streets, 0.5 m waters, 1 m other areas), places rounded to
-0.000002 degrees, tunnels left out, pieces of the same water joined.
+0.000002 degrees, tunnels left out, pieces of the same water joined. Where an
+extract ends within the map's box, its reach is noted (cells of 250 m).
 
-To make the same file again, or another city's:
+To make a file again, or another city's (all three steps in one, with a check):
   (download the region's .osm.pbf file by hand)
-  python3 -I Utils/Cities/osm_pbf.py NAME LAT LNG KM FILE.osm.pbf RAW_FOLDER
-  python3 -I Utils/Cities/osm_build.py NAME LAT LNG KM RAW_FOLDER Config/Cities/OpenStreetMap
+  python3 -I Utils/Cities/osm_city.py NAME FILE.osm.pbf [LAT LNG KM]
+KM: the side, or EASTWESTxNORTHSOUTH; without a place the extract's own box.

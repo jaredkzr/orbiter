@@ -84,6 +84,7 @@ local function main()
 	stand = vec.length(st.rpos) - oapi.get_size(h) - oapi.surface_elevation(h, st.surf_lng, st.surf_lat)
 	oapi.write_log(string.format("CityBridgeTest: GL stands %.2f m high", stand))
 	rest("Seine", h, math.rad(2.3435), math.rad(48.8565), 700, 3.0)
+	rest("Thames", h, math.rad(-0.1219), math.rad(51.5009), 500, 3.0)
 	rest("Freeway", h, math.rad(-95.3725), math.rad(29.7685), 900, 4.0)
 end
 

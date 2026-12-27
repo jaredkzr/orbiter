@@ -5922,7 +5922,8 @@ OAPIFUNC int oapiCityProps (OBJHANDLE hPlanet, int row, int col, CITYPROP *p, in
  * \param reach how far the distance to the water is known [m]
  * \param kind receives the kinds: 0 none, 1 water, 2 park, 3 wood, 4 grass, 5 residential, 6 commerce,
  *   7 retail, 8 industry, 9 railway, 10 car park, 11 farm, 12 school, 13 square, 14 sand, 15 works,
- *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 254 cleared for a player's base,
+ *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 21 gardens (0, 5 or 15 in a style with
+ *   gardens), 254 cleared for a player's base,
  *   255 beyond the map
  * \param sd receives the signed distance to the water [m] (< 0: in it)
  * \return false: no map there

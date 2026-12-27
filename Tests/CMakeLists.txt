@@ -636,7 +636,7 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 180)
 	set_tests_properties(Scenario.CityBaseTest PROPERTIES TIMEOUT 120)
 	set_tests_properties(Scenario.CityWaterTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
-	# (every bridge of six cities)
+	# (every bridge of seven cities)
 	set_tests_properties(Scenario.CityDecksTest PROPERTIES TIMEOUT 600)
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
