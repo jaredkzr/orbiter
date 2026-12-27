@@ -200,6 +200,48 @@ const std::shared_ptr<const OsmCity> &CityMap::Real (RealCity *f) const
 	return h.c;
 }
 
+static const double NEAR_CITY = 25e3; // [m] this near a city its map is read (kept to 60 km: Age)
+
+bool CityMap::Ahead (double lat, double lng) const
+{
+	RealCity *f = active ? RealAt (lat, lng) : nullptr;
+	if (!f || f->bad) return true;
+	f->used.store (tick.load (std::memory_order_relaxed), std::memory_order_relaxed);
+	if (f->ready) return true;
+	if (f->job.valid () && f->job.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	f->job = std::async (std::launch::async, [this, f] { ReadAll (f); });
+	return false;
+}
+
+void CityMap::ReadAll (RealCity *f) const
+{
+	const std::shared_ptr<const OsmCity> C = Real (f);
+	if (!C) return;
+	Levels (*C, !styles[f->style].american);
+	std::lock_guard<std::mutex> lk (f->mtx);
+	f->ready = f->city == C; // (not given up meanwhile)
+}
+
+void CityMap::ReadFor (const Vector &dir, double margin) const
+{
+	if (real.empty ()) return;
+	double la, lo;
+	LatLng (dir, la, lo);
+	for (auto &f : real)
+		if (!f->ready && !f->bad && fabs (la - f->lat) < f->hlat + margin / R && fabs (std::remainder (lo - f->lng, Pi2)) < f->hlng + margin / (R * cos (f->lat))) ReadAll (f.get ());
+}
+
+Vector CityMap::CellDir (int row, int col) const
+{
+	return Dir (-Pi05 + (row + 0.5) * Pi / Rows (), -Pi + (col + 0.5) * Pi2 / Cols (row));
+}
+
+void CityMap::AheadNear (double lat, double lng, double margin) const
+{
+	for (auto &f : real)
+		if (fabs (lat - f->lat) < f->hlat + margin / R && fabs (std::remainder (lng - f->lng, Pi2)) < f->hlng + margin / (R * cos (f->lat))) Ahead (f->lat, f->lng);
+}
+
 void CityMap::Age (const Vector &cam)
 {
 	if (real.empty ()) return;
@@ -214,13 +256,14 @@ void CityMap::Age (const Vector &cam)
 	const double h = cam.length ();
 	double la, lo;
 	LatLng (cam.unit (), la, lo);
+	if (h < R + 50e3) AheadNear (la, lo, NEAR_CITY); // (on the way to it)
 	for (auto &fp : real) {
 		RealCity *f = fp.get ();
 		std::unique_lock<std::mutex> lk (f->mtx, std::try_to_lock); // (being read: not now)
 		if (!lk || !f->city || t - f->used.load (std::memory_order_relaxed) < f->keep) continue;
 		if (h < R + 60e3 && fabs (la - f->lat) < f->hlat + 60e3 / R && fabs (std::remainder (lo - f->lng, Pi2)) < f->hlng + 60e3 / (R * cos (f->lat))) continue;
 		std::shared_ptr<const OsmCity> c = std::move (f->city);
-		f->city.reset (), f->left = t;
+		f->city.reset (), f->left = t, f->ready = false;
 		lk.unlock ();
 		LOGOUT ("Cities of %s: map %s given up", planet->Name (), f->path.c_str ());
 		mapsLeft++;
@@ -1668,6 +1711,7 @@ void CityMap::Dressing (int row, int col, std::vector<Prop> &out)
 	out.clear ();
 	if (!active || real.empty () || !threadsReady) return;
 	std::vector<ElevationTile> *tl = ThreadTiles ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	Props (row, col, 4, out, tl);
@@ -1689,6 +1733,7 @@ std::shared_ptr<const std::vector<Prop>> CityMap::Trees (int row, int col, std::
 		if (it != realTrees.end ()) return it->second;
 	}
 	auto t = std::make_shared<std::vector<Prop>> ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> mk (makeMtx);
 	Props (row, col, 2, *t, etile);

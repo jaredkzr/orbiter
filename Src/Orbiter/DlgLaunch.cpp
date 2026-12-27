@@ -3,6 +3,7 @@
 
 #include "DlgLaunch.h"
 #include "LaunchSpawn.h"
+#include "DlgMgr.h"
 #include "ShipList.h"
 #include "Orbiter.h"
 #include "Config.h"
@@ -133,7 +134,13 @@ void DlgLaunch::OnDraw ()
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	bool ready = !cls.empty () && (mode == 1 || (!base.empty () && site >= 0));
 	ImGui::BeginDisabled (!ready);
-	if (ui::PrimaryButton (ICON_LC_ROCKET "  Launch", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.25f))) Launch ();
+	if (ui::PrimaryButton (ICON_LC_ROCKET "  Launch", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.25f))) {
+		const Planet *pl = mode == 0 ? BodyOf (body) : nullptr;
+		const Base *b = pl && !base.empty () ? pl->GetBase (base.c_str ()) : nullptr;
+		double lng = 0, lat = 0;
+		if (b) b->EquPos (lng, lat);
+		g_pOrbiter->WhenGround (b ? pl : nullptr, lng, lat, [] { if (DlgLaunch *d = g_pOrbiter->DlgMgr ()->EntryExists<DlgLaunch> (); d && d->IsActive ()) d->Launch (); }); // (its city's map read first)
+	}
 	ImGui::EndDisabled ();
 	if (ImGui::IsItemVisible ()) uianchor::SetItem ("launch.go"); // (scrolled away: none)
 	if (!ready && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))

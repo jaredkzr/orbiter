@@ -300,6 +300,15 @@ namespace cities {
 		/// Once a frame (main thread) with the camera's place (planet frame): the
 		/// maps of cities left behind are given up, read again when needed
 		void Age (const Vector &cam);
+		/// The map of the city at a place [rad] is there to be asked, its waters' levels too (true also where
+		/// there is none). If not, a thread reads it: ask again. (main thread; who asks the map itself waits for it)
+		bool Ahead (double lat, double lng) const;
+		/// Ahead for the cities within margin [m] of a place
+		void AheadNear (double lat, double lng, double margin) const;
+		/// [any thread] The maps of the cities within margin [m] of a direction, read here if they are not there
+		/// yet. For who makes cells ahead, before it holds makeMtx (GroundScatter's too): whoever changes
+		/// the ground, a ship put down, waits for that, and would wait for the map
+		void ReadFor (const Vector &dir, double margin) const;
 		/// (test hook) maps held now
 		int Maps () const;
 		/// (test hook) cells made and kept
@@ -376,6 +385,8 @@ namespace cities {
 			std::atomic<uint32_t> used{ 0 };     // the clock when last asked for (Age)
 			uint32_t left = 0, keep = 45;        // when given up; for how long kept unused [s]
 			std::atomic<bool> bad{ false };
+			std::atomic<bool> ready{ false };    // (the map and its waters' levels: Ahead)
+			std::future<void> job;               // (reads them)
 			std::mutex deckMtx;
 			const OsmCity *deckCity = nullptr;   // (whose the decks are)
 			std::unordered_map<uint32_t, std::shared_ptr<const Deck>> decks; // by edge (DeckFor; ForgetReal: made again)
@@ -392,6 +403,8 @@ namespace cities {
 		};
 		struct WaterLevels;
 		const WaterLevels &Levels (const OsmCity &C, bool quay) const;
+		void ReadAll (RealCity *f) const; // (the map and its waters' levels: ready)
+		Vector CellDir (int row, int col) const; // (its centre)
 		void LoadReal (const std::string &dir);
 		void LoadQuarters (const std::string &path);
 		RealCity *RealAt (double lat, double lng) const;

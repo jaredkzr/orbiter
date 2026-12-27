@@ -2429,6 +2429,12 @@ DLLEXPORT int oapiCityMaps (OBJHANDLE hPlanet)
 	return cm ? cm->Maps () : 0;
 }
 
+DLLEXPORT bool oapiGroundReady (OBJHANDLE hPlanet, double lng, double lat)
+{
+	const Body *b = (const Body*)hPlanet;
+	return !b || b->Type () != OBJTP_PLANET || ((const Planet*)b)->GroundAhead (lat, lng);
+}
+
 DLLEXPORT void oapiCitySupported ()
 {
 	cities::CityMap::clientSupport = true;

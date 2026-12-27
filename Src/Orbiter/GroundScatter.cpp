@@ -890,6 +890,11 @@ void GroundScatter::Prefetch (int layer, int row, int col)
 		tl->t = std::make_unique<std::vector<ElevationTile>> (16);
 	}
 	Prefetched pf;
+	if (cities::CityMap *cm = planet->Cities ()) {
+		const Layer &L = layers[layer];
+		const double la = -Pi05 + (row + 0.5) * Pi / Rows (L), lo = -Pi + (col + 0.5) * Pi2 / Cols (L, row);
+		cm->ReadFor (Dir (la, lo), 3e3);
+	}
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	MakeObjects (layer, row, col, pf.inst, pf.occ, tl->t.get());
 	Vector mid;

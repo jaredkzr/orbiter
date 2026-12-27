@@ -248,7 +248,8 @@ void Field::Prepare ()
 	// (ORBITER_VK_CITY_HANDOFF=0: A/B against the pre-hand-off cities)
 	static const bool handoff = !getenv ("ORBITER_VK_CITY_HANDOFF") || atoi (getenv ("ORBITER_VK_CITY_HANDOFF"));
 	double rP = length (P);
-	double alt = rP - R - oapiSurfaceElevation (hPlanet, atan2 (P.z, P.x), asin (std::clamp (P.y / std::max (rP, 1.0), -1.0, 1.0)));
+	double alt = rP - R;
+	if (alt < RELEASE_ALT + 12e3) alt -= oapiSurfaceElevation (hPlanet, atan2 (P.z, P.x), asin (std::clamp (P.y / std::max (rP, 1.0), -1.0, 1.0))); // (not from space: it would wait for a city's map)
 	if (!handoff) {
 		scene->SetCityAltitude (0.0f);
 		camAlt = 0.0;

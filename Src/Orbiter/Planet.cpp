@@ -30,6 +30,7 @@
 #include "Cities.h"
 #include "GroundCull.h"
 #include "Sea.h"
+#include "Psys.h"
 
 #define UPDMODE_ANALYTIC 0
 #define UPDMODE_DYNAMIC  1
@@ -40,6 +41,8 @@ using namespace std;
 extern Orbiter *g_pOrbiter;
 extern TimeData td;
 extern Camera *g_camera;
+extern PlanetarySystem *g_psys;
+extern Vessel *g_focusobj;
 extern char DBG_MSG[256];
 
 int patchidx[9] = {0, 1, 2, 3, 5, 13, 37, 137, 501};
@@ -1078,7 +1081,18 @@ void Planet::Update (bool force)
 	for (DWORD i = 0; i < nbase; i++)
 		baselist[i]->Update (force);
 
-	if (cities::CityMap *cm = citiesMade; cm && g_camera) cm->Age (tmul (GRot(), g_camera->GPos() - GPos()));
+	if (cities::CityMap *cm = citiesMade; cm && g_camera) {
+		cm->Age (tmul (GRot(), g_camera->GPos() - GPos()));
+		// (a ship on its way to a city, the camera elsewhere: its ground asks for the map)
+		if (int s = (int)td.SysT1; s != citiesFor) {
+			citiesFor = s;
+			for (DWORD i = 0; g_psys && i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				const SurfParam *sp = v == g_focusobj || v->GetStatus () == FLIGHTSTATUS_FREEFLIGHT ? v->GetSurfParam () : nullptr; // (the player's: kept while they look at the map)
+				if (sp && sp->ref == this && sp->alt0 < 30e3) cm->AheadNear (sp->lat, sp->lng, 25e3);
+			}
+		}
+	}
 }
 
 void Planet::AddObserverSite (double lng, double lat, double alt, char *site, char *addr)
@@ -1468,6 +1482,16 @@ bool Planet::ScatterAhead () const
 			return std::make_unique<scatter::GroundScatter> (this, bases, gen);
 		});
 	return scatterJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready;
+}
+
+bool Planet::GroundAhead (double lat, double lng) const
+{
+	const cities::CityMap *cm = citiesMade;
+	if (!cm) {
+		if (!ScatterAhead ()) return false; // (it makes the cities)
+		cm = citiesMade;
+	}
+	return !cm || cm->Ahead (lat, lng);
 }
 
 scatter::Cover *Planet::GroundCover () const

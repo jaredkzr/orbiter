@@ -243,7 +243,7 @@ void DlgCamera::AddCbodyNode(const CelestialBody *cbody, int depth) {
 	const char *icon = cbody->Type () == OBJTP_STAR ? ICON_LC_SUN : depth >= 2 ? ICON_LC_MOON : ICON_LC_GLOBE;
 	if (TargetRow (cbody->Name (), icon, depth)) {
 		Body *obj = SelectedBody ();
-		if (obj) g_pOrbiter->SetView (obj, 1);
+		if (obj) g_pOrbiter->LookAt (obj);
 	}
 	for (int i = 0; i < cbody->nSecondary(); i++)
 		AddCbodyNode (cbody->Secondary(i), depth + 1);
@@ -284,7 +284,7 @@ void DlgCamera::DrawTarget() {
 			if (!n) ui::TextDim ("Nothing matches the search.");
 			if (view) {
 				Body *obj = SelectedBody ();
-				if (obj) g_pOrbiter->SetView (obj, 1);
+				if (obj) g_pOrbiter->LookAt (obj);
 			}
 		} else {
 			ui::SectionHeader ("Celestial bodies");
@@ -312,7 +312,7 @@ void DlgCamera::DrawTarget() {
 			}
 			if (view) {
 				Body *obj = SelectedBody ();
-				if (obj) g_pOrbiter->SetView (obj, 1);
+				if (obj) g_pOrbiter->LookAt (obj);
 			}
 		}
 	}
@@ -338,7 +338,7 @@ void DlgCamera::DrawTarget() {
 	ImGui::BeginDisabled (!obj || (obj == tgt && extcam));
 	std::string lbl = std::string (ICON_LC_EYE "  View ") + (obj ? obj->Name () : "");
 	if (ui::PrimaryButton (lbl.c_str(), ImVec2(-FLT_MIN, bh)) && obj)
-		g_pOrbiter->SetView (obj, 1);
+		g_pOrbiter->LookAt (obj);
 	ImGui::EndDisabled ();
 	m_FillTarget.FooterEnd ();
 }

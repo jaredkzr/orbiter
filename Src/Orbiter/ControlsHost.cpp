@@ -350,14 +350,15 @@ void NextShip (Orbiter *o, int dir)
 {
 	std::vector<Vessel*> v;
 	int at = -1;
+	const Vessel *from = o->SwitchingTo () ? o->SwitchingTo () : g_focusobj;
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		Vessel *s = g_psys->GetVessel (i);
 		if (s != g_focusobj && (!s->GetEnableFocus () || s->Destroyed ())) continue;
-		if (s == g_focusobj) at = (int)v.size ();
+		if (s == from) at = (int)v.size ();
 		v.push_back (s);
 	}
 	if (at < 0 || v.size () < 2) return;
-	o->SetFocusObject (v[(at + dir + v.size ()) % v.size ()]);
+	o->SwitchTo (v[(at + dir + v.size ()) % v.size ()]);
 }
 
 void Picture (Orbiter *o)
@@ -443,7 +444,7 @@ bool Orbiter::DoFunction (const std::string &id, bool always)
 		{"ship_previous", {[](O *o) { NextShip (o, -1); }}},
 		{"ship_next", {[](O *o) { NextShip (o, 1); }}},
 		{"ships", {[](O *o) { Window<DlgFocus> (o->pDlgMgr); }}},
-		{"ship_last", {[](O *o) { if (g_pfocusobj) o->SetFocusObject (g_pfocusobj); }}},
+		{"ship_last", {[](O *o) { if (g_pfocusobj) o->SwitchTo (g_pfocusobj); }}},
 		{"keys", {[](O *o) { o->OpenKeyHelp (); }}},
 		{"settings", {[](O *o) { Window<DlgOptions> (o->pDlgMgr); }}},
 		{"builder", {[](O *o) { if (o->builderView) o->builderView->Toggle (); }}},

@@ -342,7 +342,10 @@ CityMap::CityMap (const Planet *p): planet (p), R (p->Size()), serial (citySeria
 	Load ();
 }
 
-CityMap::~CityMap () {}
+CityMap::~CityMap ()
+{
+	for (auto &f : real) if (f->job.valid ()) f->job.wait (); // (they use the rest)
+}
 
 void CityMap::Load ()
 {
@@ -917,6 +920,7 @@ void CityMap::Prefetch (int row, int col, double minHeight, bool doStreets)
 		}
 	}
 	std::vector<ElevationTile> *tl = ThreadTiles ();
+	ReadFor (CellDir (row, col), 2e3);
 	while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 	std::shared_lock<std::shared_mutex> lk (makeMtx);
 	std::vector<Street> s;
@@ -999,6 +1003,7 @@ void CityMap::MakeCells (const int *cells, int n, double minHeight, std::vector<
 	std::vector<Building> b;
 	rough.on = OsmCity::farAway = true, rough.h.clear ();
 	for (int i = 0; i < n; i++) {
+		ReadFor (CellDir (cells[2*i], cells[2*i+1]), 2e3);
 		while (Resting ()) std::this_thread::sleep_for (std::chrono::milliseconds (5));
 		while (makeWait) std::this_thread::sleep_for (std::chrono::microseconds (50));
 		std::shared_lock<std::shared_mutex> lk (makeMtx);

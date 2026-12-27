@@ -1301,7 +1301,7 @@ void Scene::Update ()
 	for (DWORD i = 0; i < n; i++) {
 		OBJHANDLE h = oapiGetObjectByIndex (i);
 		int type = oapiGetObjectType (h);
-		bool want;
+		bool want, far = false;
 		if (type == OBJTP_PLANET || type == OBJTP_STAR) {
 			want = true;
 		} else if (type == OBJTP_VESSEL) {
@@ -1310,7 +1310,7 @@ void Scene::Update ()
 			double range = std::max (VESSEL_VIS_MIN, oapiGetSize (h) * VESSEL_VIS_RANGE);
 			double d = length (p - camPos);
 			bool have = visuals.count (h) != 0;
-			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range; // hysteresis (the ship flown: kept while its pilot looks at the world map)
+			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range, far = d > 2e3 && h != oapiCameraTarget (); // hysteresis (the ship flown: kept while its pilot looks at the world map)
 		} else {
 			want = false;
 		}
@@ -1319,6 +1319,7 @@ void Scene::Update ()
 			ForgetLeaving (h); // (it gives the vertices it moved back to the ship's meshes)
 			std::unique_ptr<VObject> vo;
 			if (type == OBJTP_VESSEL) {
+				if (far && madeOne && !MakeNow ()) continue; // (a dot in the distance: one a frame, after what is near)
 				vo = MakeVessel (h);
 				if (!vo) { wantMaking |= h == makingOf; continue; }
 				madeOne = true; // (up to 22 ms: the base about it from the next frame on)
