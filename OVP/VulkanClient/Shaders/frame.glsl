@@ -237,6 +237,20 @@ float TwilightShare (float mu, float dip)
 	float x = max(-mu - dip - 0.005, 0.0); // (3 stops in the first degree after sunset, then 2.6 a degree)
 	return exp2(-150.0 * x - 3.0 + 3.0 * exp(-100.0 * x));
 }
+// Dusk seen from the air. The ambient is the sky's at the camera: none until
+// the camera itself has climbed into the sun, so that the ground lay black
+// under the haze. TwilightSky: the light of the twilight sky on level ground
+// (a tenth every 3 degrees after sunset, 30 lx at 3), somewhat less than
+// makes it as bright as the haze above it; DuskAir: from which heights of the camera (above sea level [m]) - near
+// the ground and from orbit it stays as it was
+vec3 TwilightSky (float mu)
+{
+	return vec3(0.82, 0.98, 1.36) * (exp2(-7.4 + 67.0 * min(mu, 0.0)) * smoothstep(0.03, -0.02, mu));
+}
+float DuskAir (float alt)
+{
+	return smoothstep(3000.0, 6000.0, alt) * (1.0 - smoothstep(20e3, 60e3, alt));
+}
 // the picture style's floor of light, so that the night side and what is in
 // the shade stay readable: from above (up: the zenith) and more from the
 // side of the sun, so that slopes keep their shape

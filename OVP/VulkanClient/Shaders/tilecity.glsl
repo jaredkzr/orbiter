@@ -40,6 +40,13 @@ float CityMapStay()
 	return CityFarOn() ? mix(1.0 - smoothstep(13000.0, 17000.0, frame.city[3].w), t, CITY_DARK) : t;
 }
 
+// ... its waters as long at dusk too: the masks have only pieces of a river
+float CityWaterStay()
+{
+	float up = dot(cross(frame.city[2].xyz, frame.city[1].xyz), frame.sunDir.xyz), t = CityMapStay();
+	return CityFarOn() ? mix(t, 1.0 - smoothstep(13000.0, 17000.0, frame.city[3].w), smoothstep(-0.20, -0.11, up)) : t;
+}
+
 // The map's centre moves by steps of so many metres (CityField MAP_STEP):
 // patterns of this period stay where they are
 const float CITY_STEP = 480.0;
@@ -61,7 +68,7 @@ float CityWater (vec3 posView, out float sd)
 	if (cityWaterW >= 0.0) return cityWaterW;
 	cityWaterW = 0.0;
 	if (frame.city[0].w < 0.5) return 0.0;
-	float cityP = CityMapStay();
+	float cityP = CityWaterStay();
 	if (cityP <= 0.0) return 0.0;
 	vec3 d = posView - frame.city[0].xyz;
 	vec2 p = vec2(dot(d, frame.city[1].xyz), dot(d, frame.city[2].xyz)), ud = p * frame.city[3].z + 0.5;
