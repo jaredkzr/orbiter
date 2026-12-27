@@ -816,7 +816,7 @@ VkCommandBuffer Context::Rec ()
 		auto t0 = std::chrono::steady_clock::now ();
 		vkWaitForFences (device, 1, &f.inFlight, VK_TRUE, UINT64_MAX);
 		AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
-		FlushDeferred (frameIndex);
+		FlushDeferred (frameIndex, 1.5);
 		FinishUploads (UPLOADS_MAX);
 		f.transientUsed = 0;
 		f.transientChunk = 0;
@@ -1578,13 +1578,22 @@ void Context::Share (VkImageCreateInfo &ici) const
 	ici.queueFamilyIndexCount = 2, ici.pQueueFamilyIndices = sharedFamilies;
 }
 
-void Context::FlushDeferred (uint32_t frame)
+void Context::FlushDeferred (uint32_t frame, double ms)
 {
 	auto &list = frames[frame].deferred;
 	if (!list.empty ()) FinishUploads (UPLOADS_MAX, frames[frame].uploads); // (made and dropped between two frames)
 	Stats ().deferred += (uint32_t)list.size ();
-	for (auto &fn : list) fn();
+	// (in the frames only for so long: a ship left behind is some 700 buffers,
+	// 5 to 10 ms; the rest, in its order, in the next ones)
+	for (auto &fn : list) dying.push_back (std::move (fn));
 	list.clear();
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (size_t n = 0; !dying.empty (); n++) {
+		if (ms > 0.0 && dying.size () < 20000 && !(n & 7) && n && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms) break;
+		auto fn = std::move (dying.front ());
+		dying.pop_front ();
+		fn ();
+	}
 }
 
 void Context::DeferDestroy (std::function<void()> fn)
