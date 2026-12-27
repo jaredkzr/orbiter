@@ -303,7 +303,7 @@ bool CityMap::LandMap (const Vector &c, const Vector &X, const Vector &Y, int n,
 		double z = dotp (d, c.unit ());
 		u = dotp (d, X) / z * k + 0.5 * n, v = dotp (d, Y) / z * k + 0.5 * n;
 	}, reach, kind, sd);
-	if (styles[f->style].gardens) for (size_t i = 0, m = (size_t)n * n; i < m; i++) if (kind[i] == L_NONE || kind[i] == L_RESIDENTIAL || kind[i] == L_WORKS) kind[i] = LAND_GARDENS;
+	if (styles[f->style].gardens) for (size_t i = 0, m = (size_t)n * n; i < m; i++) if (kind[i] == L_RESIDENTIAL || kind[i] == L_WORKS) kind[i] = LAND_GARDENS;
 	// (beyond the map: 255; its plane from the corners, within some metres)
 	double cx[4], cy[4];
 	for (int i = 0; i < 4; i++) {

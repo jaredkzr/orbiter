@@ -701,7 +701,7 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		for (int j = std::max (0, y - 1); j <= std::min (M - 1, y + 1); j++)
 			for (int i = std::max (0, x - 1); i <= std::min (M - 1, x + 1); i++) if (rail) rails[j*M+i] += l; else all[j*M+i] += l, res[j*M+i] += s.flags & 8 ? l : 0.0f, town[j*M+i] += s.flags & 8 || s.cls < 2 ? 0.0f : l, paved[j*M+i] += s.flags & 64 ? l : 0.0f;
 	}
-	rm.quays = !us;
+	rm.quays = !us, rm.gardens = std::find (kind.begin (), kind.end (), 21) != kind.end ();
 	auto lives = [&](double x, double y, double *streets_ = nullptr) { // (x, y: from the centre [m]; interpolated)
 		double u = std::clamp (x / pm + 0.5 * M - 0.5, 0.0, M - 1.001), v = std::clamp (y / pm + 0.5 * M - 0.5, 0.0, M - 1.001);
 		int i = (int)u, j = (int)v;
@@ -743,11 +743,10 @@ void Field::GroundMaps (RoadMap &rm, const std::vector<Seg> &segs, OBJHANDLE hPl
 		static const float H[21] = { 0, 0, 0, 0, 0, 0, 0.75f, 0.85f, 0.75f, 0.45f, 1.0f, 0, 0.35f, 0.95f, 0, 0.3f, 0.3f, 0, 0.1f, 0, 0 };
 		const size_t cell = (size_t)std::clamp ((int)(y / pm + 0.5 * M), 0, M - 1) * M + std::clamp ((int)(x / pm + 0.5 * M), 0, M - 1);
 		if ((k == 0 || k == 5 || k == 21) && rails[cell] > 2500.0f) { green = 0.05f, hard = 0.8f; return; } // (a station's tracks)
-		if (k == 21) { // (gardens: grass behind the houses, yards of stone and tarmac in the dense parts; open country as elsewhere)
+		if (k == 21 || (k == 0 && rm.gardens && all[cell] > 0.0f)) { // (grass behind the houses, yards of stone and tarmac in the dense parts; open country as elsewhere)
 			double t;
 			lives (x, y, &t);
-			hard = all[cell] > 0.0f ? (float)(0.85 * Smooth (500.0, 1500.0, t)) : 0.0f;
-			green = all[cell] > 0.0f ? 0.85f - hard : 0.15f;
+			hard = (float)(0.85 * Smooth (500.0, 1500.0, t)), green = 0.85f - hard;
 		} else if (!near && inCore (k, x, y)) green = 0.0f, hard = 0.85f; // (slabs; near: block by block, below)
 		else if (us && (k == 0 || k == 5)) { // (grass, where the map has nothing on it; paved about downtown's towers)
 			double t;
@@ -1359,7 +1358,7 @@ void Field::FinishRoads ()
 		if (VkTexture *t = roadTex[i]) ctx->DeferDestroy ([tm, t]() { tm->Release (t); });
 		roadTex[i] = roadNew[i], roadNew[i] = nullptr;
 	}
-	scene->SetCityMap (roadTex, hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR, rm.quays);
+	scene->SetCityMap (roadTex, hPlanet, rm.centre, rm.X, rm.Y, ROAD_FINE, ROAD_COARSE, ROAD_FAR, rm.gardens ? 3 : rm.quays ? 2 : 1);
 	// the lamps
 	if (lampBuf.buffer) {
 		vkc::Buffer old = lampBuf;
