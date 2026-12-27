@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <queue>
+#include <thread>
 
 namespace cities {
 
@@ -126,12 +128,17 @@ std::shared_ptr<const OsmCity> OsmCity::Load (const std::string &path, const Way
 		C->gaps.push_back (q);
 	}
 	if (!C->gaps.empty () || C->cover.nx) C->Cut ();
+	// (a frame may wait for this - a ship put down there with no notice: what does not hang together side by side)
+	C->Grid ();
+	auto land = std::async (std::launch::async, [&] { C->IndexLand (); C->Waters (); });
 	C->Graph (rules);
-	C->Index ();
-	C->Waters ();
+	C->IndexWays ();
+	land.get ();
+	C->BridgeTiles ();
 	C->Lift (rules);
-	C->Junctions (rules);
+	auto ends = std::async (std::launch::async, [&] { C->Junctions (rules); });
 	C->Walks ();
+	ends.get ();
 	err.clear ();
 	return C;
 }
@@ -241,10 +248,15 @@ void OsmCity::Graph (const WayRules &rules)
 	}
 }
 
-void OsmCity::Index ()
+void OsmCity::Grid ()
 {
 	const double X = hlng * kx + 40.0, Y = hlat * R + 40.0;
 	gx0 = -X, gy0 = -Y, nx = (int)(2.0 * X / GCELL) + 1, ny = (int)(2.0 * Y / GCELL) + 1;
+	lx = (int)(2.0 * X / LTILE) + 1, ly = (int)(2.0 * Y / LTILE) + 1;
+}
+
+void OsmCity::IndexWays ()
+{
 	auto each = [&](auto fn) {
 		for (uint32_t i = 0; i < segs.size (); i++) {
 			const Seg &s = segs[i];
@@ -263,7 +275,10 @@ void OsmCity::Index ()
 	cellSeg.resize (cellStart.back ());
 	std::vector<uint32_t> at (cellStart.begin (), cellStart.end () - 1);
 	each ([&](size_t c, uint32_t i) { cellSeg[at[c]++] = i; });
+}
 
+void OsmCity::IndexLand ()
+{
 	// lines two waters have in common: a river's mouth in the sea, or one shore drawn by both (below)
 	inner.assign (apts.size (), 0);
 	std::vector<std::pair<uint32_t, uint32_t>> twice;
@@ -298,7 +313,6 @@ void OsmCity::Index ()
 		rowStart.push_back ((uint32_t)rowEdge.size ());
 	}
 
-	lx = (int)(2.0 * X / LTILE) + 1, ly = (int)(2.0 * Y / LTILE) + 1;
 	auto tl = [&](double v, double o, int n) { return std::clamp ((int)floor ((v - o) / LTILE), 0, n - 1); };
 	auto each2 = [&](auto fn) {
 		for (uint32_t i = 0; i < areas.size (); i++) {
@@ -365,6 +379,28 @@ double OsmCity::Height (const Edge &e, double s) const
 	double h = std::max ({ e.ha - k * s, e.hb - k * (L - s), hs });
 	if (ways[e.way].flags & WF_BRIDGE) h = std::max (h, e.ha + (e.hb - e.ha) * s / L);
 	return h;
+}
+
+// The land's tiles under the bridges, which Lift asks for one after another: made by several threads
+void OsmCity::BridgeTiles () const
+{
+	std::vector<int> keys;
+	for (const Edge &e : edges) if (ways[e.way].flags & WF_BRIDGE) for (uint32_t k = 0; k + 1 < e.n; k++) {
+		const PF a = pts[e.p0 + k], b = pts[e.p0 + k + 1];
+		const int m = 1 + (int)(Dist (a, b) / 50.0);
+		for (int i = 0; i <= m; i++) {
+			const int ti = (int)floor ((a.x + (b.x - a.x) * i / m - gx0) / LTILE), tj = (int)floor ((a.y + (b.y - a.y) * i / m - gy0) / LTILE);
+			if (ti >= 0 && tj >= 0 && ti < lx && tj < ly) keys.push_back (tj * lx + ti);
+		}
+	}
+	std::sort (keys.begin (), keys.end ()), keys.erase (std::unique (keys.begin (), keys.end ()), keys.end ());
+	if (keys.size () > 2900) keys.resize (2900); // (as many as are kept: Tile)
+	std::atomic<size_t> next{ 0 };
+	auto work = [&] { for (size_t i; (i = next++) < keys.size (); ) Tile (keys[i] % lx, keys[i] / lx); };
+	std::vector<std::future<void>> t;
+	for (unsigned i = 1; i < std::clamp (std::thread::hardware_concurrency () / 2, 1u, 8u); i++) t.push_back (std::async (std::launch::async, work));
+	work ();
+	for (auto &x : t) x.get ();
 }
 
 // The big bridges: runs of bridge pieces with water under them. They climb to

@@ -43,7 +43,7 @@ namespace cities {
 	/// kinds of ground (the file's)
 	enum LandKind : uint8_t { L_NONE = 0, L_WATER, L_PARK, L_WOOD, L_GRASS, L_RESIDENTIAL, L_COMMERCE, L_RETAIL, L_INDUSTRY, L_RAILWAY, L_PARKING,
 		L_FARM, L_SCHOOL, L_SQUARE, L_SAND, L_WORKS, L_AIRPORT, L_PITCH, L_CEMETERY, L_SEA, L_RIVER };
-	const uint8_t LAND_GARDENS = 21; ///< (LandMap only: ground of homes or of no use in a style with gardens)
+	const uint8_t LAND_GARDENS = 21; ///< (LandMap only: ground of homes and building sites in a style with gardens)
 	inline bool LandWet (uint8_t k) { return k == L_WATER || k == L_SEA || k == L_RIVER; }
 	inline bool LandGreen (uint8_t k) { return k == L_PARK || k == L_WOOD || k == L_GRASS || k == L_PITCH || k == L_CEMETERY || k == L_FARM; }
 	inline bool LandOpen (uint8_t k) { return LandGreen (k) || LandWet (k) || k == L_PARKING || k == L_SQUARE || k == L_SAND || k == L_RAILWAY || k == L_AIRPORT; } ///< (no buildings)
@@ -208,7 +208,10 @@ namespace cities {
 		void Spans (const WayRules &rules, const std::vector<float> &wet, std::vector<float> &H);
 		void Junctions (const WayRules &rules);
 		void Walks ();
-		void Index ();
+		void Grid ();
+		void IndexWays ();
+		void IndexLand ();
+		void BridgeTiles () const;
 		void Waters ();
 		int CellX (double x) const { int i = (int)((x - gx0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= nx ? nx - 1 : i; }
 		int CellY (double y) const { int i = (int)((y - gy0) * (1.0 / GCELL)); return i < 0 ? 0 : i >= ny ? ny - 1 : i; }
