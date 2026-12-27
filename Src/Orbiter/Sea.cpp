@@ -209,12 +209,18 @@ Point Sea::At (double lat, double lng, bool wantSeabed)
 	// (a deck over the water is ground; so is a base's landing pad on a coast)
 	if (emgr && (emgr->DeckElevation (lat, lng) > -1e9 || emgr->DryLand (lat, lng))) return pt;
 	// (the rivers and lakes of the cities' maps, to the metre: not by cells)
-	if (const cities::CityMap *cm = Inland (lat, lng)) if (cm->MapWater (lat, lng, pt.datum, pt.seabed)) { pt.water = true; return pt; }
+	const cities::CityMap *cm = Inland (lat, lng);
+	double bed = 0.0;
+	const bool mapped = cm && cm->MapWater (lat, lng, pt.datum, bed);
+	if (mapped && pt.datum > 0.0) { pt.water = true, pt.seabed = bed; return pt; }
+	// (at the sea's level it is the planet's sea; the map's where the mask, coarser, has land in a harbour)
+	auto harbour = [&]() { if (!pt.water && mapped) pt.water = true, pt.datum = 0.0, pt.seabed = bed; };
 	uint64_t key = CellKey (lat, lng);
 	auto it = cache.find (key);
 	if (it != cache.end() && (!wantSeabed || it->second.hasSeabed || !it->second.water)) {
 		stats.cacheHits++;
 		pt.water = it->second.water, pt.datum = it->second.datum, pt.seabed = it->second.seabed;
+		harbour ();
 		return pt;
 	}
 	if (cache.size() > CACHE_MAX) cache.clear(), dryKey = NO_KEY;
@@ -251,6 +257,7 @@ Point Sea::At (double lat, double lng, bool wantSeabed)
 	}
 	cache[key] = c;
 	pt.water = c.water, pt.datum = c.datum, pt.seabed = c.seabed;
+	harbour ();
 	return pt;
 }
 

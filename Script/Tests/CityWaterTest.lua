@@ -77,6 +77,23 @@ local function survey(p)
 	if p[5] then check(name, (oapi.is_water(earth, p[5] * RAD, p[6] * RAD)), "water where it is known") end
 end
 
+-- the sea at a city's shore: no pits in it that are dry (the height data go below it there), the ground at its level
+local SHORES = { { "Battery", -74.0175, 40.7035 }, { "Hudson", -74.0105, 40.7440 }, { "Tokyo Bay", 139.7720, 35.6480 }, { "Cocoa", -80.7230, 28.3550 } }
+local function shore(p)
+	local lng, lat, wet, off, dry = p[2] * RAD, p[3] * RAD, 0, 0, 0
+	for j = -60, 60 do for i = -60, 60 do
+		local la, lo = lat + j * 6.0 / R, lng + i * 6.0 / (R * math.cos(lat))
+		local w, d = oapi.is_water(earth, lo, la)
+		local e = oapi.surface_elevation(earth, lo, la)
+		if w then
+			wet = wet + 1
+			if d > 0 and math.abs(e - d) > 0.05 then off = off + 1 end
+		elseif e < -0.3 then dry = dry + 1 end
+	end end
+	log(string.format("%s: %d points of 6 m wet, %d not at the ground's level, %d dry and under the sea's level", p[1], wet, off, dry))
+	check(p[1], wet > 2000 and off <= wet * 0.002 and dry <= wet * 0.002, "the sea at its shore")
+end
+
 local function height(h) return oapi.global_to_equ(earth, oapi.get_globalpos(h)).rad - R end
 local function place(v, lng, lat, h) -- (level, still, h over the datum)
 	local st = v:get_status(2)
@@ -96,6 +113,7 @@ local function main()
 	proc.wait_frames(3)
 	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
 	for _, p in ipairs(PLACES) do survey(p); proc.wait_frames(1) end
+	for _, p in ipairs(SHORES) do shore(p); proc.wait_frames(1) end
 	local ships = { { "PB", 2.3375, 48.8583 }, { "DG", -81.3730, 28.5437 } }
 	for _, s in ipairs(ships) do
 		s.v = vessel.get_interface(s[1])
