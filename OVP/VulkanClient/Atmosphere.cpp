@@ -54,7 +54,7 @@ namespace {
 		float sunTint[4];     // the light's colour (luminance 1): the Sun white, a red dwarf orange
 		float wavePrm[4];     // x: slope amplitude per wave (0: no waves), y: g, z: wavelength scale
 		float waves[WAVE_COUNT][4]; // planet-frame wave vector k*dir (xyz), phase (w); longest first
-		float waterFx[4];     // x: water disturbances packed (0: none)
+		float waterFx[4];     // x: water disturbances packed (0: none), y: the airglow's line from orbit so many times brighter still
 		float waterFxSrc[WaterFx::MAX_GPU * WaterFx::VEC4][4]; // per source (WaterFx.h)
 		float seaPrm[4];      // x: mean-square slope below the shortest wave, y: total mean-square slope (0: no sea state), z: U10 [m/s], w: whitecap coverage (G3; 0: none)
 		float foamPrm[4];     // whitecaps: x: crest threshold (slope units), y: sigma of the crest index, z: far-field mean foam, w: mean of the foam lace
@@ -722,7 +722,11 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 		char name[64];
 		oapiGetObjectName (hPlanet, name, 64);
 		if (!strcmp (name, "Earth")) {
-			ozone[0] = 0.650e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			// (at 610, 550 and 440 nm: a display's red lies where it absorbs
+			// most. With 680 nm's 0.65e-6 for the red too much of it was left
+			// beside the blue: a purple dusk. ORBITER_VK_OZONE=r,g,b: others, 1e-6)
+			ozone[0] = 2.310e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			if (const char *e = getenv ("ORBITER_VK_OZONE")) sscanf (e, "%f,%f,%f", ozone, ozone + 1, ozone + 2), ozone[0] *= 1e-6f, ozone[1] *= 1e-6f, ozone[2] *= 1e-6f;
 			airglow = 1.0f; // (the green oxygen line at about 95 km)
 			// aurora about the geomagnetic poles (north pole near 80.7 N, 72.7 W)
 			double plat = 80.7 * RAD, plng = -72.7 * RAD;
@@ -1486,6 +1490,7 @@ void Atmosphere::Update ()
 		u.shorePrm[0] = wfoam.shoreW, u.shorePrm[1] = wfoam.shoreL, u.shorePrm[2] = (float)ph, u.shorePrm[3] = wfoam.shoreOn;
 	}
 	if (WaterFx *wf = scene->Water ()) if (camR - radius < 50e3) wf->Pack (hPlanet, cam, u.waterFx, u.waterFxSrc);
+	u.waterFx[1] = scene->airglowShown - 1.0f;
 	memcpy (u.mieLobe, mieLobe, sizeof(mieLobe));
 	if (scene->CloudsActive () && hPlanet == oapiCameraProxyGbody ()) {
 		const VolumetricClouds *vc = scene->VClouds ();

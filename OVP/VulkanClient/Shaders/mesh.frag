@@ -164,7 +164,7 @@ void main()
 	float alpha = texel.a * draw.diffuse.a;
 	if (draw.maps.y > 0.5) floorShare = smoothstep (0.2, 0.7, alpha);
 	// (a cabin's inside, not its glass: marked for the meter, histogram.comp)
-	if ((uint (draw.maps.x + 0.5) & MAP_CABIN) != 0u && draw.maps.y < 0.5) alpha = -1.0;
+	if ((uint (draw.maps.x + 0.5) & (MAP_CABIN | MAP_OLDCABIN)) != 0u && draw.maps.y < 0.5) alpha = -1.0;
 
 	if (draw.emissive.a > 0.5) { // unlit
 		// (exposure plan M2: self-lit, as a display or panel: about 300 cd/m^2)

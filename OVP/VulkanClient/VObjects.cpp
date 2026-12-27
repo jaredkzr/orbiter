@@ -928,6 +928,8 @@ void VVessel::Render (RenderPass pass)
 	bool internal = scene->CockpitOf (hObj);
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
 	const bool inCabin = scene->CabinOf (vessel);
+	bool oldCabin = internal; // (a cockpit of the old kind: no mesh of the ship is a VkMesh::GRP_CABIN one)
+	for (const MeshRec &rec : meshes) oldCabin = oldCabin && !(rec.mesh && rec.mesh->IsCabin ());
 	Mat4 mv = scene->ModelView (gpos, grot);
 	// (all of the fill light, in a hill's shadow and under a sun at the horizon
 	// too, not GroundFill: without it a ship was black before a sunlit mountain,
@@ -947,6 +949,8 @@ void VVessel::Render (RenderPass pass)
 			SURFHANDLE surf = gc->GetVCMFDSurface (i, &spec);
 			if (surf && spec && spec->nmesh < meshes.size())
 				ovr[spec->nmesh].push_back ({ spec->ngroup, (VkTexture*)surf, false });
+			else if (!surf && spec && oldCabin && spec->nmesh < meshes.size())
+				ovr[spec->nmesh].push_back ({ spec->ngroup, gc->TexMgr ()->White (), false, true }); // (switched off: an old cockpit's mesh has a white screen there)
 		}
 		const VCHUDSPEC *hs = nullptr;
 		SURFHANDLE hud = gc->GetVCHUDSurface (&hs);
@@ -964,6 +968,7 @@ void VVessel::Render (RenderPass pass)
 		else
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
+		scene->SetOldCabin (oldCabin && (rec.visMode & (MESHVIS_COCKPIT | MESHVIS_VC)));
 		Mat4 meshMv = mv * rec.xf;
 		const bool moved = pass == RenderPass::Depth && rec.haveXf && std::memcmp (rec.prevXf.m, rec.xf.m, sizeof(rec.xf.m)) != 0;
 		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); scene->SetMoved (&rec.prevXf, &rec.xf); } // (VESSEL::SetMeshTransform each frame)
@@ -986,6 +991,7 @@ void VVessel::Render (RenderPass pass)
 	}
 	if (pass == RenderPass::Depth) scene->FlushRT ();
 	static const float noGlow[3] = { 0, 0, 0 };
+	scene->SetOldCabin (false);
 	scene->SetCabin (false);
 	scene->SetInside (false);
 	scene->SetObjectGlassGlow (noGlow);
@@ -3314,6 +3320,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
+		else if (internal && !cabin && vis == LightEmitter::VIS_COCKPIT) in *= std::min (0.02 * scene->CockpitGain (), 1.0); // (an older ship's, made for daylight: as bright as sunlight half a metre from it)
 		LightSource l{};
 		l.owner = id;
 		l.cabin = inCabin;

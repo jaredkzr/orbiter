@@ -213,9 +213,6 @@ void main ()
 	// brightest 0.2 % of the picture, flames left out)
 	if (pc.brightPull > 0.0) {
 		const float BRIGHT = 7.0;
-		// (a small bright thing alone in the dark does not set the exposure
-		// for itself: it opens as far as the local exposure brings that in)
-		if (pc.flameFrac <= 0.0) target = min (target + 3.0 * pc.balance * smoothstep (0.6, 0.95, dark / all) * (1.0 - pc.subjectWeight), pc.maxLogExp);
 		target = max (target - pc.brightPull * max (Top ((max (0.002, pc.litLamps) + pc.flameFrac) * all) + target - log2 (0.18) - BRIGHT, 0.0), pc.minLogExp);
 	}
 	float maxLog = SunLimit (target);
@@ -232,7 +229,7 @@ void main ()
 	if (max (pc.litNight, pc.litSun) > 0.0) {
 		float share, l = LitSurfaces (all, share);
 		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
-		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + 1.5 * pc.balance - l), w), pc.minLogExp, maxLog);
+		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + mix (pc.litOver, 1.5 * pc.balance, pc.litSun) - l), w), pc.minLogExp, maxLog);
 		lit = clamp (target - held, 0.0, 1.0);
 		target = held;
 		// (and what is dark in such a picture - moonlit ground beside a

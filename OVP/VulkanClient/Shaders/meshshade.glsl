@@ -92,7 +92,11 @@ CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float r
 
 // share of the skylight (what stands on the ground, on the night side: the terrain's)
 float ambientShare = 1.0;
-float NightShare (vec3 up) { return mix(0.15, 1.0, smoothstep(-0.25, 0.0, dot(up, frame.sunDir.xyz))); } // (tile_main.glsl ambNight)
+float NightShare (vec3 up)
+{
+	float mu = dot(up, frame.sunDir.xyz);
+	return mix(0.15, 1.0, smoothstep(-0.25, 0.0, mu)) * TwilightShare(mu, 0.0);
+} // (tile_main.glsl ambNight)
 bool onGround = false; // a base's: starlight and moonlight as the terrain takes them
 
 float floorShare = 1.0; // (of the floor of light: none on clear glass, a grey film over the night)
@@ -157,9 +161,11 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare * (onGround && frame.down.w > 1.5 ? 2.0 * FloorInAir(dot(-frame.down.xyz, frame.sunDir.xyz)) : 1.0));
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
+	// (an old cockpit's panes: lit by its lamp they were a white film over the night)
+	float lampShare = (uint(draw.maps.x + 0.5) & MAP_OLDCABIN) != 0u && draw.maps.y > 0.5 ? 0.1 : 1.0;
 	CabinLight cl;
 	if (cabin) cl = CabinLighting(vPosView, N, V, R, F0, rough, lv);
-	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false))) * aoDirect);
+	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false) * lampShare)) * aoDirect);
 	if (cabin) col += diffuse * cl.bounce * ao + cl.shine * reflTint * aoDirect;
 	vec3 pl = PlanetLight(N); // sunlight reflected by the planet nearby
 	if (onGround) { // (the moon's apart: it does not reach round, or a runway under a low moon was brighter than the grass)

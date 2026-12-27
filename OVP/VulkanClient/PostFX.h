@@ -76,6 +76,8 @@ public:
 		float shipNight = 0.0f;     ///< ... shown so many stops darker per stop the light on it is below EV100 10, as nightBias
 		float shipShare = 1.0f;     ///< how much the light on the ship counts at most, against the picture's mean
 		float starEV = -99.0f;      ///< the stars are shown as at this EV100 (away from an air lit by day) where the exposure is less
+		/// the Milky Way's band and the airglow's line from orbit so many times brighter
+		float bandShown = 1.0f, airglowShown = 1.0f;
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
 		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
 	} look;
@@ -108,6 +110,8 @@ public:
 	float meterFlames = 0.0f;
 	/// how far the rule for lit surfaces (look.litWhite) holds: outside, by night, near the ground; and outside in the sunlight, where most of the picture is dark
 	float litNight = 0.0f, litSun = 0.0f;
+	/// lit surfaces by night this many stops over look.litWhite
+	float litOver = 0.0f;
 	/// the brightest share of the picture that is taken for lamps, windows and glints there, not for lit surfaces
 	float litLamps = 0.0025f;
 	/// what is less than this share of all that lamps light (windows, shops) counts less

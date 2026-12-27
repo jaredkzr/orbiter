@@ -36,7 +36,7 @@ namespace {
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
 		float sunCap, sunShut, sunOpen, cabinExp, cabinLit;
-		float balance, openRate, brightPull;
+		float balance, openRate, brightPull, litOver;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -81,6 +81,8 @@ void PostFX::SetStyle (int style)
 		look.loSlope = 0.6f, look.loMost = 2.5f, look.hiPivot = 1.2f, look.hiSlope = 0.75f;
 		look.floorLight = 0.1f, look.shipOver = 2.5f, look.shipShare = 0.65f, look.brightPull = 0.45f;
 		look.shipNight = 0.2f, look.nightEV = -4.75f, look.starEV = -5.5f;
+		look.bandShown = 2.7f, look.airglowShown = 2.5f;
+		if (const char *e = getenv ("ORBITER_VK_SHOWN")) sscanf (e, "%f,%f", &look.bandShown, &look.airglowShown);
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
 			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.shipOver, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.shipShare);
 	}
@@ -171,7 +173,7 @@ bool PostFX::Init (vkc::Context *c)
 		gridPipe = CreateComputePipeline (spv_localgrid_comp, spv_localgrid_comp_size, gridLayout);
 		gridBuf = ctx->CreateBuffer (2 * GRID_X * GRID_Y * GRID_Z * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-		ici.imageType = VK_IMAGE_TYPE_3D, ici.format = VK_FORMAT_R16G16_SFLOAT;
+		ici.imageType = VK_IMAGE_TYPE_3D, ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		ici.extent = { GRID_X, GRID_Y, GRID_Z };
 		ici.mipLevels = ici.arrayLayers = 1, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL;
 		ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -661,7 +663,7 @@ void PostFX::Meter ()
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
 	ap.cabinExp = cabinExp / exposure, ap.cabinLit = cabinLit;
-	ap.balance = look.balanced ? balance : 0.0f, ap.openRate = openRate, ap.brightPull = brightPull;
+	ap.balance = look.balanced ? balance : 0.0f, ap.openRate = openRate, ap.brightPull = brightPull, ap.litOver = litOver;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);

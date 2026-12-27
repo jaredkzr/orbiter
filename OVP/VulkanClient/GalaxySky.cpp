@@ -1000,6 +1000,7 @@ void GalaxySky::Render (VkCommandBuffer cmd, const double R[3][3], float fx, flo
 	p.proj[0] = 1.0f / fx, p.proj[1] = 1.0f / fy, p.proj[2] = fade, p.proj[3] = dsp.zodiacal && settings.zodiacal ? Zodiacal::STORE_SCALE : 0.0f;
 	for (int k = 0; k < 3; k++)
 		for (int b = 0; b < NBAND; b++) p.colour[k][b] = bandColour[k][b] * dsp.gain;
+	p.pad[0] = dsp.band - 1.0f, p.pad[1] = 1.0f / std::max (dsp.gain, 1e-30f);
 	// (a solar spectrum's S10 has luminance 1)
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawPL, 0, 1, &drawSet[front][fade > 0.0f ? 1 : 0], 0, nullptr);
