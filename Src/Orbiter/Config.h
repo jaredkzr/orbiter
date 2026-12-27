@@ -386,6 +386,9 @@ public:
 	char *ConfigPathNoext (const char *name);
 	// Return full path for config file name (no file extension added)
 	char *MeshPath   (const char *name);
+	/// (any thread: MeshPath and ConfigPathNoext use a buffer of the main thread's)
+	std::string MeshFile (const std::string &name) const;
+	std::string ConfigFile (const std::string &name) const;
 	// Return full path for mesh file name
 	char *TexPath    (const char *name, const char *ext = 0);
 	// Return full path for texture file name. default extension is ".dds" - NOT THREADSAFE

@@ -1325,6 +1325,16 @@ const Mesh *MeshManager::Add (const char *fname, Mesh *mesh)
 // =======================================================================
 // Nonmember functions
 
+bool ReadMeshGeometry (const char *name, Mesh &mesh)
+{
+	std::vector<TexLater> tex;
+	texLater = &tex;
+	std::ifstream ifs (g_pOrbiter->Cfg ()->MeshFile (name), std::ios::in);
+	ifs >> mesh;
+	texLater = nullptr;
+	return mesh.nGroup () > 0;
+}
+
 bool LoadMesh (const char *meshname, Mesh &mesh)
 {
 	ifstream ifs (g_pOrbiter->MeshPath (meshname), ios::in);

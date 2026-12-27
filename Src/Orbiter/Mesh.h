@@ -248,6 +248,9 @@ private:
 // =======================================================================
 // Class MeshManager: globally managed meshes
 
+/// A mesh file's groups and materials, on any thread (its textures left out)
+bool ReadMeshGeometry (const char *name, Mesh &mesh);
+
 class MeshManager {
 public:
 	MeshManager();
