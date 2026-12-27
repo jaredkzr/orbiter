@@ -48,6 +48,7 @@ FarField::FarField (Scene *s, OBJHANDLE hp, const Kit *k): scene (s), ctx (s->Cl
 	R = oapiGetSize (hPlanet);
 	cell = oapiCityCellSize (hPlanet);
 	rows = std::max (1, (int)(PI * R / cell));
+	oapiCityCells (hPlanet, _V(R,0,0), 0.0, nullptr, 0); // (the core made ready for threads: before that they get nothing)
 	ALL_RANGE = Env ("ORBITER_VK_CITY_FAR_ALL", ALL_RANGE), HIGH_RANGE = Env ("ORBITER_VK_CITY_FAR_HIGH", HIGH_RANGE), PIXELS = Env ("ORBITER_VK_CITY_FAR_PX", PIXELS);
 	// (three sides, each with a first corner of its own: cityfar.glsl)
 	const uint16_t idx[18] = { 1, 0, 4, 1, 5, 0, 2, 4, 0, 2, 0, 6, 3, 6, 0, 3, 0, 5 };
