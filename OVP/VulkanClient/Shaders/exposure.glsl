@@ -39,6 +39,8 @@ layout(push_constant) uniform Params {
 	float sunCap;              // the Sun in the view: the exposure (log2) it is held to (maxLogExp: none), as far as
 	float sunShut;             // it may close it: by this many stops below what the picture asks for
 	float sunOpen;             // ... but at most this many stops over sunCap (0: held to sunCap itself)
+	float cabinExp;            // in a cockpit: the exposure its displays and lamps were drawn for (PostFX::cabinExp; 0: none)
+	float cabinLit;            // and what the light falling on the ship can make of its inside (luminance, scene units)
 } pc;
 
 struct ExposureState {

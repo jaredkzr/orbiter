@@ -1679,6 +1679,17 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "ViewerFrames: passed"
 				FAIL_REGULAR_EXPRESSION "ViewerFrames: failed")
+			# the exposure in a cockpit at night: one level for a page, whatever was
+			# looked at before
+			add_test(
+				NAME "Vulkan.CockpitLevel"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/CockpitLevel.py ${CMAKE_CURRENT_BINARY_DIR}/CockpitLevel
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.CockpitLevel PROPERTIES TIMEOUT 300
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "CockpitLevel: passed"
+				FAIL_REGULAR_EXPRESSION "CockpitLevel: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(

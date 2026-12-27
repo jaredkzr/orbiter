@@ -34,7 +34,7 @@ namespace {
 		float subjectLogLum, subjectWeight, invPreExp, nightBias;
 		float veilX, veilY, veilZ, veilK, invProjX, invProjY, sunU, sunV;
 		float litWhite, litNight, litSun, litLamps, litPart;
-		float sunCap, sunShut, sunOpen;
+		float sunCap, sunShut, sunOpen, cabinExp, cabinLit;
 	};
 
 	void MemoryBarrier (VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -145,7 +145,7 @@ bool PostFX::Init (vkc::Context *c)
 
 	// the state is host-visible so that it can be inspected; it starts at
 	// exposure 1 (log2 0)
-	histBuf = ctx->CreateBuffer (HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+	histBuf = ctx->CreateBuffer (2 * HIST_BINS * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 	stateBuf = ctx->CreateBuffer (5 * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
 	memset (stateBuf.mapped, 0, 5 * sizeof(float));
 	autoExposure = vkc::Gfx ().autoExposure;
@@ -556,6 +556,7 @@ void PostFX::Meter ()
 	ap.litWhite = std::log2 (std::max (look.litWhite, 1e-3f)), ap.litLamps = litLamps, ap.litPart = litPart;
 	ap.litNight = look.litWhite > 0.0f ? litNight : 0.0f, ap.litSun = look.litWhite > 0.0f ? litSun : 0.0f;
 	ap.sunCap = std::log2 (std::max (std::min (sunCap, maxExposure), minExposure)), ap.sunShut = sunShut, ap.sunOpen = sunOpen;
+	ap.cabinExp = cabinExp / exposure, ap.cabinLit = cabinLit;
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, meterLayout, 0, 1, &meterSet, 0, nullptr);
 	vkCmdPushConstants (cmd, meterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ap), &ap);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, histPipe);
