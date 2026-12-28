@@ -72,20 +72,27 @@ TEST_CASE ("High g: sunk by some centimetres, never past the limit", "[Head]")
 	}
 }
 
-TEST_CASE ("A blow has died away within a second", "[Head]")
+TEST_CASE ("A touchdown: a short dip, and back", "[Head]")
 {
 	HeadSpring h = Held (Vector (0, G, 0), 1);
 	double first = 0, late = 0, px = 0;
-	for (int i = 0; i < 120; i++) { // (a firm touchdown: 1.7 m/s stopped in 0.12 s)
-		h.Step (1 / 60.0, Vector (0, i < 7 ? G + 14 : G, 0), Vector ());
+	for (int i = 0; i < 150; i++) { // (a hard touchdown: 2.6 m/s stopped in 0.12 s)
+		h.Step (1 / 60.0, Vector (0, i < 7 ? G + 22 : G, 0), Vector ());
 		if (i < 20) first = std::max (first, h.Pos ().length ());
-		if (i >= 52) late = std::max (late, h.Pos ().length ());
-		px = std::max (px, std::fabs (h.Pos ().y / 0.7 + h.Turn ().x) * 1247);
+		if (i >= 110) late = std::max (late, h.Pos ().length ());
+		px = std::max (px, std::fabs (h.Pos ().y / 0.7 - h.Turn ().x) * 1247);
 	}
 	INFO (first << " m, " << px << " px");
-	CHECK (first > 0.004);
-	CHECK (px < 14);
-	CHECK (late < 0.05 * first);
+	CHECK (first > 0.003);
+	CHECK (px < 12);
+	CHECK (late < 0.15 * first);
+}
+
+TEST_CASE ("The engines' start and the brakes are felt more than a touchdown", "[Head]")
+{
+	HeadSpring h = Held (Vector (0, G, 0), 1);
+	for (int i = 0; i < 30; i++) h.Step (1 / 60.0, Vector (0, G, 0.5 * G), Vector ());
+	CHECK (h.Pos ().z < -0.006);
 }
 
 TEST_CASE ("The head moves alike at 30, 60 and 120 frames a second", "[Head]")
@@ -106,27 +113,29 @@ TEST_CASE ("The head moves alike at 30, 60 and 120 frames a second", "[Head]")
 
 TEST_CASE ("The instruments stay readable: pixels at 1440 lines, 0.7 m away", "[Head]")
 {
-	auto shake = [](const Rumble &r, double &rms, double &peak) {
-		HeadSpring h;
+	auto shake = [](const Rumble &r, double g, double &rms, double &peak) { // (g: held at)
+		const Vector EYE (0, 1.16, 5.7);
+		HeadSpring h = Held (Vector (0, g * G, 0), 5);
+		const double sunk = h.Pos ().y / 0.7 - h.Turn ().x;
 		double s = 0;
 		peak = 0;
 		const double PX = 1440 / (2 * std::tan (30 * DEG));
 		for (int i = 1; i <= 60 * 60; i++) {
 			const double t = 1010 + i / 60.0;
-			h.Step (1 / 60.0, Vector (0, G, 0), Vector (), [&](double u, Vector &a, Vector &al) { const Rumble::Motion m = r.At (t + u); a = m.a, al = m.tha; });
+			h.Step (1 / 60.0, Vector (0, g * G, 0), Vector (), [&](double u, Vector &a, Vector &al) { const Rumble::Motion m = r.At (t + u); a = m.a + crossp (m.tha, EYE), al = m.tha; });
 			const Vector p (h.Pos ()), w (h.Turn ());
-			const double y = (p.y / 0.7 - w.x) * PX, x = (p.x / 0.7 + w.y) * PX, d = std::hypot (x, y);
+			const double y = (p.y / 0.7 - w.x - sunk) * PX, x = (p.x / 0.7 + w.y) * PX, d = std::hypot (x, y);
 			s += d * d, peak = std::max (peak, d);
 		}
 		rms = std::sqrt (s / 3600);
 	};
 	double rms, peak;
-	shake (Run (Entry (3500, 20), 60, 10), rms, peak);
+	shake (Run (Entry (2800, 20), 60, 10), 2.1, rms, peak);
 	WARN ("re-entry peak: " << rms << " px rms, " << peak << " at most");
-	CHECK (rms > 0.5); CHECK (rms < 2.0); CHECK (peak < 4.5);
-	shake (Run (Stalled (), 60, 10), rms, peak);
+	CHECK (rms > 2.2); CHECK (rms < 3.2); CHECK (peak > 8); CHECK (peak < 17);
+	shake (Run (Stalled (), 60, 10), 1.0, rms, peak);
 	WARN ("deep stall: " << rms << " px rms, " << peak << " at most");
-	CHECK (peak < 10);
+	CHECK (rms > 2.2); CHECK (rms < 3.2); CHECK (peak < 12);
 }
 
 TEST_CASE ("Back to rest at time acceleration", "[Head]")

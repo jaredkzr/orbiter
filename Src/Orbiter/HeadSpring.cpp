@@ -12,7 +12,9 @@ namespace {
 	const double TURN = 0.3;                                 // (the eyes hold most of a turn themselves)
 	const double TURN_MAX = 1.0 * RAD;
 	const double NOD = 14.0 * RAD;                           // [rad/m] sunk or forward: the chin down (slowly: the eyes stay on the panel)
-	const double BLOW = 0.15 * G;                            // of a quick push (a touchdown, the brakes) the straps and the seat let through
+	// of a quick push the straps and the seat let through, and how slowly [s] a lasting one takes hold; up and down
+	// (a touchdown) less and slower than the thrust and the brakes
+	const double BLOW[3] = {0.15 * G, 0.07 * G, 0.15 * G}, HOLD[3] = {0.2, 0.4, 0.2};
 	double Soft (double x, double lim) { return lim * std::tanh (x / lim); }
 }
 
@@ -27,9 +29,11 @@ void HeadSpring::Step (double dt, const Vector &f, const Vector &al, const Tremb
 	for (int i = 0; i < n; i++) {
 		rest += (std::clamp (f.y, 0.0, G) - rest) * (1.0 - std::exp (-h / 1.5));
 		Vector a (f.x, f.y - rest, f.z), t (al);
-		const double ks = 1.0 - std::exp (-h / 0.2);
-		slow0 += (a - slow0) * ks, slow += (slow0 - slow) * ks;
-		for (int k = 0; k < 3; k++) a.data[k] = slow.data[k] + Soft (a.data[k] - slow.data[k], BLOW);
+		for (int k = 0; k < 3; k++) {
+			const double ks = 1.0 - std::exp (-h / HOLD[k]);
+			slow0.data[k] += (a.data[k] - slow0.data[k]) * ks, slow.data[k] += (slow0.data[k] - slow.data[k]) * ks;
+			a.data[k] = slow.data[k] + Soft (a.data[k] - slow.data[k], BLOW[k]);
+		}
 		if (tremble) {
 			Vector ra, rt;
 			tremble ((i + 0.5) * h - dt, ra, rt);
