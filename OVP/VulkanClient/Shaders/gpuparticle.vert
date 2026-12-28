@@ -134,6 +134,7 @@ void main ()
 	// frame's time); sparks, plasma wakes (by class or the emission) along
 	// their motion through the air
 	float streak = ParticleStreak (flags);
+	bool past = false; // (a spark torn past at km/s)
 	bool ballistic = (flags & PF_BALLISTIC) != 0u;
 	if ((ballistic || streak > 0.0) && pc.bodyPos.w > 0.5) {
 		// (sparks: blurred by their motion relative to the camera - a camera
@@ -172,7 +173,7 @@ void main ()
 			float lit = h / l;
 			// (torn past at km/s, at reentry: a line across a window, as
 			// bright as one of the length above)
-			if (blur && len > 300.0) l = min (lPath, max (h, mix (0.125, 0.6, smoothstep (300.0, 700.0, len)) * view));
+			if (blur && len > 300.0) past = true, l = min (lPath, max (h, mix (0.125, 0.6, smoothstep (300.0, 700.0, len)) * view));
 			a *= smoothstep (1.0, 3.0, dist); // (and gone within a few metres of the camera)
 			a *= flame ? max (h / lPath, 0.5) : blur ? lit : h / lPath;
 			pos = vp + ax * (c.x * l) + ay * (c.y * h);
@@ -185,6 +186,8 @@ void main ()
 			a *= 1.0 - smoothstep (0.02, 0.05, h * abs (frame.proj[1][1]) / max (length (vp), 1e-3));
 	}
 	gl_Position = frame.proj * vec4 (RelApparent (pos), 1.0);
+	// (seen from a cockpit: behind all of the ship, only through its windows)
+	if (past && (pc.flags & 256u) != 0u) gl_Position.z *= 0.02;
 	vPosView = pos;
 
 	vec3 albedo = ParticleAlbedo (pt);
