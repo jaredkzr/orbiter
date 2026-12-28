@@ -605,7 +605,7 @@ void VulkanClient::CameraExposure ()
 		const OBJHANDLE body = oapiCameraProxyGbody ();
 		const float sunset = scene->SunsetShare (body);
 		if (sunset > 0.0f) scene->SunHeight (body, &over);
-		double low = std::clamp (1.0 - over / 1.8, 0.0, 1.0);
+		double low = std::clamp (1.0 - over / (1.8 + 1.2 * scene->nearGround), 0.0, 1.0);
 		low = sunset * scene->inAir * (0.35 + 0.65 * outside) * low * low * (3.0 - 2.0 * low); // (less in the cockpit, whose window is mostly sky)
 		postfx->veilK *= (float)std::exp2 (-3.0 * low);
 		double cap = 0.875 * PI / irr * std::exp2 (sunCap + 4.5 * low);
