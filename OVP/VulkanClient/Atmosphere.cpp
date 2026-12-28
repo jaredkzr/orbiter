@@ -997,6 +997,7 @@ void Atmosphere::UpdateTables ()
 	tableHaze = haze;
 	ctx->EndTarget ();
 	scene->Atm ()->RecordTables (ctx->Cmd (), TableParams (haze), transmittanceLut, multiscatLut, tableSets, tableWidth);
+	ctx->GpuMark ("air tables");
 }
 
 float Atmosphere::SunIntensity () const
