@@ -876,9 +876,9 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 			return im;
 		};
 		transmittanceLut = image (TRANSMITTANCE_SIZE);
-		// (Earth's with close steps about the horizon: atmlut.glsl AtmMultiscatMu)
+		// (Earth's in finer steps, for its dusk: atmlut.glsl AtmMultiscatUv)
 		VkExtent2D msSize = MULTISCAT_SIZE;
-		if (ozone[3] == 0.0f && ozone[0] > 0.0f && !(getenv ("ORBITER_VK_FINE_DUSK") && !atoi (getenv ("ORBITER_VK_FINE_DUSK")))) msSize.width = 128;
+		if (ozone[3] == 0.0f && ozone[0] > 0.0f && !(getenv ("ORBITER_VK_FINE_DUSK") && !atoi (getenv ("ORBITER_VK_FINE_DUSK")))) msSize.width = 256;
 		multiscatLut = image (msSize);
 		AtmosphereRenderer::LutParams lp{};
 		memcpy (lp.betaR, betaR, sizeof(betaR));
