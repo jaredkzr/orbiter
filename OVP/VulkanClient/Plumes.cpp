@@ -120,11 +120,11 @@ const PlumeClass &PlumeConfig::Class (PlumeType t)
 
 DayLook DayLook::Get ()
 {
-	// (ORBITER_VK_PLUMEDAY=0: none, 1: subtle, 2: clear)
+	// (ORBITER_VK_PLUMEDAY=0: none)
 	static const DayLook L = [] {
-		const DayLook set[3] = { {}, { 0.35f, 0.7f, 0.35f, 1.3f, 0.45f }, { 0.8f, 0.95f, 0.6f, 1.5f, 0.9f } };
 		const char *e = getenv ("ORBITER_VK_PLUMEDAY");
-		DayLook l = set[std::clamp (e ? atoi (e) : 2, 0, 2)];
+		DayLook l;
+		if (!e || atoi (e)) l = { 0.35f, 0.7f, 0.35f, 1.3f, 0.45f };
 		if (const char *t = getenv ("ORBITER_VK_PLUMEDAY_PRM")) sscanf (t, "%f,%f,%f,%f,%f", &l.flame, &l.most, &l.veil, &l.colour, &l.heat);
 		return l;
 	} ();
