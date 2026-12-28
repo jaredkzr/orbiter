@@ -1524,6 +1524,16 @@ void Scene::UpdateCamera ()
 			camRot = _M(r.x, u.x, f.x, r.y, u.y, f.y, r.z, u.z, f.z);
 		}
 	}
+	// in the cockpit the camera sits in the ship as it is drawn, with its
+	// tremble (VObject::Update)
+	{
+		VECTOR3 shift, tgt;
+		MATRIX3 rot;
+		if (oapiCameraInternal () && oapiGetVesselRumble (oapiCameraTarget (), &shift, &rot)) {
+			oapiGetGlobalPos (oapiCameraTarget (), &tgt);
+			camPos = tgt + shift + mul (rot, camPos - tgt), camRot = mul (rot, camRot);
+		}
+	}
 	// in the cockpit, the view jolted by the vessel's aerodynamic jolts
 	// (turbulence, buffeting: its aerodynamic acceleration's change within
 	// about half a second; the head lagging, a few tenths of a degree per

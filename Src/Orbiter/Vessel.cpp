@@ -6738,6 +6738,8 @@ void Vessel::Update (bool force)
 			((VESSEL2*)modIntf.v)->clbkAnimate (td.SimT1);
 	}
 
+	StepRumble ();
+
 	Flin.Set (Flin_add);    // store current linear force
 	Amom.Set (Amom_add);    // store current torque
 	Flin_add.Set (0,0,0);   // reset linear force

@@ -296,6 +296,7 @@ void Interpreter::LoadVesselAPI ()
 		// vessel state
 		{"get_mass", v_get_mass},
 		{"get_globalpos", v_get_globalpos},
+		{"get_rumble", v_get_rumble},
 		{"get_globalvel", v_get_globalvel},
 		{"get_relativepos", v_get_relativepos},
 		{"get_relativevel", v_get_relativevel},
@@ -2639,6 +2640,32 @@ int Interpreter::v_get_globalpos (lua_State *L)
 	v->GetGlobalPos (pos);
 	lua_pushvector (L, pos);
 	return 1;
+}
+
+/***
+Returns the faint tremble the vessel is drawn with in the air (stall, re-entry,
+gear and doors in the wind); its state does not contain it.
+
+@function get_rumble
+@treturn vector displacement [m] (vessel frame)
+@treturn vector rotation about the vessel's axes [rad]
+@see vessel:get_globalpos
+*/
+int Interpreter::v_get_rumble (lua_State *L)
+{
+	static const char *funcname = "get_rumble";
+	AssertMtdMinPrmCount (L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe (L, 1, funcname);
+	VECTOR3 s = _V(0,0,0), d = _V(0,0,0), a = _V(0,0,0);
+	MATRIX3 q, R;
+	if (oapiGetVesselRumble (v->GetHandle (), &s, &q)) {
+		v->GetRotationMatrix (R);
+		d = tmul (R, s);
+		a = tmul (R, _V(q.m32 - q.m23, q.m13 - q.m31, q.m21 - q.m12) * 0.5);
+	}
+	lua_pushvector (L, d);
+	lua_pushvector (L, a);
+	return 2;
 }
 
 /***

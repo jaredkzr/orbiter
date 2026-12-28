@@ -34,6 +34,7 @@
 #include "Maneuver.h"
 #include "Structure.h"
 #include "HullWater.h"
+#include "Rumble.h"
 
 class Elements;
 class PiecePrep;
@@ -1175,6 +1176,11 @@ public:
 	void UpdateThrustForces ();
 	void UpdateRadiationForces ();
 	void UpdateAerodynamicForces ();
+	void StepRumble (); // (VesselRumble.cpp)
+	/// the tremble the vessel is drawn with now (or its carrier): moved by shift [m], turned by rot (global frame)
+	bool RumbleNow (Vector &shift, Matrix &rot) const;
+	/// its acceleration at the point r at time t, and the angular one (vessel frame, about the axes as cross (al, r))
+	void RumbleAccel (double t, const Vector &r, Vector &a, Vector &al) const;
 	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
 	void UpdateAerodynamicForces_OLD ();
 	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
@@ -2105,6 +2111,7 @@ private:
 	Vector camdir0;            // internal default camera direction (cockpit mode)
 	double camtilt0;           // internal default camera rotation around default direction (cockpit mode)
 	double camcatchangle;      // internal camera autochenter catch range
+	Rumble rumble;             // the tremble in the air (StepRumble)
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges
 	static struct LeanCam {    // cockpit camera 'leaning' ranges'
 		LeanCam() { phi = tht = 0; }

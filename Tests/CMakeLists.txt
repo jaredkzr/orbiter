@@ -212,6 +212,16 @@ set_target_properties(Camera.Rig PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Camera.Rig COMMAND $<TARGET_FILE:Camera.Rig>)
 set_tests_properties(Camera.Rig PROPERTIES TIMEOUT 60)
 
+# A vessel's tremble in the air
+add_executable(Vessel.Rumble Vessel.Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Vessel.Rumble PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Vessel.Rumble Catch2::Catch2WithMain)
+set_target_properties(Vessel.Rumble PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Vessel.Rumble COMMAND $<TARGET_FILE:Vessel.Rumble>)
+set_tests_properties(Vessel.Rumble PROPERTIES TIMEOUT 60)
+
 # Gravity-assist routes (patched conics, optimiser; the Cassini1 benchmark)
 add_executable(Transfer.Routes Transfer.Routes.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Routes.cpp

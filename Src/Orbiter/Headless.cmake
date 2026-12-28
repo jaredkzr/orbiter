@@ -16,6 +16,8 @@ set(headless_src
 	Astro.cpp
 	Camera.cpp
 	CamRig.cpp
+	Rumble.cpp
+	VesselRumble.cpp
 	cmdline.cpp
 	Config.cpp
 	console_ng.cpp

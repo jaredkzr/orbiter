@@ -1,0 +1,95 @@
+-- The tremble of a ship in the air (Scenarios/Tests/RumbleTest.scn, Rumble.h): there in the stall and at the peak of an
+-- entry, slight, zero on average; no propellant spent on it, no trace in the ship's own state; none in vacuum, at high
+-- time acceleration, on the ground. The DeltaGlider V, engines off, as in DGVAeroTest.
+
+local failed = false
+local function log(s) oapi.write_log("RumbleTest: " .. s) end
+local function check(name, cond, msg)
+	if cond then log("PASS " .. name .. " " .. msg) else log("FAIL " .. name .. " " .. msg); failed = true end
+end
+local earth, R
+
+-- over where it is, flying east (DGVAeroTest.lua)
+local function launch(v, alt, speed, dive, pitch)
+	local e = oapi.global_to_equ(earth, v:get_globalpos())
+	local c = oapi.get_globalpos(earth)
+	local p0 = vec.sub(oapi.equ_to_global(earth, {lng=e.lng, lat=e.lat, rad=R + alt}), c)
+	local up = vec.unit(p0)
+	local east = vec.unit(vec.sub(vec.sub(oapi.equ_to_global(earth, {lng=e.lng + 1e-6, lat=e.lat, rad=R + alt}), c), p0))
+	local function tilt(a) return vec.add(vec.mul(east, math.cos(a)), vec.mul(up, math.sin(a))), vec.sub(vec.mul(up, math.cos(a)), vec.mul(east, math.sin(a))) end
+	local path = tilt(-math.rad(dive))
+	local z, y = tilt(math.rad(pitch))
+	local x = vec.crossp(y, z)
+	if vec.dotp(vec.crossp(z, x), y) < 0 then x = vec.mul(x, -1) end
+	local st = v:get_status(2)
+	st.status = 0; st.vrot = {x=0, y=0, z=0}
+	st.rpos = p0
+	local vground = 2 * math.pi / 86164.1 * (R + alt) * math.cos(e.lat)
+	st.rvel = vec.add(vec.mul(east, vground), vec.mul(path, speed))
+	st.arot = {x=math.atan2(y.z, z.z), y=-math.asin(z.x), z=math.atan2(y.x, x.x)}
+	v:defset_status(st)
+end
+
+local function fly(v, secs, ctl)
+	local r = {n=0, d=0, a=0, sum={x=0, y=0, z=0}, w=0, aoa=0}
+	local m0, t0 = v:get_mass(), oapi.get_simtime()
+	while oapi.get_simtime() - t0 < secs do
+		for c, l in pairs(ctl or {}) do v:set_adclevel(c, l) end
+		proc.wait_frames(1)
+		local d, a = v:get_rumble()
+		r.n = r.n + 1
+		r.d, r.a = math.max(r.d, vec.length(d)), math.max(r.a, vec.length(a))
+		r.sum = vec.add(r.sum, a)
+		r.w = math.max(r.w, vec.length(v:get_angvel()))
+		r.aoa = math.deg(v:get_aoa())
+	end
+	r.mean = vec.length(r.sum) / r.n
+	r.fuel = m0 - v:get_mass()
+	return r
+end
+local function say(r) return string.format("up to %.1f mm, %.2f deg (mean %.4f); angle of attack %.2f, rates to %.3f rad/s, %.4f kg of propellant", r.d * 1000, math.deg(r.a), math.deg(r.mean), r.aoa, r.w, r.fuel) end
+
+local function main()
+	proc.wait_frames(2)
+	earth = oapi.get_objhandle("Earth"); R = oapi.get_size(earth)
+	local v = vessel.get_interface("AV")
+	check("ground", fly(v, 1).d == 0, "none on the ground")
+
+	launch(v, 6000, 170, 0, 5)
+	local r = fly(v, 5)
+	check("glide", r.d < 1e-5, "attached flow: " .. say(r))
+
+	-- the stall: held at a large angle of attack
+	launch(v, 9000, 100, 20, 10)
+	fly(v, 6, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
+	r = fly(v, 30, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
+	check("stall", r.a > math.rad(0.1) and r.a < math.rad(1) and r.d > 0.0005 and r.d < 0.02 and r.mean < 0.05 * r.a, say(r))
+	check("stall fuel", r.fuel < 1e-6, "no propellant against it")
+	for _, c in ipairs({AIRCTRL.ELEVATOR, AIRCTRL.ELEVATORTRIM}) do v:set_adclevel(c, 0) end
+
+	-- the entry, the attitude jets stopping every rotation: they have nothing to do with the tremble (as real forces it
+	-- took them 0.29 kg)
+	launch(v, 80000, 7400, 0.5, 20)
+	fly(v, 8)
+	v:set_navmode(NAVMODE.KILLROT, true)
+	r = fly(v, 30)
+	check("entry", r.d > 0.0002 and r.d < 0.01 and r.mean < 0.05 * r.a, say(r))
+	check("entry fuel", r.fuel < 0.23, "the attitude jets take no notice")
+	v:set_navmode(NAVMODE.KILLROT, false)
+
+	-- time acceleration
+	oapi.set_tacc(10); fly(v, 5)
+	r = fly(v, 5)
+	check("warp", r.d < 1e-6, "none at 10x")
+	oapi.set_tacc(1)
+
+	launch(v, 400000, 7600, 0, 0)
+	fly(v, 5)
+	r = fly(v, 5)
+	check("vacuum", r.d == 0, "none in orbit")
+end
+
+local ok, err = xpcall(main, debug.traceback)
+if not ok then log("FAIL script error: " .. tostring(err)); failed = true end
+log(failed and "FAILED" or "all checks passed")
+oapi.exit(failed and 1 or 0)
