@@ -34,11 +34,11 @@ namespace {
 		for (int i = 1; i <= (int)std::lround (secs * fps); i++) r.Step (a, on, warp, 1000.0 + i / fps, 1.0 / fps);
 		return r;
 	}
-	double RmsG (const Rumble &r, double t0)
+	double Rms (const Rumble &r, double t0) // of the hull's displacement [mm]
 	{
 		double s = 0.0;
-		for (int i = 0; i < 6000; i++) s += r.At (t0 + i * 0.01).a.length2 ();
-		return std::sqrt (s / 6000) / G;
+		for (int i = 0; i < 6000; i++) s += r.At (t0 + i * 0.01).d.length2 ();
+		return std::sqrt (s / 6000) * 1e3;
 	}
 }
 
@@ -47,17 +47,16 @@ TEST_CASE ("The tremble is slight, zero on average and stays about its place", "
 	const Rumble r = Run (Stalled (), 60, 10);
 	REQUIRE (r.Active ());
 	Vector sum, sumth;
-	double amax = 0, thmax = 0, dmax = 0;
+	double thmax = 0, dmax = 0;
 	const int N = 600 * 200; // ten minutes
 	for (int i = 0; i < N; i++) {
 		const Rumble::Motion m = r.At (1010.0 + i * 0.005);
 		sum += m.d, sumth += m.th;
-		amax = std::max (amax, m.a.length () / G), thmax = std::max (thmax, m.th.length () / DEG), dmax = std::max (dmax, m.d.length ());
+		thmax = std::max (thmax, m.th.length () / DEG), dmax = std::max (dmax, m.d.length ());
 	}
-	INFO ("peak " << amax << " g, " << thmax << " deg, " << dmax << " m; mean " << sum.length () / N << " m, " << sumth.length () / N / DEG << " deg");
-	CHECK (amax > 0.08); CHECK (amax < 0.35);
+	INFO ("peak " << thmax << " deg, " << dmax << " m; mean " << sum.length () / N << " m, " << sumth.length () / N / DEG << " deg");
 	CHECK (thmax > 0.2); CHECK (thmax < 1.0);
-	CHECK (dmax < 0.02);
+	CHECK (dmax > 0.002); CHECK (dmax < 0.01);
 	CHECK (sum.length () / N < 0.01 * dmax);
 	CHECK (sumth.length () / N < 0.01 * thmax * DEG);
 }
@@ -69,20 +68,29 @@ TEST_CASE ("Its rate and acceleration belong to its motion", "[Rumble]")
 	for (double t = 1010.0; t < 1012.0; t += 0.0371) {
 		const Rumble::Motion a = r.At (t - h), b = r.At (t), c = r.At (t + h);
 		const Vector v ((c.d - a.d) / (2 * h)), acc ((c.v - a.v) / (2 * h)), w ((c.th - a.th) / (2 * h));
-		CHECK ((v - b.v).length () < 0.02 * 0.1);
-		CHECK ((acc - b.a).length () < 0.1);
+		CHECK ((v - b.v).length () < 0.005);
+		CHECK ((acc - b.a).length () < 0.4);
 		CHECK ((w - b.thv).length () < 0.002);
 	}
 }
 
-TEST_CASE ("The same at 30, 60 and 120 frames a second", "[Rumble]")
+TEST_CASE ("The same at 60 and 120 frames a second; at 30 as strong, without what cannot be shown", "[Rumble]")
 {
 	const Rumble a = Run (Stalled (), 30, 10), b = Run (Stalled (), 60, 10), c = Run (Stalled (), 120, 10);
 	for (double t = 1010.0; t < 1011.0; t += 0.01) {
-		CHECK ((a.At (t).d - b.At (t).d).length () < 1e-9);
-		CHECK ((c.At (t).d - b.At (t).d).length () < 1e-9);
-		CHECK ((c.At (t).th - b.At (t).th).length () < 1e-9);
+		CHECK ((c.At (t).d - b.At (t).d).length () < 1e-5);
+		CHECK ((c.At (t).th - b.At (t).th).length () < 1e-5);
 	}
+	CHECK (Rms (a, 1010) == Approx (Rms (b, 1010)).epsilon (0.1));
+	// how often it turns about in a second: twice its frequency
+	auto pace = [](const Rumble &r) {
+		int n = 0;
+		for (double t = 1010.0; t < 1040.0; t += 0.002) if (r.At (t).v.y * r.At (t + 0.002).v.y < 0.0) n++;
+		return n / 60.0;
+	};
+	INFO (pace (a) << " Hz at 30, " << pace (b) << " Hz at 60");
+	CHECK (pace (b) > 9.0); CHECK (pace (b) < 14.0);
+	CHECK (pace (a) < 10.5);
 }
 
 TEST_CASE ("Nothing in vacuum, on the ground, at high time acceleration or paused", "[Rumble]")
@@ -95,18 +103,48 @@ TEST_CASE ("Nothing in vacuum, on the ground, at high time acceleration or pause
 	r.Step (Stalled (), true, 1.0, 1010.0, 0.0);
 	CHECK ((r.At (1010.0).d - d).length () == 0.0);
 	for (int i = 1; i < 60 * 6; i++) r.Step (Entry (0, 0.2), true, 1.0, 1010.0 + i / 60.0, 1 / 60.0); // (and fades out)
-	CHECK (r.At (1016.0).a.length () < 1e-6 * G);
+	CHECK (r.At (1016.0).d.length () < 1e-8);
 }
 
 TEST_CASE ("The re-entry: calm at 100 km, strongest at 80 to 55, gone when slow", "[Rumble]")
 {
-	const double at100 = RmsG (Run (Entry (15, 25), 60, 10), 1010), at80 = RmsG (Run (Entry (500, 25), 60, 10), 1010),
-		at60 = RmsG (Run (Entry (3500, 16), 60, 10), 1010), slow = RmsG (Run (Entry (3500, 2), 60, 10), 1010);
+	const double at100 = Rms (Run (Entry (15, 25), 60, 10), 1010), at80 = Rms (Run (Entry (500, 25), 60, 10), 1010),
+		at60 = Rms (Run (Entry (3500, 16), 60, 10), 1010), slow = Rms (Run (Entry (3500, 2), 60, 10), 1010);
 	INFO (at100 << " " << at80 << " " << at60 << " " << slow);
-	CHECK (at100 < 0.001);
-	CHECK (at80 > 0.01);
-	CHECK (at60 > at80); CHECK (at60 < 0.08);
-	CHECK (slow < 0.002);
+	CHECK (at100 < 0.02);
+	CHECK (at80 > 0.5);
+	CHECK (at60 > at80); CHECK (at60 < 3.0);
+	CHECK (slow < 0.05);
+}
+
+TEST_CASE ("The re-entry comes in gusts, with jolts 2 to 5 s apart", "[Rumble]")
+{
+	for (unsigned int seed : {1u, 12345u, 777u}) {
+		Rumble r;
+		r.Seed (seed);
+		for (int i = 1; i <= 600; i++) r.Step (Entry (2800, 20), true, 1.0, 1000.0 + i / 60.0, 1 / 60.0);
+		double lo = 1e9, hi = 0.0, hull = 0.0;
+		Vector sum;
+		for (int k = 0; k < 240; k++) { // rms of each half second
+			double s = 0.0;
+			for (int i = 0; i < 100; i++) {
+				const Rumble::Motion m = r.At (1010.0 + k * 0.5 + i * 0.005);
+				s += m.d.length2 (), sum += m.d, hull = std::max (hull, m.d.length ());
+			}
+			lo = std::min (lo, std::sqrt (s / 100)), hi = std::max (hi, std::sqrt (s / 100));
+		}
+		INFO (seed << ": " << lo * 1e3 << " to " << hi * 1e3 << " mm, hull " << hull << " m, mean " << sum.length () / 24000);
+		CHECK (hi > 2.5 * lo);
+		CHECK (hull > 0.004); CHECK (hull < 0.015);
+		CHECK (sum.length () / 24000 < 0.02 * hull);
+		// the motion's rates belong to it in the jolts too
+		const double h = 1e-4;
+		for (double t = 1010.0; t < 1025.0; t += 0.0371) {
+			const Rumble::Motion a = r.At (t - h), b = r.At (t), c = r.At (t + h);
+			CHECK (((c.v - a.v) / (2 * h) - b.a).length () < 1.0);
+			CHECK (((c.d - a.d) / (2 * h) - b.v).length () < 0.01);
+		}
+	}
 }
 
 TEST_CASE ("Separated flow: a light buffet before the stall, full beyond", "[Rumble]")
