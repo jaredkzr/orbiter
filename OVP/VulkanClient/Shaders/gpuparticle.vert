@@ -167,9 +167,14 @@ void main ()
 			// with its light over the whole path, a reentry spark falling back
 			// at hundreds of m/s was a thousandth as bright: gone)
 			if (blur) lMax = lPath;
-			float l = min (min (lPath, lMax), max (h, 0.125 * dist / abs (frame.proj[1][1])));
+			float view = dist / abs (frame.proj[1][1]), cap = max (h, 0.125 * view);
+			float l = min (min (lPath, lMax), cap);
+			float lit = h / l;
+			// (torn past at km/s, at reentry: a line across a window, as
+			// bright as one of the length above)
+			if (blur && len > 300.0) l = min (lPath, max (h, mix (0.125, 0.6, smoothstep (300.0, 700.0, len)) * view));
 			a *= smoothstep (1.0, 3.0, dist); // (and gone within a few metres of the camera)
-			a *= flame ? max (h / lPath, 0.5) : blur ? h / l : h / lPath;
+			a *= flame ? max (h / lPath, 0.5) : blur ? lit : h / lPath;
 			pos = vp + ax * (c.x * l) + ay * (c.y * h);
 			vMisc.xy = vec2 (1.0, 0.0);
 		}

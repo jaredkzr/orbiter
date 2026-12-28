@@ -54,7 +54,7 @@ namespace {
 		float toFlow[16]; // view -> flow frame (units of the vessel's size)
 		float tile[4];    // atlas offset (uv), tile scale (uv), WN
 		float box[4];     // s: start, near/far split, end; the streaks' phase
-		float look[4];    // glow, the streaks' phase's step per picture, shock layer thickness (units of size), size [m]
+		float look[4];    // glow, the streaks' phase along the flow [1/size], shock layer thickness (units of size), size [m]
 		float misc[4];    // jitter frame, sheet length, wake length (units of size), intensity
 	};
 	static_assert (sizeof (VolPC) <= 128, "push constants");
@@ -100,6 +100,24 @@ void SheathState::GasColour (float glow, float rgb[3])
 	// (the layer's mean: red-pink, towards orange as its hot core grows)
 	float g = std::clamp (glow, 0.0f, 1.0f);
 	rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
+}
+
+double SheathState::Buffet (double amount) const
+{
+	// (irregular: noise at some 5, 11 and 23 a second, together about 1 rms)
+	const double t = oapiGetSimTime () / std::max (1.0, oapiGetTimeAcceleration ()), w = std::min (speed / 7400.0, 1.0);
+	auto noise = [](double x, uint32_t salt) {
+		auto at = [salt](double k) {
+			uint32_t h = (uint32_t)(int64_t)k * 0x8da6b343u ^ salt;
+			h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+			return h / 2147483648.0 - 1.0;
+		};
+		double i = floor (x), f = x - i;
+		f = f * f * (3.0 - 2.0 * f);
+		return at (i) + (at (i + 1.0) - at (i)) * f;
+	};
+	double n = 0.8 * noise (5.0 * t, 1u) + 1.2 * noise (11.0 * t, 2u) + 1.2 * noise (23.0 * t, 3u);
+	return 1.0 + amount * w * glow * n;
 }
 
 double SheathState::Hold (double display, float glow)
@@ -460,18 +478,15 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 	if (!enabled || s.glow <= 0.0f || size <= 0.0) return -1;
 	Sheath sh;
 	sh.s = s, sh.size = size, sh.centre = centreView;
-	// the streaks rush downstream at a rate by the airspeed: at Mach 20 some
-	// 28 of the vessel's sizes a second beside it (thousands of m/s would be
-	// past between two pictures: no motion to be seen, only a flicker), past
-	// its own windows some 24 of them a second. In real time, also when time
-	// is accelerated (faster, it strobes)
+	// the streaks go downstream with the gas, at the airspeed: some 120 m
+	// between two pictures at Mach 20 (plasma_vol.frag Layer). In real time,
+	// also when time is accelerated
 	{
-		const double rate = (s.inside ? 1.25 : 1.5) * std::clamp (s.speed / 7400.0, 0.1, 1.5); // [noise periods/s]
-		const double step = rate * stepDt / std::max (1.0, oapiGetTimeAcceleration ());
+		const double RATE = 2.6 / 28.0, V = 7400.0; // [1/s] at Mach 20 [m/s]: 28 of a layer's streaks a phase
 		Flow &fl = flows[key];
-		fl.phase = std::fmod (fl.phase + step, 16.0); // (16: whole for the slowest layer, an eighth of it)
+		fl.phase = std::fmod (fl.phase + RATE * std::clamp (s.speed / 7400.0, 0.1, 1.5) * stepDt / std::max (1.0, oapiGetTimeAcceleration ()), 1.0);
 		fl.seen = lastSimT;
-		sh.phase = (float)fl.phase, sh.phaseStep = (float)step;
+		sh.phase = (float)fl.phase, sh.phaseLen = (float)(RATE * size / V);
 	}
 	sh.px = size / std::max (length (centreView), 1.0);
 	// the flow's frame: s downstream (against the motion through the air),
@@ -654,11 +669,11 @@ void PlasmaRenderer::Draw ()
 		// behind it over more: longer at stronger heating)
 		float Lc = 1.5f + 3.0f * g, Lw = 1.0f + 2.5f * g;
 		p.box[0] = -1.6f, p.box[1] = 4.0f, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
-		p.look[0] = g, p.look[1] = sh.phaseStep, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
+		p.look[0] = g, p.look[1] = sh.phaseLen, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
-		p.misc[0] = (float)(frameNo & 0xffff), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g;
+		p.misc[0] = (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03);
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;
