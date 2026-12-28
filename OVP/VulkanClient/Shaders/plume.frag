@@ -89,8 +89,8 @@ void main ()
 	const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
 	float lifted = 0.0;
 	if (pc.lift > 1.0) {
-		// (less of it looking along the jet: up the bell, the throat's glow shows through)
-		float along = smoothstep (0.88, 0.985, abs (ld.z)), most = pc.most * mix (1.0, 0.22, along);
+		// (less of it looking along the jet: up the bell, the throat's glow shows through; and of the wide bell in vacuum)
+		float along = smoothstep (0.88, 0.985, abs (ld.z)), most = pc.most * mix (1.0, 0.22, along) * mix (1.0, 0.55, clamp (P.core.w, 0.0, 1.0));
 		vec3 s = l.emit * (pc.lift * pc.exposure);
 		// (the tail burning with the air: a warm edge, not a kerosene flame)
 		float warm = clamp (1.0 - s.b / max (s.r, 1e-9), 0.0, 1.0);
