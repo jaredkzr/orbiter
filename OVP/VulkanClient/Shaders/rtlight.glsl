@@ -8,7 +8,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D prepass;  // view normal (xyz), view depth (w; 0: none)
 layout(set = 0, binding = 1) uniform sampler2D velocity; // screen motion since the last frame [uv]
 layout(set = 0, binding = 10) uniform sampler2D material; // shading normal, roughness (negative: terrain), reflectivity
-layout(set = 0, binding = 2, rgba16f) uniform image2D rawA;   // sun, ambient occlusion, planet light, -
+layout(set = 0, binding = 2, rgba16f) uniform image2D rawA;   // sun, ambient occlusion, planet light, view depth
 layout(set = 0, binding = 3, rgba8) uniform image2D rawL;     // local lights 0..3
 layout(set = 0, binding = 4) uniform sampler2D histA;    // previous accumulation (w: view depth)
 layout(set = 0, binding = 5) uniform sampler2D histL;
@@ -38,6 +38,7 @@ layout(push_constant) uniform Params {
 	vec4 moving[4];   // their centre (view space) and reach [m]
 } pc;
 
+layout(constant_id = 3) const bool FOLLOW = true; // (temporal: shadows that move over what they fall on; ORBITER_VK_SHADOW_FOLLOW=0: as before)
 layout(constant_id = 2) const bool LAMPS = true; // (temporal, filter: false: no local light whose shadow would be seen, all lit)
 
 // whether a point (view space) of a cabin is near a thing that moves: its
