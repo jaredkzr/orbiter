@@ -36,7 +36,7 @@ layout(set = ATM_SET, binding = 0) uniform Atmosphere {
 	vec4 sunTint;       // the light's colour (luminance 1)
 	vec4 wavePrm;       // x: slope amplitude per wave (0: no waves), y: g [m/s^2], z: longest wavelength / 60 m, w: reserved
 	vec4 waves[WAVE_COUNT]; // planet-frame wave vector k*dir [rad/m] (xyz), phase [rad] (w); longest first
-	vec4 waterFx;       // x: water disturbances packed (0..WATERFX_MAX; 0: none, the plain waves); y: the airglow's line from orbit so many times brighter still; zw: reserved
+	vec4 waterFx;       // x: water disturbances packed (0..WATERFX_MAX; 0: none, the plain waves); y: the airglow's line from orbit so many times brighter still; z: the picture style's sunrises and sunsets (CineAir; 0: none); w: ... richer (1), blazing (2)
 	vec4 waterFxSrc[WATERFX_MAX * WATERFX_VEC4]; // per source (WaterFx.h, DESIGN 2.4): b+0 centre-cam (xyz) R0 (w); b+1 anchor-cam, Rw; b+2 tangent at the anchor, foam churn; b+3 J, cavity depth, foam, ring slope; b+4 k0, ring front, ring inner edge, chop churn; b+5 ring phases (xyz), ring damping length Lr [m] (w)
 	vec4 seaPrm;        // x: mean-square slope below the shortest wave, y: total mean-square slope (0: no sea state), z: U10 [m/s], w: whitecap coverage (G3; 0: none)
 	vec4 foamPrm;       // whitecaps (G3): x: crest threshold (slope units), y: sigma of the crest index, z: far-field mean foam, w: mean of the foam lace
@@ -132,10 +132,57 @@ vec3 AtmSunTransmittance (vec3 p, float r, float muS)
 	return textureLod (atmTransmittance, uv, 0.0).rgb * vis;
 }
 
+// Sunrise and sunset of the Cinematic picture style: a little more than what
+// is there, by atm.waterFx.z (Atmosphere::Update: Earth only, with the sun low;
+// 0: as it is). The low sun's light on ground, ships and clouds (T: its
+// transmittance): warmer, and less lost on its long way. q: a richer evening,
+// its last light red, not orange, and still less lost in its haze
+vec3 CineSun (vec3 T)
+{
+	float s = atm.waterFx.z, q = atm.waterFx.w;
+	if (s <= 0.0) return T;
+	float l = max (dot (T, vec3 (0.2126, 0.7152, 0.0722)), q > 0.0 ? 0.004 : 0.02);
+	T.g += min (0.5 * s, 1.0) * max ((q > 0.0 ? mix (0.5, 0.36, min (q, 1.0) * smoothstep (0.25, 0.02, l)) : 0.5) * T.r - T.g, 0.0); // (its last deep red to orange: with the sky's blue it made pink clouds)
+	return T * (vec3 (1.0) + s * vec3 (0.05, -0.01, -0.16)) * pow (l, -0.18 * s - 0.06 * min (q, 1.5));
+}
+// ... and the air's light, its luminance kept. Violet - the last orange
+// sunlight mixed with the blue of what is scattered many times, over all the
+// land seen from high up - has the missing green filled in; olive and teal
+// between the warm band and the blue above it some green taken out; then what
+// is warm goes a little warmer, what is cool a little bluer (pale colours
+// more than full ones: no neon). q: the pale sky above the band goes warm
+// too, dark yellow (olive, brown) away from the Sun goes orange and rose, and
+// the blue is muted. mu: the cosine of the angle from the Sun (about it gold
+// is left, which the picture's bright end would show salmon)
+vec3 CineAir (vec3 L, float mu)
+{
+	float s = atm.waterFx.z, q = atm.waterFx.w;
+	if (s <= 0.0) return L;
+	const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
+	float y = dot (L, LUM), k = min (0.7 * s, 1.0);
+	float x = L.r / max (L.b, 1e-20);
+	if (q > 0.0) {
+		float m = q * smoothstep (0.5, 0.95, x + 0.2 * smoothstep (0.0, -0.7, mu)); // (the rose belt opposite the Sun)
+		L.r *= 1.0 + 0.24 * m, L.b *= 1.0 - 0.22 * min (m, 1.5);
+		x = L.r / max (L.b, 1e-20);
+	}
+	if (q > 0.0) L.g = mix (L.g, min (L.g, L.r * mix (mix (1.06, 0.72, smoothstep (0.85, 1.4, x)), 0.38, smoothstep (1.4, 4.0, x)) * (1.0 + 0.55 * smoothstep (0.8, 0.99, mu))), min (0.85 * q, 1.0));
+	L.g += k * (mix (1.0, 0.55, smoothstep (0.8, 1.3, x)) * max (min (L.r, L.b) - L.g, 0.0) - max (L.g - 0.5 * (L.r + L.b), 0.0)); // (rose keeps some of it)
+	if (x > 1.0) L.b *= 1.0 - min (0.35 * s, 0.8) * (1.0 - 1.0 / x);
+	else {
+		float f = max (min (0.8 * s, 1.0) - 0.3 * q, 0.0) * x * (1.0 - x);
+		L.r *= 1.0 - f, L.g *= 1.0 - 0.45 * f;
+		float c = 1.0 - smoothstep (0.8, 1.0, x);
+		L.g = max (L.g, mix (L.g, 0.455 * (L.r + L.b), min (q, 1.0) * c));
+		L = mix (L, dot (L, LUM) * vec3 (0.97, 0.992, 1.13), min (0.4 * q, 0.6) * c);
+	}
+	return L * (y / max (dot (L, LUM), 1e-20));
+}
+
 vec3 SunTransmittance (vec3 p)
 {
 	float r = length (p);
-	return AtmSunTransmittance (p, r, dot (p, atm.sunDir.xyz) / r);
+	return CineSun (AtmSunTransmittance (p, r, dot (p, atm.sunDir.xyz) / r));
 }
 
 float AtmSq (float x) { return x * x; }
@@ -224,7 +271,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 	float invN = 1.0 / float (N);
 	vec3 Tc = vec3 (1.0); // transmittance from the camera to the start of the step
 	vec3 sumR = vec3 (0.0), sumM = vec3 (0.0), sumMS = vec3 (0.0), sumH = vec3 (0.0);
-	float sa = t0;
+	float sa = t0, nMs = float (textureSize (atmMultiscat, 0).x);
 	for (int i = 0; i < N; i++) {
 		float sb = t0 + len * pow (float (i + 1) * invN, pexp); // (exactly t1 at the last step)
 		float ds = sb - sa;
@@ -253,7 +300,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 		// all higher orders, isotropic; under an overcast (Venus, Titan) the
 		// diffuse field the table cannot carry through the thick haze
 		// (where the sun is up)
-		vec3 psi = textureLod (atmMultiscat, AtmMultiscatUv (clamp (r, Rg, Rt), muS, Rg, Rt), 0.0).rgb;
+		vec3 psi = textureLod (atmMultiscat, AtmMultiscatUv (clamp (r, Rg, Rt), muS, Rg, Rt, nMs), 0.0).rgb;
 		psi += atm.surfPrm.yzw * smoothstep (-0.1, 0.15, muS);
 		sumMS += Tv * scat * psi;
 	}
@@ -330,9 +377,9 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 
 	float mu = dot (d, atm.sunDir.xyz);
 	float pR = 3.0 / (16.0 * ATM_PI) * (1.0 + mu * mu);
-	vec3 pM = AtmMiePhase (mu);
+	vec3 pM = AtmMiePhase (mu) * (1.0 + 0.2 * atm.waterFx.z * AtmSq (smoothstep (0.9, 1.0, mu))) * (1.0 - (0.5 * min (atm.waterFx.w, 1.0) + 0.18 * max (atm.waterFx.w - 1.0, 0.0)) * smoothstep (0.7, 1.0, mu)); // (the glow about a low sun)
 	vec3 hz = haze ? sumH * atm.nearHaze.rgb * AtmCS (0.6, mu) : vec3 (0.0);
-	return atm.radii.w * atm.sunTint.rgb * (sumR * atm.betaR.rgb * pR + sumM * atm.betaM.rgb * pM + hz + sumMS) + glow;
+	return CineAir (atm.radii.w * atm.sunTint.rgb * (sumR * atm.betaR.rgb * pR + sumM * atm.betaM.rgb * pM + hz + sumMS), mu) + glow;
 }
 
 // Sunlit planet surface seen from afar, at the unit normal n (planet
