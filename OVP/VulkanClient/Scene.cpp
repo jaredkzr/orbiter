@@ -4581,6 +4581,9 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				if (e > 0.0f && heat > 0.0f) {
 					const float shown = heat * std::max (std::pow (std::min (e / FULL, 1.0f), 0.2f) - 0.05f, 0.0f) / 0.95f, lift = std::pow (std::max (shown / (7.5e-3f * e * displayExposure), 1.0f), dayShow);
 					for (int k = 0; k < 3; k++) pc.emissive[k] *= lift;
+					VECTOR3 c;
+					double r;
+					if (mesh->GroupSphere (g, c, r)) plumes->AddThroat (mv.TransformPoint (c), 0.7 * r); // (a disc's: the box's half side)
 				}
 			}
 			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)

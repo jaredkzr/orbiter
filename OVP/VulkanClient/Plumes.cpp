@@ -331,7 +331,7 @@ bool PlumeRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, Vk
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &set));
 
 	VkDescriptorSetLayout sets[4] = { frameLayout, setLayout, texLayout, atmLayout };
-	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 7 * sizeof(uint32_t) };
+	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 9 * sizeof(uint32_t) };
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 4, plci.pSetLayouts = sets;
 	plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &pcr;
@@ -792,7 +792,7 @@ void PlumeRenderer::BeginFrame (double t)
 {
 	slot = ctx->FrameIndex ();
 	simt = t;
-	list.clear ();
+	list.clear (), throats.clear ();
 	frameNo++;
 	for (auto it = clips.begin (); it != clips.end ();) it = it->second.frame + 2 < frameNo ? clips.erase (it) : std::next (it);
 	heat.clear ();
@@ -1183,6 +1183,7 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 
 	// bounding box (view space)
 	Entry en{ owner, index, p.tint, length (p.pos), {} };
+	en.pos = p.pos, en.dir = ez, en.re = re;
 	static const int faces[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
 	VECTOR3 corner[8];
 	for (int i = 0; i < 8; i++) {
@@ -1248,12 +1249,20 @@ void PlumeRenderer::DrawList (VkDescriptorSet frameSet, VkDescriptorSet atmSet, 
 		vkc::Context::Transient vb = ctx->AllocTransient (sizeof(en->box));
 		memcpy (vb.ptr, en->box, sizeof(en->box));
 		vkCmdBindVertexBuffers (cmd, 0, 1, &vb.buffer, &vb.offset);
-		struct { uint32_t index, scale; float exposure, lift, most, veil, colour; } pc{ en->index, scale, exposure, 1.0f, 1.0f, 0.0f, 1.0f };
+		struct { uint32_t index, scale; float exposure, lift, most, veil, colour, throatZ, throatR; } pc{ en->index, scale, exposure, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f };
 		static const DayLook look = DayLook::Get ();
 		if (dayShow > 0.0f && en->faint > 0.0f && look.flame > 0.0f) {
 			// (as bright on the screen as asked for, whatever the exposure; nothing where it is that already)
 			const float lift = std::pow (std::max (look.flame / std::max (en->faint * exposure, 1e-12f), 1.0f), dayShow);
-			if (lift > 1.0f) pc.lift = lift, pc.most = look.most, pc.veil = look.veil, pc.colour = look.colour, anyLifted = true;
+			if (lift > 1.0f) {
+				pc.lift = lift, pc.most = look.most, pc.veil = look.veil, pc.colour = look.colour, anyLifted = true;
+				// (its own engine's throat: up its axis, a few exit radii from the exit)
+				for (const Throat &t : throats) {
+					const VECTOR3 v = (t.c - en->pos) / en->re;
+					const double z = dotp (v, en->dir);
+					if (z < 0.0 && z > -5.0 && length (v - en->dir * z) < 0.3) pc.throatZ = (float)z, pc.throatR = (float)(t.r / en->re);
+				}
+			}
 		}
 		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 		vkCmdDraw (cmd, 36, 1, 0, 0);

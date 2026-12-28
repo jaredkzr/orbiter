@@ -195,6 +195,9 @@ public:
 	/// by day in the Cinematic style: Scene::dayShow). In the picture only: the
 	/// light they throw, and what the meter reads (Lifted), stay
 	float dayShow = 0.0f;
+	/// An engine's throat drawn glowing by day in this frame (view space, its
+	/// radius): the flame before it is not made brighter, the glow shows through
+	void AddThroat (const VECTOR3 &c, double r) { throats.push_back ({ c, r }); }
 	/// the light added so, half size (b; none: null)
 	VkImageView Lifted () const { return halfZ.view; }
 	bool AnyLifted () const { return layerReady && anyLifted; }
@@ -256,7 +259,7 @@ public:
 
 private:
 	struct Params;
-	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; }; // (faint: a faint class's radiance at full thrust; 0: none)
+	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
 	vkc::Context *ctx = nullptr;
 	vkc::Buffer buf;
 	uint32_t slot = 0;
@@ -264,6 +267,8 @@ private:
 	double flameRadiance = 0.0;
 	double simt = 0.0;
 	std::vector<Entry> list;
+	struct Throat { VECTOR3 c; double r; };
+	std::vector<Throat> throats;
 	VkSampler clampSampler = VK_NULL_HANDLE, repeatSampler = VK_NULL_HANDLE;
 	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
 	VkDescriptorPool pool = VK_NULL_HANDLE;

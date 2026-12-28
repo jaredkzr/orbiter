@@ -32,6 +32,7 @@ layout(push_constant) uniform Draw {
 	// brighter (1: as it is), nothing of it brighter than most (of white),
 	// hiding up to veil of what is behind it, its colour so many times purer
 	float lift, most, veil, colour;
+	float throatZ, throatR; // a throat that glows up the bell: where on the axis, its radius [exit radii] (0: none)
 } pc;
 
 layout(location = 0) in vec3 vPos;
@@ -97,10 +98,14 @@ void main ()
 		s = max (mix (vec3 (dot (s, LUM)), s, mix (pc.colour, 0.8, warm)), 0.0) * (1.0 - 0.65 * warm);
 		float m = max (s.r, max (s.g, s.b)), shown = 1.0 - exp (-m / most), w = 1.0 - 1.0 / pc.lift;
 		s *= most * shown / max (m, 1e-6);
-		vec3 e = mix (l.emit, max (s / pc.exposure, l.emit), w);
+		vec3 e = max (s / pc.exposure, l.emit);
+		// (before a glowing throat hardly any: blue over its red, the glow was pink)
+		float hot = 0.0;
+		if (pc.throatR > 0.0 && ld.z < 0.0) hot = 1.0 - smoothstep (0.7, 1.8, length (lo.xy + ld.xy * ((pc.throatZ - lo.z) / min (ld.z, -1e-3))) / pc.throatR);
+		e = mix (l.emit, mix (e, 0.15 * l.emit, hot), w);
 		lifted = dot (e - l.emit, LUM);
 		l.emit = e;
-		l.T *= 1.0 - pc.veil * mix (1.0, 0.3, along) * w * shown;
+		l.T *= 1.0 - pc.veil * mix (1.0, 0.3, along) * (1.0 - hot) * w * shown;
 	}
 	vec3 col = l.emit + l.scat;
 	float a = 1.0 - l.T;
