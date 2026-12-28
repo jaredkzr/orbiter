@@ -105,10 +105,12 @@ public:
 	void SetCloudVolume (VkImageView coverage, VkSampler covSampler, VkImageView shape, VkSampler shapeSampler);
 	void WriteCloudVolume (VkDescriptorSet set) const;
 
-	/// Compute the transmittance and multiple-scattering tables of an
-	/// atmosphere (images created by the caller, storage usage)
+	/// The transmittance and multiple-scattering tables of an atmosphere
+	/// (images created by the caller, storage usage): their descriptor sets
+	/// (from a pool of their own: the caller's), and the passes that make them
 	struct LutParams { float betaR[4], betaM[4], ozone[4], radii[4]; };
-	void ComputeLuts (const LutParams &p, const vkc::Image &transmittance, const vkc::Image &multiscat);
+	VkDescriptorPool AllocTableSets (const vkc::Image &transmittance, const vkc::Image &multiscat, VkDescriptorSet s[2]) const;
+	void RecordTables (VkCommandBuffer cmd, const LutParams &p, const vkc::Image &transmittance, const vkc::Image &multiscat, const VkDescriptorSet s[2], uint32_t msWidth) const;
 	/// sampler of the tables (linear, clamped)
 	VkSampler LutSampler () const { return lutSampler; }
 
@@ -165,6 +167,8 @@ public:
 	/// later in this frame's recording)
 	void ComputeSkyLut ();
 	void CreateSkyLut ();
+	/// the tables made anew where the evening haze has changed (outside rendering scopes, before what reads them)
+	void UpdateTables ();
 	/// the sky is drawn (the air covers some of the view)
 	bool SkyVisible () const { return visible; }
 	double AtmRadius () const { return atmRadius; }
@@ -201,6 +205,13 @@ private:
 	float groundAlbedo = 0.3f;            // for light reflected into the sky
 	bool gasGiant = false;                // no ground at the planet's radius (GG_FLOOR_DEPTH below it)
 	vkc::Image transmittanceLut, multiscatLut; // precomputed tables
+	VkDescriptorPool tablePool = VK_NULL_HANDLE;
+	VkDescriptorSet tableSets[2] = {};
+	uint32_t tableWidth = 0;
+	float tableHaze = 0.0f;               // (the evening haze they were made with)
+	float EveningHaze () const;
+	void HazeAt (float haze, float beta[4]) const; ///< the aerosols' scattering [1/m] and scale height [m] with it
+	AtmosphereRenderer::LutParams TableParams (float haze) const;
 	vkc::Image skyLutL, skyLutT;          // the sky-view table (ComputeSkyLut)
 	VkDescriptorSet skyLutSet = VK_NULL_HANDLE, skyLutCompSet = VK_NULL_HANDLE;
 	bool skyLutReady = false;             // (computed for this frame's main view)

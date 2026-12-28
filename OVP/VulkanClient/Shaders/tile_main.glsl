@@ -445,8 +445,8 @@ void main()
 		if (mu < 0.0) sunT *= smoothstep(Rg - low, Rg - 0.5 * low, rp * sqrt(1.0 - mu * mu));
 	}
 	// (from the air, by dusk: DuskAir)
-	float duskAir = hasAtm && tile.params.z < 0.5 ? DuskAir(length(atm.camPos.xyz) - atm.radii.x) : 0.0;
-	if (duskAir > 0.0 && int(atm.detail.x + 0.5) == DETAIL_EARTH) ambT += TwilightSky(dot(pPlanet, atm.sunDir.xyz) / length(pPlanet)) * (duskAir / max(ambNight, 1e-6));
+	float duskAir = hasAtm && tile.params.z < 0.5 ? DuskAir(length(atm.camPos.xyz) - atm.radii.x, atm.waterFx.z) : 0.0;
+	if (duskAir > 0.0 && int(atm.detail.x + 0.5) == DETAIL_EARTH) ambT += TwilightSky(dot(pPlanet, atm.sunDir.xyz) / length(pPlanet), atm.waterFx.w) * (duskAir / max(ambNight, 1e-6));
 	vec3 irr = ambT * ao * ambNight * detailSky + (frame.sunColor.rgb * sunT * sunRefl + (PartOn(2048) ? LocalLighting(vPosView, N, lv) : vec3(0.0))) * aoDirect;
 	// (exposure plan M2: earthshine on the Moon, moonlight on the Earth)
 	irr += frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0) * aoDirect;

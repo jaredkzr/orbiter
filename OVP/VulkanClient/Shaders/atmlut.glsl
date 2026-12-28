@@ -11,7 +11,7 @@
 // Rg, Rt: planet and atmosphere radius [m]
 
 const vec2 ATM_TRANSMITTANCE_SIZE = vec2 (256.0, 64.0);
-const vec2 ATM_MULTISCAT_SIZE = vec2 (32.0, 32.0);
+const vec2 ATM_MULTISCAT_SIZE = vec2 (32.0, 32.0); // (the least width: AtmMultiscatUv)
 
 // texture coordinate of a value in [0,1], covering texel centres only
 float AtmUnitToUv (float x, float n) { return 0.5 / n + x * (1.0 - 1.0 / n); }
@@ -50,9 +50,12 @@ void AtmTransmittanceRMu (vec2 uv, float Rg, float Rt, out float r, out float mu
 	mu = clamp (mu, -1.0, 1.0);
 }
 
-vec2 AtmMultiscatUv (float r, float muS, float Rg, float Rt)
+// (n: the table's width, even steps of the sun's zenith cosine: at 32 of them
+// 3.7 degrees at the horizon, where the light falls to a tenth in 3, so that
+// dusk was up to twice as bright between two steps; Earth's has 256)
+vec2 AtmMultiscatUv (float r, float muS, float Rg, float Rt, float n)
 {
-	return vec2 (AtmUnitToUv (clamp (muS * 0.5 + 0.5, 0.0, 1.0), ATM_MULTISCAT_SIZE.x),
+	return vec2 (AtmUnitToUv (clamp (muS * 0.5 + 0.5, 0.0, 1.0), n),
 	             AtmUnitToUv (clamp ((r - Rg) / (Rt - Rg), 0.0, 1.0), ATM_MULTISCAT_SIZE.y));
 }
 
