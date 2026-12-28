@@ -247,6 +247,11 @@ vec3 TwilightSky (float mu)
 {
 	return vec3(0.82, 0.98, 1.36) * (exp2(-7.4 + 67.0 * min(mu, 0.0)) * smoothstep(0.03, -0.02, mu));
 }
+// (q: a richer evening's sky, itself warm: atm.waterFx.w)
+vec3 TwilightSky (float mu, float q)
+{
+	return TwilightSky(mu) * (vec3(1.0) + min(q, 2.0) * vec3(0.16, 0.0, -0.17));
+}
 float DuskAir (float alt)
 {
 	return smoothstep(3000.0, 6000.0, alt) * (1.0 - smoothstep(20e3, 60e3, alt));

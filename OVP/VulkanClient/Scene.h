@@ -413,7 +413,13 @@ public:
 	float bandShown = 1.0f, airglowShown = 1.0f;
 	float sunsets = 0.0f; ///< PostFX::Look::sunsets
 	/// how far the picture style's sunrise and sunset hold at the camera (0: not at all, away from them and from Earth)
-	float SunsetShare (OBJHANDLE planet) const;
+	float SunsetShare (OBJHANDLE planet) const { return std::min (sunsets, 1.0f) * SunsetTime (planet); }
+	/// ... and what they have beyond that: a richer evening (1), a blazing one (2); its haze (none far up)
+	float SunsetRich (OBJHANDLE planet) const { return std::max (sunsets - 1.0f, 0.0f) * SunsetTime (planet); }
+	float EveningHaze (OBJHANDLE planet) const;
+	/// 1 at sunrise and sunset on Earth, 0 away from them; the Sun's height [deg] over the level, and over the horizon seen from the camera
+	float SunsetTime (OBJHANDLE planet) const;
+	double SunHeight (OBJHANDLE planet, double *overHorizon = nullptr) const;
 	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
 	float floorCap = 0.0f;
 	/// the light from all sides at the camera, as subjectLit
