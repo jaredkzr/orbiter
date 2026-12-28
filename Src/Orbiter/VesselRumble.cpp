@@ -20,8 +20,6 @@ void Vessel::StepRumble ()
 	Rumble::Air air;
 	const bool on = fstatus == FLIGHTSTATUS_FREEFLIGHT && sp.is_in_atm && !attach && !supervessel && !destroyed && !bSurfaceContact && !water.wet;
 	if (on && sp.dynp > 1.0) {
-		static const char *es = getenv ("ORBITER_RUMBLE_ENTRY"); // (the re-entry's: 1 or, stronger, 2; 0: none)
-		air.strength = !es ? 1.0 : *es == '2' ? 1.6 : *es == '0' ? 0.0 : 1.0;
 		air.mass = mass, air.size = size, air.q = sp.dynp, air.mach = sp.atmM;
 		// the wings: a rolling ship's falling one meets the flow at a larger angle
 		const Vector &w = sp.airvel_ship;

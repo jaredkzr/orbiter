@@ -8,11 +8,11 @@
 namespace {
 	// Strengths, by what is seen of them on the panel (HeadSpring.h: the head
 	// all but keeps its place in motion this quick): the hull's displacement [m]
-	const double STALL = 0.0012;   // rms in a full stall
-	const double NIBBLE = 0.09;     // [deg] rms, the wings dropping by turns in it
-	const double ENTRY = 0.0013;   // rms at a re-entry's peak
-	const double JOLT = 0.0075;    // the largest in one of its jolts
-	const double SONIC = 0.0003, DEVICE = 0.0004; // rms, at most
+	const double STALL = 0.0009;   // rms in a full stall
+	const double NIBBLE = 0.068;    // [deg] rms, the wings dropping by turns in it
+	const double ENTRY = 0.00098;  // rms at a re-entry's peak
+	const double JOLT = 0.0056;    // the largest in one of its jolts
+	const double SONIC = 0.00022, DEVICE = 0.0003; // rms, at most
 	const double G = 9.81, PI2 = 6.283185307179586, DEG = PI2 / 360.0;
 
 	double Smooth (double a, double b, double x) { x = std::clamp ((x - a) / (b - a), 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
@@ -93,7 +93,7 @@ void Rumble::Step (const Air &air, bool on, double warp, double t, double dt)
 			r[i] = NIBBLE * DEG * air.sep[i] * std::min (press / (0.5 * G), 1.0);
 		}
 		// re-entry: from about 20 Pa (98 km), full above 1 kPa (75 km), dying out from Mach 12 to 5 (50 to 40 km)
-		ent = air.strength * Smooth (1.3, 3.0, std::log10 (air.q)) * Smooth (5.0, 12.0, air.mach);
+		ent = Smooth (1.3, 3.0, std::log10 (air.q)) * Smooth (5.0, 12.0, air.mach);
 		// about the speed of sound
 		const double x = (air.mach - 0.98) / 0.07, son = SONIC * std::exp (-x * x) * std::min (air.q / 15e3, 1.0);
 		// gear, flaps, airbrakes, doors

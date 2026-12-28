@@ -132,10 +132,10 @@ TEST_CASE ("The instruments stay readable: pixels at 1440 lines, 0.7 m away", "[
 	double rms, peak;
 	shake (Run (Entry (2800, 20), 60, 10), 2.1, rms, peak);
 	WARN ("re-entry peak: " << rms << " px rms, " << peak << " at most");
-	CHECK (rms > 2.2); CHECK (rms < 3.2); CHECK (peak > 8); CHECK (peak < 17);
+	CHECK (rms > 1.6); CHECK (rms < 2.5); CHECK (peak > 6); CHECK (peak < 13);
 	shake (Run (Stalled (), 60, 10), 1.0, rms, peak);
 	WARN ("deep stall: " << rms << " px rms, " << peak << " at most");
-	CHECK (rms > 2.2); CHECK (rms < 3.2); CHECK (peak < 12);
+	CHECK (rms > 1.6); CHECK (rms < 2.5); CHECK (peak < 9);
 }
 
 TEST_CASE ("Back to rest at time acceleration", "[Head]")
