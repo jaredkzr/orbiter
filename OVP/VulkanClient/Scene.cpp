@@ -3288,8 +3288,8 @@ void Scene::FillFrameUniforms (void *pfu)
 		const VECTOR3 up = camPos - pp;
 		const float t = std::clamp ((float)(9e3 - (length (up) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
 		const float h = std::clamp ((float)(1.0 - dotp (unit (up), unit (light.pos - pp)) / 0.052), 0.0f, 1.0f);
-		const float k = std::exp2 (-s * (0.8f + 2.5f * h * h * (3.0f - 2.0f * h)) * t * t * (3.0f - 2.0f * t));
-		const float q = SunsetRich (oapiCameraProxyGbody ()); // (a richer evening's sky is itself warm)
+		const float q = SunsetRich (oapiCameraProxyGbody ()); // (a richer evening's sky is itself warm; the light of dusk brighter, frame.glsl)
+		const float k = std::exp2 (-s * (0.8f + (2.5f + 0.7f * std::min (q, 1.0f)) * h * h * (3.0f - 2.0f * h)) * t * t * (3.0f - 2.0f * t));
 		fu.ambient[0] *= k * (1.0f - 0.03f * s + 0.16f * q), fu.ambient[1] *= k * (1.0f - 0.05f * q), fu.ambient[2] *= k * (1.0f + 0.03f * s - 0.19f * q);
 	}
 	for (int k = 0; k < 3; k++) ambientRGB[k] = fu.ambient[k];
