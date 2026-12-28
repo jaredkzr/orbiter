@@ -23,7 +23,7 @@ inline void Light (double T, float rgb[3])
 {
 	const double um[3] = {0.610, 0.550, 0.465}, ref = 14388.0 / (0.555 * 2045.0);
 	for (int i = 0; i < 3; i++)
-		rgb[i] = T < 700 ? 0.0f : (float)(2000.0 * std::pow (0.555 / um[i], 5) * std::exp (ref - 14388.0 / (um[i] * T)));
+		rgb[i] = T < 600 ? 0.0f : (float)(2000.0 * std::pow (0.555 / um[i], 5) * std::exp (ref - 14388.0 / (um[i] * T)));
 }
 
 }
