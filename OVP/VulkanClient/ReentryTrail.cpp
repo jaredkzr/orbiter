@@ -9,6 +9,7 @@
 #include <vector>
 #include "reentry_trail.vert.h"
 #include "reentry_trail.frag.h"
+#include "reentry_trail_under.frag.h"
 
 namespace {
 	// a point of the ribbon (an instance joins it and the next one)
@@ -151,20 +152,18 @@ bool ReentryTrails::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, Vk
 	VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
 	VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
 	dy.dynamicStateCount = 2, dy.pDynamicStates = dyn;
-	VkShaderModule mods[2] = {
+	VkShaderModule mods[3] = {
 		ctx->CreateShaderModule (spv_reentry_trail_vert, spv_reentry_trail_vert_size),
+		ctx->CreateShaderModule (spv_reentry_trail_under_frag, spv_reentry_trail_under_frag_size),
 		ctx->CreateShaderModule (spv_reentry_trail_frag, spv_reentry_trail_frag_size) };
-	for (int k = 0; k < 2; k++) {
-		const VkBool32 mask = k;
-		VkSpecializationMapEntry me{ 0, 0, sizeof (mask) };
-		VkSpecializationInfo si{ 1, &me, sizeof (mask), &mask };
+	for (int k = 0; k < 2; k++) { // (without the reactive mask, with it)
 		VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
 		VkFormat formats[2] = { ctx->sceneFormat, VK_FORMAT_R8_UNORM }; // (Scene::REACTIVE_FORMAT)
 		rci.colorAttachmentCount = cb.attachmentCount = 1 + k, rci.pColorAttachmentFormats = formats;
 		rci.depthAttachmentFormat = ctx->depthFormat;
 		VkPipelineShaderStageCreateInfo stages[2] = {
 			{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, mods[0], "main" },
-			{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1], "main", &si } };
+			{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mods[1 + k], "main" } };
 		VkGraphicsPipelineCreateInfo gpi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
 		gpi.pNext = &rci;
 		gpi.stageCount = 2, gpi.pStages = stages;
@@ -233,7 +232,7 @@ void ReentryTrails::Lay (PlumeConfig &cfg)
 		}
 		Point p{};
 		p.pos = lp, p.t0 = simt;
-		p.width = (float)std::max (0.9 * len, 12.0);
+		p.width = (float)std::max (0.95 * len, 6.0);
 		p.life = (float)Afterglow (rho);
 		p.bright = p.life / 34.0f; // [s] (e-fold: a bright part of some 10 s of 120)
 		bool fresh = t.pts.empty () || dt > std::max (0.5, 2.5 * oapiGetSimStep ());
@@ -322,7 +321,7 @@ void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const
 		Part part{ (uint32_t)gpu.size (), 0, {} };
 		VECTOR3 c = tmul (camRot, gp - camPos);
 		part.pc.centre[0] = (float)c.x, part.pc.centre[1] = (float)c.y, part.pc.centre[2] = (float)c.z, part.pc.centre[3] = camStep;
-		const double head = t.pts.back ().s, sBase = std::floor (t.pts.front ().s / WRAP) * WRAP, fadeIn = 25.0 * t.size;
+		const double head = t.pts.back ().s, sBase = std::floor (t.pts.front ().s / WRAP) * WRAP, fadeIn = 10.0 * t.size;
 		auto tangent = [&](size_t i) {
 			size_t a = (i > 0 && !t.pts[i].brk) ? i - 1 : i, b = (i + 1 < n && !t.pts[i + 1].brk) ? i + 1 : i;
 			VECTOR3 g = vp[b] - vp[a];
@@ -340,6 +339,7 @@ void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const
 				double x = std::clamp (dotp (cam - a, ab) / (L * L), 0.0, 1.0);
 				m = (int)std::clamp (L / std::max (0.35 * length (a + ab * x - cam), 30.0), 1.0, 24.0);
 				if (head - p.s < 3000.0) m = std::max (m, 8);
+				if (head - q.s < fadeIn) m = std::clamp ((int)std::ceil (6.0 * L / fadeIn), m, 96);
 			}
 			float la[3], lb[3];
 			Through (cam, a, Rp, dens, la);

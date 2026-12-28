@@ -44,13 +44,15 @@ void main ()
 	float sl = length (s);
 	s = sl > 1e-4 ? s / sl : normalize (cross (e, abs (e.y) < 0.9 ? vec3 (0.0, 1.0, 0.0) : vec3 (1.0, 0.0, 0.0)));
 	// (at least some pixels across, fainter for it: from hundreds of
-	// kilometres its bright young part is a line)
+	// kilometres its bright young part is a line. Not at the ship: the
+	// trail would get brighter behind it)
 	float px = 2.0 * d / (abs (frame.proj[1][1]) * max (frame.jitter.w, 1.0));
-	float wm = max (w, 3.2 * px), k = max (sqrt (w / wm), 0.7);
+	float wm = max (w, 3.2 * px), k = max (sqrt (w / wm), mix (1.0, 0.7, smoothstep (0.0, 0.6, A.x / A.z)));
 	// (seen along it: brighter, a longer way through the gas)
 	k /= max (sl, 0.4);
 	// (held at night as the gas around the ship; faint by day)
-	const float DAY = 0.08;
+	// (but for its first kilometres: there it goes on from that gas)
+	float DAY = mix (0.15, 0.08, smoothstep (0.0, 0.2, A.x / A.z));
 	vLight.a *= k * DAY * GasHold (frame.camera.y * 4.0 * DAY, 1.0);
 	vec3 q = p + s * (side * OUT * wm);
 	vPos = q;
