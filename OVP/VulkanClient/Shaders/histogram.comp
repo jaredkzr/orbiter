@@ -13,6 +13,7 @@ layout(local_size_x = 16, local_size_y = 16) in;
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 3) uniform sampler2D raw; // (the scene as drawn, before the upscaler: alpha over 1 is light of far towns held back, frame.glsl FarFlat; below 0: a cabin's inside, mesh.frag)
+layout(set = 0, binding = 4) uniform sampler2D lifted; // (b: light added to faint flames for the display only, plume.frag)
 layout(set = 0, binding = 1) buffer Histogram { uint bins[HIST_BINS]; uint cabin[HIST_BINS]; } hist;
 
 shared uint localBins[HIST_BINS], localCabin[HIST_BINS];
@@ -31,6 +32,7 @@ void main ()
 		// (metered as it is, not as shown: or the camera would open over a town the more it is held back)
 		float a = textureLod (raw, (vec2 (p) + 0.5) / vec2 (size), 0.0).a;
 		lum += max (a - 1.0, 0.0) * pc.invPreExp;
+		if (pc.lifted > 0.5) lum = max (lum - textureLod (lifted, (vec2 (p) + 0.5) / vec2 (size), 0.0).b * pc.invPreExp, 0.0);
 		// (the camera: the Sun's stray light in the lens is seen by the meter
 		// too, on what the scene shows; where it is all there is - the black
 		// sky over the Moon - it is not metered: counted as lit, that sky had

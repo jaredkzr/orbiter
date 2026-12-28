@@ -28,12 +28,16 @@ layout(push_constant) uniform Draw {
 	uint index;     // into the plume buffer
 	uint scale;     // 2: drawn at half resolution (plume_comp.frag)
 	float exposure; // displayed (the last frame's)
+	// a faint flame by day (PlumeRenderer::dayShow): shown so many times
+	// brighter (1: as it is), nothing of it brighter than most (of white),
+	// hiding up to veil of what is behind it, its colour so many times purer
+	float lift, most, veil, colour;
 } pc;
 
 layout(location = 0) in vec3 vPos;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out float outReactive; // how much temporal filters should rely on this frame
-layout(location = 2) out vec2 outDist;     // at half resolution: where it is, by its light (sum of w t [km], sum of w)
+layout(location = 2) out vec3 outDist;     // at half resolution: where it is, by its light (sum of w t [km], sum of w); the light added for the display (pre-exposed luminance: for the meter)
 
 float Hash (uvec3 v)
 {
@@ -82,6 +86,22 @@ void main ()
 		float lum = dot (tc, vec3 (0.2126, 0.7152, 0.0722));
 		if (lum > 1e-3) l.emit *= mix (vec3 (1.0), tc / lum, P.misc2.x);
 	}
+	const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
+	float lifted = 0.0;
+	if (pc.lift > 1.0) {
+		// (less of it looking along the jet: up the bell, the throat's glow shows through)
+		float along = smoothstep (0.88, 0.985, abs (ld.z)), most = pc.most * mix (1.0, 0.22, along);
+		vec3 s = l.emit * (pc.lift * pc.exposure);
+		// (the tail burning with the air: a warm edge, not a kerosene flame)
+		float warm = clamp (1.0 - s.b / max (s.r, 1e-9), 0.0, 1.0);
+		s = max (mix (vec3 (dot (s, LUM)), s, mix (pc.colour, 0.8, warm)), 0.0) * (1.0 - 0.65 * warm);
+		float m = max (s.r, max (s.g, s.b)), shown = 1.0 - exp (-m / most), w = 1.0 - 1.0 / pc.lift;
+		s *= most * shown / max (m, 1e-6);
+		vec3 e = mix (l.emit, max (s / pc.exposure, l.emit), w);
+		lifted = dot (e - l.emit, LUM);
+		l.emit = e;
+		l.T *= 1.0 - pc.veil * mix (1.0, 0.3, along) * w * shown;
+	}
 	vec3 col = l.emit + l.scat;
 	float a = 1.0 - l.T;
 	// aerial perspective: the air in front of the plume dims it; where the
@@ -95,10 +115,10 @@ void main ()
 	// (the lens's glare veils what is behind a bright flame, the tone curve
 	// rolls its highlights off: no special case)
 	outColor = vec4 (PreExp (col), a); // (the camera: pre-exposed, M3; the half-size layer too)
-	float lum = dot (col, vec3 (0.2126, 0.7152, 0.0722));
+	float lum = dot (col, LUM);
 	// (weighted by what it does to what is behind: its light as displayed
 	// and its opacity)
 	float wz = l.tAvg > 0.0 ? lum * pc.exposure + a : 0.0;
-	outDist = vec2 (wz * l.tAvg * 1e-3, wz);
+	outDist = vec3 (wz * l.tAvg * 1e-3, wz, lifted * frame.camera.y);
 	outReactive = clamp (max (a, lum / (1.0 + lum)), 0.0, 0.9);
 }

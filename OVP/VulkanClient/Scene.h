@@ -526,6 +526,9 @@ public:
 	/// the display exposure of this frame (the last frame's meter, PostFX):
 	/// the temporal filters work on the values as seen
 	float displayExposure = 1.0f;
+	/// by day in the Cinematic style: how far faint flames and hot metal are drawn as bright as they look by night
+	/// (0..1, by the exposure; DayLook)
+	float dayShow = 0.0f;
 	/// the camera's pre-exposure (exposure plan M3, vkc::PreExposed): scene
 	/// light is stored as P times its value, P a quarter of the display exposure when the
 	/// frame began, so that a 16-bit image holds a frame's range (the faint
@@ -615,6 +618,8 @@ public:
 	OBJHANDLE subjectHill = nullptr; // (that ship)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
+	/// day at the camera: 1 with the Sun up, 0 from 5 degrees under the horizon it sees (without air: 0.5), whatever the clouds
+	double Daylight () const;
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
 	/// sunlit white surface's 4.0e4 cd/m^2)
 	static constexpr double S10_RADIANCE = 2.1e-11;

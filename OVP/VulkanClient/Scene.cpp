@@ -2282,6 +2282,19 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 	return f;
 }
 
+double Scene::Daylight () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || hp == light.body) return 1.0;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	const VECTOR3 r = camPos - pp;
+	const double sun = asin (std::clamp (dotp (unit (r), unit (light.pos - camPos)), -1.0, 1.0));
+	const double dip = acos (std::min (1.0, oapiGetSize (hp) / std::max (length (r), 1.0)));
+	const double x = std::clamp ((sun + dip) * DEG / (oapiPlanetHasAtmosphere (hp) ? 5.0 : 0.5) + 1.0, 0.0, 1.0);
+	return x * x * (3.0 - 2.0 * x);
+}
+
 double Scene::GroundFill (const VECTOR3 &gpos) const
 {
 	OBJHANDLE hp = oapiCameraProxyGbody ();

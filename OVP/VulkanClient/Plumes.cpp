@@ -118,6 +118,19 @@ const PlumeClass &PlumeConfig::Class (PlumeType t)
 	return classes[std::clamp ((int)t, 0, (int)PlumeType::Count - 1)];
 }
 
+DayLook DayLook::Get ()
+{
+	// (ORBITER_VK_PLUMEDAY=0: none, 1: subtle, 2: clear)
+	static const DayLook L = [] {
+		const DayLook set[3] = { {}, { 0.35f, 0.7f, 0.35f, 1.3f, 0.45f }, { 0.8f, 0.95f, 0.6f, 1.5f, 0.9f } };
+		const char *e = getenv ("ORBITER_VK_PLUMEDAY");
+		DayLook l = set[std::clamp (e ? atoi (e) : 2, 0, 2)];
+		if (const char *t = getenv ("ORBITER_VK_PLUMEDAY_PRM")) sscanf (t, "%f,%f,%f,%f,%f", &l.flame, &l.most, &l.veil, &l.colour, &l.heat);
+		return l;
+	} ();
+	return L;
+}
+
 PlumeType PlumeConfig::Infer (VESSEL *v, void *thp)
 {
 	THRUSTER_HANDLE th = (THRUSTER_HANDLE)thp;
@@ -252,6 +265,8 @@ namespace {
 		for (const auto &t : T) if (!strcmp (c.name, t.name)) return t.L;
 		return 0.0f;
 	}
+	// the classes too faint to be seen by day at that: drawn brighter then (PlumeRenderer::dayShow)
+	bool Faint (PlumeType t) { return t == PlumeType::Hydrolox || t == PlumeType::Methalox || t == PlumeType::Ion; }
 	// the drawn emission's scale to it
 	float CameraScale (const PlumeClass &c)
 	{
@@ -316,7 +331,7 @@ bool PlumeRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, Vk
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &set));
 
 	VkDescriptorSetLayout sets[4] = { frameLayout, setLayout, texLayout, atmLayout };
-	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 3 * sizeof(uint32_t) };
+	VkPushConstantRange pcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 7 * sizeof(uint32_t) };
 	VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	plci.setLayoutCount = 4, plci.pSetLayouts = sets;
 	plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &pcr;
@@ -399,7 +414,7 @@ bool PlumeRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, Vk
 		hms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 		// (and where the plumes are: their light-weighted distance, summed)
 		VkPipelineColorBlendAttachmentState cbz{};
-		cbz.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
+		cbz.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
 		cbz.blendEnable = VK_TRUE;
 		cbz.srcColorBlendFactor = cbz.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
 		cbz.colorBlendOp = VK_BLEND_OP_ADD;
@@ -1175,6 +1190,8 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 		double z = (i & 4) ? bmax[2] : bmin[2];
 		corner[i] = p.pos + (ex * x + ey * y + ez * z) * re;
 	}
+	if (Faint (p.type) && p.brightness > 0.0f && p.flicker > 0.0f && p.level > 0.0f)
+		for (int k = 0; k < 3; k++) en.faint = std::max (en.faint, (float)(1.1 * (0.5 * pc.core[k] + 0.35 * pc.outer[k]) / (p.level * p.flicker)));
 	int n = 0;
 	for (auto &f : faces) {
 		int idx[6] = { f[0], f[1], f[2], f[0], f[2], f[3] };
@@ -1187,7 +1204,7 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 
 void PlumeRenderer::Render (VkDescriptorSet frameSet, VkDescriptorSet atmSet, VkTexture *white)
 {
-	halfDrawn = layerReady = false;
+	halfDrawn = layerReady = anyLifted = false;
 	if (!halfRes || !halfColor.image || !prepassView || list.empty()) return;
 	// (cleared to no light, full transmittance; no reactive mask; nowhere)
 	vkc::Target t[3] = { { halfColor.image, halfColor.view, HALF_FORMAT, halfExtent },
@@ -1231,9 +1248,14 @@ void PlumeRenderer::DrawList (VkDescriptorSet frameSet, VkDescriptorSet atmSet, 
 		vkc::Context::Transient vb = ctx->AllocTransient (sizeof(en->box));
 		memcpy (vb.ptr, en->box, sizeof(en->box));
 		vkCmdBindVertexBuffers (cmd, 0, 1, &vb.buffer, &vb.offset);
-		uint32_t pc[3] = { en->index, scale, 0 };
-		memcpy (&pc[2], &exposure, sizeof(float));
-		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
+		struct { uint32_t index, scale; float exposure, lift, most, veil, colour; } pc{ en->index, scale, exposure, 1.0f, 1.0f, 0.0f, 1.0f };
+		static const DayLook look = DayLook::Get ();
+		if (dayShow > 0.0f && en->faint > 0.0f && look.flame > 0.0f) {
+			// (as bright on the screen as asked for, whatever the exposure; nothing where it is that already)
+			const float lift = std::pow (std::max (look.flame / std::max (en->faint * exposure, 1e-12f), 1.0f), dayShow);
+			if (lift > 1.0f) pc.lift = lift, pc.most = look.most, pc.veil = look.veil, pc.colour = look.colour, anyLifted = true;
+		}
+		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 	}
 }

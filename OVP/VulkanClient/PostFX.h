@@ -139,6 +139,8 @@ public:
 	/// the camera's pre-exposure: the scene image holds P times the light (Scene::preExp, M3)
 	float preExp = 1.0f;
 
+	/// light drawn for the display only, not metered (PlumeRenderer::Lifted; null: none), and whether there is any in this frame
+	void SetLifted (VkImageView view, bool any) { liftedView = view, anyLifted = view && any; }
 	/// the exposure snaps to what is asked for (the first frames, and after SnapExposure)
 	bool Snapping () const { return meterCount < snapTo; }
 
@@ -191,9 +193,10 @@ private:
 	VkDescriptorSet gridSet = VK_NULL_HANDLE; // (tone mapping's)
 	VkDescriptorSet sceneSet = VK_NULL_HANDLE;
 	// descriptor sets of input images (scene image, temporal history)
-	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; VkDescriptorSet grid; };
+	struct InputSets { VkImageView view; VkDescriptorSet scene, meter; VkImageView raw; VkDescriptorSet grid; VkImageView lifted; };
 	std::vector<InputSets> inputs;
 	VkImageView rawView = VK_NULL_HANDLE; // the scene as drawn
+	VkImageView liftedView = VK_NULL_HANDLE; bool anyLifted = false;
 	void SelectInput (VkImageView view);
 
 	// auto-exposure
