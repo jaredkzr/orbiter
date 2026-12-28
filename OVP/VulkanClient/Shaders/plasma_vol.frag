@@ -32,7 +32,7 @@ layout(set = 1, binding = 2) uniform sampler3D detailNoise;
 layout(push_constant) uniform Draw {
 	mat4 toFlow;  // view -> flow frame
 	vec4 tile;    // atlas offset (uv), tile scale (uv), the box's half width
-	vec4 box;     // s: start, near/far split, end; the streaks' phase (mod 1)
+	vec4 box;     // s: start, the streaks' contrast (0 .. 1), end; their phase (mod 1)
 	vec4 look;    // glow, the streaks' phase along the flow [1/size], shock layer thickness, size [m]
 	vec4 misc;    // jitter frame (mod 64), sheet length, wake length, intensity
 } pc;
@@ -82,7 +82,7 @@ float Streaks (vec3 q)
 	// cancels, its light stays calm)
 	float n = Layer (q.xy, q.z, 3.0) - Layer (q.xy + vec2 (0.45, 0.27), q.z, 3.0);
 	float m = Layer (q.xy * 2.0 + 0.37, q.z, 7.0) - MEAN;
-	return clamp (1.0 + 0.8 * n, 0.45, 1.7) * clamp (1.0 + 3.5 * m, 0.4, 2.0);
+	return clamp (1.0 + 0.8 * pc.box.y * n, 0.45, 1.7) * clamp (1.0 + 3.5 * pc.box.y * m, 0.4, 2.0);
 }
 
 vec3 Emit (vec3 q)
@@ -208,7 +208,7 @@ void main ()
 
 	// the near part (s below the split: the vessel, its shock layer and
 	// sheets) and the far part (the wake)
-	float sN = pc.box.y;
+	float sN = 4.0;
 	float ts = abs (dq.z) > 1e-12 ? (sN - o.z) / dq.z : (o.z < sN ? 1e30 : -1e30);
 	float a0, a1, b0, b1;
 	if (dq.z >= 0.0) a0 = t0, a1 = min (t1, ts), b0 = max (t0, ts), b1 = t1;

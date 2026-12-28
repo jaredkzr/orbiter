@@ -146,6 +146,8 @@ set(SHADER_SRC
 	Shaders/plasma_vol.frag
 	Shaders/plasma_trail.vert
 	Shaders/plasma_trail.frag
+	Shaders/reentry_trail.vert
+	Shaders/reentry_trail.frag
 	Shaders/plume_comp.frag
 	Shaders/fireball_grid.comp
 	Shaders/fireball_sun.comp
@@ -266,6 +268,7 @@ add_library(VulkanClient SHARED
 	Plumes.cpp
 	Plasma.cpp
 	PlasmaTrail.cpp
+	ReentryTrail.cpp
 	TileArchive.cpp
 	ProcSurface.cpp
 	SurfaceQuery.cpp

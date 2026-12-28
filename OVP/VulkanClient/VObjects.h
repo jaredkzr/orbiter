@@ -290,7 +290,6 @@ private:
 	/// edge behind the vessel (near), and its afterglow along the path (far)
 	struct WakeRing : ParticleRing { double accum = 0.0; bool havePrev = false; VECTOR3 prev{}; };
 	WakeRing wake, flecks;
-	uint32_t trailId = 0; // its afterglow (PlasmaTrails)
 	void EmitWake (double dt);
 	/// sparks shed by the hull reentering, torn back past it (EmitWake)
 	void EmitFlecks (const struct SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt);

@@ -1716,6 +1716,16 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "PlasmaCockpit: passed"
 				FAIL_REGULAR_EXPRESSION "PlasmaCockpit: failed")
+			# the long trail a reentry leaves: its length, at rest in the air, gone when the ship is put elsewhere
+			add_test(
+				NAME "Vulkan.ReentryTrail"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/ReentryTrail.py ${CMAKE_CURRENT_BINARY_DIR}/ReentryTrail
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.ReentryTrail PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "ReentryTrail: passed"
+				FAIL_REGULAR_EXPRESSION "ReentryTrail: failed")
 			# from Shackleton into the night: ship, ground and stars readable all the way, no jump
 			add_test(
 				NAME "Vulkan.NightCross"

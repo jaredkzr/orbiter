@@ -420,6 +420,8 @@ bool Scene::Init ()
 	plasma->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	trails = std::make_unique<PlasmaTrails>();
 	trails->Init (ctx, frameLayout);
+	reentryTrails = std::make_unique<ReentryTrails>();
+	reentryTrails->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	particles = std::make_unique<ParticleSystem>();
 	particles->SetFrameState (&frameState);
 	particles->Init (ctx, gc->TexMgr(), frameLayout, atm->SetLayout(), gc->TexMgr()->Layout(), vclouds->ShapeNoiseView (), vclouds->DetailNoiseView ());
@@ -627,6 +629,8 @@ void Scene::Shutdown ()
 	plasma.reset();
 	if (trails) trails->Shutdown ();
 	trails.reset();
+	if (reentryTrails) reentryTrails->Shutdown ();
+	reentryTrails.reset();
 	plumes.reset();
 	baseKit.reset();
 	ctx->DestroyImage (reactive);
@@ -2564,6 +2568,7 @@ void Scene::Levels (std::vector<std::pair<const char*, double>> &l) const
 	put ("streams", gc->ParticleStreams ().size ());
 	if (plumes) put ("plumes", plumes->Count ());
 	if (trails) put ("plasmatrails", trails->Count ());
+	if (reentryTrails) put ("reentrytrail", reentryTrails->Count ()), put ("reentrytrailkm", (size_t)(reentryTrails->Length () / 1e3));
 	if (tracks) put ("tracks", tracks->Segments ());
 	if (waterFx) put ("water", waterFx->Count ());
 	if (crashFires) put ("fires", crashFires->Count ());
@@ -2895,6 +2900,7 @@ void Scene::BeginFrame ()
 	auto tc0 = std::chrono::steady_clock::now ();
 	plumes->BeginFrame (oapiGetSimTime ());
 	for (auto &it : Visuals ()) it.second->CollectPlumes (*plumes);
+	if (reentryTrails) reentryTrails->Lay (plumes->config);
 	{
 		// (ORBITER_VK_PROFILE: CPU time of the plume collection, surface tests included)
 		static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -4291,12 +4297,16 @@ void Scene::Render ()
 	// scorch marks on the ground (darkening the lit surface)
 	plumes->DrawScorch (camPos, camRot, FrameSet ());
 
+	const bool trailsUnder = cloudsActive && ReentryTrails::Under (camPos);
 	// volumetric clouds over the opaque scene (a gas giant's rings, seen
 	// from within its decks, beyond them)
 	if (cloudsActive) {
 		for (auto *vo : list)
 			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks (), vp->RenderLayerBehindClouds ();
 		ctx->BindScene (true);
+		ctx->GpuMark ("cloud layers");
+		// (a ship's trail high over the clouds, seen from below them)
+		if (reentryTrails && trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, false);
 		ComposeClouds ();
 	}
 
@@ -4335,6 +4345,7 @@ void Scene::Render ()
 	if (pl) pl->Draw ();
 	// their afterglows along their paths
 	if (trails) trails->Draw (FrameSet (), camPos, camRot);
+	if (reentryTrails && !trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, true);
 	particles->DrawVolume (FrameSet ());
 	particles->DrawScreenSmoke (FrameSet ());
 	// (over the smoke volume behind them, dimmed by its smoke in front; the

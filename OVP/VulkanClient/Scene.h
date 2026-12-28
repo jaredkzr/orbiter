@@ -16,6 +16,7 @@
 #include "Plumes.h"
 #include "Plasma.h"
 #include "PlasmaTrail.h"
+#include "ReentryTrail.h"
 #include "SkySettings.h"
 #include "FrameState.h"
 #include "SkyAmbient.h"
@@ -801,7 +802,8 @@ private:
 	std::unique_ptr<PlumeRenderer> plumes;
 	std::unique_ptr<vkcity::Kit> baseKit; // (BaseKit)
 	std::unique_ptr<class PlasmaRenderer> plasma;
-	std::unique_ptr<PlasmaTrails> trails;
+	std::unique_ptr<PlasmaTrails> trails;        // (debris)
+	std::unique_ptr<ReentryTrails> reentryTrails; // (ships)
 	std::unique_ptr<class ParticleSystem> particles;
 	vkc::Image reactive, reactiveMS; // (multisampled: drawn to, resolved into reactive)
 	uint32_t reactiveGen = ~0u;
