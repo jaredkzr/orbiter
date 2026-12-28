@@ -3260,12 +3260,16 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	if (const float s = SunsetShare (oapiCameraProxyGbody ()); s > 0.0f) {
-		// (the picture style's sunset: the sky's light, the same at every height of the Sun, less as it goes
-		// down - by 3 degrees a fifth of noon's - so that the last sunlight shows, the shade cool; not high in the air)
+		// (the picture style's sunset: the sky's light is the same at every height of the Sun and goes out with
+		// its disc, in two minutes from a white runway to a black one. Here it sinks before, by half until 3
+		// degrees, to a tenth at the horizon - the last sunlight shows, the shade is cool -, where the light
+		// of dusk takes over (frame.glsl DuskAir). Not high in the air)
 		VECTOR3 pp;
 		oapiGetGlobalPos (oapiCameraProxyGbody (), &pp);
-		const float t = std::clamp ((float)(9e3 - (length (camPos - pp) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
-		const float k = std::exp2 (-0.8f * s * t * t * (3.0f - 2.0f * t));
+		const VECTOR3 up = camPos - pp;
+		const float t = std::clamp ((float)(9e3 - (length (up) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
+		const float h = std::clamp ((float)(1.0 - dotp (unit (up), unit (light.pos - pp)) / 0.052), 0.0f, 1.0f);
+		const float k = std::exp2 (-s * (0.8f + 2.5f * h * h * (3.0f - 2.0f * h)) * t * t * (3.0f - 2.0f * t));
 		fu.ambient[0] *= k * (1.0f - 0.03f * s), fu.ambient[1] *= k, fu.ambient[2] *= k * (1.0f + 0.03f * s);
 	}
 	for (int k = 0; k < 3; k++) ambientRGB[k] = fu.ambient[k];

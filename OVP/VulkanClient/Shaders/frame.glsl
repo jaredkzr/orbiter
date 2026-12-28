@@ -251,6 +251,12 @@ float DuskAir (float alt)
 {
 	return smoothstep(3000.0, 6000.0, alt) * (1.0 - smoothstep(20e3, 60e3, alt));
 }
+// ... with the picture style's sunsets (s: atm.waterFx.z) near the ground too,
+// so that ground and ships stay readable under the glow
+float DuskAir (float alt, float s)
+{
+	return DuskAir(alt) + s * (1.0 - smoothstep(3000.0, 6000.0, alt));
+}
 // the picture style's floor of light, so that the night side and what is in
 // the shade stay readable: from above (up: the zenith) and more from the
 // side of the sun, so that slopes keep their shape
