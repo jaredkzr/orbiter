@@ -86,6 +86,10 @@ void PostFX::SetStyle (int style)
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
 			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.shipOver, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.shipShare);
 	}
+	if (style == vkc::GfxSettings::STYLE_CINEMATIC) {
+		look.sunsets = 2.0f;
+		if (const char *e = getenv ("ORBITER_VK_SUNSETS")) look.sunsets = std::clamp ((float)atof (e), 0.0f, 3.0f);
+	}
 	if (const char *e = getenv ("ORBITER_VK_LOOK"))
 		sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f", &look.key, &look.contrast, &look.saturation, &look.fill, &look.nightBias, &look.glow, &look.subjectStops, &look.white);
 	if (const char *e = getenv ("ORBITER_VK_LIT_WHITE")) look.litWhite = (float)atof (e); // (0: no rule)

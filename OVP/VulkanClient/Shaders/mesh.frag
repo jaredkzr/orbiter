@@ -221,6 +221,10 @@ void main()
 		onGround = true;
 		if (atm.radii.x > 0.0) ambientShare = NightShare(normalize(transpose(mat3(atm.viewToPlanet)) * (mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz)));
 	}
+	else if (atm.radii.x > 0.0 && atm.waterFx.z > 0.0) { // (a ship on or near the ground, by dusk in the picture style)
+		float alt = length(atm.camPos.xyz) - atm.radii.x;
+		duskSky = TwilightSky(dot(-frame.down.xyz, frame.sunDir.xyz), atm.waterFx.w) * (DuskAir(alt, atm.waterFx.z) - DuskAir(alt));
+	}
 	vec3 col = SurfaceLight(base, mat, sun, debug);
 	if (debug) {
 		outColor = vec4(PreExp(col), 1.0);

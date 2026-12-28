@@ -55,6 +55,8 @@ struct SheathState {
 	static void Colour (float t, float rgb[3]);
 	/// colour of the gas's light (on the vessel and what is near it)
 	static void GasColour (float glow, float rgb[3]);
+	/// the gas's light buffeting, irregularly: about 1, its rms the amount at full glow and Mach 20
+	double Buffet (double amount) const;
 	/// the share of the gas's light shown at a display exposure: held at the day's brightness (gashue.glsl GasHold)
 	static double Hold (double display, float glow);
 	/// colour of the afterglow it leaves, by its hull's (Colour)
@@ -106,8 +108,8 @@ private:
 		int tile = -1;           // in the atlas; -1: a shell
 		std::vector<MeshRef> meshes;
 		Mat4 toFlow;             // view -> flow frame (units of size)
-		float phase = 0.0f;      // its streaks' along the flow (noise periods, mod 16)
-		float phaseStep = 0.0f;  // its step from the last picture (their blur)
+		float phase = 0.0f;      // its streaks' (mod 1)
+		float phaseLen = 0.0f;   // and along the flow [1/size]
 	};
 	void DrawShell (const Sheath &sh);
 	bool AllocAtlas ();
