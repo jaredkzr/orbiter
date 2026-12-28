@@ -20,6 +20,7 @@
 #include "Vecmat.h"
 #include "elevmgr.h"
 #include "CamAPI.h"
+#include "HeadSpring.h"
 
 class Body;
 class Planet;
@@ -483,6 +484,16 @@ private:
 
 	bool rot_smooth;       // flag for smooth rotation (acceleration/deceleration)
 	bool movehead;         // move head in cockpit mode
+	struct Head {          // the pilot's head on its spring (3D cockpit)
+		HeadSpring spring;
+		const Body *body = nullptr; // whose
+		double t = -1.0;            // simulation time of the last step
+		Vector vel, omega;          // the head's velocity (global frame), the ship's rotation (its own), then
+	} head;
+	bool UpdateHead ();    // a step; false: no head to move
+public:
+	static double headMotion; // how much of it is shown (oapiSetHeadMotion)
+private:
 	Vector tgtp;           // cockpit camera target position (to implement 'leaning')
 
 	struct GroundObserver {// ground observer camera parameters

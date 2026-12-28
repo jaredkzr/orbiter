@@ -905,7 +905,6 @@ private:
 	VECTOR3 camVel{};     // the camera's velocity [m/s] the light-time is taken for (ObservedPos)
 	OBJHANDLE relSelf = nullptr; // the camera's own vessel (moving with it)
 	double relSelfRad = 0.0;
-	VECTOR3 shakeLP{}, shakeV{}; // the cockpit view's jolts: the vessel's aerodynamic acceleration, low-passed; the jolt, smoothed
 	// an explosion's thud on its way (Jolt): where (the body's frame), when
 	// it flashed [s], its strength and radius; once it arrived at the camera
 	// (by the camera's distance then: the view may have cut away at the

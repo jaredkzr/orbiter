@@ -4871,6 +4871,12 @@ OAPIFUNC void oapiCameraRotationMatrix (MATRIX3 *rmat);
     */
 OAPIFUNC bool oapiGetVesselRumble (OBJHANDLE hVessel, VECTOR3 *shift, MATRIX3 *rot);
 
+   /**
+    * \brief How much of the pilot's head motion on its spring is shown in 3D cockpits
+    * \param scale 0: the view fixed in the cockpit, 1: as it is
+    */
+OAPIFUNC void oapiSetHeadMotion (double scale);
+
 	/**
 	* \brief Returns the distance between the camera and its target [m].
 	* \return Distance between camera and camera target [m].

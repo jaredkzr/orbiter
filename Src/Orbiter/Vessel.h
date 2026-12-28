@@ -933,6 +933,7 @@ public:
 
 	inline double CamCatchRange () const { return camcatchangle; }
 	// camera autocatch angle
+	inline bool CamStrapped () const { return camstrapped; }
 
 	static void SetCameraShiftRange (const VECTOR3 &fwd, const VECTOR3 &left, const VECTOR3 &right);
 	static void SetCameraMovement (const VECTOR3 &fwdpos, double fwdphi, double fwdtht,
@@ -2111,6 +2112,7 @@ private:
 	Vector camdir0;            // internal default camera direction (cockpit mode)
 	double camtilt0;           // internal default camera rotation around default direction (cockpit mode)
 	double camcatchangle;      // internal camera autochenter catch range
+	bool camstrapped = true;   // 3D cockpit: the pilot sits strapped in, the head on its spring (HeadSpring.h)
 	Rumble rumble;             // the tremble in the air (StepRumble)
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges
 	static struct LeanCam {    // cockpit camera 'leaning' ranges'

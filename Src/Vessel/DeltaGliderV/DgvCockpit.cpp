@@ -320,6 +320,7 @@ bool DgvCockpit::Load (int id)
 	else glide = 0, from = camera;                       // (from one place to the next: the head moves there)
 	ship.SetCameraOffset (put = camera);
 	ship.SetCameraCatchAngle (view >= MODULE ? 0 : 5 * RAD);
+	ship.SetCameraStrapped (Seated () && view < MODULE);  // (not at a page, nor floating about)
 	fill->SetPosition (Seated () ? _V(0, 1.36, 5.55) : OnPanel (0, 0.35, 0.95));
 	if (Seated ()) {                                       // (level: the head turns about the upright)
 		ship.SetCameraDefaultDirection (_V(0, 0, 1));

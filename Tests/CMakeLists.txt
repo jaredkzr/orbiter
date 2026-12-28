@@ -222,6 +222,17 @@ set_target_properties(Vessel.Rumble PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBIT
 add_test(NAME Vessel.Rumble COMMAND $<TARGET_FILE:Vessel.Rumble>)
 set_tests_properties(Vessel.Rumble PROPERTIES TIMEOUT 60)
 
+# The pilot's head on its spring (3D cockpit)
+add_executable(Head.Spring Head.Spring.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/HeadSpring.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Head.Spring PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Head.Spring Catch2::Catch2WithMain)
+set_target_properties(Head.Spring PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Head.Spring COMMAND $<TARGET_FILE:Head.Spring>)
+set_tests_properties(Head.Spring PROPERTIES TIMEOUT 60)
+
 # Gravity-assist routes (patched conics, optimiser; the Cassini1 benchmark)
 add_executable(Transfer.Routes Transfer.Routes.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Routes.cpp
@@ -1726,6 +1737,16 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "PlasmaCockpit: passed"
 				FAIL_REGULAR_EXPRESSION "PlasmaCockpit: failed")
+			# the pilot's head on its spring: in the 3D cockpit only, the switches clicked where they are drawn
+			add_test(
+				NAME "Vulkan.HeadView"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/HeadView.py ${CMAKE_CURRENT_BINARY_DIR}/HeadView
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.HeadView PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "HeadView: passed"
+				FAIL_REGULAR_EXPRESSION "HeadView: failed")
 			# from Shackleton into the night: ship, ground and stars readable all the way, no jump
 			add_test(
 				NAME "Vulkan.NightCross"

@@ -17,6 +17,7 @@ set(common_src
 	Astro.cpp
 	Camera.cpp
 	CamRig.cpp
+	HeadSpring.cpp
 	Rumble.cpp
 	VesselRumble.cpp
 	cmdline.cpp

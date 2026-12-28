@@ -1297,6 +1297,38 @@ DWORD Camera::UpdateExternalControl (ExternalCameraControl *ecc)
 	return dmode;
 }
 
+double Camera::headMotion = 1.0;
+
+bool Camera::UpdateHead ()
+{
+	Vessel *v = (Vessel*)target;
+	if (intmode != CAMERA_VIRTUALCOCKPIT || headMotion <= 0.0 || !v->CamStrapped ()) {
+		head = Head ();
+		return false;
+	}
+	const double dt = td.SimT0 - head.t;
+	if (dt == 0.0 && head.body == v) return true; // (paused, or turned within the frame)
+	// what the seat presses on the head with, over the step: its change of velocity, less gravity's
+	const Vector r (*v->CamPos () + rpos);
+	const Matrix &R = v->GRot ();
+	const Vector vel (v->GVel () + mul (R, crossp (r, v->s0->omega)));
+	Vector W;
+	v->GetWeightVector (W);
+	const Vector f (tmul (R, vel - head.vel) / max (dt, 1e-6) - W / v->Mass ());
+	if (head.body != v || dt < 0.0 || dt > 0.5 || td.Warp () > 2.0 || f.length () * dt > 20.0) // (another ship, a jump: from rest)
+		head.spring.Relax (head.body == v && dt > 0.0 ? dt / td.Warp () : 1e3);
+	else
+		head.spring.Step (dt, f, (head.omega - v->s0->omega) / dt, // (a point p of the ship moves with cross (p, omega))
+			[&](double s, Vector &a, Vector &al) { v->RumbleAccel (td.SimT0 + s, r, a, al); });
+	head.body = v, head.t = td.SimT0, head.vel = vel, head.omega = v->s0->omega;
+	return true;
+}
+
+DLLEXPORT void oapiSetHeadMotion (double scale)
+{
+	Camera::headMotion = max (scale, 0.0);
+}
+
 void Camera::Update ()
 {
 	double dt = td.UiDT ();
@@ -1527,6 +1559,11 @@ void Camera::Update ()
 
 		grot.Set (target->GRot() * (isStdDir ? rrot : rrot0*rrot));
 		gspos.Set (mul (target->GRot(), *rofs + rpos + eyeofs));
+		if (UpdateHead ()) {
+			const Vector p (head.spring.Pos () * headMotion), t (head.spring.Turn () * headMotion);
+			gspos += mul (target->GRot(), p);
+			grot.Set (target->GRot() * Rumble::Turn (t) * (isStdDir ? rrot : rrot0*rrot));
+		}
 		gpos.Set (gspos + target->GPos());
 		GPOS = MakeVECTOR3 (gpos);
 	}

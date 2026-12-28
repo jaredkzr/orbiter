@@ -9204,6 +9204,11 @@ void VESSEL::SetCameraCatchAngle (double cangle) const
 	if (vessel == g_focusobj) g_camera->SetCatchAngle (cangle);
 }
 
+void VESSEL::SetCameraStrapped (bool strapped) const
+{
+	vessel->camstrapped = strapped;
+}
+
 void VESSEL::SetCameraShiftRange (const VECTOR3 &forward, const VECTOR3 &left, const VECTOR3 &right) const
 {
 	vessel->SetCameraShiftRange (forward, left, right);

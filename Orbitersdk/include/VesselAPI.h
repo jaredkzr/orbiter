@@ -3964,6 +3964,15 @@ public:
 	void SetCameraCatchAngle (double cangle) const;
 
 	/**
+	 * \brief In a 3D cockpit: whether the pilot sits strapped in.
+	 * \param strapped true (the default): the head moves on a spring under what the
+	 *   ship does (high g, touchdown, buffeting), a few centimetres at most;
+	 *   false: the view stays where the camera offset puts it (someone floating
+	 *   about the cabin, a flat page of instruments).
+	 */
+	void SetCameraStrapped (bool strapped) const;
+
+	/**
 	 * \brief Sets the range over which the cockpit camera can be rotated from its default
 	 *   direction.
 	 * \param left rotation range to the left [rad]
