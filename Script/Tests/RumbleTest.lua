@@ -41,6 +41,9 @@ local function fly(v, secs, ctl)
 		r.d, r.a = math.max(r.d, vec.length(d)), math.max(r.a, vec.length(a))
 		r.sum = vec.add(r.sum, a)
 		r.w = math.max(r.w, vec.length(v:get_angvel()))
+		local f = v:get_feltacc()                              -- (what is felt aboard, of the capybara too: from step to step)
+		if r.f then r.shake = math.max(r.shake or 0, vec.length(vec.sub(f, r.f))) end
+		r.f = f
 		r.aoa = math.deg(v:get_aoa())
 	end
 	r.mean = vec.length(r.sum) / r.n
@@ -64,6 +67,7 @@ local function main()
 	fly(v, 6, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
 	r = fly(v, 30, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
 	check("stall", r.a > math.rad(0.1) and r.a < math.rad(1) and r.d > 0.0005 and r.d < 0.02 and r.mean < 0.05 * r.a, say(r))
+	check("stall felt", r.shake < 0.5, string.format("the felt acceleration changes by up to %.2f m/s2 in a step: no tremble in it", r.shake))
 	check("stall fuel", r.fuel < 1e-6, "no propellant against it")
 	for _, c in ipairs({AIRCTRL.ELEVATOR, AIRCTRL.ELEVATORTRIM}) do v:set_adclevel(c, 0) end
 

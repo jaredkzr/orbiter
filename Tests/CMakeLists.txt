@@ -1825,6 +1825,7 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120
 				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=${InputKeys};ORBITER_VK_TEST_INPUT=${InputTest}")
 		endforeach()
+		set_tests_properties(Input.DGVMascot PROPERTIES TIMEOUT 300) # (four minutes of flight)
 
 		# [basebuilder] M6 the last ship lost in a world: the launch dialog opens by itself
 		# (the test world WLaunchUi, Tests/Worlds/Templates)

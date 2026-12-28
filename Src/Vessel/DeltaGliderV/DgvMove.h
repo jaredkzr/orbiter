@@ -24,10 +24,9 @@ inline double Ease (double s) { return s * s * (3 - 2 * s); }
 // Is there weight aboard: on the ground, in the air, over the engines; not in free fall. load [g]: the caller's, smoothed
 inline bool Weight (VESSEL &v, double dt, double &load, bool was)
 {
-	VECTOR3 F, G;
-	double g = 0;
-	if (v.GetWeightVector (G)) g = -(((v.GetFlightStatus () & 1) || !v.GetForceVector (F) ? G : G - F).y) / v.GetMass () / 9.80665;
-	load += std::min (1.0, dt / 0.4) * (g - load);
+	VECTOR3 a;
+	v.GetFeltAcceleration (a);
+	load += std::min (1.0, dt / 0.4) * (a.y / 9.80665 - load);
 	return v.GroundContact () || v.GetAtmPressure () > 1 || load > (was ? 0.03 : 0.08);
 }
 }

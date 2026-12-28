@@ -1424,11 +1424,26 @@ bool Vessel::GetSideForceVector (Vector &SF) const
 bool Vessel::GetForceVector (Vector &F) const
 {
 	// Obtain total force vector from acceleration vector
-	// This also captures ground contact effects, docking, etc.
+	// (gravity, thrust, the air, the water; without the ground's and other
+	// vessels' push, which ResolveContacts gives to the velocity: FeltAcceleration)
 
 	F.Set (tmul (s0->R, acc) * mass);
-	//F.Set (tmul (s0->R, (s0->vel - prvel) * (mass*td.iSimDT)));
 	return true;
+}
+
+// ==============================================================
+
+void Vessel::FeltAcceleration (Vector &a, Vector &aa) const
+{
+	Vector W;
+	GetWeightVector (W);
+	aa.Set (0,0,0);
+	if (fstatus == FLIGHTSTATUS_LANDED)
+		a.Set (-W / mass);
+	else if (feltDt > 0.0 && (feltDt <= 0.1 || bSurfaceContact))
+		a.Set (tmul (s0->R, feltDv) / feltDt - W / mass), aa.Set (feltDw / feltDt);
+	else // (a long step at time acceleration: the orbit's bend within it is not felt)
+		a.Set (tmul (s0->R, acc) - W / mass), aa.Set (arot);
 }
 
 // ==============================================================
@@ -7887,6 +7902,7 @@ bool Vessel::GetStateEx (void *status)
 
 void Vessel::EndStateUpdate ()
 {
+	if (td.SimDT > 0.0 && s1) feltDv.Set (s1->vel - s0->vel), feltDw.Set (s1->omega - s0->omega), feltDt = td.SimDT;
 	RigidBody::EndStateUpdate(); // (the state, the clock)
 	for (int i = 0; i < 2; i++) {
 		wbrake[i] = (wbrake_override[i] ? wbrake_override[i] : wbrake_permanent[i]);;
@@ -8750,6 +8766,14 @@ bool VESSEL::GetForceVector (VECTOR3 &F) const
 	bool bForce = vessel->GetForceVector (FF);
 	CopyVector (FF, F);
 	return bForce;
+}
+
+void VESSEL::GetFeltAcceleration (VECTOR3 &a, VECTOR3 *aa) const
+{
+	Vector l, r;
+	vessel->FeltAcceleration (l, r);
+	CopyVector (l, a);
+	if (aa) CopyVector (r, *aa);
 }
 
 bool VESSEL::GetTorqueVector (VECTOR3 &M) const

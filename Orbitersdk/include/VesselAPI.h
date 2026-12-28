@@ -2607,6 +2607,20 @@ public:
 	bool GetForceVector (VECTOR3 &F) const;
 
 	/**
+	 * \brief Returns the acceleration felt aboard, at the centre of mass: the
+	 *   vessel's change of velocity in the last step, whatever made it (thrust,
+	 *   the air, the ground, brakes, collisions, docking), less gravity.
+	 * \param a felt acceleration [<b>m/s<sup>2</sup></b>], vessel frame. At rest
+	 *   on the ground: gravity's, upwards; in free fall: 0
+	 * \param aa if not NULL: the angular acceleration in that step
+	 *   [<b>rad/s<sup>2</sup></b>], as GetAngularAcc, but with the ground's part
+	 * \note GetForceVector does not contain the push of the ground or of other
+	 *   vessels: with the brakes held against the engines it shows their thrust.
+	 * \sa GetForceVector, GetWeightVector, GetAngularAcc
+	 */
+	void GetFeltAcceleration (VECTOR3 &a, VECTOR3 *aa = 0) const;
+
+	/**
 	 * \brief Returns the total torque vector acting on the vessel in
 	 *   local vessel coordinates.
 	 * \param[out] M total torque vector [<b>Nm</b>]

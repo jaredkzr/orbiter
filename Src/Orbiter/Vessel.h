@@ -407,6 +407,9 @@ public:
 	// Return value indicates if side-force is present
 
 	bool GetForceVector (Vector &F) const;
+	/// what someone aboard feels: the last step's change of velocity, whatever made it, less gravity [m/s^2], and the
+	/// change of the rotation rate [rad/s^2], as s0->omega; vessel frame (VESSEL::GetFeltAcceleration)
+	void FeltAcceleration (Vector &a, Vector &aa) const;
 	// Returns total linear force vector acting on the vessel
 	// Return value is always true
 
@@ -2114,6 +2117,8 @@ private:
 	double camcatchangle;      // internal camera autochenter catch range
 	bool camstrapped = true;   // 3D cockpit: the pilot sits strapped in, the head on its spring (HeadSpring.h)
 	Rumble rumble;             // the tremble in the air (StepRumble)
+	Vector feltDv, feltDw;     // the last step's change of velocity (global) and rotation rate (EndStateUpdate)
+	double feltDt = 0.0;       // its length [s]
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges
 	static struct LeanCam {    // cockpit camera 'leaning' ranges'
 		LeanCam() { phi = tht = 0; }

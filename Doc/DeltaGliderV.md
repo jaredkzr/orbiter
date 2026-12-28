@@ -262,7 +262,7 @@ of tape and a drink pouch. Out of the seat, a click takes one in hand; another l
 bounces off the walls; under thrust it goes aft; with weight it falls and lies still. The torch shines while it is out of the rack.
 Things do not touch each other. They are saved with the flight (`LOOSE` lines), and one that gets out of the cabin is back in the rack.
 
-The **capybara** in its space helmet hangs from the ceiling by the windscreen: it shows free fall, thrust and turns. A click gives it a nudge.
+The **capybara** in its space helmet hangs from the ceiling by the windscreen. It goes by the real motion of the ship at its hook, the attitude jets' small pushes too: it floats in free fall, hangs back under thrust, lags behind and leans out in a turn, and hangs straight down while the brakes hold the ship against the engines. A click gives it a nudge.
 
 The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
 switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2

@@ -488,7 +488,6 @@ private:
 		HeadSpring spring;
 		const Body *body = nullptr; // whose
 		double t = -1.0;            // simulation time of the last step
-		Vector vel, omega;          // the head's velocity (global frame), the ship's rotation (its own), then
 	} head;
 	bool UpdateHead ();    // a step; false: no head to move
 public:

@@ -34,6 +34,7 @@ struct Loose {
 	double hit = 0;            // [m/s] the hardest knock of the last Step (for a sound)
 
 	double calm = 0;           // (Step's own) [s] nearly still
+	double taut = 0;           // [m/s2] what pulls at its cord
 	Vec restField;
 	Pose calmAt;               // where it was when it last went anywhere
 };

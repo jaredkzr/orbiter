@@ -297,6 +297,7 @@ void Interpreter::LoadVesselAPI ()
 		{"get_mass", v_get_mass},
 		{"get_globalpos", v_get_globalpos},
 		{"get_rumble", v_get_rumble},
+		{"get_feltacc", v_get_feltacc},
 		{"get_globalvel", v_get_globalvel},
 		{"get_relativepos", v_get_relativepos},
 		{"get_relativevel", v_get_relativevel},
@@ -2665,6 +2666,26 @@ int Interpreter::v_get_rumble (lua_State *L)
 	}
 	lua_pushvector (L, d);
 	lua_pushvector (L, a);
+	return 2;
+}
+
+/***
+Returns the acceleration felt aboard at the centre of mass: the vessel's change
+of velocity in the last step, whatever made it, less gravity.
+
+@function get_feltacc
+@treturn vector felt acceleration [m/s^2] (vessel frame)
+@treturn vector angular acceleration [rad/s^2]
+@see vessel:get_forcevector
+*/
+int Interpreter::v_get_feltacc (lua_State *L)
+{
+	static const char *funcname = "get_feltacc";
+	AssertMtdMinPrmCount (L, 1, funcname);
+	VECTOR3 a, aa;
+	lua_tovessel_safe (L, 1, funcname)->GetFeltAcceleration (a, &aa);
+	lua_pushvector (L, a);
+	lua_pushvector (L, aa);
 	return 2;
 }
 

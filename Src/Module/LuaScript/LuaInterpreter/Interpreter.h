@@ -872,6 +872,7 @@ protected:
 	static int v_get_mass (lua_State *L);
 	static int v_get_globalpos (lua_State *L);
 	static int v_get_rumble (lua_State *L);
+	static int v_get_feltacc (lua_State *L);
 	static int v_get_globalvel (lua_State *L);
 	static int v_get_relativepos (lua_State *L);
 	static int v_get_relativevel (lua_State *L);
