@@ -32,7 +32,7 @@ layout(set = 1, binding = 2) uniform sampler3D detailNoise;
 layout(push_constant) uniform Draw {
 	mat4 toFlow;  // view -> flow frame
 	vec4 tile;    // atlas offset (uv), tile scale (uv), the box's half width
-	vec4 box;     // s: start, near/far split, end; the streaks' phase (mod 1)
+	vec4 box;     // s: start, the streaks' contrast (0 .. 1), end; their phase (mod 1)
 	vec4 look;    // glow, the streaks' phase along the flow [1/size], shock layer thickness, size [m]
 	vec4 misc;    // jitter frame (mod 64), sheet length, wake length, intensity
 } pc;
@@ -82,7 +82,7 @@ float Streaks (vec3 q)
 	// cancels, its light stays calm)
 	float n = Layer (q.xy, q.z, 3.0) - Layer (q.xy + vec2 (0.45, 0.27), q.z, 3.0);
 	float m = Layer (q.xy * 2.0 + 0.37, q.z, 7.0) - MEAN;
-	return clamp (1.0 + 0.8 * n, 0.45, 1.7) * clamp (1.0 + 3.5 * m, 0.4, 2.0);
+	return clamp (1.0 + 0.8 * pc.box.y * n, 0.45, 1.7) * clamp (1.0 + 3.5 * pc.box.y * m, 0.4, 2.0);
 }
 
 vec3 Emit (vec3 q)
@@ -168,7 +168,10 @@ vec3 PastWindows (vec3 nd, float s0, float gas)
 	float e = Layer (u * 1.4, x, 3.0) - Layer ((u + t * 0.25) * 1.4, x, 3.0);
 	float a = Layer (u * 5.0 + 0.37, x, 7.0) - Layer ((u + t * 0.10) * 5.0 + 0.37, x, 7.0);
 	float b = Layer (u * 9.0 + 0.13, x, 11.0) - MEAN;
-	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * 0.6;
+	// (where the gas comes from straight ahead, the nose into the flow, they all meet: finer than a pixel, a grainy spot)
+	float meet = smoothstep (0.05, 0.22, length (nd.xy));
+	e *= meet, a *= meet, b *= meet;
+	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * 0.6 * meet;
 	float wisp = smoothstep (0.36, 0.74, MEAN + 0.25 * e + 0.45 * a + 0.30 * b + 0.12 * g) * clamp (0.9 + 3.0 * b, 0.3, 1.4) * (1.0 + g);
 	float low = 0.18 + min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.31), 1.0);
 	float B = gas * low * (0.25 + wisp) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
@@ -199,16 +202,15 @@ void main ()
 	const float HULL_CAP = INSIDE || z > 0.0 && z / dir.z < tOut ? 1.0 : 5.0;
 	if (t1 <= t0) discard;
 	if (INSIDE && z > 0.0 && t1 == z / dir.z) {
-		// (no gas before the cabin's walls: what is seen lies within the hull, or on it: a corner of
-		// the cabin may stick out of it a little)
-		vec3 e = o + dq * t1;
-		vec4 F = Field (e.xy);
-		if (F.r < 0.1 && e.z > F.g - 0.1 && e.z < F.b + 0.1) discard;
+		// (no gas before the cabin's walls, nor before the hull outside: nothing of the ship itself is seen
+		// through it. By the distance from the ship's middle, not by its outline seen along the flow: nose
+		// on, much of a cabin lies beside that, and the streaks ran over the window frames and the panel)
+		if (length (o + dq * t1) < 1.6) discard;
 	}
 
 	// the near part (s below the split: the vessel, its shock layer and
 	// sheets) and the far part (the wake)
-	float sN = pc.box.y;
+	float sN = 4.0;
 	float ts = abs (dq.z) > 1e-12 ? (sN - o.z) / dq.z : (o.z < sN ? 1e30 : -1e30);
 	float a0, a1, b0, b1;
 	if (dq.z >= 0.0) a0 = t0, a1 = min (t1, ts), b0 = max (t0, ts), b1 = t1;

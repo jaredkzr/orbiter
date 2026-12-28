@@ -92,7 +92,6 @@ VVessel::~VVessel ()
 	water.Release (sys);
 	for (ParticleRing *r : { (ParticleRing*)&wake, (ParticleRing*)&flecks })
 		if (sys && r->sys == sys) sys->Release (*r);
-	if (trailId && scene->Trails ()) scene->Trails ()->Release (trailId);
 	StopWalls ();
 	// restore animated vertex lists to their default state
 	for (auto &it : vtxListDefaults)
@@ -1141,22 +1140,20 @@ namespace {
 			}
 		}
 		// far: the afterglow, at rest in the air - a ribbon along the path
-		// (PlasmaTrails), some two lengths wide behind a vessel, about its
-		// width behind a piece (glowSize), widening behind it
+		// (PlasmaTrails), about a piece's width (glowSize), widening behind it
+		// (a vessel's, of hundreds of kilometres: ReentryTrails)
 		PlasmaTrails *trails = scene->Trails ();
 		// (kt: its strength, by the gas's glow - SheathState::glow, from
 		// about 100 km at orbital speed; the heating level, k, rises later)
 		if (kt < 0.0) kt = k;
-		if (kt > 0.15 && trails && trails->enabled) {
-			double gsize = glowSize > 0.0 ? glowSize : std::max (2.0 * len, 30.0);
+		if (glowSize > 0.0 && kt > 0.15 && trails && trails->enabled) {
 			PlasmaTrails::Lay l{};
-			l.pos = gpos - f * (glowSize > 0.0 ? 0.0 : 2.0 * len);
+			l.pos = gpos;
 			l.airVel = airVel, l.speed = V, l.simt = oapiGetSimTime ();
-			l.width = (float)gsize;
-			// (a vessel's: 3 s, about 20 km of it at orbital speed, widening
-			// by a third; a piece's: 0.35 s, 2.5 km, to 2.5 times its width)
-			l.life = (float)(3.0 * std::min (1.0, kt * 1.5) * (glowSize > 0.0 ? 0.12 : 1.0));
-			l.growth = (float)((glowSize > 0.0 ? 1.5 : 0.3) * gsize / l.life);
+			l.width = (float)glowSize;
+			// (0.35 s, 2.5 km at orbital speed, widening to 2.5 times its width)
+			l.life = (float)(0.36 * std::min (1.0, kt * 1.5));
+			l.growth = (float)(1.5 * glowSize / l.life);
 			// (the puffs it replaces: 0.08 of their colour each, two or three
 			// of them overlapping)
 			l.alpha = (float)(0.15 * (kt - 0.15) / 0.85 * alphaScale);
@@ -1164,9 +1161,7 @@ namespace {
 			float hc[3];
 			SheathState::Colour (level, hc);
 			SheathState::TrailColour (hc, l.col);
-			// (from the body back: a vessel's sheath and its wake (the plasma
-			// volume) over its first lengths; a piece's from it)
-			l.fadeIn = (float)(glowSize > 0.0 ? 2.0 * gsize : 6.0 * len);
+			l.fadeIn = (float)(2.0 * glowSize);
 			trail = trails->Add (trail, l);
 		}
 	}
@@ -1202,10 +1197,8 @@ void VVessel::EmitWake (double dt)
 	cs.x = std::max (cs.x, 0.01), cs.y = std::max (cs.y, 0.01), cs.z = std::max (cs.z, 0.01);
 	double ax[3] = { sqrt (cs.y * cs.z / (PI * cs.x)), sqrt (cs.x * cs.z / (PI * cs.y)), sqrt (cs.x * cs.y / (PI * cs.z)) };
 	for (double &a : ax) a = std::clamp (a, 0.05 * size, size);
-	// (the near wake: the plasma volume's sheets and lee wake - Plasma.cpp -
-	// its particles read as smoke; the afterglow along the path as before)
-	EmitPlasmaWake (scene, sys, wake, wake.accum, trailId, gpos, grot, vel, air, ax, k, sh.level, dt, 12, 1.0,
-		1.0, 1.0, 0.0, false, kt);
+	// (the near wake: the plasma volume's sheets and lee wake, Plasma.cpp;
+	// the trail along its path: ReentryTrails)
 	EmitFlecks (sh, vel, air, ax, dt);
 }
 
