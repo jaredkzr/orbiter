@@ -1524,31 +1524,22 @@ void Scene::UpdateCamera ()
 			camRot = _M(r.x, u.x, f.x, r.y, u.y, f.y, r.z, u.z, f.z);
 		}
 	}
-	// in the cockpit, the view jolted by the vessel's aerodynamic jolts
-	// (turbulence, buffeting: its aerodynamic acceleration's change within
-	// about half a second; the head lagging, a few tenths of a degree per
-	// m/s^2); and any view by the thud of an explosion near it (Jolt: a
-	// damped shake of some tenths of a second when its sound arrives);
-	// ORBITER_VK_SHAKE scales both (0: off)
+	// in the cockpit the camera sits in the ship as it is drawn, with its
+	// tremble (VObject::Update); the pilot's head on its spring is the core's
+	// (HeadSpring.h). Any view jolted by the thud of an explosion near it (Jolt:
+	// a damped shake of some tenths of a second when its sound arrives).
+	// ORBITER_VK_SHAKE scales the head's motion and the jolts (0: off)
 	{
 		const double scale = vkc::Gfx ().cameraShake;
-		VESSEL *v = oapiCameraInternal () && scale > 0.0 ? oapiGetFocusInterface () : nullptr;
-		double dt = oapiGetSimStep ();
+		oapiSetHeadMotion (scale);
+		VECTOR3 shift, tgt;
+		MATRIX3 rot;
+		if (oapiCameraInternal () && oapiGetVesselRumble (oapiCameraTarget (), &shift, &rot)) {
+			oapiGetGlobalPos (oapiCameraTarget (), &tgt);
+			camPos = tgt + shift + mul (rot, camPos - tgt), camRot = mul (rot, camRot);
+		}
 		double p = 0.0, r = 0.0, y = 0.0;
 		auto clampA = [](double x) { return std::clamp (x, -2.0 * RAD, 2.0 * RAD); };
-		if (v && dt > 0.0 && oapiGetTimeAcceleration () <= 2.0) {
-			VECTOR3 L, D;
-			v->GetLiftVector (L);
-			v->GetDragVector (D);
-			VECTOR3 a = (L + D) / std::max (v->GetMass (), 1.0);
-			if (length (shakeLP) == 0.0) shakeLP = a; // (entering the cockpit: no jolt)
-			shakeLP += (a - shakeLP) * (1.0 - exp (-dt / 0.4));
-			shakeV += ((a - shakeLP) - shakeV) * (1.0 - exp (-dt / 0.04));
-			const double k = 0.25 * RAD * scale;
-			p = clampA (-k * shakeV.y), r = clampA (0.5 * k * shakeV.x), y = clampA (0.3 * k * shakeV.x - 0.2 * k * shakeV.z);
-		} else if (!v) {
-			shakeLP = shakeV = _V(0, 0, 0);
-		}
 		if (!jolts.empty ()) {
 			double simt = oapiGetSimTime ();
 			static const bool joltLog = getenv ("ORBITER_VK_JOLT_LOG") != nullptr;

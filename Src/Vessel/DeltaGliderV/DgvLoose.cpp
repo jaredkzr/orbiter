@@ -77,12 +77,12 @@ void DgvLoose::Calm () { for (auto &q : thing) q.speed = q.spin = {}, q.rests = 
 
 void DgvLoose::Step (const person::Space &rooms, const VECTOR3 &eye, const VECTOR3 &right, const VECTOR3 &up, const VECTOR3 &dir, double own, bool lit)
 {
-	// what the ship's frame does to them: its weight on the ground, else what is not gravity, turned about
-	VECTOR3 F, G, w, a;
+	// what the ship's frame does to them, by its motion alone: gravity less its change of velocity at the centre of
+	// mass, and its turning about that (which moves the hook of the capybara, 6 m ahead)
+	VECTOR3 felt, w, a;
 	person::Field f;
-	if (ship.GetWeightVector (G)) f.weight = V ((((ship.GetFlightStatus () & 1) || !ship.GetForceVector (F)) ? G : G - F) / ship.GetMass ());
-	ship.GetAngularVel (w), ship.GetAngularAcc (a);        // (Orbiter's sense: a point of the ship moves by r x w)
-	f.turn = V (w * -1.0), f.turnRate = V (a * -1.0);
+	ship.GetFeltAcceleration (felt, &a), ship.GetAngularVel (w);   // (Orbiter's sense: a point of the ship moves by r x w)
+	f.weight = V (felt * -1.0), f.turn = V (w * -1.0), f.turnRate = V (a * -1.0);
 	if (person::Len (f.weight) > 200) f.weight = f.weight * (200 / person::Len (f.weight));   // (a crash: hard enough)
 	if (ship.GetFlightStatus () & 1) f.turn = f.turnRate = {};
 	if (drawn > 0) drawn += own;

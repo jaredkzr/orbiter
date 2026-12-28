@@ -320,6 +320,7 @@ bool DgvCockpit::Load (int id)
 	else glide = 0, from = camera;                       // (from one place to the next: the head moves there)
 	ship.SetCameraOffset (put = camera);
 	ship.SetCameraCatchAngle (view >= MODULE ? 0 : 5 * RAD);
+	ship.SetCameraStrapped (Seated () && view < MODULE);  // (not at a page, nor floating about)
 	fill->SetPosition (Seated () ? _V(0, 1.36, 5.55) : OnPanel (0, 0.35, 0.95));
 	if (Seated ()) {                                       // (level: the head turns about the upright)
 		ship.SetCameraDefaultDirection (_V(0, 0, 1));
@@ -1048,10 +1049,10 @@ void DgvCockpit::Step (double dt)
 			&& ship.Host ().Sys ().Elec ().ReactorState (i ? "rx2" : "rx1") != osys::Electrical::RxState::Starting) { ship.Host ().SetControl (c, 0); scram[i] = false; }
 	}
 	Alarms ();
-	VECTOR3 F, G;
-	if (ship.GetWeightVector (G) && dt > 0) {              // (a ship at rest on the ground has no forces worked out: it feels its weight)
-		const bool rest = (ship.GetFlightStatus () & 1) || !ship.GetForceVector (F);
-		gLoad += std::min (1.0, dt / 0.2) * (length (rest ? G : F - G) / ship.GetMass () / 9.80665 - gLoad);
+	if (dt > 0) {
+		VECTOR3 a;
+		ship.GetFeltAcceleration (a);
+		gLoad += std::min (1.0, dt / 0.2) * (length (a) / 9.80665 - gLoad);
 	}
 	// (with the lamps out, what daylight comes in at the windows and is thrown about: enough to find the switches by.
 	// None where the Sun is behind the planet)

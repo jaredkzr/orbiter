@@ -58,6 +58,9 @@ void VObject::Update ()
 {
 	scene->ObservedPos (hObj, gpos); // (light-time: where its light left it)
 	oapiGetRotationMatrix (hObj, &grot);
+	VECTOR3 shift;
+	MATRIX3 rot;
+	if (oapiGetVesselRumble (hObj, &shift, &rot)) gpos += shift, grot = mul (rot, grot); // (its tremble in the air: drawn only)
 	camDist = length (gpos - scene->CameraPos());
 }
 

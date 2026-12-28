@@ -1,0 +1,485 @@
+# The capybara on its cord in the DeltaGlider V (DgvLoose.h) in orbit: it goes by the ship's own motion alone. The attitude
+# jets push the ship each way: it stays behind, then hangs against the push; a turn, a short pulse, the engines. Its place
+# is measured from its hook (hx, hy, hz); way: which way the ship is pushed. (Steps of 0.02 s.
+# Long bursts turn the ship as well: `still` takes that off it. Ahead the windscreen's frame stops it, above
+# the ceiling, which comes down towards the nose: the jets for BACK push down as well, and it would lodge there from behind.)
+
+lua v = vessel.get_focusinterface ()
+lua hx, hy, hz = 0.3000, 1.3615, 6.2432
+lua at = function () return {x = v:get_channel ("dgv:loose:capybara:x") - hx, y = v:get_channel ("dgv:loose:capybara:y") - hy, z = v:get_channel ("dgv:loose:capybara:z") - hz} end
+lua jet = function (name, level) v:set_thrustergrouplevel (THGROUP["ATT_" .. name], level or 1) end
+lua say = function (p) return string.format ("%.3f %.3f %.3f", p.x, p.y, p.z) end
+lua m1, m2, m3 = at (), at (), at ()
+lua mark = function () m1, m2, m3 = m2, m3, at () end
+lua still = function () v:set_angvel ({x=0, y=0, z=0}) end
+lua hangs = function (name, way) local p = at (); local f = v:get_feltacc (); check (name .. "_felt", vec.dotp (f, way) > 0.02 and vec.dotp (f, way) > 0.85 * vec.length (f), string.format ("%.3f m/s2 along the push of %.3f", vec.dotp (f, way), vec.length (f))); check (name .. "_hangs", vec.dotp (p, way) < (({back = -0.03, down = -0.01})[name] or -0.085), say (p)) end
+lua hook = function () local r = vec.sub ({x=hx, y=hy, z=hz}, {x=0, y=0, z=0}); local f, aa = v:get_feltacc (); local w = v:get_angvel (); return vec.add (f, vec.add (vec.crossp (r, aa), vec.crossp (vec.crossp (r, w), w))) end
+lua free = function (name, way, t) local a = vec.dotp (hook (), way); local d = vec.dotp (vec.sub (vec.add (m3, m1), vec.mul (m2, 2)), way); check (name .. "_behind", a > 0.1 and math.abs (d + a * t * t) < 0.25 * a * t * t + 0.0003, string.format ("%.4f m, %.4f expected", d, -a * t * t)) end
+lua X, Y, Z = {x=1, y=0, z=0}, {x=0, y=1, z=0}, {x=0, y=0, z=1}
+wait 10
+key F8
+wait 20
+lua oapi.set_panel (5)
+wait 100
+
+lua jet ("FORWARD")
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("forward", Z)
+lua jet ("FORWARD", 0); jet ("UP")
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua jet ("UP", 0); jet ("BACK")
+wait 3
+lua mark ()
+wait 8
+lua mark ()
+wait 8
+lua mark (); free ("back", vec.mul (Z, -1), 0.16)
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("back", vec.mul (Z, -1))
+lua jet ("BACK", 0)
+
+lua jet ("RIGHT")
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("right", X)
+lua jet ("RIGHT", 0); jet ("LEFT")
+wait 3
+lua mark ()
+wait 8
+lua mark ()
+wait 8
+lua mark (); free ("left", vec.mul (X, -1), 0.16)
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("left", vec.mul (X, -1))
+lua jet ("LEFT", 0)
+
+lua jet ("UP")
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("up", Y)
+lua jet ("UP", 0); jet ("DOWN")
+wait 3
+lua mark ()
+wait 8
+lua mark ()
+wait 8
+lua mark (); free ("down", vec.mul (Y, -1), 0.16)
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua hangs ("down", vec.mul (Y, -1))
+lua jet ("DOWN", 0)
+
+# a pulse of a tenth of a second, from hanging above: it is let go, and leaves by just that much
+wait 5
+lua mark ()
+wait 15
+lua mark (); jet ("DOWN", 0); jet ("UP")
+wait 5
+lua jet ("UP", 0)
+wait 2
+lua p0 = at ()
+wait 15
+lua p1 = at (); d = (p1.y - p0.y) / 0.3 - (m3.y - m2.y) / 0.3; check ("pulse", d < -0.005, string.format ("%.4f m/s", d))
+
+# the nose to the right: the hook goes that way, 6 m ahead of the centre of mass, and the capybara stays
+lua jet ("UP")
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+wait 25
+lua still ()
+lua jet ("UP", 0)
+wait 20
+lua p0 = at (); jet ("YAWRIGHT")
+wait 50
+lua jet ("YAWRIGHT", 0); p1 = at (); w = v:get_angvel (); check ("yaw", p1.x - p0.x < -0.02, say (vec.sub (p1, p0)) .. string.format (", turning at %.3f rad/s", w.y))
+wait 700
+lua p1 = at (); check ("steady_turn", p1.z > 0.03, "out ahead: " .. say (p1))
+lua jet ("YAWLEFT")
+wait 50
+lua jet ("YAWLEFT", 0); p0 = at (); check ("turn_stopped", p0.x - p1.x > 0.02, "on to the right: " .. say (p0))
+wait 500
+lua p0 = at (); jet ("PITCHUP")
+wait 50
+lua jet ("PITCHUP", 0); p1 = at (); check ("pitch", p1.y - p0.y < 0.005, "the nose up: " .. say (vec.sub (p1, p0)))
+wait 10
+lua v:set_navmode (NAVMODE.KILLROT, true)
+wait 500
+
+# the engines: aft along the push, and off it again when they are cut
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 1)
+wait 400
+lua p0 = at (); f = v:get_feltacc (); check ("engines", p0.z < -0.09 and f.z > 3, say (p0) .. string.format (", %.1f m/s2", f.z)); near = p0.z
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 0)
+wait 250
+lua p1 = at (); f = v:get_feltacc (); check ("cut_off", vec.length (f) < 0.02 and vec.length (vec.sub (p1, p0)) > 0.01 and vec.length (p1) < 0.105 and p1.z > p0.z + 0.03, say (p1))
+exit

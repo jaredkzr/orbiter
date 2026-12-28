@@ -34,6 +34,7 @@
 #include "Maneuver.h"
 #include "Structure.h"
 #include "HullWater.h"
+#include "Rumble.h"
 
 class Elements;
 class PiecePrep;
@@ -406,6 +407,9 @@ public:
 	// Return value indicates if side-force is present
 
 	bool GetForceVector (Vector &F) const;
+	/// what someone aboard feels: the last step's change of velocity, whatever made it, less gravity [m/s^2], and the
+	/// change of the rotation rate [rad/s^2], as s0->omega; vessel frame (VESSEL::GetFeltAcceleration)
+	void FeltAcceleration (Vector &a, Vector &aa) const;
 	// Returns total linear force vector acting on the vessel
 	// Return value is always true
 
@@ -932,6 +936,7 @@ public:
 
 	inline double CamCatchRange () const { return camcatchangle; }
 	// camera autocatch angle
+	inline bool CamStrapped () const { return camstrapped; }
 
 	static void SetCameraShiftRange (const VECTOR3 &fwd, const VECTOR3 &left, const VECTOR3 &right);
 	static void SetCameraMovement (const VECTOR3 &fwdpos, double fwdphi, double fwdtht,
@@ -1175,6 +1180,11 @@ public:
 	void UpdateThrustForces ();
 	void UpdateRadiationForces ();
 	void UpdateAerodynamicForces ();
+	void StepRumble (); // (VesselRumble.cpp)
+	/// the tremble the vessel is drawn with now (or its carrier): moved by shift [m], turned by rot (global frame)
+	bool RumbleNow (Vector &shift, Matrix &rot) const;
+	/// its acceleration at the point r at time t, and the angular one (vessel frame, about the axes as cross (al, r))
+	void RumbleAccel (double t, const Vector &r, Vector &a, Vector &al) const;
 	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
 	void UpdateAerodynamicForces_OLD ();
 	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
@@ -2105,6 +2115,10 @@ private:
 	Vector camdir0;            // internal default camera direction (cockpit mode)
 	double camtilt0;           // internal default camera rotation around default direction (cockpit mode)
 	double camcatchangle;      // internal camera autochenter catch range
+	bool camstrapped = true;   // 3D cockpit: the pilot sits strapped in, the head on its spring (HeadSpring.h)
+	Rumble rumble;             // the tremble in the air (StepRumble)
+	Vector feltDv, feltDw;     // the last step's change of velocity (global) and rotation rate (EndStateUpdate)
+	double feltDt = 0.0;       // its length [s]
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges
 	static struct LeanCam {    // cockpit camera 'leaning' ranges'
 		LeanCam() { phi = tht = 0; }

@@ -118,6 +118,61 @@ TEST_CASE ("On a cord it hangs along the weight, and nothing makes the cord long
 	CHECK (r.In (q));
 }
 
+TEST_CASE ("On a cord in orbit: it goes by the least push of the ship, at any frame rate")
+{
+	// (the mascot of the DeltaGlider V: its hook 6 m ahead of the centre of mass)
+	auto toy = [] {
+		Loose q;
+		q.shape = {{{0, 0, 0}, 0.05}}, q.gyr = 0.035, q.out = q.corded = true, q.drag = 0.35;
+		q.eye = {0, 0.065, 0}, q.hook = {0.4, 1.6, 3}, q.cord = 0.1, q.pose.t = {0.4, 1.435, 3};
+		return q;
+	};
+	Room r;
+	for (double dt : {1 / 30.0, 1 / 60.0, 1 / 120.0}) for (double a : {0.05, 0.3}) for (int k = 0; k < 6; k++) {
+		const double s = k % 2 ? -1 : 1;
+		const Vec way = k < 2 ? Vec {s, 0, 0} : k < 4 ? Vec {0, s, 0} : Vec {0, 0, s};
+		Loose q = toy ();
+		const Vec from = q.pose.t;
+		r.f = Field ();
+		r.f.weight = way * -a + Vec {way.y, 0, way.x + way.y} * (0.02 * a); // the ship pushed along `way`, not quite straight (it would balance on its cord)
+		r.Go (q, 0.5, dt);
+		CHECK (Dot (q.pose.t - from, way) == Approx (-0.5 * a * 0.25).epsilon (0.12).margin (k == 2 ? a * 0.13 : 1e-4)); // (up: taut at once)
+		r.Go (q, 40, dt);                                      // drawn along: it hangs against the push
+		CHECK (Dot (q.pose.t - q.hook, way) < -0.14);
+		r.f.weight = {};                                       // cut off: not held where it was
+		r.Go (q, 20, dt);
+		CHECK (!q.rests);
+		CHECK (Len (q.pose.t - q.hook) < 0.175);
+	}
+	// the main engines, 18 m/s2, and cut off: it comes off its cord's end
+	for (double dt : {1 / 30.0, 1 / 60.0, 1 / 120.0}) {
+		Loose q = toy ();
+		r.f = Field (), r.f.weight = {0, 0, -18};
+		r.Go (q, 20, dt);
+		CHECK (q.pose.t.z < q.hook.z - 0.16);
+		r.f.weight = {};
+		r.Go (q, 0.5, dt);
+		CHECK (q.speed.z == Approx (0.06).epsilon (0.25));
+	}
+	// a pulse of a fifth of a second at 0.05 m/s2: 1 cm/s, kept
+	Loose q = toy ();
+	r.f = Field (), r.f.weight = {0, 0, -0.05};
+	r.Go (q, 0.2);
+	CHECK (q.speed.z == Approx (-0.01).epsilon (0.1));
+	r.f.weight = {};
+	const double z = q.pose.t.z;
+	r.Go (q, 2);
+	CHECK (q.pose.t.z < z - 0.01);
+	// the nose starts to the right (its hook goes that way): it stays behind; in the steady turn it leans out, ahead
+	q = toy ();
+	r.f = Field (), r.f.pivot = {0, 1.6, -3}, r.f.turnRate = {0, 0.1, 0};
+	r.Go (q, 1);
+	CHECK (q.pose.t.x < 0.4 - 0.15);
+	r.f.turnRate = {}, r.f.turn = {0, 0.3, 0};
+	r.Go (q, 40);
+	CHECK (q.pose.t.z > 3.12);
+}
+
 TEST_CASE ("A turning ship: seen from outside, a free thing goes straight on")
 {
 	Room r;

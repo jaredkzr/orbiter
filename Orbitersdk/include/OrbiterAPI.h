@@ -4859,6 +4859,24 @@ OAPIFUNC void oapiCameraGlobalDir (VECTOR3 *gdir);
     */
 OAPIFUNC void oapiCameraRotationMatrix (MATRIX3 *rmat);
 
+   /**
+    * \brief The faint tremble of a vessel in the air (stall, re-entry, the speed of
+    *   sound, gear and doors in the wind), with which it is drawn.
+    * \param hVessel vessel handle
+    * \param shift how far from its physical position (global frame) [m]
+    * \param rot its rotation about that position, applied after the vessel's own (global frame)
+    * \return false if it keeps still
+    * \note The vessel's state (position, attitude, rates) does not contain it. A
+    *   graphics client draws the vessel, and a cockpit camera in it, moved so.
+    */
+OAPIFUNC bool oapiGetVesselRumble (OBJHANDLE hVessel, VECTOR3 *shift, MATRIX3 *rot);
+
+   /**
+    * \brief How much of the pilot's head motion on its spring is shown in 3D cockpits
+    * \param scale 0: the view fixed in the cockpit, 1: as it is
+    */
+OAPIFUNC void oapiSetHeadMotion (double scale);
+
 	/**
 	* \brief Returns the distance between the camera and its target [m].
 	* \return Distance between camera and camera target [m].
