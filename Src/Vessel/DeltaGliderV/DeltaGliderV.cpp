@@ -669,6 +669,9 @@ void DeltaGliderV::Glow (bool force)
 	for (int i = 0; i < 2; i++) {
 		if (!force && fabs (throatT[i] - throatShown[i]) < 2) continue;
 		throatShown[i] = throatT[i];
+		GROUPEDITSPEC ge = {};
+		ge.flags = GRPEDIT_ADDUSERFLAG, ge.UsrFlag = 0x20000000;             // (VkMesh::GRP_HEAT: seen glowing by day too)
+		oapiEditMeshGroup (mesh, throat[i], &ge);
 		float rgb[3];
 		dgvglow::Light (throatT[i], rgb);
 		set (throat[i], rgb);

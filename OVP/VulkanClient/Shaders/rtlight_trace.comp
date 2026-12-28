@@ -265,6 +265,7 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 		else if (s == 1) a.z = vis;
 		else lv[s - 2] = vis;
 	}
+	a.w = z;
 	imageStore (rawA, p, a);
 	imageStore (rawL, p, lv);
 }
@@ -276,7 +277,7 @@ void main ()
 	vec4 d = texelFetch (prepass, p, 0);
 	float z = d.w;
 	if (z <= 0.0) {
-		imageStore (rawA, p, vec4 (1.0));
+		imageStore (rawA, p, vec4 (1.0, 1.0, 1.0, 0.0));
 		imageStore (rawL, p, vec4 (1.0));
 		return;
 	}
@@ -455,6 +456,6 @@ void main ()
 		if (shared_[i])
 			for (int k = 0; k < i; k++)
 				if (!shared_[k] && frame.lights[k].dir.w < 1.5 && frame.lights[k].att.w > 0.0 && frame.lights[k].spot.y == frame.lights[i].spot.y) { lv[i] = lv[k]; break; }
-	imageStore (rawA, p, vec4 (sun, ao, planet, 1.0));
+	imageStore (rawA, p, vec4 (sun, ao, planet, z));
 	imageStore (rawL, p, lv);
 }

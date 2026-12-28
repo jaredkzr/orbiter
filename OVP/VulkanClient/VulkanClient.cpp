@@ -423,6 +423,13 @@ void VulkanClient::clbkRenderScene ()
 	}
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
+	{
+		// (from a white of 60 cd/m^2, an apron under lamps, to 600, a dull day; and not
+		// by night, where the flames themselves close the exposure as far)
+		const float x = std::clamp (std::log10 (4.0e4f / std::max (scene->displayExposure, 1e-12f) / 60.0f), 0.0f, 1.0f);
+		scene->dayShow = postfx->look.balanced ? x * x * (3.0f - 2.0f * x) * (float)scene->Daylight () : 0.0f;
+		if (PlumeRenderer *pr = scene->Plumes ()) pr->dayShow = scene->dayShow;
+	}
 	scene->Render ();
 	scene->rendered = std::chrono::steady_clock::now ();
 	ctx.GpuMark ("effects");
@@ -462,6 +469,7 @@ void VulkanClient::clbkRenderScene ()
 			fflush (f);
 		}
 	}
+	if (PlumeRenderer *pr = scene->Plumes ()) postfx->SetLifted (pr->Lifted (), pr->AnyLifted ());
 	postfx->Apply (sceneImage, sceneSize, ctx.SceneView ());   // HDR scene -> backbuffer
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD

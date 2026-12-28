@@ -45,6 +45,7 @@ layout(push_constant) uniform Params {
 	float openRate;            // the exposure opens by so many stops a second at most (0: no limit)
 	float brightPull;          // a bright place more than BRIGHT stops over mid-grey takes the exposure down by this share of the stops over
 	float litOver;             // lit surfaces by night this many stops over litWhite (in the sunlight 1.5 with the balanced picture)
+	float lifted;              // 1: faint flames are drawn brighter than they are (histogram.comp)
 } pc;
 
 struct ExposureState {

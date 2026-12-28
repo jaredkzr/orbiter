@@ -2282,6 +2282,19 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 	return f;
 }
 
+double Scene::Daylight () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || hp == light.body) return 1.0;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	const VECTOR3 r = camPos - pp;
+	const double sun = asin (std::clamp (dotp (unit (r), unit (light.pos - camPos)), -1.0, 1.0));
+	const double dip = acos (std::min (1.0, oapiGetSize (hp) / std::max (length (r), 1.0)));
+	const double x = std::clamp ((sun + dip) * DEG / (oapiPlanetHasAtmosphere (hp) ? 5.0 : 0.5) + 1.0, 0.0, 1.0);
+	return x * x * (3.0 - 2.0 * x);
+}
+
 double Scene::GroundFill (const VECTOR3 &gpos) const
 {
 	OBJHANDLE hp = oapiCameraProxyGbody ();
@@ -4612,6 +4625,19 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				glow = std::min (CockpitGain () * std::min ((transparent ? 0.04f : 0.4f) / std::max ({ m.emissive.r, m.emissive.g, m.emissive.b, 1e-3f }), 1.0f), 1.0f);
 			pc.emissive[0] = m.emissive.r * glow, pc.emissive[1] = m.emissive.g * glow, pc.emissive[2] = m.emissive.b * glow;
 			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : objFill - 1.0f; // (lit: less than all of the fill light)
+			if ((grp.usrFlag & VkMesh::GRP_HEAT) && pass == RenderPass::Opaque && dayShow > 0.0f && !inProbe && !inView) {
+				// (its light runs over eight decades from the first glow to 950 K: drawn together, or it
+				// would come up in the last moment and be gone in a second)
+				const float FULL = 6.6e-3f, e = std::max ({ m.emissive.r, m.emissive.g, m.emissive.b });
+				static const float heat = DayLook::Get ().heat;
+				if (e > 0.0f && heat > 0.0f) {
+					const float shown = heat * std::max (std::pow (std::min (e / FULL, 1.0f), 0.2f) - 0.05f, 0.0f) / 0.95f, lift = std::pow (std::max (shown / (7.5e-3f * e * displayExposure), 1.0f), dayShow);
+					for (int k = 0; k < 3; k++) pc.emissive[k] *= lift;
+					VECTOR3 c;
+					double r;
+					if (mesh->GroupSphere (g, c, r)) plumes->AddThroat (mv.TransformPoint (c), 0.7 * r); // (a disc's: the box's half side)
+				}
+			}
 			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
 			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;

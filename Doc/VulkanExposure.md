@@ -76,6 +76,7 @@ Orbiter's `AmbientLevel` and `CSphereBgIntensity` are not used. What is in shado
   - solid and kerosene flames are bright in daylight;
   - hydrolox is faint;
   - ion engines barely glow.
+- **Faint flames by day.** In the Cinematic style, hydrolox, methalox and ion flames are drawn brighter by day, to a set share of the picture's white at full thrust. The metal in the DG-V's combustion chambers glows by day in the same way. This is for the picture only: the light they cast, and what the meter reads, stay. By night, and in the Camera style, nothing changes. `ORBITER_VK_PLUMEDAY=0` turns it off.
 - **Engine light.** The light an engine casts on its vessel and the ground follows the same radiance.
 
 **Planets and the sky** are physical and need nothing from add-ons:

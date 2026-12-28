@@ -85,10 +85,11 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 		VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 		cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 		cpi.layout = l;
-		const VkBool32 spec[3] = { shared > 0, shared > 1, lamps }; // (rtlight_trace.comp SHARE, OUTSIDE; rtlight.glsl LAMPS)
-		VkSpecializationMapEntry sme[3] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) }, { 2, 2 * sizeof(VkBool32), sizeof(VkBool32) } };
-		VkSpecializationInfo si{ 3, sme, sizeof(spec), spec };
-		if (shared || !lamps) cpi.stage.pSpecializationInfo = &si;
+		static const bool follow = !getenv ("ORBITER_VK_SHADOW_FOLLOW") || atoi (getenv ("ORBITER_VK_SHADOW_FOLLOW"));
+		const VkBool32 spec[4] = { shared > 0, shared > 1, lamps, follow }; // (rtlight_trace.comp SHARE, OUTSIDE; rtlight.glsl LAMPS, FOLLOW)
+		VkSpecializationMapEntry sme[4] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) }, { 2, 2 * sizeof(VkBool32), sizeof(VkBool32) }, { 3, 3 * sizeof(VkBool32), sizeof(VkBool32) } };
+		VkSpecializationInfo si{ 4, sme, sizeof(spec), spec };
+		if (shared || !lamps || !follow) cpi.stage.pSpecializationInfo = &si;
 		VkPipeline pipe = VK_NULL_HANDLE;
 		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe));
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
