@@ -13,7 +13,7 @@
 //   downstream, widening, drifting outwards, cooling to a red-pink and
 //   magenta and fading over some vessel sizes
 // - the dim lee wake behind the hull
-// - streaks along the flow, rushing downstream
+// - streaks along the flow, new every few pictures (it goes at km/s)
 // The near part (the vessel and its sheets) marched finely, the far part
 // (the wake) coarsely. Additive, with the reactive mask.
 
@@ -32,9 +32,9 @@ layout(set = 1, binding = 2) uniform sampler3D detailNoise;
 layout(push_constant) uniform Draw {
 	mat4 toFlow;  // view -> flow frame
 	vec4 tile;    // atlas offset (uv), tile scale (uv), the box's half width
-	vec4 box;     // s: start, near/far split, end; the streaks' phase (noise periods, mod 16)
-	vec4 look;    // glow, the streaks' phase's step per picture, shock layer thickness, size [m]
-	vec4 misc;    // jitter frame, sheet length, wake length, intensity
+	vec4 box;     // s: start, near/far split, end; the streaks' phase (mod 1)
+	vec4 look;    // glow, the streaks' phase along the flow [1/size], shock layer thickness, size [m]
+	vec4 misc;    // jitter frame (mod 64) + 64 x the variant of the rush, sheet length, wake length, intensity
 } pc;
 
 layout(location = 0) in vec3 vPos;
@@ -60,24 +60,30 @@ vec3 Ramp (float c)
 	return mix (A[i], A[i + 1], c - float (i));
 }
 
-// the detail noise's mean, and how much of a layer moving by c of its cycles
-// from one picture to the next is left (from half a cycle on it would seem to
-// stand still or to run backwards)
-const float MEAN = 0.475;
-float Followed (float c) { return clamp (1.5 - 2.0 * c, 0.0, 1.0); }
+const float MEAN = 0.475; // (the detail noise's)
+int Rush () { return int (pc.misc.x / 64.0); } // (1 .. 3: Plasma.cpp PlasmaRush)
 
-// streaks along the flow, rushing downstream with the gas (Plasma.cpp: the
-// phase, its step per picture): long ones, and short surges racing along them
-// (0.2 .. 3, mean about 1). Four of the noise's cycles in its period
+// a layer of streaks of the gas rushing past: p across the flow, x along it
+// [sizes], n the layer's rate: 2.6 n new streaks a second at Mach 20. The gas
+// goes some 120 m between two pictures, so its streaks are hundreds of metres
+// long: whole over the view, nothing in them to follow, only their brightness
+// and width new every few hundredths of a second.
+// (Cut askew through the noise, across (2, 3, 6): it repeats only after 28 of
+// its cycles, and does not slide sideways)
+float Layer (vec2 p, float x, float n)
+{
+	const mat3 M = mat3 (6.0, 2.0, -3.0, 3.0, -6.0, 2.0, 2.0, 3.0, 6.0) / 7.0;
+	return textureLod (detailNoise, M * vec3 (p, 7.0 * n * (x * pc.look.y - pc.box.w)), 0.0).r;
+}
+
+// the streaks from outside (0.2 .. 3, mean about 1)
 float Streaks (vec3 q)
 {
-	float P = pc.box.w, dP = pc.look.y;
-	float n = textureLod (detailNoise, vec3 (q.xy * 1.6, q.z * 0.04 - P), 0.0).r - MEAN;
-	// (less themselves a streak to the side: over the gas as a whole it
+	// (the broad ones less themselves to the side: over the gas as a whole it
 	// cancels, its light stays calm)
-	vec3 r = vec3 (q.xy * 1.8 + 0.37 + 0.3 * n, q.z * 0.16 - 3.0 * P);
-	float m = 0.8 * (textureLod (detailNoise, r, 0.0).r - textureLod (detailNoise, r + vec3 (0.24, 0.15, 0.0), 0.0).r);
-	return clamp (1.0 + 1.6 * n, 0.45, 1.7) * clamp (1.0 + 3.5 * Followed (12.0 * dP) * m, 0.45, 1.8);
+	float n = Layer (q.xy, q.z, 3.0) - Layer (q.xy + vec2 (0.45, 0.27), q.z, 3.0);
+	float m = Layer (q.xy * 2.0 + 0.37, q.z, 7.0) - MEAN;
+	return clamp (1.0 + 0.8 * n, 0.45, 1.7) * clamp (1.0 + (Rush () == 3 ? 5.0 : 3.5) * m, 0.4, 2.0);
 }
 
 vec3 Emit (vec3 q)
@@ -149,28 +155,22 @@ vec3 Emit (vec3 q)
 // ahead, parting round the ship, with clear gaps between them; brightest
 // low, where they come from, thin above, the horizon and the head-up display
 // readable through it. Red-pink, the thick of it orange to yellow.
-// At Mach 20 no part of it can be followed by eye: short surges (b) race along
-// the streaks (a), past a window in two or three pictures, blurred along the flow
-// by their way during a picture, the streaks' edges fluttering (w); only where
-// the gas is bright (e) changes slowly. (Drifting bands were a gentle breeze.)
+// At Mach 20 no part of it can be followed by eye (Layer): broad bands (e),
+// streaks (a) and fine ones (b), each whole from the hull to the window's edge
+// and gone after a few pictures, and bursts of brighter gas through all the
+// window for one or two of them.
 vec3 PastWindows (vec3 nd, float s0, float gas)
 {
 	float r = max (length (nd.xy), 0.05);
-	vec2 u = nd.xy / r;
-	float x = s0 + nd.z / r, P = pc.box.w, dP = pc.look.y; // (x: along the flow, at a distance of 1 from its axis)
-	float e = textureLod (detailNoise, vec3 (u * 1.3, x * 0.04 - 0.125 * P), 0.0).r - MEAN;
-	float w = (textureLod (detailNoise, vec3 (u * 1.1 + 0.61, x * 0.15 - 1.5 * P), 0.0).r - MEAN) * 0.08 * (0.4 + 0.6 * pc.look.x);
-	// (a and b less themselves a streak or so to the side: single streaks
-	// flutter, but over the window it cancels - its light as a whole stays calm)
-	vec2 v = u + vec2 (-u.y, u.x) * w, va = u + vec2 (-u.y, u.x) * (w + 0.10), vb = u + vec2 (-u.y, u.x) * (w + 0.07);
-	float a = textureLod (detailNoise, vec3 (v * 5.0 + 0.37, x * 0.12 - 2.0 * P), 0.0).r - textureLod (detailNoise, vec3 (va * 5.0 + 0.37, x * 0.12 - 2.0 * P), 0.0).r;
-	float b = 0.0;
-	for (int i = 0; i < 2; i++) { // (over its way during the picture)
-		float y = x * 0.19 - 3.0 * (P - 0.5 * dP * float (i));
-		b += textureLod (detailNoise, vec3 (v * 7.0 + 0.13, y), 0.0).r - textureLod (detailNoise, vec3 (vb * 7.0 + 0.13, y), 0.0).r;
-	}
-	b *= 0.5 * Followed (12.0 * dP);
-	float wisp = smoothstep (0.36, 0.74, MEAN + 0.30 * e + 0.50 * a + 0.25 * b) * clamp (0.9 + 4.5 * b, 0.15, 1.4);
+	vec2 u = nd.xy / r, t = vec2 (-u.y, u.x);
+	float x = s0 + nd.z / r; // (along the flow, at a distance of 1 from its axis)
+	// (all but the fine ones less themselves a streak or so to the side: single
+	// streaks flicker, but over the window it cancels)
+	float e = Layer (u * 1.4, x, 3.0) - Layer ((u + t * 0.25) * 1.4, x, 3.0);
+	float a = Layer (u * 5.0 + 0.37, x, 7.0) - Layer ((u + t * 0.10) * 5.0 + 0.37, x, 7.0);
+	float b = Layer (u * 9.0 + 0.13, x, 11.0) - MEAN;
+	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * (Rush () == 3 ? 1.3 : 0.6);
+	float wisp = smoothstep (0.36, 0.74, MEAN + 0.25 * e + 0.45 * a + 0.30 * b + 0.12 * g) * clamp (0.9 + 3.0 * b, 0.3, 1.4) * (1.0 + g);
 	float low = 0.18 + min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.31), 1.0);
 	float B = gas * low * (0.25 + wisp) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
 	return Ramp (min (0.65 - 0.6 * min (wisp, 0.85) * min (low, 1.0) + 0.3 * (1.0 - pc.look.x), 0.7)) * (1.3 * B);
