@@ -160,7 +160,7 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 				float mus = dot (p, sun) / r;
 				od += 0.7 * wq.r * max (0.75 * wq.g * H - (length (q) - pc.shell.x), 0.0) * smoothstep (0.1, 0.4, mus) / max (mus, 0.2);
 				od *= sigma;
-				vec3 sunAtm = AtmSunTransmittance (p, r, dot (p, sun) / r) * pc.shell.w * atm.sunTint.rgb;
+				vec3 sunAtm = CineSun (AtmSunTransmittance (p, r, dot (p, sun) / r)) * pc.shell.w * atm.sunTint.rgb;
 				// single scattering, and octaves of weaker extinction and flatter
 				// phase for the next orders; the light diffused in the cloud (two
 				// streams: 1 / (1 + 0.75 (1 - g) od), a lit top of albedo 0.8):
@@ -170,7 +170,21 @@ void March (ivec2 px, out vec4 res, out float dist, out vec3 hx)
 				float sunUp = max (dot (p, sun) / r, 0.0);
 				// (the sky's light where the sun has set, frame.glsl TwilightShare)
 				float xd = max (-mus - sqrt (2.0 * max (r / atm.radii.x - 1.0, 0.0)) - 0.005, 0.0), dusk = exp2 (-150.0 * xd - 3.0 + 3.0 * exp (-100.0 * xd));
-				src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + pc.ambient.rgb * dusk * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))); // (the sky's: less under thicker cloud)
+				float cs = atm.waterFx.z * smoothstep (0.12, 0.0, mus); // (the picture style's sunset: a little less skylight, bluer: cool shadow sides; less still once the sun has set)
+				vec3 sky = pc.ambient.rgb * dusk * exp2 (-0.3 * cs - 1.2 * atm.waterFx.z * smoothstep (0.03, -0.02, mus)) * (vec3 (1.0) + cs * vec3 (-0.12, -0.02, 0.14));
+				vec3 after = vec3 (0.0);
+				float cq = min (atm.waterFx.w, 2.0);
+				if (cq > 0.0) {
+					// a richer evening: the skylight sinks as the sky's does, so that the clouds glow in the last sunlight
+					// alone; after it a rose-grey, the light of dusk (frame.glsl TwilightSky)
+					sky *= exp2 (-1.6 * min (cq, 1.5) * smoothstep (0.07, -0.01, mus)) * (vec3 (1.0) + 0.5 * cq * vec3 (0.10, 0.0, -0.12));
+					sky += vec3 (1.25, 0.86, 0.88) * (cq * exp2 (-7.9 + 67.0 * min (mus, 0.0)) * smoothstep (0.0, -0.05, mus));
+					// the last of the sunlight, red, as long as the Sun is seen from up there (the highest clouds the longest; a
+					// little longer than it is), as bright as the dusk about it
+					float seen = mus + sqrt (2.0 * max (r / atm.radii.x - 1.0, 0.0));
+					after = vec3 (1.0, 0.26, 0.08) * ((5.5 + 3.5 * cq) * min (cq, 1.0) * exp2 (-7.4 + 67.0 * min (mus, 0.0)) * smoothstep (0.03, -0.01, mus) * smoothstep (-0.03, 0.0, seen));
+				}
+				src = sunAtm * (S + 0.03 * sunUp * (1.0 - hc) / (1.0 + 0.05 * od)) + sky * (mix (0.42, 1.0, hc) * (0.35 + 0.65 / (1.0 + 0.03 * od))) + after * (S + 0.3 / (1.0 + 0.05 * od)); // (the sky's: less under thicker cloud)
 			}
 			L += we * src;
 			tWeighted += we * t;

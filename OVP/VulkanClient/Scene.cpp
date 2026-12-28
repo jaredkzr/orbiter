@@ -2354,6 +2354,41 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 	}
 }
 
+double Scene::SunHeight (OBJHANDLE planet, double *overHorizon) const
+{
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	const double r = std::max (length (camPos - pp), 1.0);
+	const double e = std::asin (std::clamp (dotp (camPos - pp, unit (light.pos - pp)) / r, -1.0, 1.0)) * DEG;
+	if (overHorizon) *overHorizon = e + std::acos (std::clamp (oapiGetSize (planet) / r, 0.0, 1.0)) * DEG;
+	return e;
+}
+
+float Scene::SunsetTime (OBJHANDLE planet) const
+{
+	if (sunsets <= 0.0f || !planet || planet != oapiCameraProxyGbody ()) return 0.0f;
+	char name[64];
+	oapiGetObjectName (planet, name, 64);
+	if (strcmp (name, "Earth")) return 0.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	double over;
+	const double e = SunHeight (planet, &over);
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	// (from 10 degrees up to 5 below, from high up as much lower as the horizon seen from there; from far off, the globe as it is)
+	return (float)(ramp ((10.0 - e) / 6.0) * ramp ((over + 9.0) / 4.0) * ramp ((1e7 - (length (camPos - pp) - oapiGetSize (planet))) / 8e6));
+}
+
+float Scene::SunsetRich (OBJHANDLE planet) const
+{
+	const float q = std::max (sunsets - 1.0f, 0.0f) * SunsetTime (planet);
+	if (q <= 0.0f) return 0.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	const double t = std::clamp ((100e3 - (length (camPos - pp) - oapiGetSize (planet))) / 70e3, 0.0, 1.0);
+	return q * (float)(t * t * (3.0 - 2.0 * t));
+}
+
 float Scene::StarsShown () const
 {
 	if (starExposure <= 0.0f || inProbe) return 1.0f;
@@ -3234,6 +3269,20 @@ void Scene::FillFrameUniforms (void *pfu)
 			}
 		}
 	}
+	if (const float s = SunsetShare (oapiCameraProxyGbody ()); s > 0.0f) {
+		// (the picture style's sunset: the sky's light is the same at every height of the Sun and goes out with
+		// its disc, in two minutes from a white runway to a black one. Here it sinks before, by half until 3
+		// degrees, to a tenth at the horizon - the last sunlight shows, the shade is cool -, where the light
+		// of dusk takes over (frame.glsl DuskAir). Not high in the air)
+		VECTOR3 pp;
+		oapiGetGlobalPos (oapiCameraProxyGbody (), &pp);
+		const VECTOR3 up = camPos - pp;
+		const float t = std::clamp ((float)(9e3 - (length (up) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
+		const float h = std::clamp ((float)(1.0 - dotp (unit (up), unit (light.pos - pp)) / 0.052), 0.0f, 1.0f);
+		const float q = SunsetRich (oapiCameraProxyGbody ()); // (a richer evening's sky is itself warm; the light of dusk brighter, frame.glsl)
+		const float k = std::exp2 (-s * (0.8f + (2.5f + 0.7f * std::min (q, 1.0f)) * h * h * (3.0f - 2.0f * h)) * t * t * (3.0f - 2.0f * t));
+		fu.ambient[0] *= k * (1.0f - 0.03f * s + 0.16f * q), fu.ambient[1] *= k * (1.0f - 0.05f * q), fu.ambient[2] *= k * (1.0f + 0.03f * s - 0.19f * q);
+	}
 	for (int k = 0; k < 3; k++) ambientRGB[k] = fu.ambient[k];
 	// (w: the ambient's share left on the night side, at the camera: the
 	// terrain's rule (tile_main.glsl: no skylight, a fraction of the ambient
@@ -3579,6 +3628,9 @@ void Scene::RenderPrepass ()
 	ctx->GpuMark ("prepass");
 	BuildLightTiles ();
 	if (lightTilesOn) ctx->GpuMark ("light tiles");
+	if (OBJHANDLE hp = oapiCameraProxyGbody ())
+		if (VObject *pv = GetVisual (hp))
+			if (Atmosphere *a = pv->GetAtmosphere ()) a->UpdateTables ();
 	// the sky-view table of the air the camera is in (a look trade,
 	// ORBITER_VK_SKY_LUT=1): the sky pass's light from it
 	if (atm->SkyLutOn ())

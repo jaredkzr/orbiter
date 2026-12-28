@@ -100,7 +100,7 @@ vec3 duskSky = vec3(0.0); // (... and the light of dusk that it has seen from th
 float NightShare (vec3 up)
 {
 	float mu = dot(up, frame.sunDir.xyz);
-	if (int(atm.detail.x + 0.5) == 3 && atm.radii.x > 0.0) duskSky = TwilightSky(mu) * DuskAir(length(atm.camPos.xyz) - atm.radii.x); // (DETAIL_EARTH)
+	if (int(atm.detail.x + 0.5) == 3 && atm.radii.x > 0.0) duskSky = TwilightSky(mu, atm.waterFx.w) * DuskAir(length(atm.camPos.xyz) - atm.radii.x, atm.waterFx.z); // (DETAIL_EARTH)
 	return mix(0.15, 1.0, smoothstep(-0.25, 0.0, mu)) * TwilightShare(mu, 0.0);
 } // (tile_main.glsl ambNight)
 bool onGround = false; // a base's: starlight and moonlight as the terrain takes them

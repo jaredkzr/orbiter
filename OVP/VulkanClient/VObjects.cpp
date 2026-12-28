@@ -1212,18 +1212,18 @@ void VVessel::EmitWake (double dt)
 void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt)
 {
 	// sparks: glowing bits shed by the hull as it heats, torn away by the
-	// flow at thousands of m/s^2 - short bright streaks, past the ship within
-	// a tenth of a second or two (flakes of ice drifting by for seconds were
-	// round pebbles in a breeze)
+	// flow and past the ship within a picture or two: bright lines (flakes of
+	// ice drifting by for seconds were round pebbles in a breeze)
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	const double D = std::min ((double)sys->density, 4.0), life = 0.3;
-	flecks.accum += 240.0 * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
+	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 1000.0;
+	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
-	if (!n || !sys->Reserve (flecks, 240.0 * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
+	if (!n || !sys->Reserve (flecks, rate * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
+	const bool inside = scene->CockpitOf (hObj);
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
 	for (uint32_t j = 0; j < n; j++) {
@@ -1237,11 +1237,12 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		e.v0 = 40.0, e.spread = 12.0;
+		// (seen from inside: those only just torn off, past the windows within a picture; at km/s they were gone before it)
+		e.v0 = (inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
 		e.lifetime = life;
-		e.size = 0.016 + 0.008 * (U (rng) + 1.0), e.growth = 0.0;
+		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
 		e.alpha = 0.6 + 0.4 * U (rng);
-		e.slowdown = 0.35 * V / 7400.0; // (some 2500 m/s^2: 12 m behind in a tenth of a second)
+		e.slowdown = 0.35 * V / 7400.0;
 		e.emissive = e.bright = true, e.tinted = true, e.speck = true, e.spherical = true;
 		e.albedo[0] = 1.0f, e.albedo[1] = 0.56f, e.albedo[2] = 0.24f;
 		e.streak = (float)std::clamp (dt, 1.0 / 60.0, 1.0 / 30.0); // (their way during a picture)
@@ -3459,13 +3460,12 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		}
 		// (its own cabin, through the windows: the gas past them, brightest where it comes from; flickering a little)
 		if (cabin && !scene->InProbe () && !scene->InView () && scene->RaysInCabin ()) {
-			const double t = oapiGetSimTime (), flicker = 1.0 + (0.06 * sin (17.0 * t) * sin (3.1 * t) + 0.05 * sin (29.0 * t + 1.0) * sin (4.7 * t) + 0.05 * sin (7.3 * t)) / std::max (1.0, oapiGetTimeAcceleration ());
 			LightSource w{};
 			w.owner = id, w.cabin = w.window = true;
 			w.pos = cam, w.range = 1e6;
 			w.dir = sh.dirGlobal;
 			w.att[0] = 1.0;
-			const double shown = CABIN_GAS_LIGHT * L * SheathState::Hold (scene->displayExposure, sh.glow) * flicker;
+			const double shown = CABIN_GAS_LIGHT * L * SheathState::Hold (scene->displayExposure, sh.glow) * sh.Buffet (0.07);
 			for (int k = 0; k < 3; k++) w.col[k] = (float)(shown * rgb[k]);
 			lights.push_back (w);
 		}

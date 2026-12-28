@@ -599,7 +599,16 @@ void VulkanClient::CameraExposure ()
 		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
 		double t = std::clamp ((70.0 - ang) / 30.0, 0.0, 1.0);
 		t = t * t * (3.0 - 2.0 * t);
-		double cap = 0.875 * PI / irr * std::exp2 (sunCap);
+		// (in the picture style's sunset, less and less so as the Sun nears the horizon, where it is a dim disc:
+		// the picture had held its exposure to the last of it, then opened by four stops)
+		double over = 90.0;
+		const OBJHANDLE body = oapiCameraProxyGbody ();
+		const float sunset = scene->SunsetShare (body);
+		if (sunset > 0.0f) scene->SunHeight (body, &over);
+		double low = std::clamp (1.0 - over / (1.8 + 1.2 * scene->nearGround), 0.0, 1.0);
+		low = sunset * scene->inAir * (0.35 + 0.65 * outside) * low * low * (3.0 - 2.0 * low); // (less in the cockpit, whose window is mostly sky)
+		postfx->veilK *= (float)std::exp2 (-3.0 * low);
+		double cap = 0.875 * PI / irr * std::exp2 (sunCap + 4.5 * low);
 		if (cap < postfx->maxExposure)
 			postfx->sunCap = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
 	}
@@ -626,6 +635,7 @@ void VulkanClient::CameraExposure ()
 	scene->fillLight = postfx->look.fill;
 	scene->floorLight = look.floorLight * bal;
 	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
+	scene->sunsets = look.sunsets;
 	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;
 }
 
