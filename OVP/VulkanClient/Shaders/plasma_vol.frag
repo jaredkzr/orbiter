@@ -34,7 +34,7 @@ layout(push_constant) uniform Draw {
 	vec4 tile;    // atlas offset (uv), tile scale (uv), the box's half width
 	vec4 box;     // s: start, near/far split, end; the streaks' phase (mod 1)
 	vec4 look;    // glow, the streaks' phase along the flow [1/size], shock layer thickness, size [m]
-	vec4 misc;    // jitter frame (mod 64) + 64 x the variant of the rush, sheet length, wake length, intensity
+	vec4 misc;    // jitter frame (mod 64), sheet length, wake length, intensity
 } pc;
 
 layout(location = 0) in vec3 vPos;
@@ -61,7 +61,6 @@ vec3 Ramp (float c)
 }
 
 const float MEAN = 0.475; // (the detail noise's)
-int Rush () { return int (pc.misc.x / 64.0); } // (1 .. 3: Plasma.cpp PlasmaRush)
 
 // a layer of streaks of the gas rushing past: p across the flow, x along it
 // [sizes], n the layer's rate: 2.6 n new streaks a second at Mach 20. The gas
@@ -83,7 +82,7 @@ float Streaks (vec3 q)
 	// cancels, its light stays calm)
 	float n = Layer (q.xy, q.z, 3.0) - Layer (q.xy + vec2 (0.45, 0.27), q.z, 3.0);
 	float m = Layer (q.xy * 2.0 + 0.37, q.z, 7.0) - MEAN;
-	return clamp (1.0 + 0.8 * n, 0.45, 1.7) * clamp (1.0 + (Rush () == 3 ? 5.0 : 3.5) * m, 0.4, 2.0);
+	return clamp (1.0 + 0.8 * n, 0.45, 1.7) * clamp (1.0 + 3.5 * m, 0.4, 2.0);
 }
 
 vec3 Emit (vec3 q)
@@ -169,7 +168,7 @@ vec3 PastWindows (vec3 nd, float s0, float gas)
 	float e = Layer (u * 1.4, x, 3.0) - Layer ((u + t * 0.25) * 1.4, x, 3.0);
 	float a = Layer (u * 5.0 + 0.37, x, 7.0) - Layer ((u + t * 0.10) * 5.0 + 0.37, x, 7.0);
 	float b = Layer (u * 9.0 + 0.13, x, 11.0) - MEAN;
-	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * (Rush () == 3 ? 1.3 : 0.6);
+	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * 0.6;
 	float wisp = smoothstep (0.36, 0.74, MEAN + 0.25 * e + 0.45 * a + 0.30 * b + 0.12 * g) * clamp (0.9 + 3.0 * b, 0.3, 1.4) * (1.0 + g);
 	float low = 0.18 + min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.31), 1.0);
 	float B = gas * low * (0.25 + wisp) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
@@ -215,7 +214,7 @@ void main ()
 	if (dq.z >= 0.0) a0 = t0, a1 = min (t1, ts), b0 = max (t0, ts), b1 = t1;
 	else a0 = max (t0, ts), a1 = t1, b0 = t0, b1 = min (t1, ts);
 	// (evenly spread between neighbours: at this speed there is no history to average a random one over)
-	float jit = fract (52.9829189 * fract (dot (gl_FragCoord.xy + mod (pc.misc.x, 64.0) * 5.588238, vec2 (0.06711056, 0.00583715))));
+	float jit = fract (52.9829189 * fract (dot (gl_FragCoord.xy + pc.misc.x * 5.588238, vec2 (0.06711056, 0.00583715))));
 	float size = pc.look.w;
 	vec3 L = vec3 (0.0);
 	if (INSIDE) {

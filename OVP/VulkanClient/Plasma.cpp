@@ -102,12 +102,6 @@ void SheathState::GasColour (float glow, float rgb[3])
 	rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
 }
 
-int PlasmaRush ()
-{
-	static const int v = getenv ("ORBITER_VK_PLASMA_RUSH") ? std::clamp (atoi (getenv ("ORBITER_VK_PLASMA_RUSH")), 1, 3) : 2;
-	return v;
-}
-
 double SheathState::Buffet (double amount) const
 {
 	// (irregular: noise at some 5, 11 and 23 a second, together about 1 rms)
@@ -123,7 +117,7 @@ double SheathState::Buffet (double amount) const
 		return at (i) + (at (i + 1.0) - at (i)) * f;
 	};
 	double n = 0.8 * noise (5.0 * t, 1u) + 1.2 * noise (11.0 * t, 2u) + 1.2 * noise (23.0 * t, 3u);
-	return 1.0 + amount * (PlasmaRush () == 1 ? 0.6 : PlasmaRush () == 3 ? 1.3 : 1.0) * w * glow * n;
+	return 1.0 + amount * w * glow * n;
 }
 
 double SheathState::Hold (double display, float glow)
@@ -488,8 +482,7 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 	// between two pictures at Mach 20 (plasma_vol.frag Layer). In real time,
 	// also when time is accelerated
 	{
-		const double RATE = 2.6 / 28.0;                       // [1/s] at Mach 20: 28 of a layer's streaks a phase
-		const double V = PlasmaRush () == 1 ? 1000.0 : 7400.0; // [m/s] what it is shown at then
+		const double RATE = 2.6 / 28.0, V = 7400.0; // [1/s] at Mach 20 [m/s]: 28 of a layer's streaks a phase
 		Flow &fl = flows[key];
 		fl.phase = std::fmod (fl.phase + RATE * std::clamp (s.speed / 7400.0, 0.1, 1.5) * stepDt / std::max (1.0, oapiGetTimeAcceleration ()), 1.0);
 		fl.seen = lastSimT;
@@ -680,7 +673,7 @@ void PlasmaRenderer::Draw ()
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
-		p.misc[0] = (float)((frameNo & 63) + 64 * PlasmaRush ()), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03);
+		p.misc[0] = (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03);
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;

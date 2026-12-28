@@ -38,10 +38,6 @@
 
 class VkMesh;
 
-/// How the gas rushes past (ORBITER_VK_PLASMA_RUSH, until one is chosen): 1 at
-/// 1 km/s, 2 at the ship's own speed, 3 the same with stronger bursts and buffeting
-int PlasmaRush ();
-
 /// The look of a vessel's sheath this frame
 struct SheathState {
 	double flux = 0.0;      // stagnation-point heat flux [W/m^2]

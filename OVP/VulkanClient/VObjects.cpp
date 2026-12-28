@@ -1214,7 +1214,7 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = PlasmaRush () == 3 ? 1800.0 : 1000.0;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 1000.0;
 	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
@@ -1235,7 +1235,7 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
 		// (seen from inside: those only just torn off, past the windows within a picture; at km/s they were gone before it)
-		e.v0 = (PlasmaRush () == 1 ? 0.07 : inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
+		e.v0 = (inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
 		e.lifetime = life;
 		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
 		e.alpha = 0.6 + 0.4 * U (rng);
