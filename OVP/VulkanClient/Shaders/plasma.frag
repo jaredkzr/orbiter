@@ -14,8 +14,6 @@
 #include "frame.glsl"
 #include "gashue.glsl"
 
-layout(constant_id = 0) const int STYLE = 0; // (SheathState::Style)
-
 layout(push_constant) uniform Draw {
 	mat4 modelView;
 	vec4 flow;       // direction of motion through the air (view), w: heating level 0..1
@@ -89,7 +87,7 @@ void main ()
 	vec3 col = Ramp (tl);
 	// the outer edge: red-pink, seen where the view grazes the layer
 	float rim = pow (1.0 - nv, 2.0) * smoothstep (0.1, 0.5, level);
-	col = mix (col, STYLE == 1 ? vec3 (1.0, 0.24, 0.10) : vec3 (1.0, 0.14, 0.30), 0.55 * rim);
+	col = mix (col, vec3 (1.0, 0.14, 0.30), 0.55 * rim);
 	float display = frame.camera.y * 4.0;
 	vec3 c = GasHue (col * (I * GasHold (display, 1.0)), display);
 	outColor = vec4 (PreExp (c), 0.0); // (the camera: pre-exposed, M3)

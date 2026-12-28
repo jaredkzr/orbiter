@@ -20,6 +20,8 @@
 //   edge), the sheets streaming off the outline (widening, cooling and
 //   fading downstream), the dim lee wake behind it; streaks along the flow
 //   (plasma_vol.frag). Additive, with the reactive mask.
+// From within the vessel: the gas streaming past its windows, wisps with gaps
+// between them (PastWindows).
 // More heated hulls than there are tiles: the rest as a shell (the mesh
 // pushed out ahead of its windward side, plasma.frag).
 // The hull's own glow (mesh.frag, material heat) is a dull red at its
@@ -45,6 +47,7 @@ struct SheathState {
 	VECTOR3 dirView{};      // ... (view space)
 	VECTOR3 refView{};      // an axis of the vessel across it (view space): the flow's frame turns with the vessel, not the view (0: the view's)
 	double speed = 0.0;     // airspeed [m/s]
+	bool inside = false;    // seen from within the vessel, through its windows (plasma_vol.frag INSIDE)
 	/// heating level and glow of a flux [W/m^2]
 	static float Level (double flux);
 	static float Glow (double flux);
@@ -56,8 +59,6 @@ struct SheathState {
 	static double Hold (double display, float glow);
 	/// colour of the afterglow it leaves, by its hull's (Colour)
 	static void TrailColour (const float hull[3], float rgb[3]);
-	/// 0: as Starship's (red-pink), 1: more orange (ORBITER_VK_PLASMA_STYLE)
-	static int Style ();
 	/// thickness of the shell [m] for a vessel of radius size
 	double Thickness (double size) const;
 	/// mean radiance of the windward glow (for its light)
@@ -105,8 +106,8 @@ private:
 		int tile = -1;           // in the atlas; -1: a shell
 		std::vector<MeshRef> meshes;
 		Mat4 toFlow;             // view -> flow frame (units of size)
-		float phase = 0.0f;      // its streaks' along the flow (noise periods, mod 2)
-		float stretch = 1.0f;    // their length's factor (the gas's motion over an exposure)
+		float phase = 0.0f;      // its streaks' along the flow (noise periods, mod 16)
+		float phaseStep = 0.0f;  // its step from the last picture (their blur)
 	};
 	void DrawShell (const Sheath &sh);
 	bool AllocAtlas ();
@@ -119,7 +120,7 @@ private:
 	VkPipeline pipe = VK_NULL_HANDLE;
 	// the flow maps (raster), the field (compute), the march
 	VkPipelineLayout flowLayout = VK_NULL_HANDLE, jfaLayout = VK_NULL_HANDLE, volLayout = VK_NULL_HANDLE;
-	VkPipeline flowPipe = VK_NULL_HANDLE, jfaPipe = VK_NULL_HANDLE, volPipe = VK_NULL_HANDLE;
+	VkPipeline flowPipe = VK_NULL_HANDLE, jfaPipe = VK_NULL_HANDLE, volPipe[2] = {}; // (march: from outside, from within the vessel)
 	VkDescriptorSetLayout jfaSetLayout = VK_NULL_HANDLE, volSetLayout = VK_NULL_HANDLE;
 	VkDescriptorPool pool = VK_NULL_HANDLE;
 	VkDescriptorSet jfaSet = VK_NULL_HANDLE, volSet = VK_NULL_HANDLE;

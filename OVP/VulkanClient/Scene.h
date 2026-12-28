@@ -71,6 +71,7 @@ struct LightSource {
 	double sortRange = 0.0; // its reach for the order of the lights (if above range: the range capped)
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
 	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
+	bool window = false;    // of cabins: the glow outside their windows, brightest towards dir (rtlight_trace.comp WindowGlow): by rays only
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
 	uint64_t room = 0;      // a lamp in a room, a bay or a well: its key (RoomLight), its light ends at what it meets
 };
@@ -350,6 +351,8 @@ public:
 	void SetBaseObject (bool on) { objBase = on; }
 	float ObjectLight () const { return objLight; }
 	/// Of a cabin (VkMesh::GRP_CABIN): displays, lit legends and lamps that only the cockpit sees follow the camera's exposure, as avionics follow the
+	/// The cabin's light by rays (what stands outside its windows does not shine through its walls)
+	bool RaysInCabin () const;
 	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
 	float CockpitGain () const { return 0.8f / (7.5e-3f * std::max (displayExposure, 1e-6f)); }
 	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only

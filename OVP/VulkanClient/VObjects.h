@@ -292,7 +292,7 @@ private:
 	WakeRing wake, flecks;
 	uint32_t trailId = 0; // its afterglow (PlasmaTrails)
 	void EmitWake (double dt);
-	/// flakes shed by the hull reentering, drifting back past it (EmitWake)
+	/// sparks shed by the hull reentering, torn back past it (EmitWake)
 	void EmitFlecks (const struct SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt);
 	/// the strongest of the vessel's legacy reentry streams (their amin/amax
 	/// over the friction power; scales the wake), -1: none

@@ -1706,6 +1706,16 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "CockpitLevel: passed"
 				FAIL_REGULAR_EXPRESSION "CockpitLevel: failed")
+			# a reentry's glowing gas past the windows of a ship's own cockpit, and none in orbit
+			add_test(
+				NAME "Vulkan.PlasmaCockpit"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/PlasmaCockpit.py ${CMAKE_CURRENT_BINARY_DIR}/PlasmaCockpit
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.PlasmaCockpit PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "PlasmaCockpit: passed"
+				FAIL_REGULAR_EXPRESSION "PlasmaCockpit: failed")
 			# from Shackleton into the night: ship, ground and stars readable all the way, no jump
 			add_test(
 				NAME "Vulkan.NightCross"

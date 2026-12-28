@@ -2050,7 +2050,8 @@ void ParticleSystem::DrawSprites (VkDescriptorSet frameSet)
 	VkDescriptorSet s[3] = { frameSet, sets[fi], texSets[fi] };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, drawLayout, 0, 3, s, 0, nullptr);
 	uint32_t flags = (smokeMode == SMOKE_SCREEN || (smokeMode == SMOKE_VOLUME && volAlloc) ? 8u : 0u) | (smokeMode == SMOKE_VOLUME && volActive && volAlloc ? 32u : 0u)
-		| (fireballOcc && fbOccView ? 64u : 0u) | (plumeLayer && plLightView ? 128u : 0u);
+		| (fireballOcc && fbOccView ? 64u : 0u) | (plumeLayer && plLightView ? 128u : 0u)
+		| (oapiCameraInternal () ? 256u : 0u);
 	struct { uint32_t count, flags; float alpha, pad; float body[12]; float camVel[4]; float extent[4][4]; } pc{ sortN[fi], flags, 1.0f, 0.0f, {}, {}, {} };
 	memcpy (pc.extent, puffExtent, sizeof(puffExtent));
 	memcpy (pc.body, drawBody, sizeof(drawBody));

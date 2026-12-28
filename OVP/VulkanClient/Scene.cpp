@@ -3398,9 +3398,17 @@ void Scene::FillFrameUniforms (void *pfu)
 	// (those with maps of their own after the others: the rays per pixel are for the first four)
 	std::stable_partition (ls.begin(), ls.begin() + nl, [](const LightSource &l) { return !l.room; });
 	const bool roomView = !inProbe && !inView;
+	// (what glows outside a cabin's windows: among those with rays, or it would shine through the walls)
+	for (int i = 0; i < nl; i++)
+		if (ls[i].window) {
+			const int to = std::min (nl - 1, RTLighting::SHADOWED_LIGHTS - 1 - ne);
+			if (to >= 0) std::rotate (ls.begin () + std::min (i, to), ls.begin () + (i > to ? i : i + 1), ls.begin () + std::max (i, to) + 1);
+			else ls[i].col[0] = ls[i].col[1] = ls[i].col[2] = 0.0f;
+			break;
+		}
 	if (roomView) rooms->Begin ();
 	if (!inProbe && !inView) nLights = ls.size () + ne;
-	if (rtl && !inProbe && !inView) rtl->outside = false, rtl->lightPeak = ne ? 1e30f : 0.0f;
+	if (rtl && !inProbe && !inView) rtl->outside = false, rtl->glow = 0, rtl->lightPeak = ne ? 1e30f : 0.0f;
 	for (int i = 0; i < nl; i++) {
 		const LightSource &l = ls[i];
 		VECTOR3 p = view.TransformPoint (l.pos - camPos), d = view.TransformPoint (l.dir);
@@ -3415,8 +3423,10 @@ void Scene::FillFrameUniforms (void *pfu)
 		const int slot = l.room && !relOn ? rooms->Slot (l.room, roomView ? ne + i : -1) : -1;
 		u.spot[2] = slot >= 0 ? -1.0f - slot : (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
+		if (l.window) u.dir[3] = 3.0f, u.pos[3] = 1e30f; // (as a star: its direction, its angular radius)
 		if (rtl && !inProbe && !inView && slot < 0 && ne + i < RTLighting::SHADOWED_LIGHTS) { // (slot: a map of its own, no rays)
 			if (!l.cabin) rtl->outside = true;
+			if (l.window) rtl->glow = ne + i + 1;
 			// (as rtlight_trace.comp's shadowCut has it, at the light; the points of a vessel's flames count together)
 			float peak = (0.2126f * u.col[0] + 0.7152f * u.col[1] + 0.0722f * u.col[2]) / std::max (u.att[0], 1.0f);
 			rtl->lightPeak = std::max (rtl->lightPeak, peak * (l.spot || !(u.att[3] > 0.0f) ? 1.0f : (float)RTLighting::SHADOWED_LIGHTS));
@@ -3702,6 +3712,11 @@ void Scene::RenderProbe ()
 bool Scene::CockpitOf (OBJHANDLE hVessel) const
 {
 	return (!inView || viewCabin) && oapiCameraInternal () && oapiCameraTarget () == hVessel;
+}
+
+bool Scene::RaysInCabin () const
+{
+	return rtl && rtl->Enabled () && !relOn;
 }
 
 bool Scene::CabinOf (const VESSEL *vessel) const
