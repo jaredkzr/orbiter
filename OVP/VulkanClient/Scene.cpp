@@ -2388,13 +2388,13 @@ float Scene::SunsetTime (OBJHANDLE planet) const
 	return (float)(ramp ((10.0 - e) / 6.0) * ramp ((over + 9.0) / 4.0) * ramp ((1e7 - (length (camPos - pp) - oapiGetSize (planet))) / 8e6));
 }
 
-float Scene::EveningHaze (OBJHANDLE planet) const
+float Scene::SunsetRich (OBJHANDLE planet) const
 {
-	const float q = SunsetRich (planet);
+	const float q = std::max (sunsets - 1.0f, 0.0f) * SunsetTime (planet);
 	if (q <= 0.0f) return 0.0f;
 	VECTOR3 pp;
 	oapiGetGlobalPos (planet, &pp);
-	const double t = std::clamp ((150e3 - (length (camPos - pp) - oapiGetSize (planet))) / 120e3, 0.0, 1.0);
+	const double t = std::clamp ((100e3 - (length (camPos - pp) - oapiGetSize (planet))) / 70e3, 0.0, 1.0);
 	return q * (float)(t * t * (3.0 - 2.0 * t));
 }
 

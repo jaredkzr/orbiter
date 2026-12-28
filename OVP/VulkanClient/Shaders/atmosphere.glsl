@@ -173,8 +173,8 @@ vec3 CineAir (vec3 L, float mu)
 		float f = max (min (0.8 * s, 1.0) - 0.3 * q, 0.0) * x * (1.0 - x);
 		L.r *= 1.0 - f, L.g *= 1.0 - 0.45 * f;
 		float c = 1.0 - smoothstep (0.8, 1.0, x);
-		L.g = max (L.g, mix (L.g, 0.48 * (L.r + L.b), min (q, 1.0) * c));
-		L = mix (L, dot (L, LUM) * vec3 (0.95, 0.998, 1.14), min (0.4 * q, 0.6) * c);
+		L.g = max (L.g, mix (L.g, 0.455 * (L.r + L.b), min (q, 1.0) * c));
+		L = mix (L, dot (L, LUM) * vec3 (0.97, 0.992, 1.13), min (0.4 * q, 0.6) * c);
 	}
 	return L * (y / max (dot (L, LUM), 1e-20));
 }

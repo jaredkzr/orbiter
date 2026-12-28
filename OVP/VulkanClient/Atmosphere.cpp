@@ -959,14 +959,14 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 	}
 }
 
-// The evening haze of the picture style (Scene::EveningHaze: 0 none; in steps,
+// The evening haze of the picture style (Scene::SunsetRich: 0 none; in steps,
 // so that the tables are not made in every frame). The air by day is as clean
 // as on the clearest days, an optical depth of 0.013; an ordinary clear
 // evening's is 0.05 to 0.15, more in the blue than in the red (Angstrom's
 // exponent 1.3): the orange and red low down, and up from there, are its work
 float Atmosphere::EveningHaze () const
 {
-	return std::round (scene->EveningHaze (hPlanet) * 200.0f) / 200.0f;
+	return std::round (scene->SunsetRich (hPlanet) * 200.0f) / 200.0f;
 }
 
 void Atmosphere::HazeAt (float haze, float beta[4]) const
