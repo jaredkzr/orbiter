@@ -1030,9 +1030,6 @@ void VVessel::SetHeating ()
 
 void VVessel::DrawPlasma (PlasmaRenderer &pr)
 {
-	// (the shell around the hull seen from outside; from the cockpit the
-	// hull is not drawn to hide it)
-	if (oapiCameraInternal () && oapiCameraTarget () == hObj) return;
 	if (reentryLegacy < 0) {
 		PlumeRenderer *plumes = scene->Plumes ();
 		reentryLegacy = plumes && plumes->config.ReentryLegacy (vessel) ? 1 : 0;
@@ -1040,6 +1037,7 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	if (reentryLegacy) return;
 	SheathState s;
 	if (!Sheath (s)) return;
+	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
 	if (i < 0) return;
@@ -1210,19 +1208,18 @@ void VVessel::EmitWake (double dt)
 
 void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt)
 {
-	// flecks: flakes of ice and of the heat shield shed by the hull as it
-	// heats (Starship's onboard views: a snow of sunlit specks drifting past
-	// the flaps) - tiny, lit by the sun and the gas, leaving its surface at
-	// a few m/s, slowed by the thin air and falling back past it over a
-	// second or two
+	// sparks: glowing bits shed by the hull as it heats, torn away by the
+	// flow at thousands of m/s^2 - short bright streaks, past the ship within
+	// a tenth of a second or two (flakes of ice drifting by for seconds were
+	// round pebbles in a breeze)
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	flecks.accum += 60.0 * sh.glow * std::min ((double)sys->density, 4.0) * dt;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.3;
+	flecks.accum += 240.0 * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
-	const double life = 2.5;
-	if (!n || !sys->Reserve (flecks, 60.0 * std::min ((double)sys->density, 4.0), life, ParticleSystem::Class::Fragment, 0.0, scene->FragmentTexture ()))
+	if (!n || !sys->Reserve (flecks, 240.0 * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
@@ -1237,15 +1234,15 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		e.v0 = 4.0, e.spread = 3.0;
-		e.lifetime = life * (0.6 + 0.4 * (U (rng) + 1.0) * 0.5);
-		e.size = 0.035 + 0.03 * (U (rng) + 1.0), e.growth = 0.0;
-		e.alpha = 1.0;
-		e.slowdown = 0.0025; // (some 15 m/s^2 against 7 km/s of air: drifting back past the hull)
-		e.tinted = true, e.cold = true, e.speck = true, e.spherical = true;
-		e.albedo[0] = 0.92f, e.albedo[1] = 0.94f, e.albedo[2] = 0.97f; // (ice, white tile)
-		e.streak = -1.0f;
-		e.cls = ParticleSystem::Class::Fragment;
+		e.v0 = 40.0, e.spread = 12.0;
+		e.lifetime = life;
+		e.size = 0.016 + 0.008 * (U (rng) + 1.0), e.growth = 0.0;
+		e.alpha = 0.6 + 0.4 * U (rng);
+		e.slowdown = 0.35 * V / 7400.0; // (some 2500 m/s^2: 12 m behind in a tenth of a second)
+		e.emissive = e.bright = true, e.tinted = true, e.speck = true, e.spherical = true;
+		e.albedo[0] = 1.0f, e.albedo[1] = 0.56f, e.albedo[2] = 0.24f;
+		e.streak = (float)std::clamp (dt, 1.0 / 60.0, 1.0 / 30.0); // (their way during a picture)
+		e.cls = ParticleSystem::Class::Spark;
 		sys->Emit (flecks, e, 1);
 	}
 }
@@ -3246,6 +3243,7 @@ namespace {
 	constexpr double INTERIOR_SPILL = 0.5;
 	constexpr double INTERIOR_SPILL_REACH = 4.0;
 	constexpr float INTERIOR_GLASS_GLOW = 0.6f;
+	constexpr double CABIN_GAS_LIGHT = 25.0; // the reentry plasma's light on its ship's cabin, by the gas's radiance (more than the little its windows let in, or a lit cabin shows none of it)
 	// beacons at their real intensity (exposure plan M2) - navigation
 	// lights about 40-100 cd, anti-collision strobes 400-2e4 cd at their
 	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
@@ -3455,6 +3453,18 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 			l.range *= 0.8;
 			for (int k = 0; k < 3; k++) l.col[k] *= 0.6f;
 			lights.push_back (l);
+		}
+		// (its own cabin, through the windows: the gas past them, brightest where it comes from; flickering a little)
+		if (cabin && !scene->InProbe () && !scene->InView () && scene->RaysInCabin ()) {
+			const double t = oapiGetSimTime (), flicker = 1.0 + (0.06 * sin (17.0 * t) * sin (3.1 * t) + 0.05 * sin (29.0 * t + 1.0) * sin (4.7 * t) + 0.05 * sin (7.3 * t)) / std::max (1.0, oapiGetTimeAcceleration ());
+			LightSource w{};
+			w.owner = id, w.cabin = w.window = true;
+			w.pos = cam, w.range = 1e6;
+			w.dir = sh.dirGlobal;
+			w.att[0] = 1.0;
+			const double shown = CABIN_GAS_LIGHT * L * SheathState::Hold (scene->displayExposure, sh.glow) * flicker;
+			for (int k = 0; k < 3; k++) w.col[k] = (float)(shown * rgb[k]);
+			lights.push_back (w);
 		}
 	}
 
@@ -4167,7 +4177,7 @@ void VVessel::DrawParticles ()
 	for (const auto &c : contrails) c.Draw (sys, scene->FrameSet ());
 	water.Draw (scene);
 	if (wake.sys == sys) sys->Draw (wake, scene->FireballTexture (5), true, scene->FrameSet ()); // (EmitWake)
-	if (flecks.sys == sys) sys->Draw (flecks, scene->FragmentTexture (), false, scene->FrameSet ());
+	if (flecks.sys == sys) sys->Draw (flecks, scene->SparkTexture (), true, scene->FrameSet ());
 }
 
 void VVessel::RenderExhaust ()
