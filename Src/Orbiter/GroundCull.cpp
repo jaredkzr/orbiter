@@ -161,7 +161,10 @@ void GroundCull::Look (const CelestialBody *body, double rmax, double alt0, cons
 			double slng = sin(p.lng), clng = cos(p.lng), slat = sin(p.lat), clat = cos(p.lat);
 			Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 			p.n = tmul (L2H, nh);
-			p.C = (p.rad - size - p.elev) * dotp (p.n, p.pl/p.rad) - collision::SKIN;
+			p.C = (p.rad - size - p.elev) * dotp (p.n, p.pl/p.rad);
+			if (emgr && !p.water && p.C <= margin + collision::SKIN)
+				GroundFoot (body, p.pl, p.rad - size - p.elev, p.n, p.C, [&] (double lat, double lng) { return emgr->ElevationUnder (lat, lng, std::max (p.rad - size, alt0), reslvl, &tiles); });
+			p.C -= collision::SKIN;
 		}
 	});
 	if (Check ())

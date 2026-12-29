@@ -15,6 +15,7 @@
 #ifndef __GROUNDCULL_H
 #define __GROUNDCULL_H
 
+#include "Celbody.h"
 #include "CollisionHull.h"
 #include "Vecmat.h"
 #include <cstdint>
@@ -23,6 +24,19 @@
 
 class CelestialBody;
 class Planet;
+
+/// A point over ground whose tangent plane is steep there (a ledge, the edge of levelled ground): the plane reaches as
+/// high as one likes, the ground does not. n: the ground's normal under the point pl (planet frame), C > 0 its distance
+/// from that plane, h its height over the ground straight below; elev (lat, lng): the ground's height. Where the foot
+/// of the point on the plane hangs in the air, the ground straight below is taken instead (n up, C = h)
+template <class Elev> void GroundFoot (const CelestialBody *body, const Vector &pl, double h, Vector &n, double &C, Elev elev)
+{
+	const Vector up (pl.unit ());
+	if (C <= 0.0 || C >= h || dotp (n, up) > 0.7) return;
+	double lng, lat, rad;
+	body->LocalToEquatorial (pl - n * C, lng, lat, rad);
+	if (rad - body->Size () > elev (lat, lng) + 0.5) n = up, C = h;
+}
 
 /// A planet's ground from above, in cells of about a metre (main thread)
 class GroundCeiling {
