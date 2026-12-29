@@ -134,7 +134,9 @@ the raster would count their empty insides as solid.
 
     dgv_build.build ()                       (unwraps: dgv_mech_uv.unwrap, dgv_tex.unwrap)
       (last: dgv_mech.split_bells, what is fixed to the bells into MechBellL/R, which turn on the gimbals; the texture places stay;
-      dgv_mech.split_bay, the bay's walls into BayTub; dgv_mech.airlock_opening, the outer airlock door's opening in them)
+      dgv_mech.split_bay, the bay's walls into BayTub; dgv_mech.airlock_opening, the outer airlock door's opening in them;
+      dgv_mech.split_gear, each leg's piston, torque links and wheels into groups of their own, for the struts and the tyres;
+      dgv_mech.tuck, small fittings back under the skin of the closed ship)
     dgv_mech_uv.bake ('<work>')              atlas_mech.npz (in the session that built: it needs the islands of the unwrap)
     dgv_tex.bake ('<work>')                  atlas_top.npz, atlas_low.npz
     json.dump (dgv_build.paint_info (), open ('<work>/design.json', 'w'))

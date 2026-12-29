@@ -1,0 +1,58 @@
+BEGIN_DESC
+DeltaGlider V: landing gear struts and wheels, slow flight, thrust vectoring, hard rolls without losing parts
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVHandlingTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship REST
+END_FOCUS
+
+BEGIN_SHIPS
+REST:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7440
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+SOFT:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7480
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+HARD:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7520
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+SLOW:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7560
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+VEC:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7600
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+FAST:DeltaGliderV
+  STATUS Landed Earth
+  POS -113.8500 40.7640
+  HEADING 90
+  PRPLEVEL 0:0.39 1:1.0
+  SYS PRESET running
+END
+END_SHIPS

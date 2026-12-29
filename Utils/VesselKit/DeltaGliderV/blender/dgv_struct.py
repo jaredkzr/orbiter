@@ -39,21 +39,21 @@ def _lr (name, lo, hi, **kw):
 
 def part_list ():
 	p = []
-	p += _lr ('nose_petal', (0, -BIG, Z_NOSE), (BIG, BIG, BIG), mass=40, leaf=True)
+	p += _lr ('nose_petal', (0, -BIG, Z_NOSE), (BIG, BIG, BIG), mass=40, strength=5e4, leaf=True)
 	p += [('nose_gear', ((-0.4, -BIG, 6.4), (0.4, -1.6, 7.6)), dict (mass=150, leaf=True))]
 	p += _lr ('main_gear', (2.4, -BIG, -1.2), (3.6, -1.6, 0.0), mass=300, strength=1.5e5, leaf=True)
-	p += _lr ('elevon', (X_WING, -BIG, -7.2), (X_FIN, BIG, Z_TE), mass=60, leaf=True)
-	p += _lr ('air_brake', (X_POD1, -BIG, -7.2), (X_WING, BIG, Z_TE), mass=50, leaf=True)
+	p += _lr ('elevon', (X_WING, -BIG, -7.2), (X_FIN, BIG, Z_TE), mass=60, strength=6e4, leaf=True)
+	p += _lr ('air_brake', (X_POD1, -BIG, -7.2), (X_WING, BIG, Z_TE), mass=50, strength=5e4, leaf=True)
 	p += _lr ('engine_bell', (0.8, -BIG, -BIG), (X_POD1 + 0.4, BIG, Z_BELL), mass=110, leaf=True)
 	p += _lr ('fin', (X_FIN, -BIG, -BIG), (BIG, BIG, BIG), mass=150, leaf=True)
 	p += _lr ('reactor_pod', (X_POD0, -BIG, Z_BELL), (X_POD1, BIG, Z_AFT), mass=1400)
 	p += [('right_radiator', 'groups:Radiator1R_a Radiator1R_b Radiator2R_a Radiator2R_b Radiator1R_a_mech Radiator1R_b_mech Radiator2R_a_mech Radiator2R_b_mech', dict (mass=90, leaf=True)),
 	      ('left_radiator', 'groups:Radiator1L_a Radiator1L_b Radiator2L_a Radiator2L_b Radiator1L_a_mech Radiator1L_b_mech Radiator2L_a_mech Radiator2L_b_mech', dict (mass=90, leaf=True))]
-	p += _lr ('bay_door', (0, 1.2, Z_AFT + CELL), (1.2, BIG, Z_FWD - CELL), mass=110, leaf=True)
+	p += _lr ('bay_door', (0, 1.2, Z_AFT + CELL), (1.2, BIG, Z_FWD - CELL), mass=110, strength=1e5, leaf=True)
 	p += [('nose_section', ((-BIG, -BIG, Z_CAB), (BIG, BIG, Z_NOSE)), dict (mass=450)),
 	      ('cockpit', ((-X_BODY, -BIG, Z_FWD), (X_BODY, BIG, Z_CAB)), dict (mass=1300)),
 	      ('centre_body', ((-X_BODY, -BIG, Z_AFT), (X_BODY, BIG, Z_FWD)), dict ()),
-	      ('aft_body', ((-X_POD0, -BIG, Z_BELL), (X_POD0, BIG, Z_AFT)), dict (mass=800))]
+	      ('aft_body', ((-X_POD0, -BIG, Z_BELL), (X_POD0, BIG, Z_AFT)), dict (mass=800, strength=3.6e5))]
 	p += _lr ('inner_wing', (X_POD1, -BIG, Z_TE), (X_WING, BIG, Z_FWD), mass=420)
 	p += _lr ('outer_wing', (X_WING, -BIG, Z_TE), (X_FIN, BIG, Z_FWD), mass=300)
 	return p

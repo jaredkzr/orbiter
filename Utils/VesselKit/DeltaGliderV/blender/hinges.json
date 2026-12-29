@@ -312,7 +312,11 @@
     ],
     "groups": [
      "GearMainL",
-     "GearMainL_tyre"
+     "GearMainL_linkL",
+     "GearMainL_linkU",
+     "GearMainL_piston",
+     "GearMainL_tyre",
+     "GearMainL_wheel"
     ],
     "modelledAt": 1.0,
     "ref": [
@@ -334,7 +338,11 @@
     ],
     "groups": [
      "GearMainR",
-     "GearMainR_tyre"
+     "GearMainR_linkL",
+     "GearMainR_linkU",
+     "GearMainR_piston",
+     "GearMainR_tyre",
+     "GearMainR_wheel"
     ],
     "modelledAt": 1.0,
     "ref": [
@@ -356,7 +364,11 @@
     ],
     "groups": [
      "GearNose",
+     "GearNose_linkL",
+     "GearNose_linkU",
+     "GearNose_piston",
      "GearNose_tyre",
+     "GearNose_wheel",
      "LampLand"
     ],
     "modelledAt": 1.0,
@@ -911,6 +923,89 @@
     7.0
    ],
    "wheelRadius": 0.33
+  },
+  "strut": {
+   "GearMainL": {
+    "axle": [
+     -3.0,
+     -2.7,
+     -0.6000000238418579
+    ],
+    "dir": [
+     0.03859,
+     0.99926,
+     0.0
+    ],
+    "knee": [
+     -2.9722,
+     -1.98,
+     -0.365
+    ],
+    "lo": [
+     -2.984,
+     -2.285,
+     -0.524
+    ],
+    "up": [
+     -2.9596,
+     -1.655,
+     -0.518
+    ]
+   },
+   "GearMainR": {
+    "axle": [
+     3.0,
+     -2.7,
+     -0.6000000238418579
+    ],
+    "dir": [
+     -0.03859,
+     0.99926,
+     0.0
+    ],
+    "knee": [
+     2.9722,
+     -1.98,
+     -0.365
+    ],
+    "lo": [
+     2.984,
+     -2.285,
+     -0.524
+    ],
+    "up": [
+     2.9596,
+     -1.655,
+     -0.518
+    ]
+   },
+   "GearNose": {
+    "axle": [
+     0.0,
+     -2.74,
+     7.0
+    ],
+    "dir": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "knee": [
+     0.0,
+     -2.0825,
+     6.765
+    ],
+    "lo": [
+     0.0,
+     -2.37,
+     6.926
+    ],
+    "up": [
+     0.0,
+     -1.775,
+     6.92
+    ]
+   }
   },
   "touchdown": [
    [
@@ -5130,11 +5225,23 @@
   "GearDoorNoseR",
   "GearDoorNoseR_mech",
   "GearMainL",
+  "GearMainL_linkL",
+  "GearMainL_linkU",
+  "GearMainL_piston",
   "GearMainL_tyre",
+  "GearMainL_wheel",
   "GearMainR",
+  "GearMainR_linkL",
+  "GearMainR_linkU",
+  "GearMainR_piston",
   "GearMainR_tyre",
+  "GearMainR_wheel",
   "GearNose",
+  "GearNose_linkL",
+  "GearNose_linkU",
+  "GearNose_piston",
   "GearNose_tyre",
+  "GearNose_wheel",
   "Hatch",
   "Hatch_mech",
   "HoverDoorAftL_a",

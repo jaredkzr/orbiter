@@ -1438,3 +1438,114 @@ def nose_chamber ():
 		dead = [f for f in near () if NV.inside (L.B (M @ f.calc_center_median ()), g - .002)]
 		n[name] = len (dead); bmesh.ops.delete (bm, geom=dead, context='FACES'); bm.to_mesh (o.data); bm.free ()
 	return n
+
+# ---------------------------------------------------------------- the legs' struts
+
+STRUT = {}          # by leg (GearNose, GearMainR, GearMainL): the numbers the vessel moves it by (deployed pose; hardpoints ())
+
+def strut_numbers (g, main):
+	"""along the strut (d) and out towards the torque links (z): the links' pins as leg () sets them"""
+	dg, dc, R1 = (1.14, 1.585, 0.064) if main else (0.99, 1.40, 0.062)
+	return dict (dg=dg, dc=dc, R1=R1, F=-1.0 if main else 1.0, up=(dg - .165, R1 + .018), lo=(dc + .02, R1 + .012), knee=((dg - .165 + dc + .02) / 2 + .01, .235))
+
+def split_gear (col, GEAR):
+	"""what slides and what folds out of each leg, for the suspension: the piston with the axle and hubs (GearX_piston), the
+	upper and the lower torque link (GearX_linkU, _linkL), and what turns with the tyres: rims, discs, hubs (GearX_wheel). The hoses slide with the piston, up over the pipes they are joined
+	to. After the unwraps and the shading, which stay as they are"""
+	near = lambda p, q: math.hypot (p[0] - q[0], p[1] - q[1]); n = {}
+	for leg_, key, mx in (('GearNose', 'nose', 1), ('GearMainR', 'main', 1), ('GearMainL', 'main', -1)):
+		main = key == 'main'; g = GEAR[key]; P = Vector (g['pivot']); LN = P.y - g['axle'][1]; q = strut_numbers (g, main)
+		ax = Vector ((-.078 * -1 / LN if main else 0, -1, 0)).normalized (); org = Vector ((P.x - (.078 if main else 0), P.y, P.z)); zl = -q['F']
+		src = bpy.data.objects[leg_]
+		def at (v):          # (d along the strut, z towards the links)
+			p = L.B (src.matrix_world @ v.co); p = Vector ((p.x * mx, p.y, p.z)); return (P.y - p.y, (p.z - P.z) * zl)
+		def turns (isl):          # (a wheel's own: the rim, the disc with its bolts and valve, the hub, the brake's drive keys; its stack and housing stand)
+			for s in (1, -1):
+				q_ = [L.B (src.matrix_world @ v.co) - Vector ((mx * P.x + s * g['track'], g['axle'][1], P.z)) for v in {v for f in isl for v in f.verts}]; h = g['w'] / 2
+				rr = max (math.hypot (c.y, c.z) for c in q_); x0 = min (c.x * s for c in q_); x1 = max (c.x * s for c in q_)
+				if rr < g['r'] * .70 and x0 > -h and x1 < h * 1.5 and (rr > g['r'] * .53 or x0 > h * .22 or not main and x0 > -h * .30): return True
+			return False
+		def which (isl):
+			if turns (isl): return 'wheel'
+			p = [at (v) for v in {v for f in isl for v in f.verts}]; d = [a for a, _ in p]; z = [b for _, b in p]; mz = sum (z) / len (z); lo, hi = min (d), max (d)
+			if mz > q['R1'] and lo > q['up'][0] - .04 and hi < q['lo'][0] + .04 and max (abs (c) for c in z) < .30:          # (the links; what sits on the pins only goes with the lugs)
+				if max (near (a, q['up']) for a in p) < .036: return ''
+				if max (near (a, q['lo']) for a in p) < .036: return 'piston'
+				on = (lo + hi) / 2
+				if hi < q['knee'][0] + .045 and lo > q['knee'][0] - .045: return 'linkL'          # (the knee's pin)
+				if lo > q['up'][0] - .035 and min (z) > q['R1'] - .004: return 'linkU' if on < q['knee'][0] else 'linkL'
+			if -mz > q['R1'] + .006 and lo > q['dg'] - .264:          # (the hoses, their upper nuts and their spacer slide; the nose leg's lamps, beside the nuts, stand)
+				x_ = max (abs (L.B (src.matrix_world @ v.co).x - mx * P.x) for f in isl for v in f.verts)
+				if main or hi > q['dg'] + .10 or max (-c for c in z) < q['R1'] + .032 and x_ < .040: return 'piston'
+				return ''
+			return 'piston' if lo > q['dg'] - .012 else ''
+		bm = bmesh.new (); bm.from_mesh (src.data); key_ = lambda v: tuple (round (c, 4) for c in v.co); pos = {}; seat = {}
+		for v in bm.verts: pos.setdefault (key_ (v), []).append (v)          # (pieces cut at a seam are one)
+		for f0 in bm.faces:
+			if f0 in seat: continue
+			isl = [f0]; seat[f0] = None
+			for f in isl:
+				for v in f.verts:
+					for u in pos[key_ (v)]:
+						for h in u.link_faces:
+							if h not in seat: seat[h] = None; isl.append (h)
+			s = which (isl)
+			for f in isl: seat[f] = s
+		w = [seat[f] for f in bm.faces]; bm.free (); out = {}
+		for s in ('piston', 'linkU', 'linkL', 'wheel', ''):
+			o = src if not s else src.copy ()
+			if s: o.data = src.data.copy (); o.name = o.data.name = leg_ + '_' + s; col.objects.link (o)
+			out[s] = o
+		for s, o in out.items ():
+			b = bmesh.new (); b.from_mesh (o.data); fs = list (b.faces)
+			bmesh.ops.delete (b, geom=[f for f, x in zip (fs, w) if x != s], context='FACES'); b.to_mesh (o.data); b.free ()
+		# the tyre turns now: its foot, laid flat on the ground by wheel (), round again (every vertex back to its place in the profile)
+		me = bpy.data.objects[leg_ + '_tyre'].data; r, h, R_ = g['r'], g['w'] / 2, 2 * math.pi / 48; mw = bpy.data.objects[leg_ + '_tyre'].matrix_world; mi = mw.inverted ()
+		prof = [(r * a, h * b) for a, b in ((.640, .82), (.72, .975), (.80, 1.0), (.915, .905), (.985, .66))] + [(r, h * .36)]; prof += [(a, -b) for a, b in prof]
+		for v in me.vertices:
+			p = L.B (mw @ v.co); s = 1 if p.x > mx * P.x else -1; c = Vector ((mx * P.x + s * g['track'], g['axle'][1], P.z)); e = p - c; rr = math.hypot (e.y, e.z)
+			if e.y > -.5 * rr: continue
+			a, b = min (prof, key=lambda q: math.hypot (q[0] - rr, q[1] - e.x)); w_ = round (math.atan2 (e.z, e.y) / R_) * R_
+			v.co = mi @ B (c + Vector ((b, a * math.cos (w_), a * math.sin (w_))))
+		me.update ()
+		C = lambda dz: [round (mx * (org.x + ax.x / -ax.y * dz[0]), 4), round (P.y - dz[0], 4), round (P.z + zl * dz[1], 4)]
+		STRUT[leg_] = dict (up=C (q['up']), lo=C (q['lo']), knee=C (q['knee']), dir=[round (-mx * ax.x, 5), round (-ax.y, 5), 0.0], axle=[mx * P.x, g['axle'][1], P.z]); n[leg_] = {s or 'rest': w.count (s) for s in out}
+	return n
+
+def tuck (col, pose, margin=.005, reach=.16):
+	"""small fittings whose tips stand out through the skin of the closed ship (hinge arms at the doors' edges, the main legs'
+	head pins, the sun visors' arms at the panes, frames' corners): every point of theirs outside goes to just under the
+	skin. pose: sets the closed ship. After the unwraps, which stay as they are. (dgv_clear.py lists the parts that cross)"""
+	from mathutils.bvhtree import BVHTree
+	pose (); bpy.context.view_layer.update ()
+	skins = [o for o in col.all_objects if o.type == 'MESH' and not o.name.endswith ('_mech') and (o.name in ('Hull', 'HullTps', 'Tps2', 'Glass', 'SideWindows') or o.name.startswith (('GearDoor', 'HoverDoor', 'BayDoor')))]
+	vs, ts = [], []
+	for o in skins:
+		k = len (vs); vs += [L.B (o.matrix_world @ v.co) for v in o.data.vertices]; o.data.calc_loop_triangles (); ts += [tuple (i + k for i in t.vertices) for t in o.data.loop_triangles]
+	al = BVHTree.FromPolygons (vs, ts); outer = []
+	for i, t in enumerate (ts):          # (the faces that look out: nothing of the skin before them)
+		a, b, c = (vs[j] for j in t); n = (b - a).cross (c - a)
+		if n.length < 1e-9: continue
+		m = (a + b + c) / 3; h = al.ray_cast (m, m)          # (which way the triangle faces, by the ship's middle: the winding is not relied on)
+		n.normalize (); s = 1 if n.dot (Vector ((m.x, m.y - .1, 0)) if abs (m.z) < 7 else m) > 0 else -1; n = n * s
+		if al.ray_cast (m + n * .002, n)[0] is None: outer.append (t if s > 0 else t[::-1])
+	sk = BVHTree.FromPolygons (vs, outer)
+	near = lambda *c: (lambda p: any (math.dist ((abs (p.x), p.y, p.z), q) < r for q, r in c))
+	what = {'GearMainL': near (((3.0, -.70, -.2), .25)), 'GearMainR': near (((3.0, -.70, -.2), .25)), 'MechNose': near (((.32, -1.26, 7.22), .2)), 'MechFwd': near (((.32, -1.31, 6.63), .15)),
+	        'CabinSeats': near (((.52, 1.02, 6.74), .16)), 'Structure': lambda p: True, 'MechBay': lambda p: abs (p.x) > 1.2 and p.y > 1.22 and -2.2 < p.z < 3.0}
+	n = {}
+	for o in col.all_objects:
+		f = what.get (o.name) or ((lambda p: True) if o.name.startswith (('HoverDoorAft', 'GearDoorNose', 'BayDoor')) and o.name.endswith ('_mech') else None)
+		if not f: continue
+		mw = o.matrix_world; mi = mw.inverted (); far = 0
+		for v in o.data.vertices:
+			p = L.B (mw @ v.co)
+			if not f (p): continue
+			q, nn, _, d = sk.find_nearest (p, reach)
+			if q is None: continue
+			h = (p - q).dot (nn)
+			if h <= -margin or h < .6 * d and d > margin: continue          # (inside, or beside an edge)
+			far = max (far, h); v.co = mi @ B (q - nn * margin); n[o.name] = n.get (o.name, 0) + 1
+		o.data.update ()
+		if o.name in n: n[o.name] = (n[o.name], round (far, 3))
+	return n

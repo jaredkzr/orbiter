@@ -380,7 +380,9 @@ void StackBreak::AttachmentLoads (Vessel *v, const Vector &a, const Vector &alph
 		Vector r (c->attach_rpos - v->dmg.cg);
 		Vector ac (a + crossp (r, alpha) + crossp (crossp (r, w), w));
 		double L = m * ac.length();
-		double S = structure::SAFETY * structure::G0 * structure::LOADFACTOR * m * Spread (v->Name(), c->Name());
+		// (a carrier built for more than the default has latches to match: six tenths of it, so that they give before it does)
+		const double lf = v->StructureReady() ? std::max (structure::LOADFACTOR, 0.6 * v->Structure().LoadFactor()) : structure::LOADFACTOR;
+		double S = structure::SAFETY * structure::G0 * lf * m * Spread (v->Name(), c->Name());
 		if (L <= S) continue;
 		// torn loose: keeping the share of the step's change of velocity
 		// the attachment could not pass on

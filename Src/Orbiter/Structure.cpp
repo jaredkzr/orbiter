@@ -782,6 +782,59 @@ namespace structure {
 		}
 	}
 
+	void Model::AirLoads (const Vector &F, const Vector &M, const std::vector<char> &lost, std::vector<Vector> &on) const
+	{
+		const size_t np = parts.size();
+		if (on.size() != np) on.resize (np);
+		std::vector<Vector> f (np);
+		auto Gone = [&](size_t j) { return j < lost.size() && lost[j]; };
+		Vector A;
+		for (size_t j = 0; j < np; j++) if (!Gone (j)) A += parts[j].proj;
+		// a moment's share of the pressure along axis k: changing evenly with the places u (and v) of the parts, no force in
+		// all, sum (g u) = mu, sum (g v) = mv. By their areas; a small part - a leg far ahead, a bell - takes no more than
+		// swings its own mass, or its joint would bear the ship's turning
+		std::vector<double> ga (np), gm (np);
+		auto Gradient = [&](int k, int u, int v, double mu, double mv) {
+			for (std::vector<double> *g : {&ga, &gm}) {
+				auto W = [&](size_t j) { return Gone (j) ? 0.0 : g == &ga ? parts[j].proj.data[k] : parts[j].mass; };
+				auto At = [&](size_t j, int q) { return q < 0 ? 0.0 : g == &ga ? parts[j].projc[k].data[q] : parts[j].cg.data[q]; };
+				double s0 = 0.0, um = 0.0, vm = 0.0, uu = 0.0, uv = 0.0, vv = 0.0, ku = 0.0, kv = 0.0;
+				for (size_t j = 0; j < np; j++) { const double a = W (j); s0 += a, um += a * At (j, u), vm += a * At (j, v); }
+				if (s0 > 0.0) um /= s0, vm /= s0;
+				for (size_t j = 0; j < np; j++) { const double a = W (j), x = At (j, u) - um, z = At (j, v) - vm; uu += a*x*x, uv += a*x*z, vv += a*z*z; }
+				const double eps = 1e-3 * s0, det = uu*vv - uv*uv;
+				if (uu > eps && vv > eps && det > 1e-4 * uu*vv) ku = (mu*vv - mv*uv) / det, kv = (mv*uu - mu*uv) / det;
+				else if (uu >= vv && uu > eps) ku = mu / uu; // (parts in a line; one part: even)
+				else if (vv > eps) kv = mv / vv;
+				for (size_t j = 0; j < np; j++) (*g)[j] = W (j) * (ku * (At (j, u) - um) + kv * (At (j, v) - vm));
+			}
+			for (size_t j = 0; j < np; j++)
+				if (parts[j].proj.data[k] < 0.03 * A.data[k]) ga[j] = std::clamp (ga[j], -std::fabs (gm[j]), std::fabs (gm[j]));
+		};
+
+		// along z: an even pressure
+		Vector m (M); // (the moment left for the next axes: M = F x r)
+		for (size_t j = 0; j < np && A.z > 0.0; j++) {
+			if (Gone (j)) continue;
+			const Vector &c = parts[j].projc[2];
+			f[j].z = F.z * parts[j].proj.z / A.z;
+			m.x += f[j].z * c.y, m.y -= f[j].z * c.x;
+		}
+		// along x: even, and changing along z (the moment about y)
+		if (A.x > 0.0) {
+			for (size_t j = 0; j < np; j++) if (!Gone (j)) f[j].x = F.x * parts[j].proj.x / A.x, m.y += f[j].x * parts[j].projc[0].z;
+			Gradient (0, 2, -1, -m.y, 0.0);
+			for (size_t j = 0; j < np; j++) if (!Gone (j)) f[j].x += ga[j], m.z -= f[j].x * parts[j].projc[0].y;
+		}
+		// along y: even, and changing along x and z (the moments about z and x)
+		if (A.y > 0.0) {
+			for (size_t j = 0; j < np; j++) if (!Gone (j)) f[j].y = F.y * parts[j].proj.y / A.y, m.z += f[j].y * parts[j].projc[1].x, m.x -= f[j].y * parts[j].projc[1].z;
+			Gradient (1, 0, 2, -m.z, m.x);
+			for (size_t j = 0; j < np; j++) if (!Gone (j)) f[j].y += ga[j];
+		}
+		for (size_t j = 0; j < np; j++) on[j] += f[j];
+	}
+
 	int Model::PartAt (const Vector &x) const
 	{
 		// (the part of the nearest cell; of equally near ones the first)

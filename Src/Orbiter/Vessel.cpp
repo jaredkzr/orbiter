@@ -1356,6 +1356,18 @@ void Vessel::SetSurfaceFrictionCoeff (double mlng, double mlat)
 
 // ==============================================================
 
+double Vessel::TouchdownCompression (DWORD i) const
+{
+	if (i >= ntouchdown_vtx || attach || water.afloat) return 0.0;
+	if (fstatus == FLIGHTSTATUS_LANDED) { // (at rest: as InitLanded sets it down)
+		if (i >= 3 || !proxybody) return 0.0;
+		return std::max (touchdown_vtx[i].compression * Ggrav * proxybody->Mass() * mass / (proxybody->Size()*proxybody->Size()), 0.0);
+	}
+	return i < touch_in.size() ? touch_in[i] : 0.0;
+}
+
+// ==============================================================
+
 bool Vessel::GetWeightVector (Vector &G) const
 {
 	if (!weight_valid) {
@@ -4256,7 +4268,7 @@ void Vessel::UpdateBodyForces ()
 		size_t np = Structure().Parts().size();
 		part_F.assign (np, Vector (0,0,0));
 		part_Fc.assign (np, Vector (0,0,0));
-		part_Frec.Set (0,0,0);
+		part_Frec.Set (0,0,0), part_Mrec.Set (0,0,0);
 		contact_tau.Set (0,0,0);
 		part_tc.assign (np, Vector (0,0,0));
 		contact_sr = 1.0;
@@ -4280,16 +4292,10 @@ void Vessel::UpdateBodyForces ()
 	}
 	if (loads_on) {
 		// the other forces (aerodynamic, the module's own) shared by the parts
-		// by their area projected along each axis
-		const std::vector<structure::Part> &parts = structure_.Parts();
-		Vector Fr (Flin_add - part_Frec), A;
-		for (size_t j = 0; j < parts.size(); j++)
-			if (!PartLost ((int)j)) A += parts[j].proj;
-		for (size_t j = 0; j < parts.size(); j++) {
-			if (PartLost ((int)j)) continue;
-			const Vector &pa = parts[j].proj;
-			part_F[j] += Vector (A.x > 0.0 ? Fr.x*pa.x/A.x : 0.0, A.y > 0.0 ? Fr.y*pa.y/A.y : 0.0, A.z > 0.0 ? Fr.z*pa.z/A.z : 0.0);
-		}
+		// by their area projected along each axis (structure::Model::AirLoads)
+		// - and their moment with it, so that a wing which damps or drives a roll
+		// carries that itself (its joint would be charged with swinging it)
+		structure_.AirLoads (Flin_add - part_Frec, Amom_add - part_Mrec, part_lost, part_F);
 	}
 	// (parts lost: the moments about the centre of gravity of what is left)
 	if (dmg.cg.x || dmg.cg.y || dmg.cg.z) Amom_add -= crossp (Flin_add, dmg.cg);
@@ -4842,6 +4848,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	if (proxybody->Type() == OBJTP_PLANET && !((const Planet*)proxybody)->HasGround()) return; // (gas giants: their decks only)
 	if (proxybody->Type() == OBJTP_BLACKHOLE) return; // (no surface: its horizon is none)
 	if (contact_warm.size() != 3*ntouchdown_vtx) contact_warm.assign (3*ntouchdown_vtx, 0.0);
+	touch_in.assign (ntouchdown_vtx, 0.0);
 
 	const StateVectors &P0 = *proxybody->s0, &P1 = *proxybody->s1; // the planet at the start and end of the step
 	double alt = s.pos.dist (P0.pos) - proxybody->Size();
@@ -4895,6 +4902,7 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 			continue;
 		}
 
+		touch_in[i] = std::max (-C, 0.0);
 		contact::Point p;
 		p.a = body, p.b = -1;
 		p.ra = pg - sb.pos;
@@ -5115,7 +5123,7 @@ struct Vessel::StructureJob {
 	unsigned gen;                          // (hull_gen)
 	std::vector<collision::Hull> hulls;
 	std::vector<ExtGroup> eg;
-	std::string classname;
+	structure::ClassConfig cfg;            // (read before the thread starts: the configuration's path buffer is shared)
 	double emass, M, size;
 	uint64_t seed;
 	std::vector<ThrustSpec> thruster;      // (all, and those of the main, retro and hover groups)
@@ -5148,7 +5156,7 @@ std::vector<structure::Triangle> Vessel::StructureJob::Triangles () const
 structure::Model Vessel::StructureJob::Make () const
 {
 	structure::Model m;
-	m.Build (hulls, Triangles (), emass, size, structure::ReadClassConfig (classname.c_str ()), seed);
+	m.Build (hulls, Triangles (), emass, size, cfg, seed);
 	return m;
 }
 
@@ -5211,7 +5219,7 @@ std::unique_ptr<Vessel::StructureJob> Vessel::NewStructureJob () const
 	j->hulls = Hulls ();
 	j->gen = hull_gen;
 	ExternalGroups (j->eg);
-	j->classname = classname;
+	j->cfg = structure::ReadClassConfig (classname);
 	j->emass = emass, j->M = std::max (mass, emass), j->size = size;
 	j->seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
 	for (char c : name) j->seed = (j->seed ^ (unsigned char)c) * 1099511628211ull;
@@ -5267,7 +5275,7 @@ void Vessel::FinishStructure (std::unique_ptr<StructureJob> job) const
 	}
 	if (job->model.valid ()) structure_ = job->model.get ();
 	else if (structure_explicit) // [parts] the definition's parts and joints
-		structure_.BuildExplicit (q.hulls, hull_mesh, q.Triangles (), q.emass, q.size, structure::ReadClassConfig (classname), q.seed, *structure_explicit);
+		structure_.BuildExplicit (q.hulls, hull_mesh, q.Triangles (), q.emass, q.size, q.cfg, q.seed, *structure_explicit);
 	else structure_ = q.Make ();
 
 	// design load cases of the vessel's own forces: the joints carry them
@@ -5288,6 +5296,10 @@ void Vessel::FinishStructure (std::unique_ptr<StructureJob> job) const
 			Vector a;
 			a.data[k] = n;
 			for (size_t j = 0; j < np; j++) F[j].data[k] = M * n * parts[j].proj.data[k] / A.data[k];
+			structure_.DesignCase (F, a, extra);
+			// (and in balance, as in steady flight: no moment about the centre of gravity)
+			F.assign (np, Vector (0,0,0));
+			structure_.AirLoads (a * M, Vector (0,0,0), std::vector<char> (), F);
 			structure_.DesignCase (F, a, extra);
 		}
 		structure_thrust.clear ();
@@ -5621,7 +5633,7 @@ void Vessel::RecordForce (const Vector &F, const void *e, const Vector &ref)
 	int part = ElementPart (e, ref);
 	if (part < 0 || part >= (int)part_F.size()) return;
 	part_F[part] += F;
-	part_Frec += F;
+	part_Frec += F, part_Mrec += crossp (F, ref);
 }
 
 // =======================================================================
@@ -9599,6 +9611,11 @@ bool VESSEL::GetPartInfo (DWORD idx, PARTINFO *info) const
 int VESSEL::GetPartAt (const VECTOR3 &pos) const
 {
 	return vessel->Structure().PartAt (MakeVector (pos));
+}
+
+double VESSEL::GetTouchdownCompression (DWORD idx) const
+{
+	return vessel->TouchdownCompression (idx);
 }
 
 DWORD VESSEL::BreakPart (DWORD idx, double vsep) const

@@ -1570,6 +1570,8 @@ protected:
 	bool ForceOnLostPart (const Vector &r) const;
 	/// A force a module applies (VESSEL::AddForce): the joints are made to carry it
 	void RecordModuleForce (const Vector &F, const Vector &r);
+	/// How far touchdown point i's spring is pushed in [m] (0: off the ground)
+	double TouchdownCompression (DWORD i) const;
 
 	inline void AddForce (const Vector &F, const Vector &r)
 	{
@@ -1909,6 +1911,7 @@ private:
 
 	// impulses on the touchdown points in the last step (normal, longitudinal,
 	// lateral; for warm starting the contact solver)
+	mutable std::vector<double> touch_in; // [m] how far each touchdown point stood in the ground (its spring pushed in) at the last step
 	mutable std::vector<double> contact_warm;
 
 	// collision hulls and the mesh state they were made for
@@ -2008,7 +2011,7 @@ private:
 	Vector water_Tf;                                  // ... its torque (Hydro's sense)
 	bool loads_on = false;                       // forces on the parts recorded in this step
 	std::vector<Vector> part_F, part_Fc;         // forces on the parts in the step (vessel frame): the vessel's own, contacts
-	Vector part_Frec;                            // (the vessel's own recorded on their parts)
+	Vector part_Frec, part_Mrec;                 // (the vessel's own recorded on their parts, and their moment about the origin)
 	Vector contact_tau;                          // moment of the contact forces about the centre of gravity
 	std::vector<Vector> part_tc;                 // ... of those on each part (the joints that give: what is left no longer turns by them)
 	std::vector<Vector> part_vx;                 // velocity of what each part touched in the step, before (global; weighted by the impulse)

@@ -47,6 +47,11 @@ const double SET_DOWN_Z[] = {1.5, -1.5, -4.5, -7.5};   // one behind the other, 
 const double REACH = 20;                         // [m] and taken up from this far away
 const double GIMBAL_Z = -7.15;                    // [m] the main engines' gimbals: at the bells' throats
 const double GIMBAL_SPEED = 10.0;                // [deg/s] (as the Shuttle's main engines)
+const double VECTOR_SPEED = 30.0;                // [deg/s] steering with the thrust: the fast actuators' part of the travel
+const double VECTOR_MAX = 8.0, VECTOR_SPACE = 3.0; // [deg] at most, in the air and out of it (full thrust turns the ship hard)
+const double STROKE = 0.34;                      // [m] the landing gear's struts, from extended to the bump stops
+const double GEAR_K[2] = {2.2e5, 4.5e5}, GEAR_C[2] = {3.5e4, 5.5e4}; // [N/m, N s/m] nose, main: 6 to 9 and 11 to 24 cm under the
+                                                 // ship's weight, empty to full; damped at 0.4 to 0.5 of critical
 const double RAD_MAX_DYNP = 5e3;                 // [Pa] the radiator and the bay doors will not open above this
 const double HOVER_DOOR_SHUT = 5.0;              // [s] the hover doors shut this long after the hover engines were last asked for thrust
 const double DUMP_FLOW = 20.0;                  // [kg/s] hydrogen through the dump valve: a full tank in 11 minutes
@@ -81,6 +86,8 @@ const double ROTATE_RATE = 5.0;        // [deg/s] the nose's rate on the main wh
 const double LIFT_MAX = 9.0;           // [g] the lift at full stick (the structure holds 12)
 const double ROTATE_MAX = 12.0;        // [deg] the nose no higher on the wheels (the tail touches at 17)
 const double AILERON_SHARE = 1.0 / 3;  // the elevons' travel the roll command may take (10 of 30 degrees)
+const double AILERON_SLOW = 0.6;       // and slow (18 degrees)
+const double ROLL_SLOW = 60.0, ROLL_GEAR = 40.0; // [deg/s] slow, the roll rate at full stick, gear up and down
 
 double SmoothStep (double a, double b, double x)
 {
@@ -203,7 +210,7 @@ void AeroCoeff (VESSEL *v, VECTOR3 wind, double alpha, double beta, double gamma
 }
 
 // ---- touchdown points: the wheels or the belly first (DgvHull.h), then the hull's outermost points
-const int NTDVTX = 3 + dgvhull::NHULLPT;
+const int NTDVTX = 6 + dgvhull::NHULLPT;          // (3 to 5: the struts' bump stops)
 TOUCHDOWNVTX tdvtx_geardown[NTDVTX], tdvtx_gearup[NTDVTX];
 
 void MakeTouchdownPoints ()
@@ -212,13 +219,14 @@ void MakeTouchdownPoints ()
 	if (done) return;
 	done = true;
 	for (int i = 0; i < 3; i++) {
-		// wheels: the stock DG's springs and friction; the nose wheel, steered hard at speed, skids at 0.35 g sideways
-		// (the ship tips over at 0.9 g)
-		tdvtx_geardown[i] = {dgvhull::WHEELS[i], 1e6, 1e5, i ? 3.0 : 0.35, i ? 0.2 : 0.1};
-		tdvtx_gearup[i] = {dgvhull::BELLY[i], 1e7, 1e5, 3.0, 3.0};
+		// wheels on their struts, the stock DG's friction; the nose wheel, steered hard at speed, skids at 0.35 g sideways
+		// (the ship tips over at 0.9 g). At the end of the stroke the bump stops
+		tdvtx_geardown[i] = {dgvhull::WHEELS[i], GEAR_K[i > 0], GEAR_C[i > 0], i ? 3.0 : 0.35, i ? 0.2 : 0.1};
+		tdvtx_geardown[3 + i] = {dgvhull::WHEELS[i] + _V(0, STROKE, 0), 2e6, 1e5, 0.1, 0.1};
+		tdvtx_gearup[i] = tdvtx_gearup[3 + i] = {dgvhull::BELLY[i], 1e7, 1e5, 3.0, 3.0};
 	}
 	for (int i = 0; i < dgvhull::NHULLPT; i++)
-		tdvtx_geardown[3 + i] = tdvtx_gearup[3 + i] = {dgvhull::HULLPT[i], 1e7, 1e5, 3.0};
+		tdvtx_geardown[6 + i] = tdvtx_gearup[6 + i] = {dgvhull::HULLPT[i], 1e7, 1e5, 3.0};
 }
 
 const char *DOOR_EVENT[DeltaGliderV::NDOOR] = {"GEAR", "NOSECONE", "HATCH", "RCOVER", "RADIATOR", "AIRBRAKE", "BAY", "HOVERDOOR"};
@@ -278,6 +286,8 @@ void DeltaGliderV::DefineAnimations ()
 		std::vector<ANIMATIONCOMPONENT_HANDLE> comp;
 		for (int i = 0; i < A.n; i++) {
 			const dgvhull::Hinge &h = A.hinge[i];
+			const dgvhull::Strut *strut = nullptr;               // (a leg: what slides and folds rides on it, below)
+			if (d == GEAR) for (const auto &s : dgvhull::STRUT) if (std::find (h.grp, h.grp + h.ngrp, s.piston) != h.grp + h.ngrp) strut = &s;
 			MGROUP_TRANSFORM *t;
 			if (h.slide) {
 				slides.emplace_back (new MGROUP_TRANSLATE (0, Groups (h.grp, h.ngrp), h.ngrp, h.vec));
@@ -287,7 +297,24 @@ void DeltaGliderV::DefineAnimations ()
 				t = rotations.back ().get ();
 			}
 			ANIMATIONCOMPONENT_HANDLE parent = h.parent >= 0 && h.parent < (int)comp.size () ? comp[h.parent] : nullptr;
+			if (strut) {
+				const UINT moved[5] = {strut->piston, strut->linkU, strut->linkL, strut->turn[0], strut->turn[1]};
+				t->ngrp = (UINT)(std::remove_if (t->grp, t->grp + t->ngrp, [&](UINT g) { return std::find (moved, moved + 5, g) != moved + 5; }) - t->grp);
+			}
 			comp.push_back (AddAnimationComponent (a, h.t0, h.t1, t, parent));
+			if (strut) {
+				StrutAnim &s = strutAnim[strut - dgvhull::STRUT];
+				for (UINT *n : {&s.slide, &s.upper, &s.lower}) *n = CreateAnimation (n == &s.slide ? 0 : 0.5);
+				slides.emplace_back (new MGROUP_TRANSLATE (0, Groups (&strut->piston, 1), 1, strut->dir * STROKE));
+				ANIMATIONCOMPONENT_HANDLE piston = AddAnimationComponent (s.slide, 0, 1, slides.back ().get (), comp.back ());
+				rotations.emplace_back (new MGROUP_ROTATE (0, Groups (&strut->linkU, 1), 1, strut->up, strut->axis, 2.0f));
+				AddAnimationComponent (s.upper, 0, 1, rotations.back ().get (), comp.back ());
+				rotations.emplace_back (new MGROUP_ROTATE (0, Groups (&strut->linkL, 1), 1, strut->lo, strut->axis, 2.0f));
+				AddAnimationComponent (s.lower, 0, 1, rotations.back ().get (), piston);
+				rotations.emplace_back (new MGROUP_ROTATE (0, Groups (strut->turn, 2), 2, strut->axle, strut->spin, (float)PI2));
+				s.wheel = CreateAnimation (0);
+				AddAnimationComponent (s.wheel, 0, 1, rotations.back ().get (), piston);
+			}
 			if (d == NOSE && std::find (h.grp, h.grp + h.ngrp, dgvhull::G_DockRing) != h.grp + h.ngrp) {      // the port's hatch rides on the ring: its petals
 				const dgvhull::Anim &P = HullAnim ("nosehatch");
 				anim_noseOut = CreateAnimation (0);
@@ -302,7 +329,7 @@ void DeltaGliderV::DefineAnimations ()
 	}
 
 	// control surfaces, as the flight computer sets them (FlightControl): the elevons' common part (+-30
-	// degrees) and each one's own (+-10: the roll), the rudders (+-25). Neutral at 0.5; state 1: trailing edge
+	// degrees) and each one's own (+-18: the roll), the rudders (+-25). Neutral at 0.5; state 1: trailing edge
 	// up (elevator, right aileron), to the right (rudder).
 	const dgvhull::Hinge &eL = HullAnim ("elevonL").hinge[0], &eR = HullAnim ("elevonR").hinge[0];
 	double up = eL.angle < 0 ? 1.0 : -1.0;          // (the hull's angle turns the trailing edge down)
@@ -314,9 +341,9 @@ void DeltaGliderV::DefineAnimations ()
 	anim_elevator = CreateAnimation (0.5);
 	AddAnimationComponent (anim_elevator, 0, 1, rot (eL, both, 2, up * 60));
 	anim_laileron = CreateAnimation (0.5);
-	AddAnimationComponent (anim_laileron, 0, 1, rot (eL, both, 1, -up * 20));
+	AddAnimationComponent (anim_laileron, 0, 1, rot (eL, both, 1, -up * 60 * AILERON_SLOW));
 	anim_raileron = CreateAnimation (0.5);
-	AddAnimationComponent (anim_raileron, 0, 1, rot (eR, both + 1, 1, up * 20));
+	AddAnimationComponent (anim_raileron, 0, 1, rot (eR, both + 1, 1, up * 60 * AILERON_SLOW));
 	const dgvhull::Hinge &rL = HullAnim ("rudderL").hinge[0], &rR = HullAnim ("rudderR").hinge[0];
 	anim_rudder = CreateAnimation (0.5);
 	UINT gl = rL.grp[0], gr = rR.grp[0];
@@ -337,6 +364,68 @@ void DeltaGliderV::DefineAnimations ()
 		MGROUP_ROTATE *yaw = turn (_V(0,-1,0)), *pitch = turn (_V(1,0,0));
 		yaw->ngrp = 0;                                         // (its groups are the pitch's, which rides on it)
 		AddAnimationComponent (anim_gimbalPitch[i], 0, 1, pitch, AddAnimationComponent (anim_gimbalYaw[i], 0, 1, yaw));
+	}
+}
+
+// The struts as far in as the ground pushes them; off it they come out again. The torque links fold with them.
+void DeltaGliderV::Struts (double simdt)
+{
+	for (int i = 0; i < 3; i++) {
+		const double to = gearDownPoints ? std::min (GetTouchdownCompression (i), STROKE) : 0;
+		double &c = strutIn[i];
+		c = std::max (to, c - 0.8 * simdt);
+		if (c == strutShown[i]) continue;
+		strutShown[i] = c;
+		// the links in their plane, along the strut and towards the knee: the knee stays as far from both pins
+		const dgvhull::Strut &s = dgvhull::STRUT[i];
+		const VECTOR3 n = crossp (s.axis, s.dir);
+		struct P { double x, y; };
+		auto flat = [&](const VECTOR3 &v) { return P {dotp (v - s.up, s.dir), dotp (v - s.up, n)}; };
+		const P k = flat (s.knee), l0 = flat (s.lo), l = {l0.x + c, l0.y};
+		const double a2 = k.x * k.x + k.y * k.y, b2 = (k.x - l0.x) * (k.x - l0.x) + (k.y - l0.y) * (k.y - l0.y), d = sqrt (l.x * l.x + l.y * l.y);
+		const double along = (a2 - b2 + d * d) / (2 * d), out = sqrt (std::max (0.0, a2 - along * along));
+		P u = {l.x / d, l.y / d}, o = {-u.y, u.x};
+		if (o.y < 0) o = {-o.x, -o.y};
+		const P q = {u.x * along + o.x * out, u.y * along + o.y * out};
+		auto turned = [](double x0, double y0, double x1, double y1) { return atan2 (x0 * y1 - y0 * x1, x0 * x1 + y0 * y1); };
+		SetAnimation (strutAnim[i].slide, c / STROKE);
+		SetAnimation (strutAnim[i].upper, 0.5 + 0.5 * turned (k.x, k.y, q.x, q.y));
+		SetAnimation (strutAnim[i].lower, 0.5 + 0.5 * turned (k.x - l0.x, k.y - l0.y, q.x - l.x, q.y - l.y));
+	}
+}
+
+// The wheels, a pair on each leg: on the ground the tyres' friction brings them to the speed they roll at (the ship
+// feels the spin-up as a push back at the axle, and its scrub until they have it) and the brakes let them slip a little,
+// short of locking; in the air the bearings slow them, slowly. Raising the gear puts the brakes on (the nose wheels': a
+// pad), as airliners do, so that nothing spins in the wells.
+void DeltaGliderV::Wheels (double simdt)
+{
+	if (simdt <= 0) return;
+	const bool raising = door[GEAR].target < 0.5 && Powered ("hydraulics");
+	VECTOR3 v, w;
+	GetGroundspeedVector (FRAME_LOCAL, v);
+	GetAngularVel (w);
+	const bool landed = (GetFlightStatus () & 1) != 0;
+	for (int i = 0; i < 3; i++) {
+		const double R = dgvhull::STRUT[i].radius, I = i ? 5.5 : 3.0;     // [kg m2] both wheels, with the brakes' rotors
+		const double in = gearDownPoints ? GetTouchdownCompression (i) : 0;
+		double &s = wheelSpin[i];
+		const double pedal = i ? GetWheelbrakeLevel (i) : 0;
+		if (landed) s = 0;
+		else if (in > 0) {
+			const double roll = (v.z + w.y * dgvhull::WHEELS[i].x) / R * (1 - 0.1 * pedal), was = s;   // (a yaw to the left: the right wheel ahead)
+			const double most = 0.7 * GEAR_K[i > 0] * std::min (in, STROKE) * R / I * simdt;           // (dry tyres skidding)
+			s += std::clamp (roll - s, -most, most);
+			if (fabs (was - roll) * R > 3 && simdt < 0.1) AddForce (_V(0, 0, -(s - was) * I / (R * simdt)), dgvhull::WHEELS[i]);
+		} else {
+			const double brake = std::max (pedal * (i ? 4000.0 : 0), raising ? (i ? 1200.0 : 250.0) : 0) / I;      // [rad/s2]
+			const double slow = (brake + 0.3 + 0.02 * fabs (s)) * simdt;
+			s -= std::clamp (s, -slow, slow);
+		}
+		if (!s) continue;
+		wheelTurn[i] += s * simdt / PI2;
+		wheelTurn[i] -= floor (wheelTurn[i]);
+		SetAnimation (strutAnim[i].wheel, wheelTurn[i]);
 	}
 }
 
@@ -369,7 +458,7 @@ void DeltaGliderV::HandGimbal (int engine, Gimbal to)
 
 void DeltaGliderV::SetGimbalAuto (bool on)
 {
-	if (!on && GimbalAuto ()) for (int i = 0; i < 2; i++) SetGimbal (i, gimbal[i]);
+	if (!on && GimbalAuto ()) for (int i = 0; i < 2; i++) SetGimbal (i, gimbalBase[i]);
 	host.SetControl ("gimbal_auto", on ? 1 : 0);
 }
 
@@ -392,16 +481,43 @@ DeltaGliderV::Gimbal DeltaGliderV::GimbalTrue () const
 	return g;
 }
 
+bool DeltaGliderV::Vectoring () const { return GimbalAuto () && (!host.Active () || host.Sys ().Control ("gimbal_vector") != 0); }
+void DeltaGliderV::SetVectoring (bool on) { host.SetControl ("gimbal_vector", on ? 1 : 0); }
+
+// Steering with the main engines: takes from a moment wanted [Nm] what they can give at their thrust, at most `most`
+// degrees off: both up or down or to a side, one against the other to roll. Pitch goes first, then roll, then yaw.
+void DeltaGliderV::Steer (VECTOR3 &want, double most)
+{
+	steer = {};
+	if (!Vectoring () || !Powered ("hydraulics")) return;
+	double T = 0, least = 1e30;
+	for (int i = 0; i < 2; i++) { const double t = GetThrusterLevel (th_main[i]) * GetThrusterMax (th_main[i]); T += t; least = std::min (least, t); }
+	if (T < 1e4) return;
+	const double arm = -GIMBAL_Z * T * RAD, side = 2 * 1.9 * least * RAD;   // [Nm] per degree
+	steer.pitch = std::clamp (want.x / arm, -most, most);
+	if (least > 5e3) steer.roll = std::clamp (want.z / side, -(most - 0.6 * fabs (steer.pitch)), most - 0.6 * fabs (steer.pitch));
+	const double left = most - std::max (fabs (steer.pitch), fabs (steer.roll));
+	steer.yaw = std::clamp (-want.y / arm, -left, left);
+	want.x -= steer.pitch * arm; want.y += steer.yaw * arm; want.z -= steer.roll * side;
+}
+
 void DeltaGliderV::Gimbals (double simdt, bool hydraulics)
 {
 	const bool aut = GimbalAuto ();
 	const Gimbal cg = aut ? GimbalTrue () : Gimbal {};
+	if (hydraulics) {
+		auto follow = [&](double &x, double to) { x += std::clamp (to - x, -VECTOR_SPEED * simdt, VECTOR_SPEED * simdt); };
+		follow (steered.pitch, steer.pitch); follow (steered.yaw, steer.yaw); follow (steered.roll, steer.roll);
+	}
 	for (int i = 0; i < 2; i++) {
 		const Gimbal to = aut ? cg : GimbalSet (i);
-		Gimbal &g = gimbal[i];
-		const double dp = to.pitch - g.pitch, dy = to.yaw - g.yaw, d = sqrt (dp * dp + dy * dy), step = GIMBAL_SPEED * simdt;
-		if (!gimbalSeen || (hydraulics && d <= step)) g = to;
-		else if (hydraulics) g.pitch += dp / d * step, g.yaw += dy / d * step;
+		Gimbal &b = gimbalBase[i], &g = gimbal[i];
+		const double dp = to.pitch - b.pitch, dy = to.yaw - b.yaw, d = sqrt (dp * dp + dy * dy), step = GIMBAL_SPEED * simdt;
+		if (!gimbalSeen || (hydraulics && d <= step)) b = to;
+		else if (hydraulics) b.pitch += dp / d * step, b.yaw += dy / d * step;
+		g = {b.pitch + steered.pitch + (i ? steered.roll : -steered.roll), b.yaw + steered.yaw};
+		const double r = sqrt (g.pitch * g.pitch + g.yaw * g.yaw);
+		if (r > GIMBAL_MAX) g.pitch *= GIMBAL_MAX / r, g.yaw *= GIMBAL_MAX / r;
 		VECTOR3 dir = _V(-tan (g.yaw * RAD), -tan (g.pitch * RAD), 1);
 		dir /= length (dir);
 		SetThrusterDir (th_main[i], dir);
@@ -1566,6 +1682,8 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
 	MoveDoors (simdt, Powered ("hydraulics"));
+	Struts (simdt);
+	Wheels (simdt);
 	AirlockDoors (simdt);
 	NoseHatches (simdt);
 	CabinSuits ();
@@ -1680,7 +1798,8 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // softer in long time steps (time acceleration), which would overshoot. The roll stick takes up to a third of the
 // elevons' travel. Above Mach 3 the RCS adds what the surfaces lack (the fins in the lee). On the wheels
 // the stick asks for a rate of the nose and the pedals for a turn. With next to no air stick and pedals
-// move the surfaces directly. In thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover engines run. Without hydraulics they trail (neutral) and nothing
+// move the surfaces directly. Slow (below about 5 kPa) it asks for
+// a rate of roll, and what the elevons cannot give comes from the main engines' gimbals (Steer) and the RCS. In thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover engines run. Without hydraulics they trail (neutral) and nothing
 // holds the ship. The surfaces move at most 2 travels a second.
 void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 {
@@ -1694,6 +1813,8 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	double sym, dif = -a * AILERON_SHARE, rud = -r;         // (bank right: the right elevon's trailing edge up;
 	                                                        //  yaw right: a force to the left at the fins)
 	const bool wheels = GroundContact () && gearDownPoints;
+	VECTOR3 push = _V(0, 0, 0);                             // [Nm] what the surfaces lack: the engines' and the jets'
+	double most = VECTOR_MAX;
 	surf.fbw = hydraulics && q > 50 && !GroundContact () && !levRan; // (LEVEL holds the ship by the jets: the surfaces neutral)
 	// the jets rest where the surfaces fly the ship: the stick's share only (a script's levels and the autopilots stay)
 	bool navmode = false;
@@ -1721,7 +1842,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			rate = std::min (rate, 1.5 * (ROTATE_MAX * RAD - pitch));
 			const double want = k * (rate - w.x) + 1.5 * alphaErr;
 			double lo = -span, hi = span;
-			if (turn (lo) <= want) sym = lo;
+			if (turn (lo) <= want) { sym = lo; if (e > 0) push.x = 0.4 * SmoothStep (2500, 4500, q) * (want - turn (lo)) * m * I.x; } // (the engines help once the wing carries)
 			else if (turn (hi) >= want) sym = hi;
 			else {
 				for (int i = 0; i < 12; i++) (turn (0.5 * (lo + hi)) > want ? lo : hi) = 0.5 * (lo + hi);
@@ -1745,17 +1866,58 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		sym = -std::clamp (e + 0.5 * t, -1.0, 1.0);         // direct: stick back, trailing edges up
 		alphaErr = elevonMean = 0;
 		surf.alphaCmd = alphaRef = GetAOA ();
+		// next to no air: the engines, while they burn, turn the ship at the rate the pilot's stick asks for, and stop
+		// the turn when it is let go (only one they began: the jets' turns, the autopilots and scripts are left alone)
+		if (!GroundContact () && !levRan && !navmode && q <= 50 && simdt > 0) {
+			auto stick = [&](THGROUP_TYPE plus, THGROUP_TYPE minus) { return std::clamp (GetManualControlLevel (plus, MANCTRL_ROTMODE) - GetManualControlLevel (minus, MANCTRL_ROTMODE), -1.0, 1.0); };
+			const double s[3] = {stick (THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN), stick (THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT), stick (THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT)};
+			const double top[3] = {10 * RAD, 10 * RAD, 20 * RAD}, k = std::min (1.5, 0.35 / simdt);
+			VECTOR3 w, I; GetAngularVel (w); GetPMI (I);
+			for (int i = 0; i < 3; i++) {
+				if (s[i]) steering[i] = true;
+				else if (fabs (w.data[i]) < 0.05 * RAD) steering[i] = false;
+				const double to = s[i] * top[i];
+				if (!steering[i] || (s[i] && w.data[i] * s[i] > fabs (to))) continue;   // (faster already, by the jets: left)
+				push.data[i] = k * (to - w.data[i]) * m * I.data[i];
+			}
+			most = VECTOR_SPACE;
+			if (GetThrusterGroupLevel (THGROUP_MAIN) < 0.05 || !Vectoring ()) steering[0] = steering[1] = steering[2] = false;
+		} else steering[0] = steering[1] = steering[2] = false;
 	} else {
-		if (!wasFbw) alphaErr = 0;
-		const double aoa = GetAOA (), span = 1 - fabs (dif);     // (the pitch's share of the travel)
+		if (!wasFbw) alphaErr = 0, alphaRef = GetAOA ();
+		const double aoa = GetAOA (), down = door[GEAR].pos;
 		AeroIn in = {aoa, 0.0, M, aeroCentre, 0, 0, 0, surf.live};
 		VECTOR3 F, Mo;
+		VECTOR3 w, W, I; GetAngularVel (w); GetWeightVector (W); GetPMI (I);
+		// (Orbiter's rotational drag, SetRotDrag, resists every turn, fast and low several times harder than the springs'
+		// own damping: given back. In long steps only what the turn along the path meets)
+		auto drag = [&](double coeff, double inertia) { return std::min (0.5 * GetAtmDensity () * (V + 30) * (V + 30) * CROSS_SECTIONS.y * coeff / (m * inertia), 1 / std::max (simdt, 1e-3)); };
+
+		// roll: fast, the stick moves the elevons (half as far with the gear down) and a rate damper steadies the ship.
+		// Slow, where they have little air, it asks for a rate, and they may take more of their travel for it
+		dif *= 1 - 0.5 * (M < 0.9 ? down : 0);
+		dif = std::clamp (dif + 0.15 * std::min (1.0, 1e4 / q) * std::min (1.0, 0.1 / std::max (simdt, 1e-3)) * w.z, -AILERON_SHARE, AILERON_SHARE);
+		const double slow = (1 - SmoothStep (5e3, 1.2e4, q)) * (1 - SmoothStep (1.2, 2.0, M));
+		if (slow > 0) {
+			const double d0 = 0.5 * (surf.elevon[0] + surf.elevon[1]), perR = q * AERO_S * AERO_C / (m * I.z);
+			in.beta = GetSlipAngle (); in.dr = surf.rudder; in.dR = in.dL = d0;
+			AeroModel (in, F, Mo);
+			const double roll0 = Mo.z * perR;
+			in.dR = d0 + 0.5; in.dL = d0 - 0.5;
+			AeroModel (in, F, Mo);
+			const double per = 2 * (Mo.z * perR - roll0), to = a * (ROLL_SLOW + (ROLL_GEAR - ROLL_SLOW) * down) * RAD;
+			const double want = std::min (4.0, 0.35 / std::max (simdt, 1e-3)) * (to - w.z) + drag (ROT_DRAG.z, I.z) * to - roll0;
+			const double d = fabs (per) > 1e-6 ? std::clamp (want / per, -AILERON_SLOW, AILERON_SLOW) : 0;
+			dif += slow * (d - dif);
+			push.z = slow * (want - d * per) * m * I.z;
+			in.beta = in.dr = 0;
+		}
+		const double span = 1 - fabs (dif);                    // (the pitch's share of the travel)
 		auto moment = [&](double alpha, double d) {          // pitching moment, both elevons at d
 			in.alpha = alpha; in.dR = in.dL = d;
 			AeroModel (in, F, Mo);
 			return Mo.x;
 		};
-		VECTOR3 w, W, I; GetAngularVel (w); GetWeightVector (W); GetPMI (I);
 		auto angleFor = [&](double force) {                  // the angle of attack for a normal force [N] (with the elevons'), within 40 degrees
 			const double cn = force / (q * AERO_S), sgn = cn < 0 ? -1 : 1;
 			double lo = 0, hi = 40 * RAD;
@@ -1764,14 +1926,15 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			for (int k = 0; k < 12; k++) { const double mid = 0.5 * (lo + hi); moment (sgn * mid, elevonMean); (sgn * F.y < sgn * cn ? lo : hi) = mid; }
 			return sgn * 0.5 * (lo + hi);
 		};
-		const double gear = M < 0.9 ? door[GEAR].pos : 0, range = (25 - 17 * gear) * RAD;  // (take-off and landing)
+		const double clear = SmoothStep (4, 25, GetAltitude (ALTMODE_GROUND)); // (near the ground, gear down: the tail and a gentle hand)
+		const double gear = M < 0.9 ? down : 0, range = (25 - (17 - 6 * clear) * gear) * RAD;  // (take-off and landing)
 		const double least = angleFor ((3.3 * gear - 3.0) * m * G), most = angleFor ((LIFT_MAX - (LIFT_MAX - 1.6) * gear) * m * G);
 		const double held = std::min (most, angleFor ((4.0 - 2.4 * gear) * m * G)); // (hands off, by the trim)
 		const double level = std::clamp (angleFor (std::max (0.0, -(W.y * cos (aoa) + W.z * sin (aoa)))), 0.0, (12 - 7 * SmoothStep (0.6, 0.9, M)) * RAD);
 		double cmd = level + (t > 0 ? 40 * t : 10 * t) * RAD;
 		if (cmd > held && held < 40 * RAD) cmd = held;
 		if (cmd < least) cmd = least;
-		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - 44 * gear) * RAD - cmd}));
+		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - (44 - 6 * clear) * gear) * RAD - cmd}));
 		else cmd += e * std::max (0.0, std::min (range, cmd - least));
 		auto balanced = [&](double alpha) { return moment (alpha, -0.9) >= 0 && moment (alpha, 0.9) <= 0; };
 		if (!balanced (cmd))
@@ -1780,7 +1943,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 				if (balanced (cmd + k * RAD)) { cmd += k * RAD; break; }
 			}
 		if (gear > 0) {                                     // (gently, from the angle it left the ground at)
-			const double d = (5 + 55 * (1 - gear)) * RAD * simdt;
+			const double d = (5 + 10 * clear + 45 * (1 - gear)) * RAD * simdt;
 			cmd = alphaRef + std::clamp (cmd - alphaRef, -3 * d, d);
 		}
 		surf.alphaCmd = alphaRef = cmd;
@@ -1790,9 +1953,6 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		moment (aoa, 0.5 * (surf.elevon[0] + surf.elevon[1])); // (as the elevons stand)
 		const double path = ((F.y * q * AERO_S + W.y) * cos (aoa) + (F.z * q * AERO_S + W.z) * sin (aoa)) / (m * std::max (V, 50.0));
 		const double wn = std::min (3 + 2.5 * SmoothStep (2000, 10000, q), 0.35 / std::max (simdt, 1e-3)); // (quick where the elevons have the air for it)
-		// (Orbiter's rotational drag, SetRotDrag, resists every turn, fast and low several times harder than the springs'
-		// own damping: given back. In long steps only what the turn along the path meets)
-		auto drag = [&](double coeff, double inertia) { return std::min (0.5 * GetAtmDensity () * (V + 30) * (V + 30) * CROSS_SECTIONS.y * coeff / (m * inertia), 1 / std::max (simdt, 1e-3)); };
 		const double rot = drag (ROT_DRAG.x, I.x), back = 1 - SmoothStep (0.3, 0.7, rot * simdt);
 		const double want = (wn * wn * (cmd - aoa) - 1.6 * wn * (w.x - path) + rot * (path + back * (w.x - path)) + 0.4 * wn * wn * wn * alphaErr) / perA;
 		double lo = -span, hi = span;                         // (trailing edges up: nose up)
@@ -1805,7 +1965,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			if (fabs (cmd - aoa) < 0.7 * RAD) alphaErr = std::clamp (alphaErr + (cmd - aoa) * simdt, -0.1, 0.1);
 			else alphaErr -= alphaErr * std::min (1.0, simdt);
 		}
-		const double lackPitch = (want - moment (aoa, sym)) * perA * m * I.x / RCS_PITCH;
+		push.x = (want - moment (aoa, sym)) * perA * m * I.x;
 
 		// yaw, the same way: a damped spring towards the pedals' slip (up to 10 degrees, less at high dynamic
 		// pressure), the rudders giving it on top of the airframe's own moment
@@ -1819,19 +1979,25 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		const double rotY = drag (ROT_DRAG.y, I.y), backY = 1 - SmoothStep (0.3, 0.7, rotY * simdt);
 		const double wantYaw = (wy * wy * (slip - slipCmd) - 1.8 * wy * (w.y + drift) + backY * rotY * w.y) / perB;
 		rud = fabs (yaw1) > 1e-6 ? std::clamp ((wantYaw - yaw0) / yaw1, -1.0, 1.0) : 0;
-		const double lackYaw = (wantYaw - yaw0 - rud * yaw1) * perB * m * I.y / RCS_YAW;
+		push.y = (wantYaw - yaw0 - rud * yaw1) * perB * m * I.y;
 
-		// roll: the stick moves the elevons (half as far with the gear down), a rate damper steadies the ship
-		dif *= 1 - 0.5 * gear;
-		dif = std::clamp (dif + 0.15 * std::min (1.0, 1e4 / q) * std::min (1.0, 0.1 / std::max (simdt, 1e-3)) * w.z, -AILERON_SHARE, AILERON_SHARE);
-
-		// the RCS above Mach 3: what the surfaces lack, added to the pilot's own commands
-		const double assist = SmoothStep (2.5, 4.0, M);
-		if (assist > 0) {
-			const double pu = assist * std::clamp (lackPitch, -1.0, 1.0), yl = assist * std::clamp (lackYaw, -1.0, 1.0);
-			if (fabs (pu) > 0.02) IncThrusterGroupLevel_SingleStep (pu > 0 ? THGROUP_ATT_PITCHUP : THGROUP_ATT_PITCHDOWN, fabs (pu));
-			if (fabs (yl) > 0.02) IncThrusterGroupLevel_SingleStep (yl > 0 ? THGROUP_ATT_YAWLEFT : THGROUP_ATT_YAWRIGHT, fabs (yl));
+	}
+	Steer (push, most);                                     // (leaves in push what the engines cannot give)
+	if (surf.fbw) {
+		// the RCS: what is lacking still, added to the pilot's own commands, above Mach 3 and slow (there with the
+		// jets set to rotate and no hover engines, whose pilot flies by the jets)
+		const bool jets = GetAttitudeMode () == RCS_ROT && !navmode && GetThrusterGroupLevel (THGROUP_HOVER) == 0;
+		const double fast = SmoothStep (2.5, 4.0, M), slow = jets && M < 1 ? SmoothStep (300, 1000, q) * (1 - SmoothStep (5e3, 8e3, q)) : 0;
+		auto jet = [&](double part, double least, THGROUP_TYPE plus, THGROUP_TYPE minus) {
+			const double x = std::clamp (part, -1.0, 1.0);
+			if (fabs (x) > least) IncThrusterGroupLevel_SingleStep (x > 0 ? plus : minus, fabs (x));
+		};
+		const double k = std::max (fast, slow), least = fast > slow ? 0.02 : 0.1;
+		if (k > 0) {
+			jet (k * push.x / RCS_PITCH, least, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
+			jet (k * push.y / RCS_YAW, least, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);
 		}
+		if (slow > 0) jet (slow * push.z / RCS_ROLL, 0.1, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
 	}
 	wasFbw = surf.fbw;
 	if (!hydraulics || levRan) sym = dif = rud = 0;
@@ -1842,8 +2008,8 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	surf.elevon[0] = cur + cd; surf.elevon[1] = cur - cd;
 	elevonMean += (cur - elevonMean) * std::min (1.0, simdt / 0.3);
 	SetAnimation (anim_elevator, 0.5 - 0.5 * cur);
-	SetAnimation (anim_raileron, 0.5 - 1.5 * cd);
-	SetAnimation (anim_laileron, 0.5 - 1.5 * cd);            // (its rotation is the mirror of the right one)
+	SetAnimation (anim_raileron, 0.5 - 0.5 * cd / AILERON_SLOW);
+	SetAnimation (anim_laileron, 0.5 - 0.5 * cd / AILERON_SLOW);            // (its rotation is the mirror of the right one)
 	SetAnimation (anim_rudder, 0.5 - 0.5 * surf.rudder);
 }
 
@@ -2000,6 +2166,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				return 1;
 			}
 			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }
+			for (int i = 0; i < 3; i++) if (name == std::string ("dgv:strut_") + "nlr"[i]) { c->value = strutIn[i]; return 1; }   // [m] pushed in
+			for (int i = 0; i < 3; i++) if (name == std::string ("dgv:wheel_") + "nlr"[i]) { c->value = wheelSpin[i]; return 1; }   // [rad/s]
 			if (!name.compare (0, 3, "at:") || !name.compare (0, 3, "on:")) {   // (a suit locker, or something in the living module: DgvPayload)
 				const int i = suits.Find (name.c_str () + 3);
 				if (i >= 0) { c->value = name[0] == 'a' ? suits.At (i) : suits.Goal (i); return 1; }

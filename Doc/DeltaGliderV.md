@@ -57,7 +57,7 @@ the computer moves the elevons and rudders to hold it:
 | Hands off | the angle whose lift carries the weight, so the path stays straight; at most 5° (12° below Mach 0.6) |
 | Elevator trim | up to 40° more, or 10° less |
 | Stick | up to 15° either way, within +4 g and −1.5 g |
-| Roll stick | the elevons apart by up to ±10°, with a rate damper |
+| Roll stick | the elevons apart by up to ±10° (±18° in slow flight), with a rate damper; in slow flight it asks for a roll rate, up to 60°/s, 40°/s with the gear down |
 | Pedals | up to 10° of sideslip, less at high dynamic pressure |
 
 It never asks for an angle the elevons cannot balance. For an entry use full
@@ -79,7 +79,20 @@ engines run; the autopilots still use it.
 - The rudder keys (Q, E) turn the nose wheel and the rudders together, the wheel
   up to 20°, at speed as far as it turns the ship with 0.25 g. A and D do not steer.
 
-`Scenario.DGVTakeoffTest` flies this with the RCS off.
+In slow flight what the surfaces cannot give comes from the main engines (Thrust
+vectoring, below), then from the RCS: at 50 m/s in a glide with the gear down full
+stick rolls at about 40°/s and pulls at about 10°/s.
+
+`Scenario.DGVTakeoffTest` flies this with the RCS off, `Scenario.DGVHandlingTest`
+the landing gear, slow flight, thrust vectoring and hard rolls.
+
+**Landing gear.** Each leg has an oleo strut with 0.34 m of travel (the nose
+220 kN/m, the main legs 450 kN/m), with torque links that fold as it goes in; at
+rest it is in by 8 to 25 cm, by the load, and past its travel it bottoms out hard.
+The tyres turn by the friction of the ground: they spin up at touch-down, which
+holds the ship back for a moment, and run down on their bearings in the air. The
+pedals' brakes stop the ship; raising the gear brakes the wheels before they enter
+the wells (with the hydraulics).
 
 The surfaces are hydraulic: without the `hydraulics` load they trail and nothing
 holds the ship in the air. A broken-off elevon or fin no longer gives any force,
@@ -104,7 +117,16 @@ direction, at 10 degrees a second. The hydraulics move them; without, they stay
 where they are. In **Auto** (the default) their thrust together goes through the
 centre of mass: with equal thrust they stay parallel, with one engine out the other
 points straight through it (14.9 degrees), and they allow for payloads, which raise
-the centre of mass by some centimetres. Auto does not steer. In **Manual** they stay
+the centre of mass by some centimetres.
+
+**Thrust vectoring** (in Auto; the checkbox on the gimbal panel, on by default): the
+stick also steers with the main engines, while they burn. Both turn up or down to
+pitch, to a side to yaw, one against the other to roll. In the air they give what the
+control surfaces lack, up to 8 degrees off; on the wheels only at speed. In vacuum
+the stick asks for a rate (10 degrees a second, 20 in roll) with at most 3 degrees,
+and the engines stop the turn when it is let go. The autopilots do not use it.
+
+In **Manual** they stay
 as set: the nose is pushed towards where they are set. Full thrust hard over turns the
 ship fast enough within about three seconds to tear the wings off; the panel shows the
 turn rate from 30 degrees a second.
@@ -114,8 +136,8 @@ upper left, on the Main page and from the seat. A click, or Alt+G in any view, o
 it: Auto and Manual, and a dial for each engine (left, right). The ring is the
 travel, the dot where the engine points, the green circle where the thrust would
 pass through the centre of mass. In Manual drag the dots, both together or each
-alone; Centre sets them straight. Manual starts from where Auto had them. The tag
-is amber without hydraulics. Controls: `gimbal_auto`, `gimbal_l_pitch`,
+alone; Centre sets them straight. In Auto the checkbox turns thrust vectoring on and off. Manual starts from where Auto had them. The tag
+is amber without hydraulics. Controls: `gimbal_auto`, `gimbal_vector`, `gimbal_l_pitch`,
 `gimbal_l_yaw`, `gimbal_r_pitch`, `gimbal_r_yaw` (degrees; + is nose up, nose
 right), saved and recorded with the others; the angles they are at:
 `dgv:gimbal_l_pitch` and so on.
@@ -606,7 +628,7 @@ Tanks not listed in `PRPLEVEL` start empty (Orbiter's rule).
 ## Channels and actions (Lua, tests, the playtest skill)
 
 `dgv:gear`, `dgv:nose`, `dgv:hatch`, `dgv:rcover`, `dgv:radiator`, `dgv:brake`:
-positions 0..1 (set 0/1 to command them); `dgv:passengers`: 0 to 4 (set on the ground or docked); `dgv:locked`: 1 when the crew is
+positions 0..1 (set 0/1 to command them); `dgv:strut_n`, `_l`, `_r`: how far the struts are in [m], `dgv:wheel_n`, `_l`, `_r`: the wheels' speed [rad/s]; `dgv:passengers`: 0 to 4 (set on the ground or docked); `dgv:locked`: 1 when the crew is
 incapacitated; `dgv:view`: the cockpit view (5 the seat, 6 a passenger's, 7 the module, 8 out of the seat), `dgv:eye_x`, `_y`, `_z`:
 the eye in the ship's frame, `dgv:on_foot`; `on:<id>` and `at:<id>` (0..1): what a thing in the cabin was last told and how far it
 is (`BedR`, `BedL`, `Table`, `Tap`, `Read0` to `Read3`, `CupA`, `CupB`, `Book`, and the names in `DgvPayloadMesh.h` and `DgvLockerMesh.h`

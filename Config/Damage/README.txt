@@ -19,7 +19,8 @@ symmetric parts do not fail together):
 
   - the parts beyond it accelerated at the design load factor,
   - aerodynamic forces at the design load factor along each axis (shared
-    by the parts' projected areas: wings carry their lift),
+    by the parts' projected areas: wings carry their lift), and the same
+    in balance, without a moment about the centre of gravity,
   - each group of engines (main, retro, hover) at full thrust,
   - landing at 3 g on the gear (the first three touchdown points; a
     station, which never lands, leaves this out: LANDINGLOAD 0).
@@ -27,7 +28,12 @@ symmetric parts do not fail together):
 In flight (damage model on), each step the forces on each part (thrust on
 the engines' parts, aerodynamic forces by projected area, control
 surfaces, ground and vessel contacts where they touch) and the vessel's
-motion (acceleration, turning) give the load of every joint. Impacts are
+motion (acceleration, turning) give the load of every joint. The moment
+of the air's forces is shared with them: more pressure on one side or end
+than on the other, so a wing that rolls the ship carries that itself (a
+small part takes no more of it than turns its own mass). A payload's
+latches hold the default design load, or six tenths of the carrier's own
+if that is more, times the safety factor. Impacts are
 taken to decelerate the structure over a crush stroke of 0.3 m.
 
 A joint loaded beyond its strength breaks - the core part's joints as
