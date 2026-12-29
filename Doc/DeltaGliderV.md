@@ -426,6 +426,7 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
   degree, held it runs on at 5 degrees a second; the pitch wheels up on their upper half, the yaw wheels right on their right half.
   ENGINES LINKED: a wheel moves both. CENTRE sets both straight. On the dials the dot is where the engine points (green in
   AUTO, amber in MANUAL, red without hydraulics), the green circle the way through the centre of mass, the white one what is set.
+  VECTORING between them: dark while thrust vectoring is off (in MANUAL and without hydraulics too), green while it is on, a lit box while the engines steer.
   The nozzles on the master systems display turn with the yaw, seen from above.
 - COUNT RATE AUDIO (`rx_count`): clicks in the cabin, faster with the stronger reactor's neutron flux.
 

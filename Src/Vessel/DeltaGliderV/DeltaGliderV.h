@@ -96,6 +96,7 @@ public:
 	bool GimbalAuto () const;
 	bool Vectoring () const;                            // Auto also steers with the thrust
 	void SetVectoring (bool on);
+	bool Steering () const { return std::max ({fabs (steered.pitch), fabs (steered.yaw), fabs (steered.roll)}) > 0.15; } // (the engines are off their way for it, as far as the dials show)
 	void SetGimbalAuto (bool on);                       // (to manual: they stay where they are)
 	void SetGimbal (int engine, Gimbal to);
 	void HandGimbal (int engine, Gimbal to);            // by hand: with the engines linked, both

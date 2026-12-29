@@ -53,10 +53,12 @@ lua is ("vectoring", set ("vector"), 1)
 click 1280,300
 lua v:set_rcsmode (0); v:set_thrustergrouplevel (THGROUP.MAIN, 0.5)
 wait 60
+lua is ("light_waits", v:get_channel ("dgv:steering"), 0)
 lua through = at ("l_pitch")
 keydown Keypad 2
 wait 25
 lua check ("engines_steer", math.abs (at ("l_pitch") - through) > 0.5, string.format ("%.2f degrees off", at ("l_pitch") - through))
+lua is ("light_lit", v:get_channel ("dgv:steering"), 1)
 wait 60
 lua w1 = math.deg (v:get_angvel ().x); check ("it_turns", w1 > 4, string.format ("%.1f degrees a second", w1))
 keyup Keypad 2

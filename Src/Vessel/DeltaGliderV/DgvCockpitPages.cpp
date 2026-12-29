@@ -227,6 +227,10 @@ void DgvCockpit::DrawGimbals (DgvDraw &d)
 		d.Text (cx - 8, 145, part (g.pitch, " UP", " DN"), 12, D::GREEN, 1);
 		d.Text (cx + 8, 145, part (g.yaw, " R", " L"), 12, D::GREEN, -1);
 	}
+	// thrust vectoring: dark off (in MANUAL and without hydraulics too), green on, the box lit while the engines steer
+	const bool on = AllLamps () || (ship.Vectoring () && hyd), lit = AllLamps () || (on && ship.Steering ());
+	if (lit) d.Box (d.W / 2 - 37, 118.5, 74, 14, D::GREEN);
+	d.Text (d.W / 2, 129.3, "VECTORING", 10.5, lit ? D::BLACK : on ? D::GREEN : DIM);
 }
 
 // ==============================================================
