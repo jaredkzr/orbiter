@@ -62,7 +62,7 @@ static const double BLEND_T = 0.5;
 static const double CHASE_PITCH = -0.2, CHASE_LAG = 0.35;
 // Flyby: the highest speed [m/s] at which the target passes the camera
 // (faster in space: the camera drifts along with the target)
-static const double FLYBY_VMAX = 300.0, FLYBY_DRIFT = 60.0;
+static const double FLYBY_VMAX = 300.0;
 static const double HOME_FRAME = 3.0;       // Home: the camera this many framing radii out
 static const double MIN_FRAME = 2.2;        // a new target: at least this many framing radii out
 static const double WRECK_FRAME = 4.0, WRECK_MIN_DIST = 60.0, WRECK_PITCH = 0.6; // after a break-up: radii out, at least [m] (less for small craft), looking down [rad] (over ridges)
@@ -753,6 +753,14 @@ void Camera::ResetExtView ()
 	if (extmode == CAMERA_LOCKED) lockQT = camrig::YawPitch (0.0, CHASE_PITCH);
 	else yawT = 0.0, pitchT = CHASE_PITCH;
 	rdistT = max (1.0, FrameDistance () / target->Size());
+}
+
+void Camera::StartExtView (ExtCamMode mode)
+{
+	if (mode == CAMERA_GROUNDOBSERVER || mode == CAMERA_INERTIAL) mode = CAMERA_AUTO;
+	SetTrackMode (mode);
+	if (extmode != CAMERA_FLYBY) SetExtView (max (1.0, FrameDistance () / target->Size()), 0.0, CHASE_PITCH);
+	CancelBlend ();
 }
 
 double Camera::FrameDistance () const
@@ -1753,14 +1761,19 @@ void Camera::PlaceFlyby ()
 	if (spd <= 0.5) spd = 0.0;
 	Vector up (UpAtTarget ());
 	double ahead;
-	const bool slow = spd <= FLYBY_VMAX;
-	double pass = (surface && slow ? spd : min (spd, FLYBY_DRIFT));
+	// (low: in air that matters, or near the ground of a body without)
+	bool low = false;
+	if (surface) {
+		const SurfParam *sp = target->Type() == OBJTP_VESSEL ? ((const Vessel*)target)->GetSurfParam() : ((const VesselBase*)target)->SurfaceParams();
+		low = spd <= FLYBY_VMAX || (sp->is_in_atm && sp->atmrho > 1e-6) || sp->alt < 0.01 * sp->ref->Size();
+	}
+	double pass = camrig::FlybyPass (spd, low);
 	Vector off (camrig::FlybyOffset (vdir, up, pass, target->Size(), fly.side, ahead));
 	fly.side = -fly.side;
 	fly.ref = RefBody ();
 	// fixed on the ground if the target is slow enough to pass it, else
 	// drifting with the target (in space: an orbit next to its own)
-	fly.ground = (surface && fly.ref && slow);
+	fly.ground = (low && fly.ref && pass >= spd);
 	if (fly.ground) {
 		fly.local = tmul (fly.ref->GRot(), target->GPos() + off - fly.ref->GPos());
 	} else {

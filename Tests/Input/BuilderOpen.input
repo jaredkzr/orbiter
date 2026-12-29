@@ -17,13 +17,15 @@ key F7
 waitfor @builder.window
 lua s = st (); check ("open", s and s.on and s.step == 0, s and string.format ("on %s step %d", tostring (s.on), s.step) or "no state")
 
-# the toolbar's Build button closes it and opens it again
-click "@ui:Build"
+# its key closes it, the flight menu's entry opens it again
+key F7
 wait 3
-lua check ("toolbar_close", not st ().on, "off")
-click "@ui:Build"
+lua check ("key_close", not st ().on, "off")
+key Escape
+waitfor "@ui:Build a base"
+click "@ui:Build a base"
 waitfor @builder.window
-lua check ("toolbar_open", st ().on and st ().step == 0, "on, step " .. tostring (st ().step))
+lua check ("menu_open", st ().on and st ().step == 0, "on, step " .. tostring (st ().step))
 
 # Brighton Beach's row: the place step, the camera over the base
 waitfor "@ui:Brighton Beach"

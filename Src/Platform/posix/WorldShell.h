@@ -23,6 +23,7 @@
 #include "ShipList.h"
 #include "WorldsWindow.h"
 #include "Vecmat.h"
+#include "Camera.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -154,6 +155,7 @@ private:
 	bool dragged = false, pressed = false;
 	float W = 0, H = 0;
 	std::string camText, camShip; // the player's camera, the ship it was at
+	ExtCamMode camMode = CAMERA_AUTO; // its outside mode (not in the text of a cockpit)
 	double camAperture = 0;
 	std::vector<ImVec4> panels, panelsNext; // where the panels are (the marks keep off them)
 	bool Covered (const ImVec2 &p) const;

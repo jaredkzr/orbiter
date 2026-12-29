@@ -18,6 +18,23 @@ lua local v = vessel.get_focusinterface (); check ("a ship", v ~= nil and v:get_
 click @shell.stepin
 wait 30
 lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "camera outside")
+# the outside view follows the ship: not the world map's view, standing on the
+# ground; nor the map view's after that one
+key C
+wait 10
+lua check ("outside", select (2, oapi.get_cameramode ()) == "auto", tostring (select (2, oapi.get_cameramode ())))
+key C
+wait 5
+key M
+wait 10
+key M
+wait 5
+lua check ("inside again", select (2, oapi.get_cameramode ()) == "cockpit", tostring (select (2, oapi.get_cameramode ())))
+key C
+wait 10
+lua check ("outside after the map", select (2, oapi.get_cameramode ()) == "auto", tostring (select (2, oapi.get_cameramode ())))
+key C
+wait 5
 key Escape
 waitfor "@ui:World map"
 click "@ui:World map"

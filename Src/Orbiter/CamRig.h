@@ -81,6 +81,12 @@ namespace camrig {
 	/// last choice
 	bool AutoOrbital (bool wasOrbital, double alt, double R, double atmTop);
 
+	/// Flyby: the speed [m/s] at which a target of this speed passes the
+	/// camera. Low (in the air, near the ground) its own up to 1000 m/s,
+	/// then growing slower (it would be gone in a moment); in space a
+	/// slow drift.
+	double FlybyPass (double speed, bool low);
+
 	/// Flyby: where the camera is put relative to its target, ahead along
 	/// the direction of travel `vdir` (unit) and to one side (side = +-1),
 	/// a little above (up: unit vector); speed [m/s]: the target's speed

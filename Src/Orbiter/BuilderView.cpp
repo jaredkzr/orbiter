@@ -141,10 +141,9 @@ void BuilderView::SetOn (bool o)
 		} else if (!saved.target.empty ()) tgt = g_psys->GetObj (saved.target.c_str ());
 		bool lost = !tgt;
 		if (lost) tgt = g_focusobj;
-		ExtCamMode mode = saved.extmode == CAMERA_GROUNDOBSERVER ? CAMERA_AUTO : saved.extmode;
 		g_pOrbiter->SetView (tgt, 1);
-		g_camera->SetTrackMode (mode);
-		if (!lost && saved.extmode != CAMERA_GROUNDOBSERVER) g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
+		g_camera->StartExtView (saved.extmode);
+		if (!lost && saved.external && saved.extmode != CAMERA_GROUNDOBSERVER) g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
 		if (!saved.external) g_pOrbiter->SetView (tgt, 0);
 		g_camera->CancelBlend ();
 	}

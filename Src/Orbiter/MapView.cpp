@@ -122,9 +122,12 @@ void MapView::SetOn (bool o)
 	} else {
 		on = false;
 		if (g_camera->Target() == mapRef && saved.target) {
-			g_pOrbiter->SetView (saved.target, saved.external ? 1 : 0);
-			if (saved.external) {
-				g_camera->SetTrackMode (saved.extmode);
+			// (the outside mode put back for a cockpit too: the map's own
+			// was what the next outside view opened in)
+			g_pOrbiter->SetView (saved.target, 1);
+			g_camera->StartExtView (saved.extmode);
+			if (!saved.external) g_pOrbiter->SetView (saved.target, 0);
+			else if (saved.extmode != CAMERA_GROUNDOBSERVER) {
 				g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
 				g_camera->CancelBlend ();
 			}

@@ -228,7 +228,7 @@ void WorldShell::TurnOn ()
 {
 	std::ostringstream os;
 	g_camera->Write (os);
-	camText = os.str (), camShip = g_focusobj->Name ();
+	camText = os.str (), camShip = g_focusobj->Name (), camMode = atStart ? CAMERA_AUTO : g_camera->GetExtMode ();
 	camAperture = g_camera->Aperture ();
 	on = true, building = false;
 	orbiter->DropGroundWait (); // (a switch of the flight not made yet)
@@ -272,9 +272,13 @@ void WorldShell::StepIn (Vessel *v, bool asLeft)
 	boarding.clear ();
 	TurnOff ();
 	orbiter->SetFocusObject (v, false);
-	if (asLeft && camShip == v->Name ()) g_camera->Restore (camText, v);
+	// (the outside view of the flight, not the map's: from the cockpit the
+	// first one stood on the ground, the ship flying away from it)
+	const bool back = asLeft && camShip == v->Name ();
+	orbiter->SetView (v, 1);
+	g_camera->StartExtView (back ? camMode : CAMERA_AUTO);
+	if (back) g_camera->Restore (camText, v);
 	else {
-		orbiter->SetView (v, 1);
 		orbiter->SetView (v, 0);
 		g_camera->CancelBlend ();
 	}

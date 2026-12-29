@@ -174,6 +174,11 @@ public:
 	/// External view back to its start: behind the target (Flyby: put
 	/// ahead again)
 	void ResetExtView ();
+	/// An outside mode from its start, at once: behind the target, at the
+	/// distance that frames it. For a tool that borrowed the outside view
+	/// (the maps): its own mode (Ground, Inertial) must not be what the
+	/// player's next outside view opens in; those give Auto.
+	void StartExtView (ExtCamMode mode);
 	/// After the focus vessel broke up: back from its wreck (pieces of a
 	/// vessel radius [m] across), a little above, out of the fireball
 	void FrameWreck (double radius);
