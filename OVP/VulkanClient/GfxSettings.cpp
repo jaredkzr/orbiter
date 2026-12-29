@@ -50,6 +50,7 @@ namespace {
 	}
 
 	const char *AA_CHOICES[] = { "Off", "Multisampling (4\xC3\x97)", "Temporal (TAA)", "AMD FSR 3", "AMD FSR 4" };
+	const char *SHOCK_CHOICES[] = { "Off", "Subtle", "Strong" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
 	const char *STYLE_CHOICES[] = { "Camera", "Cinematic" };
 	const char *FIREBALL_CHOICES[] = { "Sprites", "Volumetric", "Volumetric, full resolution" };
@@ -146,6 +147,13 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	items.push_back (toggle ("HeatShimmer", "ORBITER_VK_SHIMMER", G3, "Heat shimmer",
 		"The view behind a hot exhaust ripples.", T::LIVE, &GfxSettings::shimmer, {0, 0, 1, 1}));
 	items.back ().requires = "Plumes";
+	Item sw{ "ShockWaves", GRAPHICS_CFG, "ORBITER_VK_SHOCKS", G3, "Shock waves",
+		"The air about a supersonic ship bends the view behind it. Seen from outside.", T::CHOICE, T::LIVE };
+	sw.i = &GfxSettings::shockWaves, sw.nchoice = 3, sw.choice = SHOCK_CHOICES;
+	{ float p[4] = { 0, 1, 1, 1 }; std::copy (p, p + 4, sw.preset); }
+	items.push_back (sw);
+	items.push_back (toggle ("Vapour", "ORBITER_VK_VAPOUR", G3, "Vapour",
+		"Moist air clouds over about a ship near the speed of sound, and over its wings in a hard turn.", T::LIVE, &GfxSettings::vapour, {0, 1, 1, 1}));
 	items.push_back (toggle ("Particles", "ORBITER_VK_PARTICLES", G3, "Particle effects",
 		"Smoke, exhaust and dust.", T::LIVE, &GfxSettings::particles, {1, 1, 1, 1}));
 	items.push_back (slider ("ParticleDensity", "ORBITER_VK_PARTICLE_DENSITY", G3, "Particle density",
@@ -375,7 +383,7 @@ const std::vector<GraphicsSetting> &GfxSettings::List (bool hardwareRT, bool fsr
 			float top = (float)(s.nchoice - 1);
 			s.value = std::min (s.value, top), s.effective = std::min (s.effective, top);
 		}
-		if (SceneSamples () > 1 && (!strcmp (it.key, "Reflections") || !strcmp (it.key, "HeatShimmer")))
+		if (SceneSamples () > 1 && (!strcmp (it.key, "Reflections") || !strcmp (it.key, "HeatShimmer") || !strcmp (it.key, "ShockWaves") || !strcmp (it.key, "Vapour")))
 			s.unavailable = "Not with multisampling";
 		if (!strcmp (it.key, "RenderScale") && !TemporalAA ())
 			s.unavailable = "Needs temporal anti-aliasing or FSR to upscale";

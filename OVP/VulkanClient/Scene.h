@@ -815,6 +815,7 @@ private:
 	std::unique_ptr<PlumeRenderer> plumes;
 	std::unique_ptr<vkcity::Kit> baseKit; // (BaseKit)
 	std::unique_ptr<class PlasmaRenderer> plasma;
+	std::unique_ptr<class ShockRenderer> shocks; // shock waves and vapour about fast ships
 	std::unique_ptr<PlasmaTrails> trails;        // (debris)
 	std::unique_ptr<ReentryTrails> reentryTrails; // (ships)
 	std::unique_ptr<class ParticleSystem> particles;

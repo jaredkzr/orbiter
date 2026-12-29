@@ -26,6 +26,7 @@
 #include "Contrail.h"
 #include "ParticleStream.h"
 #include "Plasma.h"
+#include "ShockWaves.h"
 #include <map>
 #include <thread>
 #include <atomic>
@@ -1049,6 +1050,37 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 		if (!rec.mesh || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
 		pr.AddMesh (i, rec.mesh.get(), mv * rec.xf, &rec.grpTransform, &rec.grpVisible);
 	}
+}
+
+void VVessel::DrawShocks (ShockRenderer &sr)
+{
+	const double mach = vessel->GetMachNumber (), rho = vessel->GetAtmDensity ();
+	if (mach < 0.25 || rho < 0.01 || scene->CockpitOf (hObj)) return;
+	VECTOR3 as;
+	if (!vessel->GetAirspeedVector (FRAME_LOCAL, as) || length (as) < 50.0) return;
+	const double spd = length (as);
+	// the air's moisture: near the ground of a world with water, less with
+	// height (Contrail.h: this session's)
+	OBJHANDLE hp = vessel->GetAtmRef ();
+	const ATMCONST *atm = hp ? oapiGetPlanetAtmConstants (hp) : nullptr;
+	double wet = 0.0;
+	if (atm && atm->O2pp > 0.0)
+		wet = (0.45 + 0.55 * contrail::SessionHumidity (hp)) * (1.0 - contrail::Smooth (3e3, 11e3, vessel->GetAltitude ()));
+	ShockState s;
+	s.mach = mach;
+	s.shock = ShockState::ShockOf (mach, rho);
+	s.cone = ShockState::ConeOf (mach, wet);
+	s.wing = ShockState::WingOf (mach, wet, std::fabs (vessel->GetLift ()) / std::max (9.81 * vessel->GetMass (), 1.0));
+	if (std::max ({ s.shock, s.cone, s.wing }) < 0.01f) return;
+	s.sinAoA = (float)std::min (std::fabs (as.y) / spd, 1.0);
+	s.sunlight = (float)scene->Sunlight (gpos);
+	s.dirView = scene->ViewDir (mul (grot, as / spd));
+	s.refView = scene->ViewDir (mul (grot, std::fabs (as.y / spd) < 0.9 ? _V(0, 1, 0) : _V(0, 0, 1)));
+	Mat4 mv = scene->ModelView (gpos, grot);
+	int i = sr.Add (s, size, mv.TransformPoint (_V(0, 0, 0)));
+	if (i < 0) return;
+	for (MeshRec &rec : meshes)
+		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) sr.AddMesh (i, rec.mesh.get (), mv * rec.xf, &rec.grpTransform, &rec.grpVisible);
 }
 
 double VVessel::LegacyReentry () const

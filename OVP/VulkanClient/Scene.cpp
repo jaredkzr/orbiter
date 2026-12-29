@@ -41,6 +41,7 @@
 #include "Particles.h"
 #include "ParticleStream.h"
 #include "Plasma.h"
+#include "ShockWaves.h"
 #include "PlanetSurface.h"
 #include "Atmosphere.h"
 #include "Shadows.h"
@@ -418,6 +419,8 @@ bool Scene::Init ()
 	ssr->SetPlumes (plumes->Buffer (), plumes->BufferSize (), plumes->ShapeNoise (), plumes->DetailNoise ());
 	plasma = std::make_unique<PlasmaRenderer>();
 	plasma->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
+	shocks = std::make_unique<ShockRenderer>();
+	shocks->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	trails = std::make_unique<PlasmaTrails>();
 	trails->Init (ctx, frameLayout);
 	reentryTrails = std::make_unique<ReentryTrails>();
@@ -627,6 +630,8 @@ void Scene::Shutdown ()
 	if (plumes) plumes->Shutdown ();
 	if (plasma) plasma->Shutdown ();
 	plasma.reset();
+	if (shocks) shocks->Shutdown ();
+	shocks.reset();
 	if (trails) trails->Shutdown ();
 	trails.reset();
 	if (reentryTrails) reentryTrails->Shutdown ();
@@ -2841,6 +2846,7 @@ void Scene::BeginFrame ()
 		particles->SetPlumeLayer (pl, pz);
 	}
 	plasma->SetPrepass (ao->PrepassView ());
+	shocks->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
 	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
@@ -4389,12 +4395,18 @@ void Scene::Render ()
 		for (auto *vo : list) vo->DrawPlasma (*pl);
 	}
 	if (pl && pl->Pending ()) ctx->EndTarget (), pl->Prepare ();
+	// shock waves and vapour about fast ships (a copy of the scene, bent)
+	shocks->level = vkc::Gfx ().shockWaves, shocks->vapour = vkc::Gfx ().vapour;
+	shocks->Begin (FrameSet (), oapiGetSimTime ());
+	if (shocks->On () && !relOn) for (auto *vo : list) vo->DrawShocks (*shocks);
+	if (shocks->Pending ()) ctx->EndTarget (), shocks->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();
 	particles->plumeLayer = plumes->LayerReady ();
 	ctx->BindSceneWithMask (rt, reactiveMS.image ? &rtMS : nullptr);
 	DrawDisplayMask ();
+	shocks->Draw ();
 	plumes->Draw (FrameSet (), camAtmSet, gc->TexMgr()->White());
 	ctx->GpuMark ("plumes");
 	// reentry plasma: the glowing gas around heated hulls and streaming off them
