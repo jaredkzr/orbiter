@@ -4653,7 +4653,8 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				}
 			}
 			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
-			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
+			pc.specular[1] = (grp.usrFlag & VkMesh::GRP_GLASS) ? 1.0f : 0.0f; // (mesh.frag: a thick clear wall)
+			pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 			pc.light[3] = objNight;
 			const PBRParams &pp = mesh->PBR (mat);

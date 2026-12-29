@@ -251,6 +251,7 @@ are modelled drawn down; the ship folds them up by moving their points (DgvFit).
     blender -b --factory-startup -P dgv_loose.py                 # pen, torch, multitool, tape, drink, cord, their rack, the pod's moving parts
     blender -b --factory-startup -P dgv_capybara.py -- <work>    # the mascot in full (furry) and its pictures: <work>/capybara.blend
     blender -b --factory-startup -P dgv_capybara_game.py -- <work>   # the light mesh, and the maps baked from the full one
+    out/assetvenv/bin/python Utils/VesselKit/DeltaGliderV/blender/dgv_capybara_visor.py   # last, outside Blender: its helmet's clear bubble (mesh group and dgvl_visor*.dds)
 
 `dgv_safety.py` builds the fuse and access panels, the mask boxes, masks, a hole and its patch, and the quads for smoke, mist and flames
 (`dgvp_safety*.msh`, `dgvp_smoke.msh`, `loose_mask.msh` ..; `DgvSafetyMesh.h`); `dgv_safety_paint.py <work dir> <Textures dir>`, outside Blender, their

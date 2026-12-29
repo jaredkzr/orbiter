@@ -20,7 +20,7 @@ layout(push_constant) uniform Draw {
 	mat4 modelView;
 	vec4 diffuse;
 	vec4 emissive;
-	vec4 specular;  // x: 1 a base's
+	vec4 specular;  // y: 1 a thick clear wall (VkMesh::GRP_GLASS); x: 1 a base's
 	vec4 light;     // rgb: sunlight reaching the object (eclipse); a: how dark it is about it (night maps)
 	vec4 pbr;       // metalness, roughness, reflectivity, dielectric F0 scale
 	vec4 heat;      // xyz: direction of motion through the air (view), w: heating glow 0..1
@@ -233,6 +233,8 @@ void main()
 	vec3 N = mat.N;
 	vec3 V = normalize(-vPosView);
 	vec3 L = SunDirAt(vPosView);
+	// (a thick clear wall: the more of it the eye looks along, the less it sees through; it mirrors instead)
+	if (draw.specular.y > 0.5 && alpha >= 0.0) alpha = mix(alpha, 1.0, 0.8 * pow(1.0 - clamp(abs(dot(normalize(vNormalView), V)), 0.0, 1.0), 3.0));
 	col += draw.emissive.rgb * texel.rgb * (7.5e-3 * HeldShare(7.5e-3 * max(draw.emissive.r, max(draw.emissive.g, draw.emissive.b)))); // (exposure plan M2: emission 1 as a display, about 300 cd/m^2)
 	if ((maps & MAP_TRANSL) != 0u) // sunlight scattered through from behind
 		col += texture(translMap, vUV).rgb * sun * max(dot(-N, L), 0.0);
