@@ -65,6 +65,23 @@ trim: it holds 33° with full tanks, 38° at 30 % and 42° nearly empty. Above
 Mach 3 the RCS adds what the surfaces lack (under 1 kg in four minutes of steady
 entry).
 
+**Fast flight.** Above Mach 6 the airframe turns its nose away from the flow, and
+past a few degrees of sideslip nothing brings it back in thick air. So above
+Mach 4 the flight computer keeps it there:
+
+- the roll stick asks for 20°/s at most, less with the nose high (7°/s at 30°),
+  and the nose turns with the roll, about the flight path;
+- the pedals ask for up to 1.5° of sideslip, and for none above 25° of angle of
+  attack, where the wing shades the rudders;
+- it goes no lower than the angle from which the elevons can raise the nose again
+  (about 7° nearly empty);
+- where there is air (above 400 Pa) the stick's own share of the RCS is left out:
+  the computer uses the jets, and the two do not work against each other. In
+  thinner air, and with an attitude autopilot on, the jets are theirs.
+
+It comes round by itself from flying backwards or sideways at 80 km. Spinning at
+50 km it does not. `Scenario.DGVEntryTest` flies this from Mach 30 to 3.5.
+
 **Take-off and landing.** The control surfaces answer the stick from the start
 (a scenario's `AFCMODE 0` or the surfaces' switch turns them off). On the wheels
 and in thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover
