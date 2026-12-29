@@ -404,8 +404,8 @@ void ShockRenderer::Draw ()
 				// (a small ship's waves bend the picture by less of it)
 				const float far_ = (float)Rise (sh.px, MIN_PX, 0.06);
 				const bool strong = level > 1;
-				p.look[0] = (strong ? 9.0f : 3.0f) * res * s.shock * far_;
-				p.look[1] = (strong ? 0.30f : 0.09f) * s.shock * far_;
+				p.look[0] = (strong ? 9.0f : 1.8f) * res * s.shock * far_;
+				p.look[1] = (strong ? 0.30f : 0.055f) * s.shock * far_;
 				p.look[2] = 0.0012f / res; // (some 1.5 pixels)
 			} else {
 				p.tile[3] = 2.6f;
