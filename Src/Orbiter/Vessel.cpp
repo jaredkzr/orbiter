@@ -4897,6 +4897,8 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 		Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
 		Vector nl (tmul (L2H, nh));                // terrain normal (planet frame)
 		double C = (rad - proxybody->Size() - elev) * dotp (nl, pl/rad); // distance above the terrain
+		if (emgr && C <= margin) // (not from the plane of a ledge, high over it)
+			GroundFoot (proxybody, pl, rad - proxybody->Size() - elev, nl, C, [&] (double la, double lo) { return ((const Planet*)proxybody)->SolidElevation (la, lo, reslvl, &etile, nullptr, std::max (rad - proxybody->Size(), sp.alt0)); });
 		if (C > margin) {
 			warm[0] = warm[1] = warm[2] = 0.0;
 			continue;
