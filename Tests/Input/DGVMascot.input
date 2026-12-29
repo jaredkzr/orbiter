@@ -2,7 +2,8 @@
 # jets push the ship each way: it stays behind, then hangs against the push; a turn, a short pulse, the engines. Its place
 # is measured from its hook (hx, hy, hz); way: which way the ship is pushed. (Steps of 0.02 s.
 # Long bursts turn the ship as well: `still` takes that off it. Ahead the windscreen's frame stops it, above
-# the ceiling, which comes down towards the nose: the jets for BACK push down as well, and it would lodge there from behind.)
+# the ceiling, which comes down towards the nose: the jets for BACK push down as well, and it would lodge there from behind.
+# How far ahead it comes to rest then hangs on the least push, the thin air's too: 0.027 to 0.045 m from starts 10 km apart.)
 
 lua v = vessel.get_focusinterface ()
 lua hx, hy, hz = 0.3000, 1.3615, 6.2432
@@ -12,7 +13,7 @@ lua say = function (p) return string.format ("%.3f %.3f %.3f", p.x, p.y, p.z) en
 lua m1, m2, m3 = at (), at (), at ()
 lua mark = function () m1, m2, m3 = m2, m3, at () end
 lua still = function () v:set_angvel ({x=0, y=0, z=0}) end
-lua hangs = function (name, way) local p = at (); local f = v:get_feltacc (); check (name .. "_felt", vec.dotp (f, way) > 0.02 and vec.dotp (f, way) > 0.85 * vec.length (f), string.format ("%.3f m/s2 along the push of %.3f", vec.dotp (f, way), vec.length (f))); check (name .. "_hangs", vec.dotp (p, way) < (({back = -0.03, down = -0.01})[name] or -0.085), say (p)) end
+lua hangs = function (name, way) local p = at (); local f = v:get_feltacc (); check (name .. "_felt", vec.dotp (f, way) > 0.02 and vec.dotp (f, way) > 0.85 * vec.length (f), string.format ("%.3f m/s2 along the push of %.3f", vec.dotp (f, way), vec.length (f))); check (name .. "_hangs", vec.dotp (p, way) < (({back = -0.015, down = -0.01})[name] or -0.085), say (p)) end
 lua hook = function () local r = vec.sub ({x=hx, y=hy, z=hz}, {x=0, y=0, z=0}); local f, aa = v:get_feltacc (); local w = v:get_angvel (); return vec.add (f, vec.add (vec.crossp (r, aa), vec.crossp (vec.crossp (r, w), w))) end
 lua free = function (name, way, t) local a = vec.dotp (hook (), way); local d = vec.dotp (vec.sub (vec.add (m3, m1), vec.mul (m2, 2)), way); check (name .. "_behind", a > 0.1 and math.abs (d + a * t * t) < 0.25 * a * t * t + 0.0003, string.format ("%.4f m, %.4f expected", d, -a * t * t)) end
 lua X, Y, Z = {x=1, y=0, z=0}, {x=0, y=1, z=0}, {x=0, y=0, z=1}

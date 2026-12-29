@@ -1,6 +1,6 @@
 -- DeltaGlider V aerodynamics (Scenarios/Tests/DGVAeroTest.scn): the hull's own numbers (DgvHull.h AERO_*, MASS_*)
 -- and the flight computer (DeltaGliderV::FlightControl), which holds an angle of attack: hands off the one that
--- carries the weight (at most 5 degrees), the trim up to 40 more, the stick +-25, within +9 g and -3 g. The ship is put in the air at each case's height and
+-- carries the weight (at most 5 degrees; above Mach 4 no less than the elevons can raise the nose from, about 7), the trim up to 40 more, the stick +-25, within +9 g and -3 g. The ship is put in the air at each case's height and
 -- speed, engines off. Angles in degrees; rates in rad/s.
 
 local failed = false
@@ -107,7 +107,7 @@ local function main()
 	-- ---- Mach 7 at a low angle, a kick in yaw and roll
 	launch(v, 40000, 2400, 3, 10, {x=0, y=0.02, z=0.02})
 	r = fly(v, 40, nil, 15)
-	check("mach7 low", r.amax < 7 and r.bmax < 1 and math.abs(math.deg(v:get_bank())) < 30, string.format("hands off: angle of attack %.1f to %.1f, slip under %.2f, bank %.0f", r.amin, r.amax, r.bmax, math.deg(v:get_bank())))
+	check("mach7 low", r.amin > 4 and r.amax < 8 and r.bmax < 1 and math.abs(math.deg(v:get_bank())) < 30, string.format("hands off: angle of attack %.1f to %.1f, slip under %.2f, bank %.0f", r.amin, r.amax, r.bmax, math.deg(v:get_bank())))
 
 	-- ---- Mach 7, 40 km: trim 0.4 is 21 degrees (the nearest angle it can balance)
 	launch(v, 40000, 2400, 3, 20)

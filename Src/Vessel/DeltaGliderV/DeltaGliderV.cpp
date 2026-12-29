@@ -72,7 +72,7 @@ const char *SYSTEMS_FILE = "Config/DeltaGliderV/systems.json";
 //   Munk moment (a slender body in a sideways flow turns away from it), the swept wing's roll with slip;
 // - axial: skin friction, the transonic wave drag, the Newtonian impact force; backwards, the base;
 // - the elevons (the vortex lattice's lift and its centre; hypersonic, Newtonian impact on the face into the flow)
-//   and the rudders (the fins' lift slope), as the flight computer sets them (DeltaGliderV::FlightControl).
+//   and the rudders (the fins' lift slope; hypersonic as the elevons, less in the wing's lee), as the flight computer sets them (DeltaGliderV::FlightControl).
 // The centre of mass lies behind the subsonic aerodynamic centre: the airframe is unstable in pitch below
 // Mach 1 and the flight computer flies it (fly-by-wire); hypersonic it trims near 40 degrees by itself.
 const double KV = 1.6;                 // vortex lift factor (Polhamus: about 3.2 for a sharp 55-degree delta)
@@ -81,12 +81,15 @@ const double CA_WAVE = 0.025;          // transonic peak wave drag (the hull's N
 const double MUNK = 0.6;               // the Munk moment's share left by the real (viscous) cross-flow
 const double ELEVON_EFF = 0.8;         // at full travel an elevon gives this much of the linear (small-angle) lift
 const double RUDDER_TAU = 0.5;         // a rudder of a quarter of the fin's chord turns the fin's lift this much
+const double RUDDER_SHARE = 0.25;      // of the fin's area
 const double RUDDER_MAX = 25.0;        // [deg] the rudders' travel (DgvHull.h rudder hinges)
 const double ROTATE_RATE = 5.0;        // [deg/s] the nose's rate on the main wheels at full stick
 const double LIFT_MAX = 9.0;           // [g] the lift at full stick (the structure holds 12)
 const double ROTATE_MAX = 12.0;        // [deg] the nose no higher on the wheels (the tail touches at 17)
 const double AILERON_SHARE = 1.0 / 3;  // the elevons' travel the roll command may take (10 of 30 degrees)
 const double AILERON_SLOW = 0.6;       // and slow (18 degrees)
+const double TURN_FAST = 12.0;         // [deg/s] and the nose comes round to its angles
+const double ROLL_FAST = 20.0;         // [deg/s] and above Mach 4 (the yaw that goes with it is the jets' and the rudders')
 const double ROLL_SLOW = 60.0, ROLL_GEAR = 40.0; // [deg/s] slow, the roll rate at full stick, gear up and down
 
 double SmoothStep (double a, double b, double x)
@@ -123,10 +126,15 @@ void AeroModel (const AeroIn &in, VECTOR3 &F, VECTOR3 &Mo)
 	F = _V(0, 0, 0); Mo = _V(0, 0, 0);
 	auto add = [&](VECTOR3 f, VECTOR3 r, double w) { F += f * w; Mo += crossp (f, r) * (w / C); };
 
+	// the shares of the flow's square in the ship's plane of symmetry and in its level plane, which the hull's Newtonian
+	// numbers are for (1 without slip, and without an angle of attack: sideways to the flow, nothing meets the belly)
+	const double vz2 = ca * ca * cb * cb, vy2 = sa * sa * cb * cb, vx2 = sb * sb * ca * ca, v2 = std::max (vx2 + vy2 + vz2, 1e-9);
+	const double inPitch = (vy2 + vz2) / v2, inYaw = (vx2 + vz2) / v2;
+
 	// the hull's Newtonian numbers at this angle of attack
-	const double nCN = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CN);
-	const double nCA = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CA);
-	const double nCm = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::Cm);
+	const double nCN = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CN) * inPitch;
+	const double nCA = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::CA) * inPitch;
+	const double nCm = Interp (AERO_NEWTON, NAERO_NEWTON, ad, &AeroPitch::alpha, &AeroPitch::Cm) * inPitch;
 	const double nz = fabs (nCN) > 0.1 ? nCm * C / nCN : AERO_ZC;       // where the Newtonian force acts (stalled: large)
 	const double hyp = SmoothStep (3.0, 6.0, M);                         // the hypersonic share
 	const double sup = SmoothStep (0.9, 1.2, M);                         // the supersonic share of the rest
@@ -160,7 +168,7 @@ void AeroModel (const AeroIn &in, VECTOR3 &F, VECTOR3 &Mo)
 		const double sub_sup = 0.5 * cle * d * travel * ELEVON_EFF;
 		// (impact: on whichever face the deflection turns into the flow; from ahead only)
 		auto impact = [](double x) { const double sx = sin (std::clamp (x, -PI05, PI05)); return 1.84 * sx * fabs (sx); };
-		const double hyp_f = ca > 0 ? (impact (in.alpha + d * travel) - impact (in.alpha)) * ELEVON_AREA / S : 0;
+		const double hyp_f = ca > 0 ? inPitch * (impact (in.alpha + d * travel) - impact (in.alpha)) * ELEVON_AREA / S : 0;
 		add (_V(0, (1 - hyp) * sub_sup + hyp * hyp_f, 0), _V(side * xe, -0.5, zce), in.live[s]);
 		F.z -= 0.6 * fabs (d) * ELEVON_AREA / S * in.live[s];                // (its drag deflected)
 	}
@@ -180,11 +188,18 @@ void AeroModel (const AeroIn &in, VECTOR3 &F, VECTOR3 &Mo)
 	const double dih = -0.2 * F.y * sb;                                    // the windward wing lifts more
 	add (_V(0, dih, 0), _V(B / 4, 0, 0), side); add (_V(0, -dih, 0), _V(-B / 4, 0, 0), side);
 
+	// ---- hypersonic, the rudders: impact on the face turned into the flow (as the elevons), less in the wing's lee
+	if (hyp > 0 && ca > 0 && in.dr) {
+		auto impact = [](double x) { const double sx = sin (std::clamp (x, -PI05, PI05)); return 1.84 * sx * fabs (sx); };
+		const double lee = 1 - SmoothStep (15.0, 45.0, ad), a = 2 * RUDDER_SHARE * FIN_AREA * cc / S;
+		add (_V(a * (impact (in.beta + in.dr * RUDDER_MAX * RAD) - impact (in.beta)), 0, 0), _V(0, FIN_Y, FIN_Z - 0.6), hyp * lee * fins);
+	}
+
 	// ---- hypersonic sideslip: the hull's Newtonian table (odd in beta; its moments are about the origin)
 	const double sgn = in.beta < 0 ? -1 : 1, ab = std::min (fabs (bd), 90.0);
-	F.x += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::CY);
-	Mo.y += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cn) * B / C;
-	Mo.z += hyp * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cl) * B / C;
+	F.x += hyp * inYaw * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::CY);
+	Mo.y += hyp * inYaw * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cn) * B / C;
+	Mo.z += hyp * inYaw * sgn * Interp (AERO_NEWTON_SIDE, NAERO_NEWTON_SIDE, ab, &AeroSide::beta, &AeroSide::Cl) * B / C;
 
 	// ---- axial: friction (falling with Mach), wave drag, the Newtonian force; backwards, the base
 	const double fric = CA_FRICTION * pow (1 + 0.144 * M * M, -0.65);
@@ -1796,7 +1811,9 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // that angle (following the path as it curves) and sets the elevons to give it on top of the airframe's own moment
 // (AeroModel); in yaw the same with the rudders, towards no slip or the pedals' (up to 10 degrees). The springs are
 // softer in long time steps (time acceleration), which would overshoot. The roll stick takes up to a third of the
-// elevons' travel. Above Mach 3 the RCS adds what the surfaces lack (the fins in the lee). On the wheels
+// elevons' travel. Above Mach 3 the RCS adds what the surfaces lack (the fins in the lee), in the
+// stick's place, and the stick asks for a gentle rate of roll about the path: hypersonic the airframe is unstable in
+// yaw, and lost past a few degrees of slip. On the wheels
 // the stick asks for a rate of the nose and the pedals for a turn. With next to no air stick and pedals
 // move the surfaces directly. Slow (below about 5 kPa) it asks for
 // a rate of roll, and what the elevons cannot give comes from the main engines' gimbals (Steer) and the RCS. In thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover engines run. Without hydraulics they trail (neutral) and nothing
@@ -1819,8 +1836,8 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	// the jets rest where the surfaces fly the ship: the stick's share only (a script's levels and the autopilots stay)
 	bool navmode = false;
 	for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) navmode |= GetNavmodeState (i);
-	if (hydraulics && GetADCtrlMode () == 7 && GetAttitudeMode () == RCS_ROT && !navmode && M < 2.5
-		&& GetThrusterGroupLevel (THGROUP_HOVER) == 0 && (GroundContact () ? GetAtmDensity () > 0.2 : q > 1500))
+	if (hydraulics && GetADCtrlMode () == 7 && GetAttitudeMode () == RCS_ROT && !navmode
+		&& GetThrusterGroupLevel (THGROUP_HOVER) == 0 && (GroundContact () ? GetAtmDensity () > 0.2 : q > (M < 2.5 ? 1500 : 400)))
 		for (int i = 0; i < nrcs; i++) SetThrusterLevel_SingleStep (th_rcs[i], 0);
 
 	if (hydraulics && wheels && q > 50) {
@@ -1897,19 +1914,20 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		// Slow, where they have little air, it asks for a rate, and they may take more of their travel for it
 		dif *= 1 - 0.5 * (M < 0.9 ? down : 0);
 		dif = std::clamp (dif + 0.15 * std::min (1.0, 1e4 / q) * std::min (1.0, 0.1 / std::max (simdt, 1e-3)) * w.z, -AILERON_SHARE, AILERON_SHARE);
-		const double slow = (1 - SmoothStep (5e3, 1.2e4, q)) * (1 - SmoothStep (1.2, 2.0, M));
-		if (slow > 0) {
+		// And so it does above Mach 4, gently
+		const double slow = (1 - SmoothStep (5e3, 1.2e4, q)) * (1 - SmoothStep (1.2, 2.0, M)), high = SmoothStep (2.5, 4.0, M);
+		if (slow > 0 || high > 0) {
 			const double d0 = 0.5 * (surf.elevon[0] + surf.elevon[1]), perR = q * AERO_S * AERO_C / (m * I.z);
 			in.beta = GetSlipAngle (); in.dr = surf.rudder; in.dR = in.dL = d0;
 			AeroModel (in, F, Mo);
 			const double roll0 = Mo.z * perR;
 			in.dR = d0 + 0.5; in.dL = d0 - 0.5;
 			AeroModel (in, F, Mo);
-			const double per = 2 * (Mo.z * perR - roll0), to = a * (ROLL_SLOW + (ROLL_GEAR - ROLL_SLOW) * down) * RAD;
-			const double want = std::min (4.0, 0.35 / std::max (simdt, 1e-3)) * (to - w.z) + drag (ROT_DRAG.z, I.z) * to - roll0;
-			const double d = fabs (per) > 1e-6 ? std::clamp (want / per, -AILERON_SLOW, AILERON_SLOW) : 0;
-			dif += slow * (d - dif);
-			push.z = slow * (want - d * per) * m * I.z;
+			const double per = 2 * (Mo.z * perR - roll0), to = a * (high > 0 ? std::min (ROLL_FAST, 4.0 / std::max (tan (std::clamp (fabs (aoa), 0.0, 80 * RAD)), 0.1)) : ROLL_SLOW + (ROLL_GEAR - ROLL_SLOW) * down) * RAD;
+			const double want = std::min (high > 0 ? 1.5 : 4.0, 0.35 / std::max (simdt, 1e-3)) * (to - w.z) + drag (ROT_DRAG.z, I.z) * to - roll0;
+			const double lim = high > 0 ? AILERON_SHARE : AILERON_SLOW, d = fabs (per) > 1e-6 ? std::clamp (want / per, -lim, lim) : 0;
+			dif += std::max (slow, high) * (d - dif);
+			push.z = std::max (slow, high) * (want - d * per) * m * I.z;
 			in.beta = in.dr = 0;
 		}
 		const double span = 1 - fabs (dif);                    // (the pitch's share of the travel)
@@ -1942,6 +1960,12 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 				if (balanced (cmd - k * RAD)) { cmd -= k * RAD; break; }
 				if (balanced (cmd + k * RAD)) { cmd += k * RAD; break; }
 			}
+		if (M > 2.5) {
+			// (fast, below some angle the elevons cannot raise the nose again until far below: not near it)
+			double low = 12;
+			while (low > -30 && moment (low * RAD, -0.7) >= 0) low -= 1;
+			if (low < 12) cmd = std::max (cmd, (low + 3) * SmoothStep (2.5, 4.0, M) * RAD + std::min (0.0, cmd) * (1 - SmoothStep (2.5, 4.0, M)));
+		}
 		if (gear > 0) {                                     // (gently, from the angle it left the ground at)
 			const double d = (5 + 10 * clear + 45 * (1 - gear)) * RAD * simdt;
 			cmd = alphaRef + std::clamp (cmd - alphaRef, -3 * d, d);
@@ -1954,7 +1978,9 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		const double path = ((F.y * q * AERO_S + W.y) * cos (aoa) + (F.z * q * AERO_S + W.z) * sin (aoa)) / (m * std::max (V, 50.0));
 		const double wn = std::min (3 + 2.5 * SmoothStep (2000, 10000, q), 0.35 / std::max (simdt, 1e-3)); // (quick where the elevons have the air for it)
 		const double rot = drag (ROT_DRAG.x, I.x), back = 1 - SmoothStep (0.3, 0.7, rot * simdt);
-		const double want = (wn * wn * (cmd - aoa) - 1.6 * wn * (w.x - path) + rot * (path + back * (w.x - path)) + 0.4 * wn * wn * wn * alphaErr) / perA;
+		// (fast, a nose far off comes round no quicker than the jets can stop it: a tumbling ship stops turning first)
+		const double calm = SmoothStep (2.5, 4.0, M), back1 = wn / 1.6 * (cmd - aoa), pull = back1 + calm * (std::clamp (back1, -TURN_FAST * RAD, TURN_FAST * RAD) - back1);
+		const double want = (1.6 * wn * pull - 1.6 * wn * (w.x - path) + rot * (path + back * (w.x - path)) + 0.4 * wn * wn * wn * alphaErr) / perA;
 		double lo = -span, hi = span;                         // (trailing edges up: nose up)
 		if (moment (aoa, lo) <= want) sym = lo;
 		else if (moment (aoa, hi) >= want) sym = hi;
@@ -1969,17 +1995,36 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 
 		// yaw, the same way: a damped spring towards the pedals' slip (up to 10 degrees, less at high dynamic
 		// pressure), the rudders giving it on top of the airframe's own moment
-		const double slip = GetSlipAngle (), slipCmd = r * 10 * RAD * std::min (1.0, 1e4 / q);
+		const double slip = GetSlipAngle ();
+		double slipCmd = r * 10 * RAD * std::min (1.0, 1e4 / q);
 		const double perB = q * AERO_S * AERO_C / (m * I.y), wy = std::min (2.0, 0.35 / std::max (simdt, 1e-3));
 		in.alpha = aoa; in.beta = slip; in.dR = in.dL = sym;
 		AeroModel (in, F, Mo);
 		const double yaw0 = Mo.y, drift = (F.x * q * AERO_S + W.x) / (m * std::max (V, 50.0));
 		in.dr = 1; AeroModel (in, F, Mo);
 		const double yaw1 = Mo.y - yaw0;
+		// (fast: the airframe turns away from the flow, and past a few degrees neither rudders nor jets hold it: the pedals
+		// ask for little slip, and for none with the nose high, the rudders in the wing's lee; and the roll, nose up,
+		// brings slip of its own: the nose turns with it, about the path)
+		const double fast = SmoothStep (2.5, 4.0, M);
+		slipCmd += fast * (r * 1.5 * RAD * std::min (1.0, 5e3 / q) * (1 - SmoothStep (12 * RAD, 25 * RAD, std::max (aoa, cmd))) - slipCmd);
+		const double turn = w.y + fast * (1 - SmoothStep (20 * RAD, 40 * RAD, fabs (slip))) * (w.y * (cos (aoa) - 1) + w.z * sin (aoa));
 		const double rotY = drag (ROT_DRAG.y, I.y), backY = 1 - SmoothStep (0.3, 0.7, rotY * simdt);
-		const double wantYaw = (wy * wy * (slip - slipCmd) - 1.8 * wy * (w.y + drift) + backY * rotY * w.y) / perB;
+		const double off = wy / 1.8 * (slip - slipCmd), swing = off + fast * (std::clamp (off, -TURN_FAST * RAD, TURN_FAST * RAD) - off);
+		const double wantYaw = (1.8 * wy * swing - 1.8 * wy * (turn + drift) + backY * rotY * w.y) / perB;
 		rud = fabs (yaw1) > 1e-6 ? std::clamp ((wantYaw - yaw0) / yaw1, -1.0, 1.0) : 0;
-		push.y = (wantYaw - yaw0 - rud * yaw1) * perB * m * I.y;
+		double got = yaw0 + rud * yaw1;
+		if (fast > 0 && rud) {                               // (impact goes with the square of the angle)
+			auto yaw = [&](double d) { in.beta = slip; in.dr = d; AeroModel (in, F, Mo); return Mo.y; };
+			const double end = rud > 0 ? 1 : -1;
+			double lo = 0, hi = end;
+			if ((yaw (end) - wantYaw) * (yaw0 - wantYaw) < 0) {
+				for (int k = 0; k < 10; k++) { const double mid = 0.5 * (lo + hi); ((yaw (mid) - wantYaw) * (yaw0 - wantYaw) > 0 ? lo : hi) = mid; }
+				rud = 0.5 * (lo + hi);
+			} else rud = end;
+			got = yaw (rud);
+		}
+		push.y = (wantYaw - got) * perB * m * I.y;
 
 	}
 	Steer (push, most);                                     // (leaves in push what the engines cannot give)
@@ -1987,7 +2032,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		// the RCS: what is lacking still, added to the pilot's own commands, above Mach 3 and slow (there with the
 		// jets set to rotate and no hover engines, whose pilot flies by the jets)
 		const bool jets = GetAttitudeMode () == RCS_ROT && !navmode && GetThrusterGroupLevel (THGROUP_HOVER) == 0;
-		const double fast = SmoothStep (2.5, 4.0, M), slow = jets && M < 1 ? SmoothStep (300, 1000, q) * (1 - SmoothStep (5e3, 8e3, q)) : 0;
+		const double fast = navmode ? 0 : SmoothStep (2.5, 4.0, M) * SmoothStep (100, 400, q), slow = jets && M < 1 ? SmoothStep (300, 1000, q) * (1 - SmoothStep (5e3, 8e3, q)) : 0;
 		auto jet = [&](double part, double least, THGROUP_TYPE plus, THGROUP_TYPE minus) {
 			const double x = std::clamp (part, -1.0, 1.0);
 			if (fabs (x) > least) IncThrusterGroupLevel_SingleStep (x > 0 ? plus : minus, fabs (x));
@@ -1997,7 +2042,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			jet (k * push.x / RCS_PITCH, least, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
 			jet (k * push.y / RCS_YAW, least, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);
 		}
-		if (slow > 0) jet (slow * push.z / RCS_ROLL, 0.1, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
+		if (k > 0) jet (k * push.z / RCS_ROLL, 0.1, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
 	}
 	wasFbw = surf.fbw;
 	if (!hydraulics || levRan) sym = dif = rud = 0;
