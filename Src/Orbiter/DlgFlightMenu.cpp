@@ -199,10 +199,6 @@ void DlgFlightMenu::Display ()
 		close = true;
 		map->Open ();
 	}
-	if (map && Entry (ICON_LC_ROCKET, "Put a ship")) {
-		close = true;
-		map->OpenPut ();
-	}
 #endif
 	if (!map && Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
 		close = true;

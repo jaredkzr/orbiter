@@ -3,6 +3,8 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <algorithm>
 #include <functional>
+#include <list>
+#include <cmath>
 #include <vector>
 #include <cstdarg>
 #include <chrono>
@@ -16,7 +18,6 @@
 #include "IconsLucide.h"
 #include "Camera.h"
 #include "Dialogs.h"
-#include "DlgMenuCfg.h"
 #include "Log.h"
 #include "Pane.h" // [panels]
 #include "Panel2D.h" // [panels]
@@ -89,11 +90,10 @@ struct MovingAverage {
 static const char *BuiltinGlyph(const char *label)
 {
 	static const struct { const char *label, *glyph; } g[] = {
-		{"Ship", ICON_LC_ROCKET}, {"Camera", ICON_LC_CAMERA}, {"Speed", ICON_LC_FAST_FORWARD},
-		{"Pause", ICON_LC_PAUSE}, {"Function", ICON_LC_SQUARE_FUNCTION}, {"Info", ICON_LC_INFO},
-		{"Options", ICON_LC_SETTINGS}, {"Map", ICON_LC_MAP}, {"MFD", ICON_LC_MONITOR},
-		{"Record", ICON_LC_CIRCLE_DOT}, {"Help", ICON_LC_CIRCLE_HELP}, {"Save", ICON_LC_SAVE},
-		{"Exit", ICON_LC_LOG_OUT}, {"Build", ICON_LC_HAMMER},
+		{"Ship", ICON_LC_ROCKET}, {"Camera", ICON_LC_CAMERA}, {"Time", ICON_LC_FAST_FORWARD},
+		{"Function", ICON_LC_SQUARE_FUNCTION}, {"Info", ICON_LC_INFO},
+		{"Map", ICON_LC_MAP}, {"MFD", ICON_LC_MONITOR},
+		{"Record", ICON_LC_CIRCLE_DOT},
 	};
 	for (auto &e : g) if (!strcmp(label, e.label)) return e.glyph;
 	return nullptr;
@@ -111,16 +111,16 @@ static void DrawGlyph(ImDrawList *dl, const ImRect &bb, const char *glyph, bool 
 	ImGui::PopFont();
 }
 
+namespace {
+	// the menu bar's measures, at 1080 lines
+	const float BAR_BUTTON = 35.0f, BAR_SPACING = 18.0f, BAR_LABEL = 18.0f;
+	const float BAR_SPEED = 10.0f; // how fast the bars come and go [1/s]
+}
+
+// The menu bar: the tools used while flying. What concerns the game itself
+// (save, settings, keys, leave) is in the flight menu (Esc, DlgFlightMenu)
 class DynamicMenuBar: public ImGuiDialog
 {
-	static inline const float strength = 0.3f;
-	CFG_UIPRM &prm;
-
-	// Until we get it from C++20
-	static inline float lerp(float a, float b, float t) {
-			return a + t * (b - a);
-	}
-public:
 	struct MenuItem {
 		std::string label;
 		SURFHANDLE texture;
@@ -129,49 +129,18 @@ public:
 		ImTextureID texId;
 		const char *glyph;   // the icon of a built-in command (else the texture's)
 		int id;
-		float lastItemSize;
-		bool dragging;
-		float animStateScroll;
-		float animStateScale;
-		bool enabled;
 		MenuItem(const char *label_, const char *path, int id_, CustomFunc func_, void *context_):label(label_),func(func_),context(context_),id(id_) {
 			glyph = BuiltinGlyph(label_);
 			texture = glyph ? NULL : oapiLoadTexture(path);
 			if(!texture && !glyph) oapiAddNotification(OAPINOTIF_ERROR, "Cannot find menu item texture", path);
 			texId = texture ? ImGui::GetImTextureID(texture) : ImTextureID();
-			lastItemSize = g_pOrbiter->Cfg()->CfgUIPrm.MenuButtonSize;
-			dragging = false;
-			enabled = true;
-			animStateScroll = 0.0f;
-			animStateScale = 0.0f;
 		}
 		~MenuItem() {
 			if(texture)
 				oapiDestroySurface(texture);
 		}
-
-		// We don't want to be able to copy because of the SURFHANDLE
-		MenuItem(const MenuItem&) = delete;
+		MenuItem(const MenuItem&) = delete; // (it owns the texture)
 		MenuItem& operator=(const MenuItem&) = delete;
-		MenuItem(MenuItem&& other) noexcept {
-			*this = std::move(other);
-		}
-		MenuItem& operator=(MenuItem&& other) noexcept {
-			label = std::move(other.label);
-			texture = other.texture;
-			other.texture = NULL;
-			func = other.func;
-			context = other.context;
-			texId = other.texId;
-			glyph = other.glyph;
-			lastItemSize = other.lastItemSize;
-			id = other.id;
-			dragging = other.dragging;
-			enabled = other.enabled;
-			animStateScroll = other.animStateScroll;
-			animStateScale = other.animStateScale;
-			return *this;
-		}
 	};
 
 	const ImGuiWindowFlags MENUFLAGS = ImGuiWindowFlags_NoTitleBar |
@@ -186,179 +155,10 @@ public:
 		ImGuiWindowFlags_NoBringToFrontOnFocus |
 		ImGuiWindowFlags_NoDocking |
 		ImGuiWindowFlags_NoNav;
-	void OnDraw() {}
-	std::vector<MenuItem> items;
-	float animState;
-	float animStateSpacing;
-	std::vector<MenuInfoBar::MenuPreference> preferedOrder;
 
-	// Dragging
-	ImVec2 dragPos = {0,0};
-	bool isDragging;
-	bool oneDrag;
-	bool isDraggingOutside;
-	int swapId = -1;
-	ImTextureID dragTexId = 0;
-	const char *dragGlyph = nullptr;
-	int dragId = -1;
-	float holePos;
-
-
-	DynamicMenuBar(): ImGuiDialog("DynamicMenu"), prm(g_pOrbiter->Cfg()->CfgUIPrm) {
-		animState = 0.0f;
-		isDragging = false;
-		oneDrag = false;
-		isDraggingOutside = false;
-		animStateSpacing = (prm.MenuButtonSpacing * ui::Scale());
-
-		FILEHANDLE f = oapiOpenFile("MenuInfoBar.cfg", FILE_IN, CONFIG);
-		if(f) {
-			for(int i = 1;;i++) {
-				char buf[64];
-				char dst[256];
-				bool state;
-				sprintf(buf, "MenuItem%d", i);
-				bool s = oapiReadItem_string (f, buf, dst);
-				sprintf(buf, "MenuItemEnabled%d", i);
-				s &= oapiReadItem_bool (f, buf, state);
-				if(!s)
-					break;
-				preferedOrder.emplace_back(MenuInfoBar::MenuPreference{dst, state});
-			}
-
-			oapiCloseFile(f, FILE_IN);
-		}
-
-		items.reserve(g_pOrbiter->menuitems.size());
-		for(auto &item: g_pOrbiter->menuitems) {
-			AddMenuItem(item.label.c_str(), item.imagepath.c_str(), item.id, item.func, item.context);
-		}
-		// Save the current state if the file did not exist
-		if(!f) {
-			SavePreferedOrder();
-		}
-	}
-	// Test if labela appears before labelb in preferedOrder 
-	bool Before(const char *labela, const char *labelb) {
-		for(const auto &item: preferedOrder) {
-			if(item.label == labela)
-				return true;
-			if(item.label == labelb)
-				return false;
-		}
-		return false;
-	}
-
-	void AddMenuItem(const char *label, const char *imagepath, int id, CustomFunc func, void *context = NULL) {
-		const auto &known = std::find_if(preferedOrder.begin(), preferedOrder.end(), [label](const auto &item){ return item.label == label;});
-		if(known != preferedOrder.end()) {
-			// Insert the new item so that it respects the order provided by preferedOrder
-			for(auto it = items.begin(); it!=items.end();++it) {
-				if(!Before(it->label.c_str(), label)) {
-					auto newItem = items.emplace(it, label, imagepath, id, func, context);
-					newItem->enabled = known->enabled;
-					return;
-				}
-			}
-			// Add to the back if no candidate was found
-			auto &newItem = items.emplace_back(label, imagepath, id, func, context);
-			newItem.enabled = known->enabled;
-		} else {
-			// Unknown item, push to the back
-			items.emplace_back(label, imagepath, id, func, context);
-		}
-	}
-	void DelMenuItem(int id) {
-		items.erase(std::remove_if(items.begin(), items.end(), [id](const auto &item) { return item.id == id; }), items.end());
-		SavePreferedOrder();
-	}
-	void SyncPreferedOrder() {
-		// Refresh item state from preferedOrder
-		// Used when changing properties from DlgMenuCfg
-		for(auto &item: items) {
-			const auto &known = std::find_if(preferedOrder.begin(), preferedOrder.end(), [&item](const auto &el){ return el.label == item.label;});
-			if(known != preferedOrder.end()) {
-				if(item.enabled != known->enabled) {
-					if(!known->enabled) {
-						item.animStateScale = 1.0f;
-					} else {
-						item.animStateScale = -1.0f;
-						item.enabled = true;
-					}
-				}
-			}
-		}
-		SavePreferedOrder();
-	}
-	void SavePreferedOrder() {
-		preferedOrder.clear();
-		FILEHANDLE f = oapiOpenFile("MenuInfoBar.cfg", FILE_OUT, CONFIG);
-		int i = 0;
-		for(const auto &item:items) {
-			char buf[64];
-			i++;
-			preferedOrder.emplace_back(MenuInfoBar::MenuPreference{item.label, item.enabled});
-			sprintf(buf, "MenuItem%d", i);
-			oapiWriteItem_string(f, buf, const_cast<char *>(item.label.c_str()));
-			sprintf(buf, "MenuItemEnabled%d", i);
-			oapiWriteItem_bool(f, buf, item.enabled);
-		}
-		oapiCloseFile(f, FILE_OUT);
-	}
-
-	void SwapItems() {
-		if(swapId != -1) {
-			auto swappedItem = std::find_if(items.begin(), items.end(), [this](const MenuItem &a){return a.id == swapId;});
-			auto draggedItem = std::find_if(items.begin(), items.end(), [](const MenuItem &a){return a.dragging;});
-			// If the user moves the mouse quickly, or if there are disabled items,
-			// there can be several buttons between the "hole" and the target.
-			// We need to do a swap for each.
-			if(draggedItem != items.end() && swappedItem != items.end()) {
-				if(draggedItem < swappedItem) {
-					for (auto it = draggedItem; it != swappedItem; ++it) {
-						(it + 1)->animStateScroll = -1.0;
-						std::iter_swap(it, it + 1);
-					}
-				} else {
-					auto rdraggedItem = std::make_reverse_iterator(draggedItem + 1);
-					auto rswappedItem = std::make_reverse_iterator(swappedItem + 1);
-					for (auto it = rdraggedItem; it != rswappedItem; ++it) {
-						(it + 1)->animStateScroll = 1.0;
-						std::iter_swap(it, it + 1);
-					}
-				}
-			}
-			swapId = -1;
-		}
-	}
-	void Display() {
-		BeginMenuInfoBar();
-		ImGuiWindow* window = ImGui::GetCurrentWindow();
-		if (!window->SkipItems) {
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.f, 0.f, 0.f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::Col(ui::TEXT, 0.14f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui::Col(ui::TEXT, 0.08f));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0,0));
-			SwapItems();
-			// MenuInfoBarItem uses isDragging so we cannot clear it here
-			// oneDrag will be set in case one item is being dragged this frame
-			oneDrag = false;
-			for(auto &item: items) {
-				if(item.enabled) {
-					if(MenuInfoBarItem(item)) {
-						item.func(item.context);
-					}
-				}
-			}
-			if(isDragging && !oneDrag) {
-				SavePreferedOrder();
-			}
-			isDragging = oneDrag;
-			ImGui::PopStyleVar();
-			ImGui::PopStyleColor(3);
-		}
-		EndMenuInfoBar();
-	}
+	CFG_UIPRM &prm;
+	std::list<MenuItem> items; // Orbiter's own, then the plugins'
+	float shown = 0.0f;        // auto-hide: 0 retracted, 1 in view
 
 	/// The menu bar's mode: as configured, but a menu bar always shown
 	/// hides itself (until the pointer reaches it) over the head-up display
@@ -370,249 +170,102 @@ public:
 		return prm.MenuMode;
 	}
 
-	void BeginMenuInfoBar() {
+	/// A button with its label below; true when clicked
+	bool Button(const MenuItem &item) {
+		ImGuiWindow *window = ImGui::GetCurrentWindow();
+		const char *label = item.label.c_str();
+		const float size = std::round(BAR_BUTTON * ui::Scale());
+		ImRect bb(window->DC.CursorPos, window->DC.CursorPos + ImVec2(size, size));
+		bool ret;
+		if (item.glyph) {
+			ret = ImGui::InvisibleButton(label, ImVec2(size, size));
+			DrawGlyph(window->DrawList, bb, item.glyph, ImGui::IsItemHovered(), ImGui::IsItemActive());
+		} else
+			ret = ImGui::ImageButton(label, item.texId, ImVec2(size, size));
+		ui::PushFont(ui::GetFonts().medium, ui::SIZE_SMALL);
+		float w = ImGui::CalcTextSize(label, NULL, true).x;
+		window->DrawList->AddText(ImVec2((bb.Min.x + bb.Max.x - w) * 0.5f, bb.Max.y + ui::Px(1)),
+			ui::Col32(ImGui::IsItemHovered() ? ui::TEXT : ui::TEXT_DIM), label);
+		ui::PopFont();
+		return ret;
+	}
+
+public:
+	DynamicMenuBar(): ImGuiDialog("DynamicMenu"), prm(g_pOrbiter->Cfg()->CfgUIPrm) {
+		for(auto &item: g_pOrbiter->menuitems)
+			AddMenuItem(item.label.c_str(), item.imagepath.c_str(), item.id, item.func, item.context);
+	}
+	void OnDraw() {}
+
+	void AddMenuItem(const char *label, const char *imagepath, int id, CustomFunc func, void *context = NULL) {
+		items.emplace_back(label, imagepath, id, func, context);
+	}
+	void DelMenuItem(int id) {
+		items.remove_if([id](const MenuItem &item) { return item.id == id; });
+	}
+
+	void Display() {
 		g_menuBottom = 0.0f;
+		const int mode = MenuMode();
+		if(mode == 1) return; // hidden
+
 		ImGuiViewport *viewport = ImGui::GetMainViewport();
 		// Force viewport, we don't want the menu bar to pop out
 		// of the main window when we scroll it outside of view
 		ImGui::SetNextWindowViewport(viewport->ID);
+		const ImVec2 pad = ImGui::GetStyle().WindowPadding;
+		const float height = pad.y * 2.0f + BAR_BUTTON * ui::Scale() + ui::Px(BAR_LABEL);
+		// auto-hide: the bar retracted out of view (the window's padding
+		// below it, still on screen, brings it back on hover)
+		const float y = mode == 2 ? -(height + 2.0f) * (1.0f - shown) : 0.0f;
+		ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x / 2.0f, viewport->Pos.y + y), ImGuiCond_Always, ImVec2(0.5, 0));
 
-		// Calculate the menu position
-		ImGuiStyle &style = ImGui::GetStyle();
-		ImGuiContext &g = *GImGui;
-		float yoffset = 0;
-			
-		switch(MenuMode()) {
-		case 0: // show
-			break;
-		case 1: // hide
-			yoffset -= style.WindowPadding.y;
-			yoffset -= (prm.MenuButtonHoverSize * ui::Scale());
-			yoffset -= g.FontSize;
-			break;
-		case 2: // auto-hide: the bar retracted out of view (the window's
-		        // padding below it, still on screen, brings it back on hover)
-			yoffset -= style.WindowPadding.y * 2.0f + (prm.MenuButtonHoverSize * ui::Scale()) + ui::Px(18);
-			yoffset *= (1.0f - animState);
-			break;
-		}
-		// The menu is always centered horizontally by using ImVec2(0.5, 0) as a pivot
-		// and targeting the middle of the main window
-		ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x / 2.0f, viewport->Pos.y + yoffset), ImGuiCond_Always, ImVec2(0.5, 0));
-		
+		CustomFunc func = nullptr;
+		void *context = nullptr;
 		if(ImGui::Begin("##MenuInfoBar", nullptr, MENUFLAGS)) {
-			ImGuiStyle &style = ImGui::GetStyle();
-			// the bar: a translucent panel behind the buttons and their labels
-			{
-				ImGuiWindow *w = ImGui::GetCurrentWindow();
-				float h = style.WindowPadding.y * 2.0f + (prm.MenuButtonHoverSize * ui::Scale()) + ui::Px(18);
-				ImVec2 b0 = w->Pos, b1 (w->Pos.x + w->Size.x, w->Pos.y + std::min (w->Size.y, h));
-				w->DrawList->AddRectFilled(b0, b1, ui::Col32(ui::WINDOW), ui::Px(12)); // (opaque: the blend is linear, the HUD would show)
-				g_menuBottom = b1.y;
-				w->DrawList->AddRect(b0, b1, ui::Col32(ui::LINE, 0.7f), ui::Px(12), 0, std::max (1.0f, ui::Scale()));
-			}
-			ImVec2 bbmin = ImGui::GetCursorScreenPos() - style.WindowPadding;
-			ImVec2 bbmax = bbmin + ImGui::GetContentRegionAvail() + style.WindowPadding * 2.0f;
+			// the bar: a panel behind the buttons and their labels
+			ImGuiWindow *w = ImGui::GetCurrentWindow();
+			ImVec2 b0 = w->Pos, b1 (w->Pos.x + w->Size.x, w->Pos.y + std::min (w->Size.y, height));
+			w->DrawList->AddRectFilled(b0, b1, ui::Col32(ui::WINDOW), ui::Px(12)); // (opaque: the blend is linear, the HUD would show)
+			w->DrawList->AddRect(b0, b1, ui::Col32(ui::LINE, 0.7f), ui::Px(12), 0, std::max (1.0f, ui::Scale()));
+			g_menuBottom = b1.y;
+
 			// Expand the bounding box a bit above the window so that the menubar
-			// doesn't disappear when the user overshoots when the mouse cursor
-			bbmin.y-=100;
-			bool isHovering = ImGui::IsMouseHoveringRect(bbmin, bbmax, false);
-
-			isDraggingOutside = !isHovering && isDragging;
-
-			if(isHovering || isDragging) {
-				if(ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-					g_pOrbiter->DlgMgr()->EnsureEntry<DlgMenuCfg> ();
-				}
-
-				// Lower the menu
-				if (animState < 1.0f) {
-					animState += prm.MenuScrollspeed * g.IO.DeltaTime;
-					if(animState > 1.0f) animState = 1.0f;
-				}
-			} else {
+			// doesn't disappear when the user overshoots with the mouse cursor
+			ImVec2 bbmin = ImGui::GetCursorScreenPos() - pad;
+			ImVec2 bbmax = bbmin + ImGui::GetContentRegionAvail() + pad * 2.0f;
+			bbmin.y -= 100;
+			const float step = BAR_SPEED * ImGui::GetIO().DeltaTime;
+			if(ImGui::IsMouseHoveringRect(bbmin, bbmax, false))
+				shown = std::min(1.0f, shown + step);
+			else {
 				// Release focus so we can use the keyboard without having to click
 				// on the screen after interacting with the menu bar
 				if(ImGui::IsWindowFocused())
 					ImGui::SetWindowFocus(NULL);
-
-				// Retract the menu
-				if (animState > 0.0f) {
-					animState -= prm.MenuScrollspeed * g.IO.DeltaTime;
-					if(animState < 0.0f) animState = 0.0f;
-				}
+				shown = std::max(0.0f, shown - step);
 			}
 
-			// Remove the button if it's dropped outside the menubar
-			if(ImGui::IsMouseReleased(ImGuiMouseButton_Left) && isDraggingOutside) {
-				int itemsEnabled = std::count_if(items.begin(), items.end(), [](const auto &item){return item.enabled;});
-				if(itemsEnabled > 1) { // Prevent removing the last button
-					auto draggedItem = std::find_if(items.begin(), items.end(), [](const MenuItem &a){return a.dragging;});
-					if(draggedItem != items.end()) {
-						draggedItem->animStateScale = 1.0;
-					}
-				}
+			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.f, 0.f, 0.f));
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::Col(ui::TEXT, 0.14f));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui::Col(ui::TEXT, 0.08f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0,0));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0,0));
+			bool first = true;
+			for(const MenuItem &item: items) {
+				if(item.label == "Function" && !g_pOrbiter->ncustomcmd) continue; // (no plugin has added one)
+				if(!first) ImGui::SameLine(0.0f, BAR_SPACING * ui::Scale());
+				first = false;
+				if(Button(item)) func = item.func, context = item.context;
 			}
-		}
-	}
-	bool MenuInfoBarItem(MenuItem &item) {
-		// Filter button spacing in time to prevent excessive jittering
-		// when modifying MenuButtonSpacing
-		if(animStateSpacing < (prm.MenuButtonSpacing * ui::Scale())) animStateSpacing+=0.1f;
-		else if(animStateSpacing > (prm.MenuButtonSpacing * ui::Scale())) animStateSpacing-=0.1f;
-		ImGui::SameLine(0.0f, animStateSpacing);
-		ImGuiWindow* window = ImGui::GetCurrentWindow();
-		ImGuiContext& g = *GImGui;
-
-		// Compute the item's position and size
-		float buttonCenterPos = ImGui::GetCursorScreenPos().x + item.lastItemSize / 2.0f;
-		float deltaPos = (ImGui::GetMousePos().x - buttonCenterPos) / item.lastItemSize;
-
-		// Keep the button fully sized when hovered
-		if(fabs(deltaPos) < 0.5f) {
-			deltaPos = 0;
-		}
-
-		// Use a gaussian bell contour to compute the button size
-		// given its distance from the cursor
-		float scale = exp(-deltaPos * deltaPos * strength) * animState;
-		float buttonSize = lrint(lerp((prm.MenuButtonSize * ui::Scale()), (prm.MenuButtonHoverSize * ui::Scale()), scale));
-		item.lastItemSize = buttonSize;
-		
-		// Do a scale animation got the button
-		bool disableText = false;
-		if(item.animStateScale > 0.0f) {
-			disableText = true;
-			item.animStateScale -= prm.MenuScrollspeed * g.IO.DeltaTime;
-			if(item.animStateScale <= 0.0f) {
-				item.animStateScale = 0.0f;
-				// Button has shrunk away, disable it
-				item.enabled = false;
-				SavePreferedOrder();
-				return false;
-			}
-			buttonSize *= item.animStateScale;
-		} else if(item.animStateScale < 0.0f) {
-			disableText = true;
-			item.animStateScale += prm.MenuScrollspeed * g.IO.DeltaTime;
-			if(item.animStateScale >= 0.0f) {
-				item.animStateScale = 0.0f;
-			}
-			buttonSize *= 1.0f + item.animStateScale;
-		}
-
-		ImRect bb(window->DC.CursorPos, window->DC.CursorPos + ImVec2(buttonSize, buttonSize));
-		const char *label = item.label.c_str();
-		bool ret = false;
-		
-		if(item.dragging) {
-			// If this button is currently being dragged, we use an invisible
-			// button to keep a "hole" in the menu bar and keep track of its
-			// original position.
-			// It will be drawn at its dragged position in EndMenuInfoBar()
-			ImGui::InvisibleButton(label, ImVec2(buttonSize, buttonSize));
-			holePos = bb.Min.x;
-		} else {
-			// If another button is being dragged, test if the current one needs to
-			// be swapped with it
-			if(isDragging) {
-				// Different check if the button is to the right or to the left of the "hole"
-				if(dragPos.x < holePos) {
-					if(dragPos.x < bb.Min.x && (dragPos.x + (prm.MenuButtonHoverSize * ui::Scale()) > bb.Min.x)) {
-						swapId = item.id;
-					}
-				} else {
-					if((dragPos.x + (prm.MenuButtonHoverSize * ui::Scale()))> bb.Max.x && (dragPos.x < bb.Max.x)) {
-						swapId = item.id;
-					}
-				}
-			}
-			ImVec2 textsize = ImGui::CalcTextSize(label, NULL, true);
-			ImVec2 textpos = ImVec2(bb.Min.x + (bb.Max.x - bb.Min.x) / 2.0f - textsize.x / 2.0f, bb.Max.y);
-			ui::PushFont(ui::GetFonts().medium, ui::SIZE_SMALL);
-			textsize = ImGui::CalcTextSize(label, NULL, true);
-			textpos = ImVec2(bb.Min.x + (bb.Max.x - bb.Min.x) / 2.0f - textsize.x / 2.0f, bb.Max.y + ui::Px(1));
-			ImU32 textcol = ui::Col32(ui::TEXT_DIM);
-			if (item.animStateScroll != 0.0f) {
-				// If animState != 0, it means the current button has been swapped recently
-				// We do the swapping animation by using an invisible button at its final position
-				// and drawing it's animated position with the DrawList 
-				if(item.animStateScroll < 0.0) {
-					item.animStateScroll += prm.MenuScrollspeed * g.IO.DeltaTime;
-					if(item.animStateScroll > 0.0) item.animStateScroll = 0.0;
-				} else if(item.animStateScroll > 0.0) {
-					item.animStateScroll -= prm.MenuScrollspeed * g.IO.DeltaTime;
-					if(item.animStateScroll < 0.0) item.animStateScroll = 0.0;
-				}
-				ImGuiContext& g = *GImGui;
-				ImGui::InvisibleButton(label, ImVec2(buttonSize, buttonSize));
-				ImVec2 offset = ImVec2(item.animStateScroll * buttonSize, 0);
-				if (item.glyph) DrawGlyph(window->DrawList, bb, item.glyph, false, false, offset);
-				else window->DrawList->AddImage(item.texId, bb.Min - offset, bb.Max - offset);
-				window->DrawList->AddText(textpos - offset, textcol, label);
-			} else {
-				if (item.glyph) {
-					ret = ImGui::InvisibleButton(label, ImVec2(buttonSize, buttonSize));
-					DrawGlyph(window->DrawList, bb, item.glyph, ImGui::IsItemHovered(), ImGui::IsItemActive());
-				} else
-					ret = ImGui::ImageButton(label, item.texId, ImVec2(buttonSize, buttonSize));
-				if(!disableText)
-					window->DrawList->AddText(textpos, ImGui::IsItemHovered() ? ui::Col32(ui::TEXT) : textcol, label);
-			}
-			ui::PopFont();
-		}
-
-		bool active = ImGui::IsItemActive();
-		bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-
-		if(active && dragging) {
-			// This item is being pressed and dragged.
-			// If it's the first time we save the item's position and texture ID.
-			// If not, we update the drag position according to the mouse movement.
-			// dragPos will be used for drawing the button later and  for checking
-			// if we need to swap items
-			oneDrag = true;
-			ImGuiIO& io = ImGui::GetIO();
-			if(!item.dragging) {
-				dragPos = ImGui::GetItemRectMin();
-				item.dragging = true;
-				dragTexId = item.texId;
-				dragGlyph = item.glyph;
-			} else {
-				dragPos += io.MouseDelta;
-			}
-		} else if(!dragging) {
-			item.dragging = false;
-		}
-		return ret;
-	}
-
-	void EndMenuInfoBar() {
-		// If we're dragging a button, draw it last from here so it stays on top of the other items
-		if(isDragging) {
-			ImGuiWindow* window = ImGui::GetCurrentWindow();
-			int itemsEnabled = std::count_if(items.begin(), items.end(), [](const auto &item){return item.enabled;});
-			ImVec2 imageSize = ImVec2((prm.MenuButtonHoverSize * ui::Scale()), (prm.MenuButtonHoverSize * ui::Scale()));
-			if(isDraggingOutside && itemsEnabled > 1) {
-				// If it's outside the menu and it's not the only button remaining,
-				// add a red background and show a removal message
-				window->DrawList->AddRectFilled(dragPos, dragPos + imageSize, ui::Col32(ui::WARNING, 0.5f), ui::Px(8));
-				const char *label = "Remove from menu";
-				ImVec2 textSize = ImGui::CalcTextSize(label, NULL, true);
-				window->DrawList->AddText(dragPos + ImVec2((prm.MenuButtonHoverSize * ui::Scale()) / 2.0f - textSize.x / 2.0f, (prm.MenuButtonHoverSize * ui::Scale())), ui::Col32(ui::TEXT), label);
-			} else {
-				window->DrawList->AddRectFilled(dragPos, dragPos + imageSize, ui::Col32(ui::RAISED_ACTIVE, 0.8f), ui::Px(8));
-			}
-			if (dragGlyph) DrawGlyph(window->DrawList, ImRect(dragPos, dragPos + imageSize), dragGlyph, true, false);
-			else window->DrawList->AddImage(dragTexId, dragPos, dragPos + imageSize);
-		}
-
-		// Add some padding at the bottom so we can hover over the menu bar even when it's fully hidden
-		if(MenuMode() != 0) {
-			ImGui::NewLine();
-			ImGui::NewLine();
+			// the labels' room; below it, when it hides itself, a strip that
+			// stays on screen to bring it back on hover
+			ImGui::Dummy(ImVec2(0, ui::Px(BAR_LABEL) + (mode == 2 ? ui::Px(20) : 0.0f)));
+			ImGui::PopStyleVar(2);
+			ImGui::PopStyleColor(3);
 		}
 		ImGui::End();
+		if(func) func(context); // (after the bar: it may add or remove buttons)
 	}
 };
 
@@ -704,12 +357,12 @@ void AnimateOpacity(float &animStateOpacity)
 	if(controls) show = io.MousePos.y >= 0.0f && io.MousePos.y < ui::Px(8);
 	if(show) {
 		if(animStateOpacity < 1.0f) {
-			animStateOpacity += prm.MenuScrollspeed * io.DeltaTime / 3.0f;
+			animStateOpacity += BAR_SPEED * io.DeltaTime / 3.0f;
 			if(animStateOpacity > 1.0f) animStateOpacity = 1.0f;
 		}
 	} else {
 		if(animStateOpacity > OPACITY_NONE) {
-			animStateOpacity -= prm.MenuScrollspeed * io.DeltaTime / 3.0f;
+			animStateOpacity -= BAR_SPEED * io.DeltaTime / 3.0f;
 			// Don't set it to 0 or ImGui will optimize the drawing away and return false on Begin
 			if(animStateOpacity < OPACITY_NONE) animStateOpacity = OPACITY_NONE;
 		}
@@ -1143,14 +796,4 @@ void MenuInfoBar::RegisterMenuItem(const char *label, const char *imagepath, int
 void MenuInfoBar::UnregisterMenuItem(int id)
 {
 	dynMenu->DelMenuItem(id);
-}
-
-std::vector<MenuInfoBar::MenuPreference> &MenuInfoBar::GetPreferences()
-{
-	return dynMenu->preferedOrder;
-}
-
-void MenuInfoBar::SyncPreferences()
-{
-	return dynMenu->SyncPreferedOrder();
 }

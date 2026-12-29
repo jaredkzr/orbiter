@@ -49,7 +49,6 @@ set(headless_src
 	DlgHelp.cpp
 	DlgInfo.cpp
 	DlgMap.cpp
-	DlgMenuCfg.cpp
 	DlgMgr.cpp
 	DlgFlightMenu.cpp
 	DlgKeyHelp.cpp

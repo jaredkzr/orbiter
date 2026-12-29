@@ -403,35 +403,16 @@ Orbiter::Orbiter ()
 	memset (simkstate, 0, 256);
 
 
+	// the tools used while flying; what concerns the game itself (save,
+	// settings, keys, leave, build a base) is in the flight menu (DlgFlightMenu)
 	RegisterMenuCmd("Ship",     "MenuInfoBar/ship.png",     [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgFocus>();});
 	RegisterMenuCmd("Camera",   "MenuInfoBar/camera.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgCamera>();});
-	RegisterMenuCmd("Speed",    "MenuInfoBar/speed.png",    [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgTacc>();});
-	RegisterMenuCmd("Pause",    "MenuInfoBar/pause.png",    [](void *) {g_pOrbiter->TogglePause();});
-	RegisterMenuCmd("Function", "MenuInfoBar/function.png", [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgFunction>();});
-	RegisterMenuCmd("Info",     "MenuInfoBar/info.png",     [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgInfo>();});
-	RegisterMenuCmd("Options",  "MenuInfoBar/options.png",  [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgOptions>();});
-	RegisterMenuCmd("Map",      "MenuInfoBar/map.png",      [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgMap>();});
+	RegisterMenuCmd("Time",     "MenuInfoBar/speed.png",    [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgTacc>();});
+	RegisterMenuCmd("Map",      "MenuInfoBar/map.png",      [](void *) {g_pOrbiter->DoFunction("map");});
 	RegisterMenuCmd("MFD",      "MenuInfoBar/Default/ExtMFD.png", [](void *) {if (g_pOrbiter->GetMfdWindows()) g_pOrbiter->GetMfdWindows()->Open();});
+	RegisterMenuCmd("Info",     "MenuInfoBar/info.png",     [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgInfo>();});
 	RegisterMenuCmd("Record",   "MenuInfoBar/record.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgRecorder>();});
-	RegisterMenuCmd("Build",    "MenuInfoBar/build.png",    [](void *) {if (g_pOrbiter->Builder()) g_pOrbiter->Builder()->Toggle();}); // [basebuilder]
-#ifdef _WIN32
-	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {
-			extern HELPCONTEXT DefHelpContext;
-			DefHelpContext.topic = (char*)"/mainmenu.htm";
-			g_pOrbiter->OpenHelp (&DefHelpContext);			
-		});
-#else
-	RegisterMenuCmd("Help",     "MenuInfoBar/help.png",     [](void *) {g_pOrbiter->OpenKeyHelp();}); // (no help viewer: the keys)
-#endif
-	RegisterMenuCmd("Save",     "MenuInfoBar/save.png",     [](void *) {g_pOrbiter->Quicksave();});
-#ifdef _WIN32
-	RegisterMenuCmd("Exit",     "MenuInfoBar/exit.png",     [](void *) {PostMessage(g_pOrbiter->GetRenderWnd(), WM_CLOSE, 0, 0);});
-#else
-	// (closed after the frame, as the flight menu does: closing the session
-	// at once, from within the menu bar being drawn, ended its user
-	// interface under it - a crash)
-	RegisterMenuCmd("Exit",     "MenuInfoBar/exit.png",     [](void *) {g_pOrbiter->PlatformCloseRequest();});
-#endif
+	RegisterMenuCmd("Function", "MenuInfoBar/function.png", [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgFunction>();}); // (shown when a plugin has added one)
 
 }
 
@@ -2598,12 +2579,13 @@ bool Orbiter::UnregisterCustomCmd (int cmdId)
 int Orbiter::RegisterMenuCmd (const char *label, const char *imagepath, CustomFunc func, void *context)
 {
 	// share g_customcmdid for unique id
-	menuitems.emplace_back(label, imagepath, g_customcmdid++, func, context);
+	const int id = g_customcmdid++;
+	menuitems.emplace_back(label, imagepath, id, func, context);
 	if(g_pane) {
-		g_pane->MIBar()->RegisterMenuItem(label, imagepath, g_customcmdid, func, context);
+		g_pane->MIBar()->RegisterMenuItem(label, imagepath, id, func, context);
 	}
 
-	return g_customcmdid;
+	return id;
 }
 void Orbiter::UnregisterMenuCmd (int cmdId)
 {

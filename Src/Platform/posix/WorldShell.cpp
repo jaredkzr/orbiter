@@ -251,7 +251,6 @@ void WorldShell::TurnOn ()
 		gdist = 140.0, tgdist = 60.0, elev = 16.0 * RAD;
 		site = Site (), card = CONTINUE;
 	}
-	if (openPut) card = WHERE, openPut = false;
 	PlaceCamera ();
 	LOGOUT ("World map: on");
 	std::vector<std::string> cls;

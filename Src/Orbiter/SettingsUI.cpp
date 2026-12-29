@@ -336,6 +336,11 @@ void SettingsUI::PageDisplay ()
 	EndRow ();
 	static const char *fpsPos[] = { "Off", "Top left", "Top right" };
 	ComboRow ("Frame rate", "Frames per second, frame time and the 1% low, with a graph, in an info box at the top.", &u.FPS, fpsPos, 3);
+	static const char *barMode[] = { "Show", "Hide", "Auto-hide" };
+	ComboRow ("Menu bar", nullptr, &u.MenuMode, barMode, 3);
+	ComboRow ("Info boxes", nullptr, &u.InfoMode, barMode, 3);
+	SliderRow ("Info box opacity", nullptr, &u.InfoOpacity, 0, 10, "%d");
+	ToggleRow ("Always show the time factor", nullptr, &u.bWarpAlways);
 #ifndef _WIN32
 	if (orbiter->Developer ()) ToggleRow ("Live scene behind the launchpad", "Off: a plain background, less work for the graphics card. Applies the next time the launchpad opens.",
 		&u.bLaunchpadBackdrop);

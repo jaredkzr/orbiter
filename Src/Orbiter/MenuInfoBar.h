@@ -44,17 +44,10 @@ class MenuInfoBar {
 	std::unique_ptr<EventBanners>   banners;
 	std::unique_ptr<AnnotationPanels> notes;
 public:
-	struct MenuPreference {
-		std::string label;
-		bool enabled;
-	};
-
 	MenuInfoBar ();
 	~MenuInfoBar ();
 	void RegisterMenuItem(const char *label, const char *imagepath, int id, CustomFunc func, void *context);
 	void UnregisterMenuItem(int);
-	std::vector<MenuPreference> &GetPreferences();
-	void SyncPreferences();
 };
 
 #endif // !__MENUINFOBAR_H
