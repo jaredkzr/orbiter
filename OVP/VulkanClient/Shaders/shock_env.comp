@@ -1,0 +1,94 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// Shock waves (ShockWaves.cpp): from a ship seen along the flow (its flow
+// map) to the surfaces of its shocks. In a supersonic flow each point of the
+// hull is felt only within its Mach cone; the front of all of the cones
+// together is the shock. A blunt body's stands off and bends back into the
+// cone further out: a hyperboloid (Billig), not a cone.
+// mode 0: the hull's points (the foremost and the rearmost of each of 32 x 32
+//         cells of the flow map)
+// mode 1: their extent
+// mode 2: the envelope map: the s of the shocks of
+//   r: the whole hull (the bow shock), g: its widest parts (the wings'
+//   leading edges), b: its rear end (the tail shock); a: the distance to the hull
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shock.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D flowMap;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D envMap;
+layout(set = 0, binding = 2, std430) buffer Points {
+	ShockStats stats[TILES];
+	vec4 pts[];    // the foremost point (x, y, s), w: the rearmost surface's s (none: s > 500)
+};
+
+layout(push_constant) uniform P {
+	int mode;
+	float beta[TILES];  // sqrt (M^2 - 1)
+	float blunt[TILES]; // the shocks' radius at their tips
+} pc;
+
+void main ()
+{
+	int tile = int (gl_WorkGroupID.z);
+	ivec2 at = ivec2 (tile % TILES_N, tile / TILES_N);
+	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
+	int base = tile * CELLS * CELLS;
+	if (pc.mode == 0) {
+		if (any (greaterThanEqual (p, ivec2 (CELLS)))) return;
+		const int K = FLOW_TILE / CELLS;
+		vec4 best = vec4 (0.0, 0.0, 1000.0, -1000.0);
+		for (int j = 0; j < K; j++)
+			for (int i = 0; i < K; i++) {
+				ivec2 q = p * K + ivec2 (i, j);
+				vec2 s = texelFetch (flowMap, at * FLOW_TILE + q, 0).rg;
+				if (s.r > 500.0) continue;
+				if (s.r < best.z) best.xyz = vec3 (((vec2 (q) + 0.5) / float (FLOW_TILE) * 2.0 - 1.0) * FLOW_W, s.r);
+				best.w = max (best.w, -s.g);
+			}
+		pts[base + p.y * CELLS + p.x] = best;
+		return;
+	}
+	if (pc.mode == 1) {
+		if (gl_LocalInvocationIndex != 0u || any (notEqual (gl_WorkGroupID.xy, uvec2 (0)))) return;
+		float s0 = 1000.0, s1 = -1000.0, n = 0.0, R = 0.0;
+		vec2 c = vec2 (0.0);
+		for (int i = 0; i < CELLS * CELLS; i++) {
+			vec4 q = pts[base + i];
+			if (q.z > 500.0) continue;
+			s0 = min (s0, q.z), s1 = max (s1, q.w), c += q.xy, n += 1.0;
+		}
+		c /= max (n, 1.0);
+		for (int i = 0; i < CELLS * CELLS; i++) if (pts[base + i].z < 500.0) R = max (R, length (pts[base + i].xy - c));
+		float sw = 0.0, nw = 0.0;
+		for (int i = 0; i < CELLS * CELLS; i++) {
+			vec4 q = pts[base + i];
+			if (q.z < 500.0 && length (q.xy - c) > 0.7 * R) sw += q.z, nw += 1.0;
+		}
+		stats[tile].a = vec4 (s0, s1, R, sw / max (nw, 1.0));
+		stats[tile].b = vec4 (c, 0.0, n > 0.0 ? 1.0 : 0.0);
+		return;
+	}
+	vec4 A = stats[tile].a;
+	vec2 c = stats[tile].b.xy;
+	vec2 xy = EnvUnwarp ((vec2 (p) + 0.5) / float (ENV_TILE) * 2.0 - 1.0);
+	float B = pc.beta[tile], r0 = pc.blunt[tile];
+	vec3 S = vec3 (1000.0);
+	float d = 1000.0;
+	float tail = A.y - 0.15 * (A.y - A.x);
+	for (int i = 0; i < CELLS * CELLS; i++) {
+		vec4 q = pts[base + i];
+		if (q.z > 500.0) continue;
+		vec2 e = xy - q.xy;
+		float dd = dot (e, e), h = B * (sqrt (dd + r0 * r0) - r0);
+		d = min (d, dd);
+		S.r = min (S.r, q.z + h);
+		if (length (q.xy - c) > 0.62 * A.z) S.g = min (S.g, q.z + h);
+		if (q.w > tail) S.b = min (S.b, q.w + h);
+	}
+	imageStore (envMap, at * ENV_TILE + p, vec4 (S, max (sqrt (d) - FLOW_W / float (CELLS), 0.0)));
+}
