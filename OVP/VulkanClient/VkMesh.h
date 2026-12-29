@@ -46,6 +46,7 @@ public:
 	static constexpr DWORD GRP_HIDDEN   = 0x2;
 	static constexpr DWORD GRP_NOLIGHT  = 0x4;
 	static constexpr DWORD GRP_ADDITIVE = 0x8;
+	static constexpr DWORD GRP_GLASS    = 0x04000000; // a thick clear wall (with a transparent material): it closes up towards its outline
 	static constexpr DWORD GRP_CABIN    = 0x08000000; // on any group: the mesh is a cabin's inside. Its displays and lamps follow the camera's
 	                                                  // exposure, only cockpit lamps light it, and its vessel's cockpit lamps light nothing else
 	static constexpr DWORD GRP_OUTSIDE  = 0x10000000; // not drawn for the camera in its vessel's own cockpit, nor in shadow maps; seen from outside
