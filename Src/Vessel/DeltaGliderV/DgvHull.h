@@ -78,105 +78,117 @@ const UINT G_GearDoorNoseL_mech = 66;
 const UINT G_GearDoorNoseR = 67;
 const UINT G_GearDoorNoseR_mech = 68;
 const UINT G_GearMainL = 69;
-const UINT G_GearMainL_tyre = 70;
-const UINT G_GearMainR = 71;
-const UINT G_GearMainR_tyre = 72;
-const UINT G_GearNose = 73;
-const UINT G_GearNose_tyre = 74;
-const UINT G_Hatch = 75;
-const UINT G_Hatch_mech = 76;
-const UINT G_HoverDoorAftL_a = 77;
-const UINT G_HoverDoorAftL_a_mech = 78;
-const UINT G_HoverDoorAftL_b = 79;
-const UINT G_HoverDoorAftL_b_mech = 80;
-const UINT G_HoverDoorAftR_a = 81;
-const UINT G_HoverDoorAftR_a_mech = 82;
-const UINT G_HoverDoorAftR_b = 83;
-const UINT G_HoverDoorAftR_b_mech = 84;
-const UINT G_HoverDoorFwd_a = 85;
-const UINT G_HoverDoorFwd_a_mech = 86;
-const UINT G_HoverDoorFwd_b = 87;
-const UINT G_HoverDoorFwd_b_mech = 88;
-const UINT G_Inner = 89;
-const UINT G_LampArea = 90;
-const UINT G_LampBay = 91;
-const UINT G_LampCabin = 92;
-const UINT G_LampDock = 93;
-const UINT G_LampFlood = 94;
-const UINT G_LampLand = 95;
-const UINT G_LampWell = 96;
-const UINT G_MainBraceL_lo = 97;
-const UINT G_MainBraceL_up = 98;
-const UINT G_MainBraceR_lo = 99;
-const UINT G_MainBraceR_up = 100;
-const UINT G_MainDoorInJackL_cyl = 101;
-const UINT G_MainDoorInJackL_rod = 102;
-const UINT G_MainDoorInJackR_cyl = 103;
-const UINT G_MainDoorInJackR_rod = 104;
-const UINT G_MainDoorOutJackL_cyl = 105;
-const UINT G_MainDoorOutJackL_rod = 106;
-const UINT G_MainDoorOutJackR_cyl = 107;
-const UINT G_MainDoorOutJackR_rod = 108;
-const UINT G_MainGearJackL_cyl = 109;
-const UINT G_MainGearJackL_rod = 110;
-const UINT G_MainGearJackR_cyl = 111;
-const UINT G_MainGearJackR_rod = 112;
-const UINT G_MechAft = 113;
-const UINT G_MechBay = 114;
-const UINT G_MechBellL = 115;
-const UINT G_MechBellR = 116;
-const UINT G_MechFwd = 117;
-const UINT G_MechNose = 118;
-const UINT G_NoseBraceL_lo = 119;
-const UINT G_NoseBraceL_up = 120;
-const UINT G_NoseBraceR_lo = 121;
-const UINT G_NoseBraceR_up = 122;
-const UINT G_NoseDoorJackL_cyl = 123;
-const UINT G_NoseDoorJackL_rod = 124;
-const UINT G_NoseDoorJackR_cyl = 125;
-const UINT G_NoseDoorJackR_rod = 126;
-const UINT G_NoseGearJack_cyl = 127;
-const UINT G_NoseGearJack_rod = 128;
-const UINT G_NoseL = 129;
-const UINT G_NoseL_mech = 130;
-const UINT G_NoseL_tps = 131;
-const UINT G_NoseLinkL_lo = 132;
-const UINT G_NoseLinkL_up = 133;
-const UINT G_NoseLinkR_lo = 134;
-const UINT G_NoseLinkR_up = 135;
-const UINT G_NoseR = 136;
-const UINT G_NoseR_mech = 137;
-const UINT G_NoseR_tps = 138;
-const UINT G_Radiator1L_a = 139;
-const UINT G_Radiator1L_a_mech = 140;
-const UINT G_Radiator1L_b = 141;
-const UINT G_Radiator1L_b_mech = 142;
-const UINT G_Radiator1R_a = 143;
-const UINT G_Radiator1R_a_mech = 144;
-const UINT G_Radiator1R_b = 145;
-const UINT G_Radiator1R_b_mech = 146;
-const UINT G_Radiator2L_a = 147;
-const UINT G_Radiator2L_a_mech = 148;
-const UINT G_Radiator2L_b = 149;
-const UINT G_Radiator2L_b_mech = 150;
-const UINT G_Radiator2R_a = 151;
-const UINT G_Radiator2R_a_mech = 152;
-const UINT G_Radiator2R_b = 153;
-const UINT G_Radiator2R_b_mech = 154;
-const UINT G_Reactors = 155;
-const UINT G_RetroCoverL = 156;
-const UINT G_RetroCoverL_mech = 157;
-const UINT G_RetroCoverR = 158;
-const UINT G_RetroCoverR_mech = 159;
-const UINT G_RudderL = 160;
-const UINT G_RudderR = 161;
-const UINT G_Structure = 162;
-const UINT G_Tanks = 163;
-const UINT G_ThroatL = 164;
-const UINT G_ThroatR = 165;
-const UINT G_Tps2 = 166;
-const UINT G_Glass = 167;
-const UINT NGROUP = 168;
+const UINT G_GearMainL_linkL = 70;
+const UINT G_GearMainL_linkU = 71;
+const UINT G_GearMainL_piston = 72;
+const UINT G_GearMainL_tyre = 73;
+const UINT G_GearMainL_wheel = 74;
+const UINT G_GearMainR = 75;
+const UINT G_GearMainR_linkL = 76;
+const UINT G_GearMainR_linkU = 77;
+const UINT G_GearMainR_piston = 78;
+const UINT G_GearMainR_tyre = 79;
+const UINT G_GearMainR_wheel = 80;
+const UINT G_GearNose = 81;
+const UINT G_GearNose_linkL = 82;
+const UINT G_GearNose_linkU = 83;
+const UINT G_GearNose_piston = 84;
+const UINT G_GearNose_tyre = 85;
+const UINT G_GearNose_wheel = 86;
+const UINT G_Hatch = 87;
+const UINT G_Hatch_mech = 88;
+const UINT G_HoverDoorAftL_a = 89;
+const UINT G_HoverDoorAftL_a_mech = 90;
+const UINT G_HoverDoorAftL_b = 91;
+const UINT G_HoverDoorAftL_b_mech = 92;
+const UINT G_HoverDoorAftR_a = 93;
+const UINT G_HoverDoorAftR_a_mech = 94;
+const UINT G_HoverDoorAftR_b = 95;
+const UINT G_HoverDoorAftR_b_mech = 96;
+const UINT G_HoverDoorFwd_a = 97;
+const UINT G_HoverDoorFwd_a_mech = 98;
+const UINT G_HoverDoorFwd_b = 99;
+const UINT G_HoverDoorFwd_b_mech = 100;
+const UINT G_Inner = 101;
+const UINT G_LampArea = 102;
+const UINT G_LampBay = 103;
+const UINT G_LampCabin = 104;
+const UINT G_LampDock = 105;
+const UINT G_LampFlood = 106;
+const UINT G_LampLand = 107;
+const UINT G_LampWell = 108;
+const UINT G_MainBraceL_lo = 109;
+const UINT G_MainBraceL_up = 110;
+const UINT G_MainBraceR_lo = 111;
+const UINT G_MainBraceR_up = 112;
+const UINT G_MainDoorInJackL_cyl = 113;
+const UINT G_MainDoorInJackL_rod = 114;
+const UINT G_MainDoorInJackR_cyl = 115;
+const UINT G_MainDoorInJackR_rod = 116;
+const UINT G_MainDoorOutJackL_cyl = 117;
+const UINT G_MainDoorOutJackL_rod = 118;
+const UINT G_MainDoorOutJackR_cyl = 119;
+const UINT G_MainDoorOutJackR_rod = 120;
+const UINT G_MainGearJackL_cyl = 121;
+const UINT G_MainGearJackL_rod = 122;
+const UINT G_MainGearJackR_cyl = 123;
+const UINT G_MainGearJackR_rod = 124;
+const UINT G_MechAft = 125;
+const UINT G_MechBay = 126;
+const UINT G_MechBellL = 127;
+const UINT G_MechBellR = 128;
+const UINT G_MechFwd = 129;
+const UINT G_MechNose = 130;
+const UINT G_NoseBraceL_lo = 131;
+const UINT G_NoseBraceL_up = 132;
+const UINT G_NoseBraceR_lo = 133;
+const UINT G_NoseBraceR_up = 134;
+const UINT G_NoseDoorJackL_cyl = 135;
+const UINT G_NoseDoorJackL_rod = 136;
+const UINT G_NoseDoorJackR_cyl = 137;
+const UINT G_NoseDoorJackR_rod = 138;
+const UINT G_NoseGearJack_cyl = 139;
+const UINT G_NoseGearJack_rod = 140;
+const UINT G_NoseL = 141;
+const UINT G_NoseL_mech = 142;
+const UINT G_NoseL_tps = 143;
+const UINT G_NoseLinkL_lo = 144;
+const UINT G_NoseLinkL_up = 145;
+const UINT G_NoseLinkR_lo = 146;
+const UINT G_NoseLinkR_up = 147;
+const UINT G_NoseR = 148;
+const UINT G_NoseR_mech = 149;
+const UINT G_NoseR_tps = 150;
+const UINT G_Radiator1L_a = 151;
+const UINT G_Radiator1L_a_mech = 152;
+const UINT G_Radiator1L_b = 153;
+const UINT G_Radiator1L_b_mech = 154;
+const UINT G_Radiator1R_a = 155;
+const UINT G_Radiator1R_a_mech = 156;
+const UINT G_Radiator1R_b = 157;
+const UINT G_Radiator1R_b_mech = 158;
+const UINT G_Radiator2L_a = 159;
+const UINT G_Radiator2L_a_mech = 160;
+const UINT G_Radiator2L_b = 161;
+const UINT G_Radiator2L_b_mech = 162;
+const UINT G_Radiator2R_a = 163;
+const UINT G_Radiator2R_a_mech = 164;
+const UINT G_Radiator2R_b = 165;
+const UINT G_Radiator2R_b_mech = 166;
+const UINT G_Reactors = 167;
+const UINT G_RetroCoverL = 168;
+const UINT G_RetroCoverL_mech = 169;
+const UINT G_RetroCoverR = 170;
+const UINT G_RetroCoverR_mech = 171;
+const UINT G_RudderL = 172;
+const UINT G_RudderR = 173;
+const UINT G_Structure = 174;
+const UINT G_Tanks = 175;
+const UINT G_ThroatL = 176;
+const UINT G_ThroatR = 177;
+const UINT G_Tps2 = 178;
+const UINT G_Glass = 179;
+const UINT NGROUP = 180;
 
 // ---- hinges: every moving part as the hull models it. A hinge turns its groups by angle [deg] about the
 // axis through ref (right-handed in these coordinates) or slides them by shift, as the animation runs
@@ -279,9 +291,9 @@ static const UINT g_gear_2[] = {G_GearDoorMainOutL, G_GearDoorMainOutL_mech};
 static const UINT g_gear_3[] = {G_GearDoorMainOutR, G_GearDoorMainOutR_mech};
 static const UINT g_gear_4[] = {G_GearDoorNoseL, G_GearDoorNoseL_mech};
 static const UINT g_gear_5[] = {G_GearDoorNoseR, G_GearDoorNoseR_mech};
-static const UINT g_gear_6[] = {G_GearMainL, G_GearMainL_tyre};
-static const UINT g_gear_7[] = {G_GearMainR, G_GearMainR_tyre};
-static const UINT g_gear_8[] = {G_GearNose, G_GearNose_tyre, G_LampLand};
+static const UINT g_gear_6[] = {G_GearMainL, G_GearMainL_linkL, G_GearMainL_linkU, G_GearMainL_piston, G_GearMainL_tyre, G_GearMainL_wheel};
+static const UINT g_gear_7[] = {G_GearMainR, G_GearMainR_linkL, G_GearMainR_linkU, G_GearMainR_piston, G_GearMainR_tyre, G_GearMainR_wheel};
+static const UINT g_gear_8[] = {G_GearNose, G_GearNose_linkL, G_GearNose_linkU, G_GearNose_piston, G_GearNose_tyre, G_GearNose_wheel, G_LampLand};
 static const UINT g_gear_9[] = {G_GearDoorMainInL, G_GearDoorMainInL_mech};
 static const UINT g_gear_10[] = {G_GearDoorMainInR, G_GearDoorMainInR_mech};
 static const UINT g_gear_none[] = {0};
@@ -318,9 +330,9 @@ static const Hinge h_gear[] = {
 	{false, 0.000, 0.300, _V(3.1500, -0.6973, -0.6000), _V(0.0000, 0.0000, 1.0000), 80.000, -1, g_gear_3, 2},
 	{false, 0.000, 0.300, _V(-0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), -92.000, -1, g_gear_4, 2},
 	{false, 0.000, 0.300, _V(0.3300, -1.3216, 6.0000), _V(0.0000, 0.0000, 1.0000), 92.000, -1, g_gear_5, 2},
-	{false, 0.200, 1.000, _V(-3.0000, -0.6800, -0.6000), _V(-0.0000, 0.0000, 1.0000), -84.000, -1, g_gear_6, 2},
-	{false, 0.200, 1.000, _V(3.0000, -0.6800, -0.6000), _V(0.0000, 0.0000, 1.0000), 84.000, -1, g_gear_7, 2},
-	{false, 0.200, 1.000, _V(0.0000, -0.9500, 7.0000), _V(1.0000, 0.0000, 0.0000), -95.000, -1, g_gear_8, 3},
+	{false, 0.200, 1.000, _V(-3.0000, -0.6800, -0.6000), _V(-0.0000, 0.0000, 1.0000), -84.000, -1, g_gear_6, 6},
+	{false, 0.200, 1.000, _V(3.0000, -0.6800, -0.6000), _V(0.0000, 0.0000, 1.0000), 84.000, -1, g_gear_7, 6},
+	{false, 0.200, 1.000, _V(0.0000, -0.9500, 7.0000), _V(1.0000, 0.0000, 0.0000), -95.000, -1, g_gear_8, 7},
 	{false, 0.800, 1.000, _V(-0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), -95.000, -1, g_gear_9, 2},
 	{false, 0.800, 1.000, _V(0.5500, -1.3700, -0.6000), _V(0.0000, 0.0000, 1.0000), 95.000, -1, g_gear_10, 2},
 	{false, 0.200, 0.244, _V(-2.3720, -0.6040, -0.7150), _V(0.0000, -0.0000, -1.0000), 2.766, -1, g_gear_none, 0},
@@ -885,6 +897,15 @@ const VECTOR3 EYE = _V(0.0000, 1.1700, 5.7500);
 
 // ---- touchdown: the wheels (gear down) or the belly (gear up) first, then the hull's outermost points
 static const VECTOR3 WHEELS[3] = {_V(0.0000, -3.0700, 7.0000), _V(-3.0000, -3.0700, -0.6000), _V(3.0000, -3.0700, -0.6000)};
+// the legs, in the order of WHEELS, as the mesh stands (gear up): the groups that slide with the wheel and the torque
+// links, their pins on the cylinder (up), on the piston (lo) and between them (knee), the way the piston slides in (dir)
+// and the links' axis (dir x the side the knee is on); the axle, about which wheel and tyre turn (+: rolling ahead)
+struct Strut { UINT piston, linkU, linkL, turn[2]; VECTOR3 up, lo, knee, dir, axis, axle, spin; double radius; };
+static const Strut STRUT[3] = {
+	{G_GearNose_piston, G_GearNose_linkU, G_GearNose_linkL, {G_GearNose_tyre, G_GearNose_wheel}, _V(0.0000, -0.7984, 6.1851), _V(0.0000, -0.7525, 5.5919), _V(0.0000, -0.6172, 5.8923), _V(0.0000, -0.0872, 0.9962), _V(-1.0000, 0.0000, 0.0000), _V(0.0000, -0.7940, 5.2168), _V(1.0000, 0.0000, 0.0000), 0.33},
+	{G_GearMainL_piston, G_GearMainL_linkU, G_GearMainL_linkL, {G_GearMainL_tyre, G_GearMainL_wheel}, _V(-2.0261, -0.7417, -0.5180), _V(-1.4021, -0.8319, -0.5240), _V(-1.7042, -0.7882, -0.3650), _V(-0.9898, 0.1428, 0.0000), _V(0.1428, 0.9898, 0.0000), _V(-0.9911, -0.8911, -0.6000), _V(0.1045, 0.9945, 0.0000), 0.37},
+	{G_GearMainR_piston, G_GearMainR_linkU, G_GearMainR_linkL, {G_GearMainR_tyre, G_GearMainR_wheel}, _V(2.0261, -0.7417, -0.5180), _V(1.4021, -0.8319, -0.5240), _V(1.7042, -0.7882, -0.3650), _V(0.9898, 0.1428, 0.0000), _V(0.1428, -0.9898, 0.0000), _V(0.9911, -0.8911, -0.6000), _V(0.1045, -0.9945, 0.0000), 0.37},
+};
 static const VECTOR3 BELLY[3] = {_V(0.0040, -1.3700, 4.0560), _V(-1.0430, -1.3610, -2.0330), _V(1.0430, -1.3610, -2.0330)};
 static const VECTOR3 HULLPT[] = {
 	_V(0.0000, -0.5000, 10.4830),
@@ -955,7 +976,7 @@ static const AeroPitch AERO_NEWTON[] = {
 	{-90, -1.4898, 0.0109, 0.2805},
 	{-80, -1.4518, 0.0256, 0.2604},
 	{-70, -1.3240, 0.0393, 0.2225},
-	{-60, -1.1352, 0.0468, 0.1784},
+	{-60, -1.1352, 0.0469, 0.1784},
 	{-50, -0.9008, 0.0497, 0.1297},
 	{-40, -0.6470, 0.0490, 0.0794},
 	{-30, -0.4086, 0.0455, 0.0378},
@@ -968,12 +989,12 @@ static const AeroPitch AERO_NEWTON[] = {
 	{40, 0.6950, 0.0256, -0.0799},
 	{50, 0.9802, 0.0222, -0.1263},
 	{60, 1.2483, 0.0196, -0.1739},
-	{70, 1.4682, 0.0136, -0.2172},
+	{70, 1.4683, 0.0136, -0.2172},
 	{80, 1.6130, 0.0062, -0.2507},
 	{90, 1.6620, -0.0033, -0.2706},
 	{100, 1.6185, -0.0140, -0.2800},
 	{110, 1.4778, -0.0258, -0.2687},
-	{120, 1.2627, -0.0395, -0.2423},
+	{120, 1.2627, -0.0396, -0.2423},
 	{130, 0.9999, -0.0525, -0.2046},
 	{140, 0.7165, -0.0612, -0.1583},
 	{150, 0.4479, -0.0697, -0.1095},

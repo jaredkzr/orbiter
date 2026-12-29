@@ -1,5 +1,5 @@
 # The capybara on its cord in the DeltaGlider V (DgvLoose.h) on the runway: straight down with the brakes held against the
-# engines, back when they are let go, forward when they are put on. (Steps of 0.02 s.
+# engines (the nose dips on its strut, and the ship round it), back when they are let go, forward when they are put on. (Steps of 0.02 s.
 # At full thrust the brakes slip; ahead the windscreen's frame stops it at 38 degrees.)
 
 lua v = vessel.get_focusinterface ()
@@ -14,10 +14,10 @@ key F8
 wait 20
 lua oapi.set_panel (5)
 wait 400
-lua rest = lean (); near ("parked", rest, 0, 4)
+lua rest, stood = lean (), math.deg (v:get_pitch ()); near ("parked", rest, 0, 4)
 lua v:set_wheelbrakelevel (1); v:set_thrustergrouplevel (THGROUP.MAIN, 0.8)
 wait 400
-lua a, s = lean (); near ("brakes_held", a, rest, 1.5); near ("not_sideways", s, 0, 2); check ("engines_on", v:get_thrustergrouplevel (THGROUP.MAIN) > 0.79 and v:get_groundspeed () < 0.1, string.format ("%.3f m/s", v:get_groundspeed ()))
+lua a, s = lean (); near ("brakes_held", a, rest + math.deg (v:get_pitch ()) - stood, 1.5); near ("not_sideways", s, 0, 2); check ("engines_on", v:get_thrustergrouplevel (THGROUP.MAIN) > 0.79 and v:get_groundspeed () < 0.1, string.format ("%.3f m/s", v:get_groundspeed ()))
 lua v:set_wheelbrakelevel (0); v:set_thrustergrouplevel (THGROUP.MAIN, 1)
 wait 100
 lua take ()

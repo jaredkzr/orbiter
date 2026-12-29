@@ -23,7 +23,7 @@ import partshow as ps
 
 CLS = 'DeltaGliderV'
 LNG, LAT, HEADING = -80.6756450, 28.5225700, 153.89          # where partshow stands the ship
-GROUND = -3.07                                               # the ground in the ship's frame, gear down [m]
+GROUND = -2.84                                               # the ground in the ship's frame, gear down, full tanks on the struts [m]
 R_EARTH = 6371010.0
 OPEN = ['GEAR 1 1', 'NOSECONE 1 1', 'HATCH 1 1', 'RCOVER 1 1', 'RADIATOR 1 1', 'AIRBRAKE 1 1', 'BAY 1 1', 'HOVERDOOR 1 1']
 
@@ -110,6 +110,9 @@ ORBIT = {
 }
 ORBIT_BELOW = {'orbit_below': (0.95, 205, -40, 40), 'orbit_below_aft': (0.95, 30, -35, 40), 'orbit_below_side': (0.8, 250, -18, 40)}
 GEAR_HALF = {'gear_half': (0.42, 215, -28, 34), 'gear_half_well': (0.34, 200, -62, 30), 'gear_half_aft': (0.42, 330, -30, 34)}          # (in orbit, the legs on their way: they go on moving while the scene loads)
+# (every door open, seen from below: the hover engines, just lit, hold their doors open for 5 s more)
+OPEN_BELOW = {'under_all': (0.9, 205, -45, 40), 'under_hover': (0.40, 200, -70, 34), 'under_aft': (0.40, 330, -35, 40), 'under_side': (0.40, 262, -20, 40)}
+HOVER_KICK = 'vessel.get_focusinterface():set_thrustergrouplevel(THGROUP.HOVER,%s); '
 ORBIT_AT = {'orbit': ('280', '180 0 0'), 'below': ('280', '0 90 0')}
 
 SCN_ORBIT = '''BEGIN_ENVIRONMENT
@@ -207,6 +210,10 @@ def shoot (out, sets, build, only=None):
 		elif s in ('orbit', 'below'):
 			steps = [(k, track (v, 'Locked')) for k, v in pick (ORBIT if s == 'orbit' else ORBIT_BELOW)]
 			scn = orbit_scn (CLOSED, anom=ORBIT_AT[s][0], arot=ORBIT_AT[s][1])
+		elif s == 'under':
+			steps = [('_kick', HOVER_KICK % 0.01), ('_kick2', None), ('_kick3', None)]
+			for k, v in pick (OPEN_BELOW): steps += [('_k_' + k, HOVER_KICK % 0.01), (k, HOVER_KICK % 0 + track (v, 'Locked'))]
+			scn = orbit_scn (OPEN[1:], anom=ORBIT_AT['below'][0], arot=ORBIT_AT['below'][1]).replace ('GEAR 0.0000 0', 'GEAR 1 1')
 		elif s == 'half':
 			steps = [('_slow', 'oapi.set_tacc(0.1)')] + [(k, track (v, 'Locked')) for k, v in pick (GEAR_HALF)]
 			scn = orbit_scn (CLOSED, anom=ORBIT_AT['below'][0], arot=ORBIT_AT['below'][1]).replace ('GEAR 0.0000 0', 'GEAR 0.0000 1')

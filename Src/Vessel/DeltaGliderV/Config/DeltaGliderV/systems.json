@@ -305,6 +305,11 @@
    "initial": 1
   },
   {
+   "id": "gimbal_vector",
+   "positions": 2,
+   "initial": 1
+  },
+  {
    "id": "gimbal_l_pitch",
    "min": -15,
    "max": 15,

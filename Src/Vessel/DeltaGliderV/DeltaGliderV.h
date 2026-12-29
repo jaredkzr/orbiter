@@ -94,6 +94,8 @@ public:
 	Gimbal GimbalSet (int engine) const;                // as set by hand
 	Gimbal GimbalTrue () const;                         // through the centre of mass, with the thrust as it is
 	bool GimbalAuto () const;
+	bool Vectoring () const;                            // Auto also steers with the thrust
+	void SetVectoring (bool on);
 	void SetGimbalAuto (bool on);                       // (to manual: they stay where they are)
 	void SetGimbal (int engine, Gimbal to);
 	void HandGimbal (int engine, Gimbal to);            // by hand: with the engines linked, both
@@ -164,7 +166,15 @@ private:
 	double EmptyMass () const;                                  // [kg] without propellant and payloads
 	double TanksMax () const;                                   // [kg]
 	std::unique_ptr<DgvPayloadWindow> window;
-	Gimbal gimbal[2];
+	Gimbal gimbal[2], gimbalBase[2];                            // as they are; without the steering
+	struct { double pitch = 0, yaw = 0, roll = 0; } steer, steered;   // [deg] the engines' steering, asked for and as it is
+	bool steering[3] = {false, false, false};                   // (out of the air: a turn about each axis they began)
+	void Steer (VECTOR3 &want, double most);
+	struct StrutAnim { UINT slide = 0, upper = 0, lower = 0, wheel = 0; } strutAnim[3];
+	double strutIn[3] = {0, 0, 0}, strutShown[3] = {0, 0, 0};    // [m] nose, left, right
+	void Struts (double simdt);
+	double wheelSpin[3] = {0, 0, 0}, wheelTurn[3] = {0, 0, 0};   // [rad/s] + rolling ahead, [turns] 0..1
+	void Wheels (double simdt);
 	bool gimbalSeen = false;                                    // (loaded: at once where they belong)
 	VECTOR3 flameAt[2], flameDir[2];                            // the main engines' exhausts: at the bells' mouths, along the thrust
 	UINT anim_gimbalYaw[2], anim_gimbalPitch[2];

@@ -524,6 +524,16 @@ public:
 	int GetPartAt (const VECTOR3 &pos) const;
 
 	/**
+	 * \brief Returns how far the spring of a touchdown point is pushed in.
+	 * \param idx touchdown point (0 to 2: the gear)
+	 * \return compression [<b>m</b>], normal to the ground; 0 off the ground. For a
+	 *   landed vessel the first three points' compression under its weight.
+	 * \note For the animation of a sprung landing gear.
+	 * \sa SetTouchdownPoints
+	 */
+	double GetTouchdownCompression (DWORD idx) const;
+
+	/**
 	 * \brief Breaks a part off the vessel: the joint of the part to its
 	 *   parent breaks, and the part, with the parts beyond it still attached,
 	 *   becomes a piece of debris.

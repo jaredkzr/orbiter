@@ -172,6 +172,14 @@ namespace structure {
 		/// joints are made strong enough to carry it, times the safety factor.
 		void DesignCase (const std::vector<Vector> &F, const Vector &a, double extra);
 
+		/// The air's force F and moment M (vessel frame, about the origin, as
+		/// F x r) on the parts, added to 'on' (one per part): a pressure over
+		/// each projected area that changes linearly along the vessel, so that
+		/// the parts' shares together give both. A wing that damps or drives a
+		/// roll carries its share of it itself; its joint does not. lost: the
+		/// parts broken off (may be empty)
+		void AirLoads (const Vector &F, const Vector &M, const std::vector<char> &lost, std::vector<Vector> &on) const;
+
 		double LoadFactor () const { return loadFactor; } ///< [g] the class's design load factor
 		double Safety () const { return safety; }
 		double LandingLoad () const { return landingLoad; } ///< [g] design landing on the gear (0: none)

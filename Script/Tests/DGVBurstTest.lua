@@ -1,5 +1,5 @@
--- DeltaGlider V (Scenarios/Tests/DGVBurstTest.scn, damage on): a push of 11.5 g downwards tears the crate off its latches
--- (they hold about 9.8 g). The bay doors are shut: both break off with it, and nothing else of the ship. Before that a
+-- DeltaGlider V (Scenarios/Tests/DGVBurstTest.scn, damage on): a push of 13 g downwards tears the crate off its latches
+-- (they hold about 11.8 g). The bay doors are shut: both break off with it, and nothing else of the ship. Before that a
 -- push the latches bear leaves everything whole.
 local failed = false
 local function log(s) oapi.write_log("DGVBurstTest: " .. s) end
@@ -16,11 +16,11 @@ local function main()
 		return table.concat(t, ", ")
 	end
 	local function push(g, n) for _ = 1, n do v:add_force({x = 0, y = -g * 9.81 * v:get_mass(), z = 0}, {x = 0, y = 0, z = 0}); proc.wait_frames(1) end end
-	push(4, 5)
-	check("holds", v:get_channel("dgv:payloads") == 1 and lost() == "", "4 g: the crate in its place, lost: '" .. lost() .. "'")
-	push(11.5, 3)
+	push(9.5, 5)
+	check("holds", v:get_channel("dgv:payloads") == 1 and lost() == "", "9.5 g: the crate in its place, lost: '" .. lost() .. "'")
+	push(13, 3)
 	proc.wait_frames(3)
-	check("burst", v:get_channel("dgv:payloads") == 0 and lost() == "left bay door, right bay door", "11.5 g: payloads " .. v:get_channel("dgv:payloads") .. ", lost: '" .. lost() .. "'")
+	check("burst", v:get_channel("dgv:payloads") == 0 and lost() == "left bay door, right bay door", "13 g: payloads " .. v:get_channel("dgv:payloads") .. ", lost: '" .. lost() .. "'")
 end
 local ok, err = xpcall(main, debug.traceback)
 if not ok then log("ERROR " .. tostring(err)); failed = true end

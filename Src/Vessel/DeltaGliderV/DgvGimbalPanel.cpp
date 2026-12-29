@@ -112,9 +112,13 @@ void DgvGimbalPanel::Panel ()
 		dl->AddText (ImGui::GetFont (), px, ImVec2 (o.x + i * (dial + gap) + (dial - w) / 2, o.y), Ink (TEXT), s);
 	}
 	ImGui::Dummy (ImVec2 (width, px + 2 * u));
-	ImGui::BeginDisabled (aut);
+	if (aut) {
+		bool on = ship.Vectoring ();
+		if (ImGui::Checkbox ("Thrust vectoring", &on)) ship.SetVectoring (on);
+		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("The stick also steers with the main engines");
+		return;
+	}
 	ImGui::Checkbox ("Both together", &ship.gimbalLink);
 	ImGui::SameLine (x + width - 70 * u);
 	if (ImGui::Button ("Centre", ImVec2 (70 * u, 0))) for (int i = 0; i < 2; i++) ship.SetGimbal (i, {});
-	ImGui::EndDisabled ();
 }

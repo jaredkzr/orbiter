@@ -297,6 +297,20 @@ def header (H, M):
 	w ('')
 	w ('// ---- touchdown: the wheels (gear down) or the belly (gear up) first, then the hull\'s outermost points')
 	w ('static const VECTOR3 WHEELS[3] = {%s};' % ', '.join (v3 (p) for p in H['gear']['touchdown']))
+	w ('// the legs, in the order of WHEELS, as the mesh stands (gear up): the groups that slide with the wheel and the torque')
+	w ('// links, their pins on the cylinder (up), on the piston (lo) and between them (knee), the way the piston slides in (dir)')
+	w ('// and the links\' axis (dir x the side the knee is on); the axle, about which wheel and tyre turn (+: rolling ahead)')
+	w ('struct Strut { UINT piston, linkU, linkL, turn[2]; VECTOR3 up, lo, knee, dir, axis, axle, spin; double radius; };')
+	w ('static const Strut STRUT[3] = {')
+	for leg in ('GearNose', 'GearMainL', 'GearMainR'):
+		s = H['gear']['strut'][leg]; c = next (c for c in H['anims']['gear'] if leg in c['groups']); a = math.radians (-c['angle']); n = c['axis']
+		def rot (v):          # (from gear down, as modelled, back to up)
+			d = sum (x * y for x, y in zip (n, v)); x = (n[1]*v[2] - n[2]*v[1], n[2]*v[0] - n[0]*v[2], n[0]*v[1] - n[1]*v[0])
+			return [v[i] * math.cos (a) + x[i] * math.sin (a) + n[i] * d * (1 - math.cos (a)) for i in range (3)]
+		pt = lambda v: [r + q for r, q in zip (c['ref'], rot ([x - r for x, r in zip (v, c['ref'])]))]
+		u = s['dir']; k = 1 if s['knee'][2] > s['up'][2] else -1; ax = [u[1] * k, -u[0] * k, 0.0]          # (dir x (0, 0, k))
+		w ('\t{G_%s_piston, G_%s_linkU, G_%s_linkL, {G_%s_tyre, G_%s_wheel}, %s, %g},' % (leg, leg, leg, leg, leg, ', '.join (v3 (q) for q in (pt (s['up']), pt (s['lo']), pt (s['knee']), rot (u), rot (ax), pt (s['axle']), rot ((1.0, 0.0, 0.0)))), H['gear']['nose' if leg == 'GearNose' else 'main']['wheelRadius']))
+	w ('};')
 	w ('static const VECTOR3 BELLY[3] = {%s};' % ', '.join (v3 (p) for p in M['belly']))
 	w ('static const VECTOR3 HULLPT[] = {')
 	for p in M['hull']: w ('\t%s,' % v3 (p))

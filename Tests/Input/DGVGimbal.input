@@ -46,6 +46,36 @@ click "@ui:Auto"
 wait 5
 lua is ("auto_again", set ("auto"), 1)
 
+# thrust vectoring, out of the air: with the engines burning the stick turns them, and the ship at up to 10 degrees a second;
+# let go, they stop the turn and go back; switched off, they stay
+lua is ("vectoring", set ("vector"), 1)
+# (a click outside the panel: the keys are the ship's again; the jets off, so that only the engines turn it)
+click 1280,300
+lua v:set_rcsmode (0); v:set_thrustergrouplevel (THGROUP.MAIN, 0.5)
+wait 60
+lua through = at ("l_pitch")
+keydown Keypad 2
+wait 25
+lua check ("engines_steer", math.abs (at ("l_pitch") - through) > 0.5, string.format ("%.2f degrees off", at ("l_pitch") - through))
+wait 60
+lua w1 = math.deg (v:get_angvel ().x); check ("it_turns", w1 > 4, string.format ("%.1f degrees a second", w1))
+keyup Keypad 2
+wait 400
+lua is ("turn_stopped", math.deg (v:get_angvel ().x), 0, 0.2)
+lua is ("straight_again", at ("l_pitch"), through, 0.1)
+click "@ui:Thrust vectoring"
+wait 5
+lua is ("vectoring_off", set ("vector"), 0)
+click 1280,300
+wait 5
+keydown Keypad 2
+wait 25
+lua is ("engines_stay", at ("l_pitch"), through, 0.02)
+keyup Keypad 2
+click "@ui:Thrust vectoring"
+wait 5
+lua v:set_thrustergrouplevel (THGROUP.MAIN, 0)
+
 click "@ui:x"
 wait 5
 lua is ("shut", open (), 0)
