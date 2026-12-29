@@ -2235,6 +2235,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
 			if (name == "dgv:out") { c->value = cockpit->Free () ? 1 : 0; return 1; }   // out of the seat, with weight or without
 			if (name == "dgv:on_foot") { c->value = cockpit->Free () && cockpit->Walks () ? 1 : 0; return 1; }
+			if (name == "dgv:steering") { c->value = Steering () ? 1 : 0; return 1; }                // the main engines steer the ship (thrust vectoring)
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:lock_inner") { c->value = airlock.Pos (osys::Airlock::INNER); return 1; }
 			if (name == "dgv:nose_inner") { c->value = nose.Pos (osys::Airlock::INNER); return 1; }
