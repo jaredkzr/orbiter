@@ -58,10 +58,10 @@ def main():
         check("state", st["vessel"]["name"] == "GL-I" and st["vessel"]["class"] == "DeltaGlider" and st["camera"] == "locked",
               f"{st['vessel']['name']} {st['camera']}")
 
-        # keys: V cycles the camera (Locked -> Flyby)
+        # keys: V cycles the camera (Locked, the last of them -> Auto)
         run("key", "V")
         run("wait", "3")
-        check("key", js("state")["camera"] == "flyby", js("state")["camera"])
+        check("key", js("state")["camera"] == "auto", js("state")["camera"])
 
         # a screenshot, at the window's size
         shot = run("shot", "test").stdout.strip()
