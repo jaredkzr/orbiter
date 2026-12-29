@@ -5995,6 +5995,8 @@ OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, d
 OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
 /// \brief (test hook) maps of cities (Config/Cities/OpenStreetMap) in memory
 OAPIFUNC int oapiCityMaps (OBJHANDLE hPlanet);
+/// \brief Whether a place [rad] lies in the water (a river, canal or lake) of a city's map
+OAPIFUNC bool oapiCityWater (OBJHANDLE hPlanet, double lng, double lat);
 /// \brief Whether what the ground at a place [rad] is made from (its city's map) is in memory. If not, a
 /// thread starts to read it: ask again in a later frame. A ship may be put there at any time; before it is
 /// ready that waits for the map, up to some 1.3 s

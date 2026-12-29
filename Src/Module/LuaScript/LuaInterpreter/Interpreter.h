@@ -606,6 +606,7 @@ protected:
 	static int oapi_city_cached (lua_State *L);
 	static int oapi_city_maps (lua_State *L);
 	static int oapi_ground_ready (lua_State *L);
+	static int oapi_city_water (lua_State *L);
 	static int oapi_city_streets (lua_State *L);
 	static int oapi_city_props (lua_State *L);
 	static int oapi_city_ground (lua_State *L);

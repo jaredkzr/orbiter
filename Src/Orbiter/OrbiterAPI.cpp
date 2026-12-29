@@ -2429,6 +2429,13 @@ DLLEXPORT int oapiCityMaps (OBJHANDLE hPlanet)
 	return cm ? cm->Maps () : 0;
 }
 
+DLLEXPORT bool oapiCityWater (OBJHANDLE hPlanet, double lng, double lat)
+{
+	double level, bed;
+	cities::CityMap *cm = PlanetCities (hPlanet);
+	return cm && cm->MapWater (lat, lng, level, bed);
+}
+
 DLLEXPORT bool oapiGroundReady (OBJHANDLE hPlanet, double lng, double lat)
 {
 	const Body *b = (const Body*)hPlanet;
