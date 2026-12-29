@@ -63,19 +63,40 @@ namespace {
 // ======================================================================
 // SheathState
 
-float SheathState::Level (double flux)
-{
-	return (float)std::clamp ((flux - 5e4) / (8e5 - 5e4), 0.0, 1.0);
+namespace {
+	double Rise (double x, double a, double b)
+	{
+		x = std::clamp ((x - a) / (b - a), 0.0, 1.0);
+		return x * x * (3.0 - 2.0 * x);
+	}
 }
 
-float SheathState::Glow (double flux)
+double SheathState::StagnationTemp (double V, OBJHANDLE body)
 {
+	const ATMCONST *atm = body ? oapiGetPlanetAtmConstants (body) : nullptr;
+	const double R = atm && atm->R > 0.0 ? atm->R : 286.91, g = atm && atm->gamma > 1.0 ? atm->gamma : 1.4;
+	return 220.0 + 0.5 * V * V * (g - 1.0) / (g * R);
+}
+
+float SheathState::Level (double flux, double T)
+{
+	// (the hull glows no hotter than the gas on it: a dull red from about
+	// 900 K, in air from 1.2 km/s, all of it from 1.9 km/s)
+	return (float)(std::clamp ((flux - 5e4) / (8e5 - 5e4), 0.0, 1.0) * Rise (T, 900.0, 2000.0));
+}
+
+float SheathState::Glow (double flux, double T)
+{
+	// (air shines from some 2500 K - its oxygen comes apart, nitric oxide -
+	// and brightly from 6000: in air from 2.1 km/s, all of it from 3.4 km/s)
+	const double hot = Rise (T, 2500.0, 6000.0);
+	if (hot <= 0.0) return 0.0f;
 	// (the gas glows well before the hull is hot: Starship's onboard views
 	// show it vivid at 83 km and 7.4 km/s, some 2.5e5 W/m^2 - by the log of
 	// the flux, from about 100 km at orbital speed)
 	const double q0 = 3e4, q1 = 5e5;
 	if (flux <= q0) return 0.0f;
-	return (float)std::clamp (std::log (flux / q0) / std::log (q1 / q0), 0.0, 1.0);
+	return (float)(hot * std::clamp (std::log (flux / q0) / std::log (q1 / q0), 0.0, 1.0));
 }
 
 void SheathState::Colour (float t, float rgb[3])

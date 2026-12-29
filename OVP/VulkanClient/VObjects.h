@@ -396,6 +396,7 @@ private:
 	uint32_t trailId = 0; // its afterglow (PlasmaTrails)
 	float sheathLevel = 0.0f;
 	double sheathFlux = 0.0;
+	float sheathGlow = 0.0f;
 	VECTOR3 sheathDir{};
 	double sheathSpeed = 0.0; // [m/s] its airspeed
 	void EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, const VECTOR3 &airVel);

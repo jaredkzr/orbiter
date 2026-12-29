@@ -48,9 +48,14 @@ struct SheathState {
 	VECTOR3 refView{};      // an axis of the vessel across it (view space): the flow's frame turns with the vessel, not the view (0: the view's)
 	double speed = 0.0;     // airspeed [m/s]
 	bool inside = false;    // seen from within the vessel, through its windows (plasma_vol.frag INSIDE)
-	/// heating level and glow of a flux [W/m^2]
-	static float Level (double flux);
-	static float Glow (double flux);
+	/// heating level and glow of a flux [W/m^2] from gas of stagnation
+	/// temperature T [K]: much flux is not enough - in dense air Mach 3
+	/// has it, but its shocked air, some 800 K, does not glow
+	static float Level (double flux, double T);
+	static float Glow (double flux, double T);
+	/// ... at airspeed V [m/s] in the atmosphere of a body, the gas's heat
+	/// capacity constant (no dissociation: a measure of the speed)
+	static double StagnationTemp (double V, OBJHANDLE body);
 	/// colour of the hull's heat and the shell's glow (radiance per unit of intensity) at heating level t
 	static void Colour (float t, float rgb[3]);
 	/// colour of the gas's light (on the vessel and what is near it)

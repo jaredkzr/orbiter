@@ -207,7 +207,7 @@ void ReentryTrails::Lay (PlumeConfig &cfg)
 		VECTOR3 air;
 		if (rho <= 0.0 || !v->GetAirspeedVector (FRAME_GLOBAL, air)) continue;
 		// (its strength by the gas's glow, as the plasma about the ship)
-		const double V = length (air), g = SheathState::Glow (1.74e-4 * std::sqrt (rho) * V * V * V);
+		const double V = length (air), g = SheathState::Glow (1.74e-4 * std::sqrt (rho) * V * V * V, SheathState::StagnationTemp (V, body));
 		const double power = (g - 0.1) / 0.9;
 		if (power <= 0.0 || V < 300.0) continue;
 		auto it = trails.find (h);

@@ -1009,9 +1009,10 @@ bool VVessel::Sheath (SheathState &s) const
 	v->GetAirspeedVector (FRAME_LOCAL, as);
 	double spd = length (as), rho = v->GetAtmDensity ();
 	s.flux = 1.74e-4 * sqrt (rho) * spd * spd * spd;
-	s.level = SheathState::Level (s.flux); // (the hull's heating: onset 5e4 W/m^2, a faint one on a 2 km/s suborbital reentry)
-	s.glow = SheathState::Glow (s.flux);   // (the gas's: from 3e4 W/m^2, about 100 km at orbital speed)
-	if (s.glow <= 0.0f || spd <= 0.0) return false;
+	const double T = SheathState::StagnationTemp (spd, v->GetAtmRef ());
+	s.level = SheathState::Level (s.flux, T); // (the hull's heating: onset 5e4 W/m^2, a faint one on a 2 km/s suborbital reentry)
+	s.glow = SheathState::Glow (s.flux, T);   // (the gas's: from 3e4 W/m^2, about 100 km at orbital speed)
+	if (std::max (s.glow, s.level) <= 0.0f || spd <= 0.0) return false;
 	s.dirGlobal = mul (grot, as / spd);
 	s.speed = spd;
 	s.dirView = scene->ViewDir (s.dirGlobal);
@@ -1038,7 +1039,7 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	}
 	if (reentryLegacy) return;
 	SheathState s;
-	if (!Sheath (s)) return;
+	if (!Sheath (s) || s.glow <= 0.0f) return; // (the hull hot, the gas dark)
 	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
@@ -2112,7 +2113,8 @@ void VDebris::Effects ()
 	{
 		double V = length (airVel), rn = std::clamp (0.5 * size, 0.2, 3.0);
 		sheathFlux = 1.74e-4 * sqrt (std::max (rho, 0.0) / rn) * V * V * V;
-		sheathLevel = SheathState::Level (sheathFlux);
+		const double T = SheathState::StagnationTemp (V, hp);
+		sheathLevel = SheathState::Level (sheathFlux, T), sheathGlow = SheathState::Glow (sheathFlux, T);
 		sheathDir = V > 1.0 ? airVel / V : _V(0, 0, 0);
 		sheathSpeed = V;
 		if (sheathLevel > 0.0f && V > 300.0 && !sunk) EmitReentry (dt, rho, D, vel, airVel);
@@ -2849,7 +2851,7 @@ void VDebris::EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, 
 	// (from 3 points of its outline at a quarter of a vessel's rate - a
 	// break-up's twenty pieces at 6 points and half reserved 88 % of the
 	// particle pool, every emission thinned by half: beads)
-	EmitPlasmaWake (scene, sys, pwake, pwake.accum, trailId, gpos, grot, vel, airVel, ax, k, sheathLevel, dt, 3, 0.25, 5.0, 6.0, gs, true, SheathState::Glow (sheathFlux));
+	EmitPlasmaWake (scene, sys, pwake, pwake.accum, trailId, gpos, grot, vel, airVel, ax, k, sheathLevel, dt, 3, 0.25, 5.0, 6.0, gs, true, sheathGlow);
 	double V = length (airVel);
 	VECTOR3 f = airVel / V;
 	ablate.accum += std::min (40.0 + 25.0 * size, 300.0) * k * k * std::min (D, 4.0) * dt;
@@ -2875,9 +2877,9 @@ void VDebris::EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, 
 void VDebris::DrawPlasma (PlasmaRenderer &pr)
 {
 	// a piece reentering: its plasma sheath, as a vessel's (VVessel::DrawPlasma)
-	if (!mesh || hidden || SheathState::Glow (sheathFlux) <= 0.0f) return;
+	if (!mesh || hidden || sheathGlow <= 0.0f) return;
 	SheathState s;
-	s.flux = sheathFlux, s.level = sheathLevel, s.glow = SheathState::Glow (sheathFlux);
+	s.flux = sheathFlux, s.level = sheathLevel, s.glow = sheathGlow;
 	s.dirGlobal = sheathDir, s.dirView = scene->ViewDir (sheathDir), s.speed = sheathSpeed;
 	{
 		VECTOR3 dl = tmul (grot, sheathDir); // (the piece's axis most across the flow)
