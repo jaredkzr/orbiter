@@ -35,6 +35,24 @@ wait 10
 lua check ("outside after the map", select (2, oapi.get_cameramode ()) == "auto", tostring (select (2, oapi.get_cameramode ())))
 key C
 wait 5
+
+# the flight menu's "Load a save": the world's saves, and the save opened
+key Escape
+waitfor "@ui:Load a save…"
+click "@ui:Load a save…"
+waitfor @worlds.save.start
+wait 5
+click @worlds.save.start
+wait 3
+click @worlds.open
+wait 60
+waitfor @shell.stepin
+wait 30
+lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
+lua check ("loaded", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and vessel.get_count () == 1, oapi.world_dir ())
+click @shell.stepin
+wait 30
 key Escape
 waitfor "@ui:World map"
 click "@ui:World map"

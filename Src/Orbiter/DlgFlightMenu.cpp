@@ -174,19 +174,27 @@ void DlgFlightMenu::Display ()
 	bool close = false;
 	// (what next: the scenario again, the latest quicksave, another vessel)
 	std::string quick = g_pOrbiter->LatestQuicksave ();
+	auto loadSave = [&]() { // (a world: its list of saves; F9 is the quick load)
+#ifndef _WIN32
+		if (Entry (ICON_LC_HISTORY, "Load a save\xE2\x80\xA6")) close = true, map->OpenSaves ();
+#endif
+	};
 	bool other = false;
 	for (DWORD i = 0; i < g_psys->nVessel () && !other; i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		if (v != g_focusobj && v->GetEnableFocus () && !v->Destroyed ()) other = true;
 	}
 	if (over) {
-		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
-			close = true;
-			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
-		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, map ? "Load the latest save of yours" : "Load latest quicksave", QuickLabel (quick).c_str())) {
-			close = true;
-			g_pOrbiter->RequestRelaunch (quick, true);
+		if (map) loadSave ();
+		else {
+			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
+				close = true;
+				g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
+			}
+			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+				close = true;
+				g_pOrbiter->RequestRelaunch (quick, true);
+			}
 		}
 		if (other && Entry (ICON_LC_ARROW_LEFT_RIGHT, "Switch vessel", Key ("ships"))) {
 			close = true;
@@ -253,13 +261,16 @@ void DlgFlightMenu::Display ()
 	}
 #endif
 	if (!over) {
-		if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
-			close = true;
-			g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
-		}
-		if (!quick.empty () && Entry (ICON_LC_HISTORY, map ? "Load the latest save of yours" : "Load latest quicksave", QuickLabel (quick).c_str())) {
-			close = true;
-			g_pOrbiter->RequestRelaunch (quick, true);
+		if (map) loadSave ();
+		else {
+			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
+				close = true;
+				g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
+			}
+			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+				close = true;
+				g_pOrbiter->RequestRelaunch (quick, true);
+			}
 		}
 	}
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));

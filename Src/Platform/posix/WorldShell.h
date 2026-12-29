@@ -44,7 +44,8 @@ public:
 	/// The map asked for (opened between frames). atStart: the session has
 	/// just been made (covered until the scene is there)
 	void Open (bool atStart = false);
-	/// The same, asking where to put a ship
+	/// The same, at the world's saves
+	void OpenSaves () { Open (); openSaves = true; }
 	/// Between frames (the session loop): opening, holding the time, leaving
 	void Step ();
 	void Display () override;
@@ -125,7 +126,7 @@ private:
 	std::vector<Vessel*> Ships () const;
 
 	Orbiter *orbiter;
-	bool on = false, wantOn = false, atStart = false, building = false;
+	bool on = false, wantOn = false, openSaves = false, atStart = false, building = false;
 	int cover = 0, settle = 0, frames = 0;
 	std::string boarding;      // the ship to step into as soon as it is whole
 	int boardFrames = 0;        // (its frames on the map so far)

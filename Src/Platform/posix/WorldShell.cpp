@@ -251,6 +251,12 @@ void WorldShell::TurnOn ()
 		gdist = 140.0, tgdist = 60.0, elev = 16.0 * RAD;
 		site = Site (), card = CONTINUE;
 	}
+	if (openSaves) {
+		openSaves = false;
+		if (!worldsWin) worldsWin = std::make_unique<WorldsWindow> (orbiter);
+		worldsWin->Show ();
+		page = WORLDS;
+	}
 	PlaceCamera ();
 	LOGOUT ("World map: on");
 	std::vector<std::string> cls;
