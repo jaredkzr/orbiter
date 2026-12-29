@@ -33,13 +33,21 @@ end
 
 -- elevations from (lng, lat) along azimuth az [rad], len [m] at step [m]
 -- (great circle, small-angle steps); lvl: the level asked (0: the deepest)
+local mapped = 0 -- (samples in it)
 local function profile(lng, lat, az, len, step, lvl)
 	local h, pts = {}, {}
 	for i = 0, math.floor(len / step) do
 		local d = i * step
 		local la = lat + d * math.cos(az) / R
 		local lo = lng + d * math.sin(az) / (R * math.cos(la))
-		h[#h+1] = oapi.surface_elevation(E, lo, la, lvl or 0)
+		local e = oapi.surface_elevation(E, lo, la, lvl or 0)
+		-- (the canals and rivers of Titusville's map lie at levels of their own, 2 m down: water, as the sea)
+		if oapi.city_water(E, lo, la) then
+			mapped = mapped + 1
+			if os.getenv("CG_VERBOSE") then log(string.format("  mapped water at %.0f m, azimuth %.0f: %.2f", d, math.deg(az), e)) end
+			e = 0
+		end
+		h[#h+1] = e
 		pts[#pts+1] = { lo, la }
 	end
 	return h, pts

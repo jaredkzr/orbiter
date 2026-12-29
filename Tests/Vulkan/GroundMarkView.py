@@ -56,7 +56,8 @@ m3, m4 = frame("m3"), frame("m4")
 def mean(f, x0, y0, x1, y1):
     return sum(f[y * w + x][0] for y in range(y0, y1) for x in range(x0, x1)) / float((x1 - x0) * (y1 - y0))
 band, ground = mean(m3, 580, 280, 640, 300), mean(m3, 700, 280, 800, 300)
-rows = sorted(mean(m3, 642, y, 656, y + 1) for y in range(205, 290))
+# (five rows at a time: single ones differ by the ground's own fine relief)
+rows = sorted(mean(m3, 642, y, 656, y + 5) for y in range(205, 286))
 med = rows[len(rows) // 2]
 stripe = max(abs(r - med) for r in rows)
 nband, nground = mean(m4, 580, 280, 640, 300), mean(m4, 700, 280, 800, 300)

@@ -1155,6 +1155,7 @@ void Interpreter::LoadAPI ()
 		{"city_cached", oapi_city_cached},
 		{"city_maps", oapi_city_maps},
 		{"ground_ready", oapi_ground_ready},
+		{"city_water", oapi_city_water},
 		{"city_streets", oapi_city_streets},
 		{"city_props", oapi_city_props},
 		{"city_ground", oapi_city_ground},
@@ -7130,6 +7131,14 @@ int Interpreter::oapi_city_cached (lua_State *L) { OBJHANDLE h = lua_toObject (L
 
 /*** @function city_maps @tparam handle hplanet @treturn int maps of cities in memory (test hook) */
 int Interpreter::oapi_city_maps (lua_State *L) { OBJHANDLE h = lua_toObject (L, 1); lua_pushinteger (L, h ? oapiCityMaps (h) : 0); return 1; }
+/*** @function city_water @tparam handle hplanet @tparam number lng [rad] @tparam number lat [rad]
+  @treturn bool the place lies in the water (a river, canal or lake) of a city's map */
+int Interpreter::oapi_city_water (lua_State *L)
+{
+	OBJHANDLE h = lua_toObject (L, 1);
+	lua_pushboolean (L, h && oapiCityWater (h, luaL_checknumber (L, 2), luaL_checknumber (L, 3)));
+	return 1;
+}
 /*** @function ground_ready @tparam handle hplanet @tparam number lng [rad] @tparam number lat [rad]
   @treturn bool the map of the city there is in memory (or there is none); if not, a thread reads it: ask again */
 int Interpreter::oapi_ground_ready (lua_State *L)
