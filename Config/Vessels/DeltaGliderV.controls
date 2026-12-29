@@ -1,0 +1,31 @@
+; DeltaGlider V: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
+gear | key G | state channel dgv:gear
+airbrake_out | key Ctrl+B | state channel dgv:brake | label Airbrake
+nose_cone | key K | state channel dgv:nose
+bay_doors | key Alt+B | state channel dgv:bay
+radiator | key D | state channel dgv:radiator
+retro_doors | key Alt+R | state channel dgv:rcover
+airlock_outer | action toggle:outer_valve | state channel dgv:lock_outer
+airlock_inner | action toggle:inner_valve | state channel dgv:lock_inner
+hatch | key U | state channel dgv:hatch | label Top hatch
+parking_brake | action toggle:park_brk | state channel sys:ctrl:park_brk
+hover_level | action toggle:hov_level | state channel sys:ctrl:hov_level
+hover_speed | action toggle:hov_vs | state channel sys:ctrl:hov_vs
+landing_light | key Ctrl+L | state channel sys:ctrl:lt_land
+nav_lights | action toggle:lights | state channel sys:ctrl:lights
+strobes | action toggle:lt_strobe | state channel sys:ctrl:lt_strobe
+docking_light | key Alt+L | state channel sys:ctrl:lt_dock
+floodlights | key Ctrl+Alt+L | state channel sys:ctrl:lt_flood
+area_lights | action toggle:lt_area | state channel sys:ctrl:lt_area
+cabin_light | key Alt+K | state channel sys:ctrl:lt_cabin
+payload_window | key Alt+P | state channel dgv:payload_window
+gimbals | key Alt+G | state channel dgv:gimbal_panel
+quick_start | key Alt+Q
+leave_seat | key Alt+W | state channel dgv:out
+walk_ahead | held W
+walk_back | held S
+walk_left | held A
+walk_right | held D
+walk_up | held E
+walk_down | held Q
+use | action use

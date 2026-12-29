@@ -57,6 +57,16 @@ public:
 	/// (a save into the world was made: the interval starts again)
 	void Saved ();
 
+	/// [start] Something happened in the world since its last save (it was flown,
+	/// a ship put, a base changed): only then the map's exit save is made
+	void SetChanged () { changed = true; }
+	bool Changed () const { return changed; }
+	void ClearChanged () { changed = false; }
+
+	/// [start] The session goes on in another folder of the store: the world
+	/// renamed, or the new one of "Save as" (its designs are there already)
+	void Rebind (const std::string &newDir, const std::string &newName);
+
 	/// The last save into the world failed: why ("" it did not)
 	const std::string &SaveError () const { return saveError; }
 	void SetSaveError (const std::string &e) { saveError = e; }
@@ -73,6 +83,7 @@ private:
 	double intervalMin = 5.0;
 	std::string saveError;
 	bool autosaveFailing = false;
+	bool changed = false;
 };
 
 #endif // !__WORLDSESSION_H

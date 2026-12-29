@@ -54,7 +54,7 @@ namespace {
 		float sunTint[4];     // the light's colour (luminance 1): the Sun white, a red dwarf orange
 		float wavePrm[4];     // x: slope amplitude per wave (0: no waves), y: g, z: wavelength scale
 		float waves[WAVE_COUNT][4]; // planet-frame wave vector k*dir (xyz), phase (w); longest first
-		float waterFx[4];     // x: water disturbances packed (0: none)
+		float waterFx[4];     // x: water disturbances packed (0: none), y: the airglow's line from orbit so many times brighter still
 		float waterFxSrc[WaterFx::MAX_GPU * WaterFx::VEC4][4]; // per source (WaterFx.h)
 		float seaPrm[4];      // x: mean-square slope below the shortest wave, y: total mean-square slope (0: no sea state), z: U10 [m/s], w: whitecap coverage (G3; 0: none)
 		float foamPrm[4];     // whitecaps: x: crest threshold (slope units), y: sigma of the crest index, z: far-field mean foam, w: mean of the foam lace
@@ -74,10 +74,12 @@ namespace {
 		float oceanT1[4];     // the sea field (W3): t1 (xyz), long patch [m] (w)
 		float oceanT2[4];     //   t2 (xyz), ripple patch [m] (w)
 		float oceanD[4];      //   the camera from the anchor (xyz, planet frame), on (w: 1)
-		float oceanVar[4];    //   mean-square slope of the layers (x, y)
+		float oceanVar[4];    //   mean-square slope of the layers (x, y); z: the sky-view table holds this view's sky
 		float oceanMipVar[2][4]; //   the long layer's levels 0..5
 		float nearHaze[4];    // C4 (T4): haze near the ground: extinction at the surface [1/m] (rgb), scale height [m] (w; 0: none)
 		float saltFlat[SALT_MAX][4]; // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them
+		float polarAlb[4];    // PlanetSurface::PolarColour
+		float lampGlow[4][4]; // a lit base's lamps in the air (Scene::LampLight)
 	};
 	static_assert (sizeof (AtmUniforms) % 16 == 0, "std140");
 
@@ -280,26 +282,26 @@ bool AtmosphereRenderer::Init (vkc::Context *c, TextureManager *tm)
 {
 	ctx = c;
 	texmgr = tm;
-	VkDescriptorSetLayoutBinding b[11]{};
+	VkDescriptorSetLayoutBinding b[12]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
 	b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-	for (int i = 1; i < 11; i++) { // ground, clouds, transmittance and multiple-scattering tables, volumetric clouds' coverage and shape, the sea field (W3)
+	for (int i = 1; i < 12; i++) { // ground, clouds, transmittance and multiple-scattering tables, volumetric clouds' coverage and shape, the sea field (W3), the sky-view table
 		b[i].binding = i;
 		b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		b[i].descriptorCount = 1;
 		b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT; // (volumetric clouds)
 	}
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 11;
+	lci.bindingCount = 12;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &setLayout));
 
 	const uint32_t nSets = MAX_ATMOSPHERES * 2 * vkc::FRAMES_IN_FLIGHT + 1;
 	VkDescriptorPoolSize ps[2] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nSets },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 * nSets }
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 11 * nSets }
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -334,6 +336,7 @@ bool AtmosphereRenderer::Init (vkc::Context *c, TextureManager *tm)
 		VK_CHECK(vkCreateSampler (ctx->device, &oci, nullptr, &oceanSampler));
 	}
 	WriteOcean (noneSet, VK_NULL_HANDLE, VK_NULL_HANDLE);
+	WriteSkyLut (noneSet, VK_NULL_HANDLE);
 
 	// precomputed tables: sampler and compute pipelines
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -579,6 +582,16 @@ void AtmosphereRenderer::WriteOcean (VkDescriptorSet set, VkImageView longV, VkI
 	vkUpdateDescriptorSets (ctx->device, 2, wr, 0, nullptr);
 }
 
+void AtmosphereRenderer::WriteSkyLut (VkDescriptorSet set, VkImageView light) const
+{
+	VkDescriptorImageInfo ii{ light ? skyLutSampler : oceanSampler, light ? light : texmgr->White ()->img.view,
+		light ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+	wr.dstSet = set, wr.dstBinding = 11, wr.descriptorCount = 1;
+	wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, wr.pImageInfo = &ii;
+	vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+}
+
 void AtmosphereRenderer::WriteGround (VkDescriptorSet set, VkTexture *west, VkTexture *east, int binding) const
 {
 	// the textures' own descriptor sets carry the sampler and view
@@ -595,23 +608,20 @@ void AtmosphereRenderer::WriteGround (VkDescriptorSet set, VkTexture *west, VkTe
 	vkUpdateDescriptorSets (ctx->device, 0, nullptr, 2, cp);
 }
 
-void AtmosphereRenderer::ComputeLuts (const LutParams &p, const vkc::Image &trans, const vkc::Image &ms)
+VkDescriptorPool AtmosphereRenderer::AllocTableSets (const vkc::Image &trans, const vkc::Image &ms, VkDescriptorSet s[2]) const
 {
-	// one-off (at the creation of a planet's visual): a temporary descriptor
-	// pool, executed and waited for
 	VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = 2;
 	pci.poolSizeCount = 2;
 	pci.pPoolSizes = ps;
-	VkDescriptorPool tmpPool;
-	VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &tmpPool));
+	VkDescriptorPool p;
+	VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &p));
 	VkDescriptorSetLayout l[2] = { lutSetLayout, lutSetLayout };
 	VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-	dai.descriptorPool = tmpPool;
+	dai.descriptorPool = p;
 	dai.descriptorSetCount = 2;
 	dai.pSetLayouts = l;
-	VkDescriptorSet s[2];
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, s));
 	VkDescriptorImageInfo tOut{ VK_NULL_HANDLE, trans.view, VK_IMAGE_LAYOUT_GENERAL };
 	VkDescriptorImageInfo tIn{ lutSampler, trans.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -623,29 +633,27 @@ void AtmosphereRenderer::ComputeLuts (const LutParams &p, const vkc::Image &tran
 	wr[2].dstSet = s[1], wr[2].dstBinding = 0, wr[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wr[2].pImageInfo = &mOut;
 	wr[3].dstSet = s[1], wr[3].dstBinding = 1, wr[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, wr[3].pImageInfo = &tIn;
 	vkUpdateDescriptorSets (ctx->device, 4, wr, 0, nullptr);
-	VkPipeline tp = transmittancePipe, mp = multiscatPipe;
-	VkPipelineLayout pl = lutLayout;
-	VkImage ti = trans.image, mi = ms.image;
-	ctx->ImmediateSubmit ([&](VkCommandBuffer cmd) {
-		vkc::ImageBarrier (cmd, ti, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-			VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
-		vkc::ImageBarrier (cmd, mi, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-			VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
-		vkCmdPushConstants (cmd, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
-		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, tp);
-		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &s[0], 0, nullptr);
-		vkCmdDispatch (cmd, (TRANSMITTANCE_SIZE.width + 7) / 8, (TRANSMITTANCE_SIZE.height + 7) / 8, 1);
-		vkc::ImageBarrier (cmd, ti, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
-			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mp);
-		vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &s[1], 0, nullptr);
-		vkCmdDispatch (cmd, MULTISCAT_SIZE.width, MULTISCAT_SIZE.height, 1);
-		vkc::ImageBarrier (cmd, mi, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
-			VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-	});
-	vkDestroyDescriptorPool (ctx->device, tmpPool, nullptr);
+	return p;
+}
+
+void AtmosphereRenderer::RecordTables (VkCommandBuffer cmd, const LutParams &p, const vkc::Image &trans, const vkc::Image &ms, const VkDescriptorSet s[2], uint32_t msWidth) const
+{
+	// (what was there is written over; the last frame may still read it)
+	const VkPipelineStageFlags2 READERS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+	for (VkImage im : { trans.image, ms.image })
+		vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+			READERS, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
+	vkCmdPushConstants (cmd, lutLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, transmittancePipe);
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, lutLayout, 0, 1, &s[0], 0, nullptr);
+	vkCmdDispatch (cmd, (TRANSMITTANCE_SIZE.width + 7) / 8, (TRANSMITTANCE_SIZE.height + 7) / 8, 1);
+	vkc::ImageBarrier (cmd, trans.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, READERS, VK_ACCESS_2_SHADER_READ_BIT);
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, multiscatPipe);
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, lutLayout, 0, 1, &s[1], 0, nullptr);
+	vkCmdDispatch (cmd, msWidth, MULTISCAT_SIZE.height, 1);
+	vkc::ImageBarrier (cmd, ms.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, READERS, VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 void AtmosphereRenderer::Shutdown ()
@@ -709,7 +717,11 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 		char name[64];
 		oapiGetObjectName (hPlanet, name, 64);
 		if (!strcmp (name, "Earth")) {
-			ozone[0] = 0.650e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			// (at 610, 550 and 440 nm: a display's red lies where it absorbs
+			// most. With 680 nm's 0.65e-6 for the red too much of it was left
+			// beside the blue: a purple dusk. ORBITER_VK_OZONE=r,g,b: others, 1e-6)
+			ozone[0] = 2.310e-6f, ozone[1] = 1.881e-6f, ozone[2] = 0.085e-6f;
+			if (const char *e = getenv ("ORBITER_VK_OZONE")) sscanf (e, "%f,%f,%f", ozone, ozone + 1, ozone + 2), ozone[0] *= 1e-6f, ozone[1] *= 1e-6f, ozone[2] *= 1e-6f;
 			airglow = 1.0f; // (the green oxygen line at about 95 km)
 			// aurora about the geomagnetic poles (north pole near 80.7 N, 72.7 W)
 			double plat = 80.7 * RAD, plng = -72.7 * RAD;
@@ -859,14 +871,15 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 			return im;
 		};
 		transmittanceLut = image (TRANSMITTANCE_SIZE);
-		multiscatLut = image (MULTISCAT_SIZE);
-		AtmosphereRenderer::LutParams lp{};
-		memcpy (lp.betaR, betaR, sizeof(betaR));
-		memcpy (lp.betaM, betaM, sizeof(betaM));
-		memcpy (lp.ozone, ozone, sizeof(ozone));
-		lp.radii[0] = (float)radius, lp.radii[1] = (float)atmRadius, lp.radii[2] = groundAlbedo, lp.radii[3] = mieG;
-		ar->ComputeLuts (lp, transmittanceLut, multiscatLut);
+		// (Earth's in finer steps, for its dusk: atmlut.glsl AtmMultiscatUv)
+		VkExtent2D msSize = MULTISCAT_SIZE;
+		if (ozone[3] == 0.0f && ozone[0] > 0.0f && !(getenv ("ORBITER_VK_FINE_DUSK") && !atoi (getenv ("ORBITER_VK_FINE_DUSK")))) msSize.width = 256;
+		multiscatLut = image (msSize);
+		tableWidth = msSize.width;
+		tablePool = ar->AllocTableSets (transmittanceLut, multiscatLut, tableSets);
+		ctx->ImmediateSubmit ([&](VkCommandBuffer cmd) { ar->RecordTables (cmd, TableParams (0.0f), transmittanceLut, multiscatLut, tableSets, tableWidth); });
 	}
+	CreateSkyLut ();
 	for (uint32_t i = 0; i < NSETS; i++) {
 		ubo[i] = ctx->CreateBuffer (sizeof(AtmUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
 		memset (ubo[i].mapped, 0, sizeof(AtmUniforms));
@@ -927,6 +940,7 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 			ar->WriteOcean (sets[i], oceanImg[f][0].view ? oceanImg[f][0].view : VK_NULL_HANDLE, oceanImg[f][1].view);
 		} else
 			ar->WriteOcean (sets[i], VK_NULL_HANDLE, VK_NULL_HANDLE);
+		ar->WriteSkyLut (sets[i], i < vkc::FRAMES_IN_FLIGHT ? skyLutL.view : VK_NULL_HANDLE); // (of the main view only)
 		if (present) {
 			VkDescriptorImageInfo ii[2] = {
 				{ ar->LutSampler(), transmittanceLut.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -943,6 +957,47 @@ Atmosphere::Atmosphere (OBJHANDLE h, Scene *s)
 			vkUpdateDescriptorSets (ctx->device, 2, lw, 0, nullptr);
 		}
 	}
+}
+
+// The evening haze of the picture style (Scene::SunsetRich: 0 none; in steps,
+// so that the tables are not made in every frame). The air by day is as clean
+// as on the clearest days, an optical depth of 0.013; an ordinary clear
+// evening's is 0.05 to 0.15, more in the blue than in the red (Angstrom's
+// exponent 1.3): the orange and red low down, and up from there, are its work
+float Atmosphere::EveningHaze () const
+{
+	return std::round (scene->SunsetRich (hPlanet) * 200.0f) / 200.0f;
+}
+
+void Atmosphere::HazeAt (float haze, float beta[4]) const
+{
+	const float ANGSTROM[3] = { 0.87f, 1.0f, 1.28f }; // (at 610, 550, 455 nm)
+	memcpy (beta, betaM, sizeof(betaM));
+	if (haze <= 0.0f) return;
+	const float H = betaM[3] + 1100.0f * std::min (haze, 1.0f) + 300.0f * std::max (haze - 1.0f, 0.0f); // (well mixed after a warm day: the far ground and clouds still seen)
+	for (int i = 0; i < 3; i++) beta[i] = (betaM[i] * betaM[3] + 0.075f * haze * ANGSTROM[i]) / H;
+	beta[3] = H;
+}
+
+AtmosphereRenderer::LutParams Atmosphere::TableParams (float haze) const
+{
+	AtmosphereRenderer::LutParams lp{};
+	memcpy (lp.betaR, betaR, sizeof(betaR));
+	HazeAt (haze, lp.betaM);
+	memcpy (lp.ozone, ozone, sizeof(ozone));
+	lp.radii[0] = (float)radius, lp.radii[1] = (float)atmRadius, lp.radii[2] = groundAlbedo, lp.radii[3] = mieG;
+	return lp;
+}
+
+void Atmosphere::UpdateTables ()
+{
+	if (!present) return;
+	const float haze = EveningHaze ();
+	if (haze == tableHaze) return;
+	tableHaze = haze;
+	ctx->EndTarget ();
+	scene->Atm ()->RecordTables (ctx->Cmd (), TableParams (haze), transmittanceLut, multiscatLut, tableSets, tableWidth);
+	ctx->GpuMark ("air tables");
 }
 
 float Atmosphere::SunIntensity () const
@@ -974,7 +1029,8 @@ Atmosphere::~Atmosphere ()
 {
 	vkc::Context *c = ctx;
 	vkc::Image tl = transmittanceLut, ml = multiscatLut;
-	ctx->DeferDestroy ([c, tl, ml]() mutable { c->DestroyImage (tl); c->DestroyImage (ml); });
+	VkDescriptorPool tp = tablePool;
+	ctx->DeferDestroy ([c, tl, ml, tp]() mutable { c->DestroyImage (tl); c->DestroyImage (ml); vkDestroyDescriptorPool (c->device, tp, nullptr); });
 	if (skyLutL.image) {
 		vkc::Image a = skyLutL, b = skyLutT;
 		VkDescriptorSet s1 = skyLutSet, s2 = skyLutCompSet;
@@ -1384,6 +1440,13 @@ void Atmosphere::Update ()
 	double camR = length (cam);
 	u.camPos[0] = (float)cam.x, u.camPos[1] = (float)cam.y, u.camPos[2] = (float)cam.z;
 	u.camPos[3] = (float)camR;
+	// (the lamps of the base nearby in its air)
+	VECTOR3 lp[4];
+	double lk[4];
+	for (int i = 0, n = scene->LampGlow (hPlanet, lp, lk); i < n; i++) {
+		VECTOR3 p = tmul (prot, lp[i]);
+		u.lampGlow[i][0] = (float)p.x, u.lampGlow[i][1] = (float)p.y, u.lampGlow[i][2] = (float)p.z, u.lampGlow[i][3] = (float)lk[i];
+	}
 	u.camC[0] = (float)((camR - radius) * (camR + radius));
 	u.camC[1] = (float)((camR - atmRadius) * (camR + atmRadius));
 
@@ -1392,7 +1455,7 @@ void Atmosphere::Update ()
 	if (scene->Light ().flux > 0.0) sun = unit (tmul (prot, scene->Light ().pos - ppos));
 	u.sunDir[0] = (float)sun.x, u.sunDir[1] = (float)sun.y, u.sunDir[2] = (float)sun.z;
 	memcpy (u.betaR, betaR, sizeof(betaR));
-	memcpy (u.betaM, betaM, sizeof(betaM));
+	HazeAt (EveningHaze (), u.betaM);
 	u.radii[0] = (float)radius;
 	u.radii[1] = (float)atmRadius;
 	u.radii[2] = mieG;
@@ -1407,15 +1470,18 @@ void Atmosphere::Update ()
 	u.misc[3] = airglow * 2.55e-5f;
 	memcpy (u.detail, detail, sizeof(detail));
 	memcpy (u.aurora, aurora, sizeof(aurora));
-	// (at their real brightness - a bright display, IBC III-IV, 10-100 kR
-	// in the green line: about 1e-2-1e-1 cd/m^2 for a curtain; the shader's
-	// emission at strength 1 about 1e4 times that: exposure plan M2)
-	u.aurora[3] *= 1e-4f;
+	// (at their real brightness - the shader's emission at strength 1 is
+	// about 1e4 times a bright display's, IBC III-IV, 10-100 kR in the
+	// green line, about 1e-2-1e-1 cd/m^2 for a curtain: exposure plan M2;
+	// a moderate one, a quarter of it: the bright one, at the night
+	// exposure EV100 -8, was a clipped patch of pink and mint)
+	u.aurora[3] *= 2.5e-5f;
 	memcpy (u.ozone, ozone, sizeof(ozone));
 	memcpy (u.overcastSun, overcastSun, sizeof(overcastSun));
 	memcpy (u.overcastPrm, overcastPrm, sizeof(overcastPrm));
 	memcpy (u.nearHaze, nearHaze, sizeof(nearHaze));
 	memcpy (u.ground, groundColour, sizeof(groundColour));
+	memcpy (u.polarAlb, polarColour, sizeof(polarColour));
 	if (cloudParams[3] > 0.0f)
 		if (const double *rot = (const double*)oapiGetObjectParam (hPlanet, OBJPRM_PLANET_CLOUDROTATION))
 			cloudParams[1] = (float)*rot;
@@ -1461,6 +1527,8 @@ void Atmosphere::Update ()
 		u.shorePrm[0] = wfoam.shoreW, u.shorePrm[1] = wfoam.shoreL, u.shorePrm[2] = (float)ph, u.shorePrm[3] = wfoam.shoreOn;
 	}
 	if (WaterFx *wf = scene->Water ()) if (camR - radius < 50e3) wf->Pack (hPlanet, cam, u.waterFx, u.waterFxSrc);
+	u.waterFx[1] = scene->airglowShown - 1.0f;
+	u.waterFx[2] = scene->SunsetShare (hPlanet), u.waterFx[3] = scene->SunsetRich (hPlanet);
 	memcpy (u.mieLobe, mieLobe, sizeof(mieLobe));
 	if (scene->CloudsActive () && hPlanet == oapiCameraProxyGbody ()) {
 		const VolumetricClouds *vc = scene->VClouds ();
@@ -1541,6 +1609,7 @@ void Atmosphere::Update ()
 	}
 	u.misc[1] = (float)(1.0 / scene->ProjX());
 	u.misc[2] = (float)(1.0 / scene->ProjY());
+	u.oceanVar[2] = skyLutReady && !scene->InProbe () ? 1.0f : 0.0f; // (the sky mirrored in the water: from the sky-view table)
 	memcpy (ubo[SetIndex ()].mapped, &u, sizeof(u));
 
 	// the sky pass is needed when the atmosphere covers a noticeable part of the view
@@ -1564,6 +1633,49 @@ void Atmosphere::RenderSky (bool veil, float maxDepth)
 	if (!veil && !scene->InProbe ()) skyLutReady = false;
 }
 
+// The sky-view table's images and sets (made with the atmosphere: the sets
+// of the frames in flight, which hold its light too, are not written later)
+void Atmosphere::CreateSkyLut ()
+{
+	AtmosphereRenderer *ar = scene->Atm();
+	if (!present || !ar->SkyLutOn ()) return;
+	auto create = [this]() {
+		vkc::Image im;
+		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+		ici.imageType = VK_IMAGE_TYPE_2D, ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+		ici.extent = { AtmosphereRenderer::SKY_LUT_W, AtmosphereRenderer::SKY_LUT_H, 1 };
+		ici.mipLevels = 1, ici.arrayLayers = 1, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+		ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+		VmaAllocationCreateInfo aci{};
+		aci.usage = VMA_MEMORY_USAGE_AUTO;
+		VK_CHECK(vmaCreateImage (ctx->allocator, &ici, &aci, &im.image, &im.alloc, nullptr));
+		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+		vci.image = im.image, vci.viewType = VK_IMAGE_VIEW_TYPE_2D, vci.format = ici.format;
+		vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &im.view));
+		return im;
+	};
+	ar->AllocSkyLutSets (skyLutSet, skyLutCompSet);
+	if (!skyLutSet) return;
+	skyLutL = create (), skyLutT = create ();
+	VkImage a = skyLutL.image, b = skyLutT.image;
+	ctx->ImmediateSubmit ([a, b](VkCommandBuffer cmd) {
+		for (VkImage im : { a, b })
+			vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+				VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	});
+	VkDescriptorImageInfo si[2] = { { ar->SkyLutSampler (), skyLutL.view, VK_IMAGE_LAYOUT_GENERAL }, { ar->SkyLutSampler (), skyLutT.view, VK_IMAGE_LAYOUT_GENERAL } };
+	VkDescriptorImageInfo ci[2] = { { VK_NULL_HANDLE, skyLutL.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, skyLutT.view, VK_IMAGE_LAYOUT_GENERAL } };
+	VkWriteDescriptorSet w[4]{};
+	for (uint32_t k = 0; k < 4; k++) {
+		w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[k].dstSet = k < 2 ? skyLutSet : skyLutCompSet, w[k].dstBinding = k & 1, w[k].descriptorCount = 1;
+		w[k].descriptorType = k < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		w[k].pImageInfo = k < 2 ? &si[k] : &ci[k - 2];
+	}
+	vkUpdateDescriptorSets (ctx->device, 4, w, 0, nullptr);
+}
+
 void Atmosphere::ComputeSkyLut ()
 {
 	AtmosphereRenderer *ar = scene->Atm();
@@ -1573,43 +1685,7 @@ void Atmosphere::ComputeSkyLut ()
 	VECTOR3 pp;
 	oapiGetGlobalPos (hPlanet, &pp);
 	if (length (scene->CameraPos () - pp) >= atmRadius) return;
-	if (!skyLutL.image) {
-		auto create = [this]() {
-			vkc::Image im;
-			VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-			ici.imageType = VK_IMAGE_TYPE_2D, ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-			ici.extent = { AtmosphereRenderer::SKY_LUT_W, AtmosphereRenderer::SKY_LUT_H, 1 };
-			ici.mipLevels = 1, ici.arrayLayers = 1, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-			ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
-			VmaAllocationCreateInfo aci{};
-			aci.usage = VMA_MEMORY_USAGE_AUTO;
-			VK_CHECK(vmaCreateImage (ctx->allocator, &ici, &aci, &im.image, &im.alloc, nullptr));
-			VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-			vci.image = im.image, vci.viewType = VK_IMAGE_VIEW_TYPE_2D, vci.format = ici.format;
-			vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-			VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &im.view));
-			return im;
-		};
-		ar->AllocSkyLutSets (skyLutSet, skyLutCompSet);
-		if (!skyLutSet) return;
-		skyLutL = create (), skyLutT = create ();
-		VkImage a = skyLutL.image, b = skyLutT.image;
-		ctx->ImmediateSubmit ([a, b](VkCommandBuffer cmd) {
-			for (VkImage im : { a, b })
-				vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-					VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-		});
-		VkDescriptorImageInfo si[2] = { { ar->SkyLutSampler (), skyLutL.view, VK_IMAGE_LAYOUT_GENERAL }, { ar->SkyLutSampler (), skyLutT.view, VK_IMAGE_LAYOUT_GENERAL } };
-		VkDescriptorImageInfo ci[2] = { { VK_NULL_HANDLE, skyLutL.view, VK_IMAGE_LAYOUT_GENERAL }, { VK_NULL_HANDLE, skyLutT.view, VK_IMAGE_LAYOUT_GENERAL } };
-		VkWriteDescriptorSet w[4]{};
-		for (uint32_t k = 0; k < 4; k++) {
-			w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w[k].dstSet = k < 2 ? skyLutSet : skyLutCompSet, w[k].dstBinding = k & 1, w[k].descriptorCount = 1;
-			w[k].descriptorType = k < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-			w[k].pImageInfo = k < 2 ? &si[k] : &ci[k - 2];
-		}
-		vkUpdateDescriptorSets (ctx->device, 4, w, 0, nullptr);
-	}
+	if (!skyLutL.image) return;
 	ctx->EndTarget ();
 	VkCommandBuffer cmd = ctx->Cmd ();
 	VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};

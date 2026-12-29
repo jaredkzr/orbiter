@@ -21,22 +21,13 @@ uint DetHash (ivec3 c, uint seed)
 	return DetPcg (uint (c.x) + DetPcg (uint (c.y) + DetPcg (uint (c.z) + DetPcg (seed))));
 }
 
+// one of the twelve edge directions (0-3: +-x +-y, 4-7: +-x +-z, 8-11: +-y +-z; a
+// switch over them took 0.7 to 1.1 ms of the ground's 2.5 to 4.4 at 1440p)
 vec3 DetGrad (uint h)
 {
-	switch (h % 12u) {
-	case 0u:  return vec3 ( 1.0,  1.0,  0.0);
-	case 1u:  return vec3 (-1.0,  1.0,  0.0);
-	case 2u:  return vec3 ( 1.0, -1.0,  0.0);
-	case 3u:  return vec3 (-1.0, -1.0,  0.0);
-	case 4u:  return vec3 ( 1.0,  0.0,  1.0);
-	case 5u:  return vec3 (-1.0,  0.0,  1.0);
-	case 6u:  return vec3 ( 1.0,  0.0, -1.0);
-	case 7u:  return vec3 (-1.0,  0.0, -1.0);
-	case 8u:  return vec3 ( 0.0,  1.0,  1.0);
-	case 9u:  return vec3 ( 0.0, -1.0,  1.0);
-	case 10u: return vec3 ( 0.0,  1.0, -1.0);
-	default:  return vec3 ( 0.0, -1.0, -1.0);
-	}
+	h %= 12u;
+	float a = (h & 1u) != 0u ? -1.0 : 1.0, b = (h & 2u) != 0u ? -1.0 : 1.0;
+	return h < 4u ? vec3 (a, b, 0.0) : h < 8u ? vec3 (a, 0.0, b) : vec3 (0.0, a, b);
 }
 
 // gradient noise at lattice cell i, position f in the cell: value (w) and

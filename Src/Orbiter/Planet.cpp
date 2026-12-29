@@ -28,7 +28,9 @@
 #include "BaseText.h"
 #include "GroundScatter.h"
 #include "Cities.h"
+#include "GroundCull.h"
 #include "Sea.h"
+#include "Psys.h"
 
 #define UPDMODE_ANALYTIC 0
 #define UPDMODE_DYNAMIC  1
@@ -39,6 +41,8 @@ using namespace std;
 extern Orbiter *g_pOrbiter;
 extern TimeData td;
 extern Camera *g_camera;
+extern PlanetarySystem *g_psys;
+extern Vessel *g_focusobj;
 extern char DBG_MSG[256];
 
 int patchidx[9] = {0, 1, 2, 3, 5, 13, 37, 137, 501};
@@ -486,6 +490,7 @@ Planet::Planet (char *fname)
 
 Planet::~Planet ()
 {
+	if (scatterJob.valid ()) scatterJob.wait ();
 	int i, j, k;
 	DWORD d;
 
@@ -580,6 +585,7 @@ bool Planet::AddBase (Base *base)
 	if (GetBase (base->Name(), true))
 		return false;  // a base of this name exists already
 
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	base->Attach (this);
 	if (base->FromText ()) Clearing ().Set (base); // [basebuilder] (its pieces clear the ground)
 
@@ -600,6 +606,7 @@ bool Planet::AddBase (Base *base)
 bool Planet::RemoveBase (Base *base)
 {
 	DWORD i;
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	for (i = 0; i < nbase && baselist[i] != base; i++);
 	if (i == nbase) return false;
 	for (DWORD p = 0; p < base->nPad (); p++)
@@ -616,6 +623,7 @@ bool Planet::RemoveBase (Base *base)
 bool Planet::ReplaceBase (Base *old, Base *nw)
 {
 	DWORD i;
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread reads the bases)
 	for (i = 0; i < nbase && baselist[i] != old; i++);
 	if (i == nbase) return false;
 	old->UnregisterVORs (navlist);
@@ -693,11 +701,11 @@ void Planet::BaseGround (const Base *old, const Base *nw)
 			b->EquPos (lng, lat);
 			add (Vector (cos (lat) * cos (lng), sin (lat), cos (lat) * sin (lng)), sameFlat ? levelReach (b) : flatReach (b));
 		}
-		if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+		if (old && Clearing ().Bounds (old, c, r)) add (c, r + CLEAR_GAP);
 	}
 	if (old) Clearing ().Remove (old);
 	if (nw && nw->FromText ()) Clearing ().Set (nw);
-	if (!isLocal && nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_MARGIN + CLEAR_FADE);
+	if (!isLocal && nw && Clearing ().Bounds (nw, c, r)) add (c, r + CLEAR_GAP);
 	for (auto &q : redo) InvalidateGround (q.first * Size (), q.second);
 	if (!emgr) return;
 	if (old) {
@@ -738,7 +746,7 @@ bool Planet::LocalGroundChanges (const Base *old, const Base *nw, bool oldClears
 			int n = std::max (1, (int)std::ceil (len / std::max (2.0 * wid, 100.0)));
 			for (int i = 0; i < n; i++) {
 				double t = (i + 0.5) / n - 0.5;
-				ch.push_back ({ cx + ax * t, cz + az * t, std::hypot (0.5 * len / n, 0.5 * wid) + CLEAR_MARGIN + CLEAR_FADE });
+				ch.push_back ({ cx + ax * t, cz + az * t, std::hypot (0.5 * len / n, 0.5 * wid) + CLEAR_GAP + CLEAR_MARGIN });
 			}
 		}
 	}
@@ -1073,6 +1081,18 @@ void Planet::Update (bool force)
 	for (DWORD i = 0; i < nbase; i++)
 		baselist[i]->Update (force);
 
+	if (cities::CityMap *cm = citiesMade; cm && g_camera) {
+		cm->Age (tmul (GRot(), g_camera->GPos() - GPos()));
+		// (a ship on its way to a city, the camera elsewhere: its ground asks for the map)
+		if (int s = (int)td.SysT1; s != citiesFor) {
+			citiesFor = s;
+			for (DWORD i = 0; g_psys && i < g_psys->nVessel (); i++) {
+				const Vessel *v = g_psys->GetVessel (i);
+				const SurfParam *sp = v == g_focusobj || v->GetStatus () == FLIGHTSTATUS_FREEFLIGHT ? v->GetSurfParam () : nullptr; // (the player's: kept while they look at the map)
+				if (sp && sp->ref == this && sp->alt0 < 30e3) cm->AheadNear (sp->lat, sp->lng, 25e3);
+			}
+		}
+	}
 }
 
 void Planet::AddObserverSite (double lng, double lat, double alt, char *site, char *addr)
@@ -1442,12 +1462,36 @@ void Planet::ClearModule ()
 scatter::GroundScatter *Planet::Scatter () const
 {
 	if (!scatterInit) {
+		ScatterAhead ();
 		scatterInit = true;
-		auto gs = std::make_unique<scatter::GroundScatter> (this);
+		auto gs = scatterJob.get ();
+		gs->LogNotes ();
 		if (gs->Active ()) scatter_ = std::move (gs);
 		scatterReady = true;
 	}
 	return scatter_.get();
+}
+
+bool Planet::ScatterAhead () const
+{
+	if (scatterInit) return true;
+	if (!scatterJob.valid ())
+		scatterJob = std::async (std::launch::async, [this, bases = scatter::GroundScatter::StockBases (this), gen = BaseGeneration (), detail = emgr ? emgr->Detail () : nullptr] {
+			Cities (); // (read here too: 90 ms on Earth)
+			if (detail) detail->MakeFlats ();
+			return std::make_unique<scatter::GroundScatter> (this, bases, gen);
+		});
+	return scatterJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready;
+}
+
+bool Planet::GroundAhead (double lat, double lng) const
+{
+	const cities::CityMap *cm = citiesMade;
+	if (!cm) {
+		if (!ScatterAhead ()) return false; // (it makes the cities)
+		cm = citiesMade;
+	}
+	return !cm || cm->Ahead (lat, lng);
 }
 
 scatter::Cover *Planet::GroundCover () const
@@ -1476,11 +1520,13 @@ GroundClearing &Planet::Clearing () const
 void Planet::InvalidateGround (const Vector &p, double radius)
 {
 	if (scatter_) scatter_->Invalidate (p, radius);
+	if (scatterJob.valid ()) scatterJob.wait ();
 	if (cities_) cities_->Invalidate (p, radius);
 }
 
 void Planet::ClearScatter (const Vector &p, double radius)
 {
+	if (scatterJob.valid ()) scatterJob.wait (); // (its thread makes the cities, which read the list)
 	scatterClear.push_back ({ p, radius });
 	if (scatter_) scatter_->Clear (p, radius);
 	if (cities_) cities_->Clear (p, radius);
@@ -1493,6 +1539,12 @@ sea::Sea *Planet::GetSea () const
 		if (s->Active ()) sea_ = std::move (s);
 	});
 	return sea_.get();
+}
+
+GroundCeiling *Planet::Ceiling() const
+{
+	if (!ceiling) ceiling = std::make_unique<GroundCeiling> (this);
+	return ceiling.get();
 }
 
 double Planet::SolidElevation (double lat, double lng, int reqlvl, std::vector<ElevationTile> *tilecache, Vector *normal, double under) const
@@ -1511,7 +1563,7 @@ cities::CityMap *Planet::Cities () const
 {
 	std::call_once (citiesOnce, [this]() {
 		auto cm = std::make_unique<cities::CityMap> (this);
-		if (cm->Active ()) cities_ = std::move (cm);
+		if (cm->Active ()) cities_ = std::move (cm), citiesMade = cities_.get ();
 	});
 	return cities_.get();
 }

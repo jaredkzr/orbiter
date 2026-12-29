@@ -27,6 +27,7 @@
 #include "StackBreak.h"
 #include "Log.h"
 #include "Audio/AudioSystem.h"
+#include "CoreStats.h"
 
 using namespace std;
 
@@ -213,6 +214,72 @@ void PlanetarySystem::DelDebris (Debris *d)
 	if (g_pOrbiter->Audio ()) g_pOrbiter->Audio ()->Forget (d); // (its sounds: a fire)
 	if (g_camera && g_camera->Target() == d) g_pOrbiter->SetView (g_focusobj, 1);
 	delete d;
+}
+
+// -----------------------------------------------------------------------
+// Old wreckage. A DG-V's crash leaves some 275000 triangles in its pieces,
+// about 150 MB of video memory while they are in view
+
+namespace {
+	const size_t WRECKS_KEPT = 3;          // (the last crashes, always whole)
+	const size_t WRECK_TRIANGLES = 850000; // [-] in all pieces, more is a lot (about three of a DG-V's)
+	const double WRECK_FAR = 20e3;         // [m] from the camera and the ship flown (5 m there: a pixel)
+	const double WRECK_DRAWN = 130e3;      // [m] pieces farther away are not drawn at all (nor beyond 6000 of their sizes)
+	const double WRECK_BARE = 10.0;        // [s] far and out of view that long, for the player: its graphics freed
+	const double WRECK_WAIT = 60.0;        // [s] that long: taken away
+	const double CRASH_GAP = 60.0;         // [s] pieces of a ship broken off so long apart: another crash
+}
+
+bool PlanetarySystem::InSight (const Debris *d, Camera *cam, const Body *focus)
+{
+	if (d->BurnLeft () > 0.0) return true;
+	if (focus && d->GPos ().dist (focus->GPos ()) < WRECK_FAR) return true;
+	if (!cam) return false;
+	Vector r (d->GPos () - cam->GPos ());
+	const double dist = r.length ();
+	if (dist < WRECK_FAR || cam->Target () == d) return true;
+	if (dist > std::max (WRECK_DRAWN, d->Size () * 6.5e3)) return false;
+	// (the cone about a wide screen, and some)
+	const double cone = atan (cam->TanAperture () * 2.8) + 0.1;
+	return dotp (r, cam->Direction ()) > dist * cos (std::min (cone, Pi));
+}
+
+void PlanetarySystem::ClearWrecks (Camera *cam, const Body *focus)
+{
+	wreckClock += td.UiDT ();
+	if (debris.empty () || wreckClock < wreckNext) return;
+	wreckNext = wreckClock + 0.5;
+	Replay *rp = g_pOrbiter->GetReplay ();
+	size_t total = 0;
+	const bool still = g_pOrbiter->RecorderStatus () || (rp && rp->Active ());
+	if (!still) for (const Debris *d : debris) total += d->Triangles ();
+	if (total <= WRECK_TRIANGLES) {
+		for (Debris *d : debris) d->farSince = -1.0, d->bare = false;
+		return;
+	}
+	// the crashes, by the newest piece of each
+	struct Crash { std::string source; double t; DWORD newest; std::vector<Debris*> d; };
+	std::vector<Crash> crash;
+	for (Debris *d : debris) {
+		Crash *c = nullptr;
+		for (Crash &x : crash) if (x.source == d->Source () && fabs (d->CreatedT () - x.t) < CRASH_GAP) c = &x;
+		if (!c) crash.push_back ({ d->Source (), d->CreatedT (), 0, {} }), c = &crash.back ();
+		c->t = d->CreatedT (), c->newest = std::max (c->newest, d->Serial ());
+		c->d.push_back (d);
+	}
+	std::sort (crash.begin (), crash.end (), [] (const Crash &a, const Crash &b) { return a.newest < b.newest; });
+	std::vector<Debris*> gone;
+	size_t left = total;
+	for (size_t i = 0; i < crash.size (); i++)
+		for (Debris *d : crash[i].d) {
+			if (i + WRECKS_KEPT >= crash.size () || left <= WRECK_TRIANGLES || InSight (d, cam, focus)) { d->farSince = -1.0, d->bare = false; continue; }
+			if (d->farSince < 0.0) d->farSince = wreckClock, d->farSimT = td.SimT1;
+			d->bare = wreckClock - d->farSince >= WRECK_BARE;
+			if (wreckClock - d->farSince >= WRECK_WAIT && (!rp || rp->Start () >= d->farSimT)) gone.push_back (d);
+			left -= d->Triangles ();
+		}
+	for (Debris *d : gone) DelDebris (d);
+	if (!gone.empty ()) LOGOUT ("Old wreckage: %d pieces taken away, %d left", (int)gone.size (), (int)debris.size ());
 }
 
 bool PlanetarySystem::isVessel (const Vessel *v) const
@@ -994,29 +1061,38 @@ Star *PlanetarySystem::BrightestStar (const Vector &gpos) const
 void PlanetarySystem::Update (bool force)
 {
 	DWORD i;
+	corestats::Clock clk;
 	for (i = 0; i < bodies      .size(); i++) bodies      [i]->BeginStateUpdate ();
 	for (Debris *d : debris) d->BeginStateUpdate ();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->RelTrueAndBaryState();
 	for (i = 0; i < stars       .size(); i++) stars       [i]->AbsTrueState();
 	for (i = 0; i < celestials  .size(); i++) celestials  [i]->Update (force);
+	clk.End (corestats::CELESTIALS);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->UpdateBodyForces ();
+	clk.End (corestats::VESSELS);
 	for (Debris *d : debris) d->UpdateBodyForces ();
+	clk.End (corestats::DEBRIS);
 
 	// vessels (and debris) that may touch each other in this step
 	std::vector<VesselBase*> all (supervessels.begin(), supervessels.end());
 	all.insert (all.end(), vessels.begin(), vessels.end());
 	all.insert (all.end(), debris.begin(), debris.end());
 	collider.Begin (all, td.SimDT);
+	clk.End (corestats::CONTACTS);
 
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->Update (force);
 	for (i = 0; i < vessels     .size(); i++) vessels     [i]->Update (force);
+	clk.End (corestats::VESSELS);
 	for (Debris *d : debris) d->Update (force);
+	clk.End (corestats::DEBRIS);
 	collider.Resolve (td.SimDT);
+	clk.End (corestats::CONTACTS);
 }
 
 void PlanetarySystem::FinaliseUpdate ()
 {
 	DWORD i;
+	corestats::Clock clk;
 	for (i = 0; i < bodies.size(); i++) bodies[i]->EndStateUpdate ();
 	for (Debris *d : debris) d->EndStateUpdate ();
 	for (i = 0; i < supervessels.size(); i++) supervessels[i]->PostUpdate ();
@@ -1025,6 +1101,7 @@ void PlanetarySystem::FinaliseUpdate ()
 	for (Debris *d : debris) d->PostUpdate ();
 	for (size_t j = debris.size(); j-- > 0; )
 		if (debris[j]->Diverged ()) DelDebris (debris[j]);
+	clk.End (corestats::FINALISE);
 }
 
 void PlanetarySystem::ShiftOrigin (const Vector &delta)

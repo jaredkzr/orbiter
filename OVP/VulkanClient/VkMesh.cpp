@@ -43,6 +43,10 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, MESHHANDLE h)
 
 	// geometry: all groups in one vertex and one index buffer
 	DWORD nGrp = oapiMeshGroupCount (hMesh);
+	size_t nv = 0, ni = 0; // (room for all at once: the Delta-glider V's 300000 corners were moved again and again)
+	for (DWORD i = 0; i < nGrp; i++)
+		if (MESHGROUP *mg = oapiMeshGroup (hMesh, i)) nv += mg->nVtx, ni += mg->nIdx;
+	vtx.reserve (nv), idx.reserve (ni), groups.reserve (nGrp);
 	for (DWORD i = 0; i < nGrp; i++) {
 		MESHGROUP *mg = oapiMeshGroup (hMesh, i);
 		Group g;
@@ -83,19 +87,59 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, MESHHANDLE h)
 	}
 }
 
+VkMesh::Upload::Upload (vkc::Context *c, std::vector<Part> &&parts)
+	: look(std::move (parts)), ctx(c)
+{
+	size_t nv = 0, ni = 0;
+	for (const Part &p : look) nv += p.vtx.size(), ni += p.idx.size();
+	vtx.reserve (nv), idx.reserve (ni + 1);
+	for (Part &p : look) {
+		Group g;
+		g.firstIndex = (uint32_t)idx.size();
+		g.nIndex = (uint32_t)p.idx.size();
+		g.vertexOffset = (int32_t)vtx.size();
+		groups.push_back (g);
+		vtx.insert (vtx.end(), p.vtx.begin(), p.vtx.end());
+		idx.insert (idx.end(), p.idx.begin(), p.idx.end());
+		p.vtx = {}, p.idx = {};
+	}
+	const bool odd = idx.size() & 1; // (padded to whole 32-bit words: the shaders read pairs of indices)
+	if (odd) idx.push_back (0);
+	const void *data[2] = { vtx.data(), idx.data() };
+	bytes[0] = vtx.size() * sizeof(NTVERTEX), bytes[1] = idx.size() * sizeof(uint16_t);
+	const VkBufferUsageFlags rt = VK_BUFFER_USAGE_TRANSFER_DST_BIT | (ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0);
+	for (int i = 0; i < 2; i++) {
+		if (!bytes[i]) continue;
+		from[i] = ctx->CreateBuffer (bytes[i], VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+		memcpy (from[i].mapped, data[i], bytes[i]);
+		to[i] = ctx->CreateBuffer (bytes[i], rt | (i ? VK_BUFFER_USAGE_INDEX_BUFFER_BIT : VK_BUFFER_USAGE_VERTEX_BUFFER_BIT), false);
+	}
+	if (odd) idx.pop_back ();
+}
+
+VkMesh::Upload::~Upload ()
+{
+	for (vkc::Buffer *b : { &from[0], &from[1], &to[0], &to[1] }) // (not taken: no frame ever used them)
+		if (b->buffer) ctx->DestroyBuffer (*b);
+}
+
 VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &parts)
-	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ())
+	: VkMesh(c, tm, Upload (c, std::vector<Part> (parts)))
+{
+}
+
+VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, Upload &&up)
+	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ()), groups(std::move (up.groups)), vtx(std::move (up.vtx)), idx(std::move (up.idx))
 {
 	MATERIAL def{};
 	def.diffuse = { 1, 1, 1, 1 };
 	def.ambient = { 1, 1, 1, 1 };
 	materials.push_back (def);
 	pbr.push_back (PBRParams::FromMaterial (def));
-	for (const Part &p : parts) {
-		Group g;
-		g.firstIndex = (uint32_t)idx.size();
-		g.nIndex = (uint32_t)p.idx.size();
-		g.vertexOffset = (int32_t)vtx.size();
+	for (size_t i = 0; i < groups.size(); i++) {
+		Group &g = groups[i];
+		const Part &p = up.look[i];
 		g.material = (uint32_t)materials.size();
 		materials.push_back (p.mat);
 		pbr.push_back (p.pbr);
@@ -108,20 +152,52 @@ VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, const std::vector<Part> &pa
 		g.tex = p.tex;
 		g.alphaTest = p.alphaTest;
 		g.transparent = IsTransparent (p.mat, g);
-		vtx.insert (vtx.end(), p.vtx.begin(), p.vtx.end());
-		idx.insert (idx.end(), p.idx.begin(), p.idx.end());
+	}
+	nTemplateMtrl = materials.size();
+	// (made in the midst of a flight - a crash's pieces -: no wait for the queue)
+	for (int i = 0; i < 2; i++) {
+		if (!up.bytes[i]) continue;
+		ctx->CopyInFrame (up.from[i].buffer, 0, up.to[i].buffer, 0, up.bytes[i]);
+		vkc::Context *cx = ctx;
+		vkc::Buffer b = up.from[i];
+		ctx->DeferDestroy ([cx, b] () mutable { cx->DestroyBuffer (b); });
+		(i ? ibuf : vbuf) = up.to[i];
+		up.from[i] = up.to[i] = vkc::Buffer ();
+	}
+}
+
+VkMesh::VkMesh (vkc::Context *c, TextureManager *tm, std::vector<NTVERTEX> &&v, std::vector<uint16_t> &&ix,
+	const std::vector<Range> &ranges, const MATERIAL &mat, vkc::Buffer vtxUpload, vkc::Buffer idxUpload)
+	: ctx(c), texmgr(tm), hMesh(nullptr), id(RTNewGeometryId ()), vtx(std::move (v)), idx(std::move (ix))
+{
+	MATERIAL def{};
+	def.diffuse = { 1, 1, 1, 1 };
+	def.ambient = { 1, 1, 1, 1 };
+	materials.push_back (def);
+	pbr.push_back (PBRParams::FromMaterial (def));
+	materials.push_back (mat);
+	pbr.push_back (PBRParams ());
+	for (const Range &r : ranges) {
+		Group g;
+		g.firstIndex = r.firstIndex, g.nIndex = r.nIndex, g.vertexOffset = r.vertexOffset;
+		g.material = 1;
+		g.tex = nullptr;
+		g.transparent = IsTransparent (mat, g);
+		groupTexIdx.push_back (SPEC_NONE), groupMtrlIdx.push_back (SPEC_NONE);
 		groups.push_back (g);
 	}
 	nTemplateMtrl = materials.size();
-	VkBufferUsageFlags rt = ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0;
-	if (!vtx.empty())
-		vbuf = ctx->CreateDeviceBuffer (vtx.data(), vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rt);
-	if (!idx.empty()) {
-		std::vector<uint16_t> pad (idx.begin(), idx.end());
-		if (pad.size() & 1) pad.push_back (0);
-		ibuf = ctx->CreateDeviceBuffer (pad.data(), pad.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rt);
-	}
+	VkBufferUsageFlags rt = VK_BUFFER_USAGE_TRANSFER_DST_BIT | (ctx->rayTracing ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+		VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0);
+	auto take = [&] (vkc::Buffer up, VkDeviceSize size, VkBufferUsageFlags usage) {
+		vkc::Buffer b = ctx->CreateBuffer (size, usage | rt, false);
+		ctx->CopyInFrame (up.buffer, 0, b.buffer, 0, size);
+		vkc::Context *cx = ctx;
+		ctx->DeferDestroy ([cx, up] () mutable { cx->DestroyBuffer (up); });
+		return b;
+	};
+	vbuf = take (vtxUpload, vtx.size() * sizeof(NTVERTEX), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+	ibuf = take (idxUpload, idx.size() * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 }
 
 namespace {
@@ -285,38 +361,54 @@ double VkMesh::RayExit (const VECTOR3 &o, const VECTOR3 &d, double maxDist) cons
 	return last;
 }
 
-void VkMesh::BuildBvh () const
+bool VkMesh::BuildBvh () const
 {
-	bvhTris.clear ();
-	for (const Group &g : groups) {
-		if (g.usrFlag & GRP_HIDDEN) continue;
-		for (uint32_t k = 0; k + 2 < g.nIndex; k += 3) {
-			BvhTri t;
-			for (int j = 0; j < 3; j++) {
-				const NTVERTEX &v = vtx[g.vertexOffset + idx[g.firstIndex + k + j]];
-				t.v[j][0] = v.x, t.v[j][1] = v.y, t.v[j][2] = v.z;
+	if (!bvhJob) {
+		Bvh b;
+		for (const Group &g : groups) {
+			if (g.usrFlag & GRP_HIDDEN) continue;
+			for (uint32_t k = 0; k + 2 < g.nIndex; k += 3) {
+				BvhTri t;
+				for (int j = 0; j < 3; j++) {
+					const NTVERTEX &v = vtx[g.vertexOffset + idx[g.firstIndex + k + j]];
+					t.v[j][0] = v.x, t.v[j][1] = v.y, t.v[j][2] = v.z;
+				}
+				b.tri.push_back (t);
 			}
-			bvhTris.push_back (t);
 		}
+		if (b.tri.size () < 2000 || vkc::FixedFrames ()) {
+			b.Build ();
+			bvh = std::move (b);
+			return haveBvh = true;
+		}
+		// (a base's meshes: 10 ms in the first frame its ground is asked for)
+		bvhJob = std::make_shared<std::future<Bvh>> (std::async (std::launch::async, [b = std::move (b)] () mutable { b.Build (); return std::move (b); }));
 	}
-	bvh.clear ();
-	haveBvh = true;
-	if (bvhTris.empty()) return;
+	if (bvhJob->wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	bvh = bvhJob->get ();
+	bvhJob.reset ();
+	return haveBvh = true;
+}
+
+void VkMesh::Bvh::Build ()
+{
+	node.clear ();
+	if (tri.empty()) return;
 	// top-down, split at the median of the longest axis of the centroids
 	struct Item { uint32_t node, first, count; };
-	std::vector<Item> stack{ { 0, 0, (uint32_t)bvhTris.size() } };
-	bvh.push_back ({});
-	auto centre = [this](uint32_t i, int ax) { const BvhTri &t = bvhTris[i]; return t.v[0][ax] + t.v[1][ax] + t.v[2][ax]; };
+	std::vector<Item> stack{ { 0, 0, (uint32_t)tri.size() } };
+	node.push_back ({});
+	auto centre = [this](uint32_t i, int ax) { const BvhTri &t = tri[i]; return t.v[0][ax] + t.v[1][ax] + t.v[2][ax]; };
 	while (!stack.empty()) {
 		Item it = stack.back();
 		stack.pop_back ();
-		BvhNode &n = bvh[it.node];
+		BvhNode &n = node[it.node];
 		for (int ax = 0; ax < 3; ax++) n.lo[ax] = 1e30f, n.hi[ax] = -1e30f;
 		float clo[3] = { 1e30f, 1e30f, 1e30f }, chi[3] = { -1e30f, -1e30f, -1e30f };
 		for (uint32_t i = it.first; i < it.first + it.count; i++)
 			for (int ax = 0; ax < 3; ax++) {
 				for (int j = 0; j < 3; j++)
-					n.lo[ax] = std::min (n.lo[ax], bvhTris[i].v[j][ax]), n.hi[ax] = std::max (n.hi[ax], bvhTris[i].v[j][ax]);
+					n.lo[ax] = std::min (n.lo[ax], tri[i].v[j][ax]), n.hi[ax] = std::max (n.hi[ax], tri[i].v[j][ax]);
 				float c = centre (i, ax);
 				clo[ax] = std::min (clo[ax], c), chi[ax] = std::max (chi[ax], c);
 			}
@@ -324,14 +416,14 @@ void VkMesh::BuildBvh () const
 		int ax = 0;
 		for (int k = 1; k < 3; k++) if (chi[k] - clo[k] > chi[ax] - clo[ax]) ax = k;
 		uint32_t mid = it.first + it.count / 2;
-		std::nth_element (bvhTris.begin() + it.first, bvhTris.begin() + mid, bvhTris.begin() + it.first + it.count,
+		std::nth_element (tri.begin() + it.first, tri.begin() + mid, tri.begin() + it.first + it.count,
 			[&](const BvhTri &a, const BvhTri &b) {
 				return a.v[0][ax] + a.v[1][ax] + a.v[2][ax] < b.v[0][ax] + b.v[1][ax] + b.v[2][ax];
 			});
-		uint32_t child = (uint32_t)bvh.size();
-		bvh[it.node].first = child, bvh[it.node].count = 0;
-		bvh.push_back ({});
-		bvh.push_back ({});
+		uint32_t child = (uint32_t)node.size();
+		node[it.node].first = child, node[it.node].count = 0;
+		node.push_back ({});
+		node.push_back ({});
 		stack.push_back ({ child, it.first, mid - it.first });
 		stack.push_back ({ child + 1, mid, it.first + it.count - mid });
 	}
@@ -359,6 +451,37 @@ double VkMesh::GroupReach (uint32_t g, const Mat4 &xf) const
 	for (int c = 0; c < 8; c++)
 		r = std::max (r, length (xf.TransformPoint (_V(c & 1 ? b.hi[0] : b.lo[0], c & 2 ? b.hi[1] : b.lo[1], c & 4 ? b.hi[2] : b.lo[2]))));
 	return r;
+}
+
+bool VkMesh::GroupSphere (uint32_t g, VECTOR3 &c, double &r) const
+{
+	UpdateBoxes ();
+	const GroupBox &b = boxes[g];
+	if (b.lo[0] > b.hi[0]) return false;
+	c = _V(0.5 * ((double)b.lo[0] + b.hi[0]), 0.5 * ((double)b.lo[1] + b.hi[1]), 0.5 * ((double)b.lo[2] + b.hi[2]));
+	r = length (_V(b.hi[0] - c.x, b.hi[1] - c.y, b.hi[2] - c.z));
+	return true;
+}
+
+bool VkMesh::GroupOutOfView (uint32_t g, const Mat4 &mv, double fx, double fy) const
+{
+	UpdateBoxes ();
+	const GroupBox &b = boxes[g];
+	if (b.lo[0] > b.hi[0]) return true; // (no triangles)
+	double c[3], e[3], v[3], ax[3][3]; // the box's centre and half axes in view space
+	for (int a = 0; a < 3; a++) c[a] = 0.5 * ((double)b.lo[a] + b.hi[a]), e[a] = 0.5 * ((double)b.hi[a] - b.lo[a]) + 1e-3;
+	for (int r = 0; r < 3; r++) {
+		v[r] = mv.m[12 + r];
+		for (int a = 0; a < 3; a++) v[r] += mv.m[4 * a + r] * c[a], ax[a][r] = mv.m[4 * a + r] * e[a];
+	}
+	// beyond a side of the view (a little wider: the projection's jitter), or behind it
+	const double SLACK = 1.01, side[5][3] = { { fx, 0, -SLACK }, { -fx, 0, -SLACK }, { 0, fy, -SLACK }, { 0, -fy, -SLACK }, { 0, 0, -1 } };
+	for (auto &n : side) {
+		double d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
+		for (auto &x : ax) d -= fabs (n[0] * x[0] + n[1] * x[1] + n[2] * x[2]);
+		if (d > 0.0) return true;
+	}
+	return false;
 }
 
 bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
@@ -390,8 +513,7 @@ bool VkMesh::GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const
 
 bool VkMesh::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const
 {
-	if (!haveBvh) BuildBvh ();
-	if (bvh.empty()) return false;
+	if ((!haveBvh && !BuildBvh ()) || bvh.node.empty()) return false;
 	double inv[3];
 	for (int k = 0; k < 3; k++) {
 		double dk = (&d.x)[k];
@@ -414,14 +536,14 @@ bool VkMesh::RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double 
 	int sp = 0;
 	stack[sp++] = 0;
 	while (sp) {
-		const BvhNode &b = bvh[stack[--sp]];
+		const BvhNode &b = bvh.node[stack[--sp]];
 		if (!boxHit (b, t)) continue;
 		if (b.count == 0) {
 			if (sp + 2 <= 64) stack[sp++] = b.first, stack[sp++] = b.first + 1;
 			continue;
 		}
 		for (uint32_t i = b.first; i < b.first + b.count; i++) {
-			const BvhTri &tr = bvhTris[i];
+			const BvhTri &tr = bvh.tri[i];
 			VECTOR3 p0 = _V(tr.v[0][0], tr.v[0][1], tr.v[0][2]);
 			VECTOR3 e1 = _V(tr.v[1][0], tr.v[1][1], tr.v[1][2]) - p0, e2 = _V(tr.v[2][0], tr.v[2][1], tr.v[2][2]) - p0;
 			// Moeller-Trumbore
@@ -507,7 +629,7 @@ void VkMesh::SetMirrored (bool on)
 			for (const Group &g : groups)
 				for (uint32_t k = g.firstIndex; k + 2 < g.firstIndex + g.nIndex && k + 2 < v->size(); k += 3)
 					std::swap ((*v)[k + 1], (*v)[k + 2]);
-	haveBvh = false;
+	haveBvh = false, bvhJob.reset ();
 	geomVersion++;
 	if (ibuf.buffer && !idx.empty())
 		ctx->UpdateBuffer (ibuf.buffer, 0, idx.data(), idx.size() * sizeof(uint16_t));

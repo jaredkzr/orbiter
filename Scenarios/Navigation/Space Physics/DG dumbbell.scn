@@ -4,7 +4,7 @@ BEGIN_HYPERDESC
 gradients on distributed vessel masses. The system swings around its tidally
 locked equilibrium state. The camera is pointing towards the centre of the Earth
 to demonstrate the effect more clearly.</p>
-<p>Make sure that "gravity-gradient torque" is enabled in the Launchpad dialog.
+<p>Make sure that "Gravity-gradient torque" is on in Settings, Simulation.
 Speed up the simulation to 100x.</p>
 END_HYPERDESC
 

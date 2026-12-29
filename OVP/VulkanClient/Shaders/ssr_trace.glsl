@@ -61,10 +61,15 @@ vec3 SampleVNDF (vec3 Ve, float a, vec2 u)
 void main ()
 {
 	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
+	const bool cityPass = pc.cityPass > 0.5;
+	if (cityPass) p = p * 2 + CityPick ();
 	if (p.x >= int (pc.size.x) || p.y >= int (pc.size.y)) return;
 	vec4 d = texelFetch (prepass, p, 0);
 	vec4 m = texelFetch (material, p, 0);
-	m.z = abs (m.z); // (negative on terrain)
+	bool water = m.z < 0.0; // (terrain that reflects)
+	if (cityPass && !CityWater (m)) return;
+	if (!cityPass && CityWater (m)) m.w = 0.0; // (the other pass's)
+	m.z = abs (m.z);
 	float z = d.w;
 	if (z <= 0.0 || m.w <= 0.0 || m.z >= pc.maxRough) {
 		imageStore (hitOut, p, vec4 (0.0));
@@ -134,7 +139,8 @@ void main ()
 				vec3 q = ViewPos (c + 0.5, zMin);
 				// a hit if the ray is not too far behind the surface, and in
 				// front of the reflecting surface's plane
-				if (min (za, zb) <= zMin * (1.0 + pc.thickness) && dot (q - P, Ng) > 0.01 * z) {
+				// (a city's water is level: the foot of a wall in it counts from its line on)
+				if (min (za, zb) <= zMin * (1.0 + pc.thickness) && dot (q - P, Ng) > (cityPass ? 0.0015 : 0.01) * z) {
 					hit = true;
 					hitPix = c + 0.5;
 					hitZ = zMin;
@@ -176,7 +182,10 @@ void main ()
 	// (and a ray down from the back of a wave meets the next wave, not the
 	// scene's flat sea: left to the screen and the environment)
 	bool down = swell && dot (L, normalize (frame.swellRef.xyz - frame.swellCentre.xyz)) < 0.01;
-	if (!down && TraceRT (oRT, L, 0.002 * z, rh)) {
+	// (no shadow stand-ins; from the water up, the sea's flat tiles left out:
+	// no such ray meets them, and skimming over them took most of its time)
+	uint see = water ? 0xEBu : 0xFBu;
+	if (!down && TraceRT (oRT, L, 0.002 * z, see, rh)) {
 		float ds = hit ? length (q - o) : 1e30;
 		float off = hit ? length (cross (q - o, L)) : 1e30; // the visible surface's distance from the ray
 		bool keep = hit && col.a > 0.5 && ds < rh.t * 1.03 + 0.01 * z && off < 0.01 * q.z + 0.05;

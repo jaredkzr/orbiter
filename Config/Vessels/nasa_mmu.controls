@@ -1,0 +1,5 @@
+; MMU: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
+suit_in | key E
+brakes | none
+brake_left | none
+brake_right | none

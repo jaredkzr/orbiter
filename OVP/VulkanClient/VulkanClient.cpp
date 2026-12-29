@@ -21,6 +21,10 @@
 #include "PostFX.h"
 #include "Plumes.h"
 #include "Fireball.h"
+#include "PerfLog.h"
+#include "PlanetSurface.h"
+#include "PerfSensors.h"
+#include <array>
 #include <cmath>
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -163,6 +167,10 @@ bool VulkanClient::clbkInitialise ()
 	}
 	const char *val = getenv ("ORBITER_VK_VALIDATION");
 	ctx.SetOffscreenExtent ((uint32_t)w, (uint32_t)h);
+	{ // (the performance log times every pass and section)
+		const char *pl = getenv ("ORBITER_VK_PERFLOG");
+		ctx.gpuTiming = !(pl && *pl == '0');
+	}
 	if (!ctx.Init (window, val && *val && *val != '0', offscreen)) return false;
 	if (offscreen) oapiWriteLogV ("VulkanClient: rendering offscreen (%dx%d)", w, h);
 	// ORBITER_VK_FRAMETIMES=<file>: a line per frame (Tests/Bench/analyze.py
@@ -171,6 +179,7 @@ bool VulkanClient::clbkInitialise ()
 		frameTimes = fopen (ft, "w");
 		if (!frameTimes) oapiWriteLogError ("VulkanClient: could not write %s", ft);
 		ctx.cpuTiming = frameTimes != nullptr;
+		if (frameTimes) PerfSensors::Get ().Period (100);
 	}
 	if (const char *h = getenv ("ORBITER_VK_HIDE_UI")) hideUi = *h && *h != '0';
 	// ORBITER_VK_VIDEO_FILE=<file.mp4>: every frame streamed to an ffmpeg
@@ -241,6 +250,24 @@ void VulkanClient::clbkPostCreation ()
 	// the planetary system exists now
 	scene = std::make_unique<Scene> (this);
 	scene->Init ();
+	VkExtent2D e = ctx.Extent ();
+	char size[64];
+	snprintf (size, sizeof (size), " size=%ux%u offscreen=%d", e.width, e.height, offscreen ? 1 : 0);
+	std::string display;
+	if (!offscreen) { // (where the frames are shown: its rate sets the steps vsync falls in)
+		const char *drv = SDL_GetCurrentVideoDriver (), *env = getenv ("DISPLAY");
+		SDL_DisplayID id = SDL_GetDisplayForWindow (window);
+		const char *dn = id ? SDL_GetDisplayName (id) : nullptr;
+		const SDL_DisplayMode *dm = id ? SDL_GetCurrentDisplayMode (id) : nullptr;
+		char cbuf[256];
+		snprintf (cbuf, sizeof (cbuf), " display=[%s %s %s %dx%d %.1f Hz%s]", drv ? drv : "?", env ? env : "-", dn ? dn : "?",
+			dm ? dm->w : 0, dm ? dm->h : 0, dm ? dm->refresh_rate : 0.0f, GetVideoData ()->fullscreen ? " fullscreen" : "");
+		display = cbuf;
+		oapiWriteLogV ("VulkanClient:%s", cbuf);
+	}
+	perfLog.reset (PerfLog::Open (offscreen, ctx.DeviceStamp () + size + display));
+	ctx.cpuTiming = Timing ();
+	lastFrameWall = displayEnd = updateEnd = -1.0;
 }
 
 void VulkanClient::clbkOptionChanged (DWORD cat, DWORD item)
@@ -287,6 +314,8 @@ void VulkanClient::clbkCloseSession (bool fastclose)
 		ctx.SubmitPending ();
 		ctx.WaitIdle ();
 	}
+	perfLog.reset ();
+	ctx.cpuTiming = Timing ();
 	scene.reset();
 	if (postfx) postfx->SessionEnd (); // (the sets of the scene's images: a hangar <-> flight round trip each made new ones)
 }
@@ -306,102 +335,23 @@ static double WallNow () // [s]
 	return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-namespace {
-	// The GPU's clocks, power and temperature for the frame-time log (Linux
-	// amdgpu: its hwmon files), sampled every 100 ms on a thread of its own (a
-	// power reading asks the GPU's firmware)
-	class GpuSensors {
-	public:
-		static GpuSensors &Get () { static GpuSensors g; return g; }
-		bool Valid () const { return !dir.empty (); }
-		double RssMb () const { return v[5].load (); } // [MB] the process's resident memory (negative: not read)
-		// [MHz], [MHz], [W], [deg C], [%] (negative: not read)
-		void Read (double &sclk, double &mclk, double &watts, double &tj, double &busy) const
-		{
-			sclk = v[0].load () * 1e-6, mclk = v[1].load () * 1e-6, watts = v[2].load () * 1e-6, tj = v[3].load () * 1e-3, busy = v[4].load ();
-		}
-		~GpuSensors ()
-		{
-			quit = true;
-			if (thread.joinable ()) thread.join ();
-		}
-	private:
-		std::string dir, busyFile;
-		std::atomic<double> v[6];
-		std::atomic<bool> quit{ false };
-		std::thread thread;
-		GpuSensors ()
-		{
-			for (auto &x : v) x = -1e30;
-#ifndef _WIN32
-			// (the first card with an amdgpu hwmon)
-			for (int c = 0; c < 8 && dir.empty (); c++)
-				for (int h = 0; h < 16; h++) {
-					char d[128];
-					snprintf (d, sizeof (d), "/sys/class/drm/card%d/device/hwmon/hwmon%d/", c, h);
-					if (FILE *f = fopen ((std::string (d) + "name").c_str (), "r")) {
-						char name[32] = {};
-						if (fgets (name, sizeof (name), f) && !strncmp (name, "amdgpu", 6)) {
-							dir = d;
-							char b[96];
-							snprintf (b, sizeof (b), "/sys/class/drm/card%d/device/gpu_busy_percent", c);
-							busyFile = b;
-						}
-						fclose (f);
-						if (!dir.empty ()) break;
-					}
-				}
-			thread = std::thread ([this] { Loop (); });
-#endif
-		}
-		static double ReadNum (const std::string &path)
-		{
-			double x = -1e30;
-			if (FILE *f = fopen (path.c_str (), "r")) {
-				if (fscanf (f, "%lf", &x) != 1) x = -1e30;
-				fclose (f);
-			}
-			return x;
-		}
-		void Loop ()
-		{
-			const double page = (double)sysconf (_SC_PAGESIZE) / (1 << 20);
-			while (!quit) {
-				if (!dir.empty ()) {
-					v[0] = ReadNum (dir + "freq1_input");
-					v[1] = ReadNum (dir + "freq2_input");
-					double w = ReadNum (dir + "power1_average");
-					v[2] = w > -1e29 ? w : ReadNum (dir + "power1_input");
-					v[3] = ReadNum (dir + "temp2_input"); // (junction)
-					v[4] = ReadNum (busyFile);
-				}
-				if (FILE *f = fopen ("/proc/self/statm", "r")) {
-					unsigned long long size, rss;
-					if (fscanf (f, "%llu %llu", &size, &rss) == 2) v[5] = rss * page;
-					fclose (f);
-				}
-				for (int i = 0; i < 10 && !quit; i++) std::this_thread::sleep_for (std::chrono::milliseconds (10));
-			}
-		}
-	};
-}
-
 void VulkanClient::clbkUpdate (bool running)
 {
 	double t0 = 0.0;
-	if (frameTimes) {
+	if (Timing ()) {
 		// the core's part of the frame since the last one was displayed: its
 		// state update's parts, and the rest (time step, camera)
-		t0 = WallNow ();
+		t0 = ctx.SectionMs () * 1e-3;
 		double c[3] = { 0.0, 0.0, 0.0 };
 		if (running) oapiGetCoreStepTimes (c);
 		ctx.CpuAdd ("core pre", c[0]), ctx.CpuAdd ("core step", c[1]), ctx.CpuAdd ("core post", c[2]);
-		if (displayEnd > 0.0) ctx.CpuAdd ("core other", std::max (0.0, (t0 - displayEnd) * 1e3 - c[0] - c[1] - c[2]));
+		// (less any wait on the GPU: the panels draw into the next frame's commands)
+		if (displayEnd > 0.0) ctx.CpuAdd ("core other", std::max (0.0, (t0 - displayEnd) * 1e3 - c[0] - c[1] - c[2] - (ctx.WaitTotal () - displayWait)));
 	}
 	double w0 = ctx.WaitTotal ();
 	auto section = [&](const char *name) { // (less any wait on the GPU in it)
-		if (!frameTimes) return;
-		double t = WallNow (), w = ctx.WaitTotal ();
+		if (!Timing ()) return;
+		double t = ctx.SectionMs () * 1e-3, w = ctx.WaitTotal ();
 		ctx.CpuAdd (name, std::max (0.0, (t - t0) * 1e3 - (w - w0)));
 		t0 = t, w0 = w;
 	};
@@ -447,9 +397,10 @@ void VulkanClient::clbkRenderScene ()
 		return;
 	}
 	if (!warmedUp) WarmUp ();
-	if (frameTimes) {
+	scene->shown = true;
+	if (Timing ()) {
 		renderStart = WallNow ();
-		if (updateEnd > 0.0) ctx.CpuAdd ("core input", (renderStart - updateEnd) * 1e3); // (user input, the dialogs' frame)
+		if (updateEnd > 0.0) ctx.CpuAdd ("core input", ctx.SectionMs () - updateEnd * 1e3); // (user input, the dialogs' frame)
 		ctx.BeginCpuFrame ();
 	}
 	if (!ctx.BeginFrame ()) return;
@@ -468,10 +419,19 @@ void VulkanClient::clbkRenderScene ()
 	if (postfx->autoExposure) {
 		float ll;
 		postfx->ExposureState (le, ll);
+		if (postfx->look.balanced) le = postfx->ShownLogExposure ();
 	}
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
 	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
+	{
+		// (from a white of 60 cd/m^2, an apron under lamps, to 600, a dull day; and not
+		// by night, where the flames themselves close the exposure as far)
+		const float x = std::clamp (std::log10 (4.0e4f / std::max (scene->displayExposure, 1e-12f) / 60.0f), 0.0f, 1.0f);
+		scene->dayShow = postfx->look.balanced ? x * x * (3.0f - 2.0f * x) * (float)scene->Daylight () : 0.0f;
+		if (PlumeRenderer *pr = scene->Plumes ()) pr->dayShow = scene->dayShow;
+	}
 	scene->Render ();
+	scene->rendered = std::chrono::steady_clock::now ();
 	ctx.GpuMark ("effects");
 	VkExtent2D sceneSize;
 	VkImageView sceneImage = scene->ResolveTemporal (sceneSize);
@@ -502,14 +462,15 @@ void VulkanClient::clbkRenderScene ()
 			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
 			double white = 4.0e4 / std::max (E, 1e-30);
 			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f,%.2f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
-				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, postfx->maxExposure, postfx->meterLow, postfx->meterHigh,
+				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, std::min (postfx->maxExposure, postfx->sunCap), postfx->meterLow, postfx->meterHigh,
 				postfx->meterFlames, postfx->adaptStrength, 0.0, // (sky_boost_stops: none since the old model went)
 				// (the subject's reading as the EV100 it alone would give: log2 (8 L), L in cd/m^2)
 				std::log2 (4.0e4 * 8.0) + scene->subjectLogLum, scene->subjectWeight);
 			fflush (f);
 		}
 	}
-	postfx->Apply (sceneImage, sceneSize);   // HDR scene -> backbuffer
+	if (PlumeRenderer *pr = scene->Plumes ()) postfx->SetLifted (pr->Lifted (), pr->AnyLifted ());
+	postfx->Apply (sceneImage, sceneSize, ctx.SceneView ());   // HDR scene -> backbuffer
 	ctx.GpuMark ("post");
 	if (!CleanShotFrame ()) Render2DOverlay (); // panels, MFDs and HUD
 	ctx.CpuMark ("overlay");
@@ -540,7 +501,8 @@ void VulkanClient::CameraExposure ()
 	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
 	fill = fill * fill * (3.0 - 2.0 * fill);
 	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
-	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo);
+	const double bigFlames = std::clamp ((std::log2 (std::max (scene->flamePower, 1e-9f)) - 11.0) / 2.0, 0.0, 1.0);
+	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo + std::max (postfx->look.nightEV - evLo, 0.0) * (1.0 - bigFlames));
 	postfx->minExposure = (float)exposureAt (evHi + nd);
 	postfx->adaptStrength = 1.0f;
 	// an averaging meter over the lit samples (the darkest and the
@@ -555,6 +517,21 @@ void VulkanClient::CameraExposure ()
 	if (FireballRenderer *fb = scene->Fireballs ())
 		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
 	postfx->meterFlames = (float)(fl * night);
+	// lit surfaces in a dark picture held below white (adapt.comp): outside
+	// only (a cockpit's instruments and lamps are not a floodlit wall); by
+	// night not where a launcher's flames light the scene (a glider's give
+	// 500 units, the Space Shuttle's 2e4 to 1e5: the night launch keeps the
+	// camera's own exposure, G2); in the sunlight not before a star's or an
+	// accretion disc
+	const float outside = oapiCameraInternal () ? 0.0f : 1.0f;
+	const double big = bigFlames;
+	postfx->litNight = outside * (float)(night * (1.0 - big)) * (postfx->look.balanced ? scene->inAir : scene->nearGround);
+	// (balanced: at any height, for what a ship's own lamps light on it)
+	if (postfx->look.balanced) postfx->litNight = std::max (postfx->litNight, outside * (float)(night * (1.0 - big)) * scene->subjectOnScreen);
+	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
+	// (more in the sunlight, for glints; a ship's own lit windows, near; and flames, which meterFlames leaves out by night only)
+	postfx->litPart = (float)(0.2 - 0.14 * scene->AtLampLight ());
+	postfx->litLamps = (float)(0.0025 + 0.005 * scene->subjectOnScreen + (0.0005 + fl) * (1.0 - night));
 	// G1 (the user: the focused object properly exposed): the focused
 	// vessel metered by the light falling on it, in place of the frame's
 	// mean as far as it fills the screen (Scene::MeterSubject)
@@ -562,6 +539,54 @@ void VulkanClient::CameraExposure ()
 	postfx->subjectLogLum = scene->subjectLogLum;
 	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
 	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
+	// (ORBITER_VK_CABIN_METER=0: a cabin's own light metered as any)
+	static const bool cabinMeter = !getenv ("ORBITER_VK_CABIN_METER") || atoi (getenv ("ORBITER_VK_CABIN_METER"));
+	// the balanced picture (PostFX::Look), as far as it holds: a ship seen
+	// from outside is never more than shipOver stops over what the light on
+	// it asks for, however small it is; and the exposure opens steadily
+	const PostFX::Look &look = postfx->look;
+	const float bal = look.balanced ? (float)(1.0 - big) : 0.0f;
+	// (what lamps light - a town, a base, the ground under a parked ship - a
+	// little under white: 1.5 stops over, houses and quays were white. Those
+	// are for a planet that lights the ground it stands over, which the local
+	// exposure brings in, and for a ship by its own lamps in flight)
+	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
+	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 6.0f * bal;
+	// (a ship in the glowing gas of its reentry: that light counts as a lit
+	// town's would, the exposure opens no further than GAS_EV. What is held to
+	// the exposure as drawn - the gas itself - does not close it: by night it
+	// opened as for the stars, the upper air grey and the jets white)
+	static const float gasEV = getenv ("ORBITER_VK_GAS_EV") ? (float)atof (getenv ("ORBITER_VK_GAS_EV")) : -1.0f;
+	if (const float g = bal * std::max (scene->subjectSeen, 1.0f - outside) * std::clamp (scene->subjectGas / 0.5f, 0.0f, 1.0f); g > 0.0f) {
+		const float now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + g * std::min ((float)std::log2 (exposureAt (gasEV)) - now, 0.0f)), postfx->minExposure);
+	}
+	auto capFor = [&look](float lit) { return std::log2 (12.5f / 120.0f / std::max (lit, 1e-30f)) + look.shipOver; };
+	const float open = std::log2 (postfx->maxExposure);
+	if (bal > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f)
+		postfx->maxExposure = std::max (std::exp2 (open + bal * scene->subjectSeen * std::min (capFor (scene->subjectLit) - open, 0.0f)), postfx->minExposure);
+	// (and by a planet's light it is night: the ground, the ship under the
+	// Earth on the Moon no more over what that light asks for than leaves
+	// it so, and its bright slopes in detail. High in the air a part of that:
+	// still in the sunlight there, the ground below in the dusk stays dusky)
+	if (bal > 0.0f && outside > 0.0f && scene->cameraLit > 0.0f) {
+		const float over = look.shipNight * std::clamp (-8.3f - std::log2 (scene->cameraLit), 0.0f, 12.0f), cap = capFor (scene->cameraLit) - over, now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = std::max (std::exp2 (now + bal * std::max ({ scene->nearGround, scene->subjectSeen, 0.7f * scene->inAir }) * std::min (cap - now, 0.0f)), postfx->minExposure);
+	}
+	if (outside > 0.0f) postfx->subjectWeight *= 1.0f + (look.shipShare - 1.0f) * bal;
+	// the floor of light (Scene::floorCap): in full at the exposure that the
+	// light there - on the ship, or at the camera - allows; into a shadow
+	// after the exposure, never ahead of it (the ship had gone black there)
+	{
+		const float seen = outside > 0.0f ? scene->subjectSeen : scene->subjectLit > 0.0f ? 1.0f : 0.0f;
+		float cap = std::min (capFor (scene->cameraLit), open);
+		if (seen > 0.0f) cap += seen * (std::min (capFor (scene->subjectLit), open) - cap);
+		const float dt = (float)vkc::FrameDt (oapiGetSysStep ());
+		float &c = scene->floorCap;
+		c = scene->jumped || postfx->Snapping () ? cap : c + std::clamp (cap - c, -30.0f * dt, 2.0f * dt);
+	}
+	postfx->cabinExp = cabinMeter && oapiCameraInternal () ? scene->displayExposure : 0.0f;
+	postfx->cabinLit = 4.0f * scene->subjectLit; // (white, square to the sun: 2.5 times the mean surface)
 	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
 	// its light (ORBITER_VK_VEIL=share)
 	// (the picture style's lens: its veil a share of it)
@@ -576,19 +601,50 @@ void VulkanClient::CameraExposure ()
 	// (which had left a white blob in grey fog); fading out with the Sun
 	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
 	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
+	postfx->sunCap = postfx->maxExposure;
 	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
 		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);
 		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
 		double t = std::clamp ((70.0 - ang) / 30.0, 0.0, 1.0);
 		t = t * t * (3.0 - 2.0 * t);
-		double cap = 0.875 * PI / irr * std::exp2 (sunCap);
+		// (in the picture style's sunset, less and less so as the Sun nears the horizon, where it is a dim disc:
+		// the picture had held its exposure to the last of it, then opened by four stops)
+		double over = 90.0;
+		const OBJHANDLE body = oapiCameraProxyGbody ();
+		const float sunset = scene->SunsetShare (body);
+		if (sunset > 0.0f) scene->SunHeight (body, &over);
+		double low = std::clamp (1.0 - over / (1.8 + 1.2 * scene->nearGround), 0.0, 1.0);
+		low = sunset * scene->inAir * (0.35 + 0.65 * outside) * low * low * (3.0 - 2.0 * low); // (less in the cockpit, whose window is mostly sky)
+		postfx->veilK *= (float)std::exp2 (-3.0 * low);
+		double cap = 0.875 * PI / irr * std::exp2 (sunCap + 4.5 * low);
 		if (cap < postfx->maxExposure)
-			postfx->maxExposure = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
+			postfx->sunCap = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
 	}
+	// near the ground, outside, that far only as leaves the ship in focus
+	// readable, and without one the ground (adapt.comp SunLimit;
+	// ORBITER_VK_SUN_SHUT=stops,open with a ship, stops,open without)
+	static const std::array<float, 4> shut = [] {
+		std::array<float, 4> s = { 2.0f, 7.0f, 3.0f, 3.5f };
+		if (const char *e = getenv ("ORBITER_VK_SUN_SHUT")) sscanf (e, "%f,%f,%f,%f", &s[0], &s[1], &s[2], &s[3]);
+		return s;
+	} ();
+	const float ship = scene->subjectOnScreen;
+	postfx->sunShut = shut[2] + (shut[0] - shut[2]) * ship;
+	postfx->sunOpen = (shut[3] + (shut[1] - shut[3]) * ship) * outside * scene->nearGround;
+	// (with the exposure as the eye has adapted to it, so that nothing jumps;
+	// ORBITER_VK_SUN_HOLD=0: not held)
+	static const bool hold = !getenv ("ORBITER_VK_SUN_HOLD") || atoi (getenv ("ORBITER_VK_SUN_HOLD"));
+	const float past = hold && postfx->autoExposure && postfx->sunCap < postfx->maxExposure ? std::log2 (scene->displayExposure / (postfx->exposure * postfx->sunCap)) : 0.0f;
+	if (scene->jumped) postfx->SnapExposure (20);
+	postfx->sunHold = std::exp2 (-std::max (past, 0.0f) * outside * scene->nearGround);
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
 	scene->fillLight = postfx->look.fill;
+	scene->floorLight = look.floorLight * bal;
+	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
+	scene->sunsets = look.sunsets;
+	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;
 }
 
 void VulkanClient::WarmUp ()
@@ -679,15 +735,105 @@ void VulkanClient::DrawHoldOverlay ()
 	ImGui_ImplVulkan_RenderDrawData (&dd, ctx.Cmd ());
 }
 
+void VulkanClient::UploadGlyphs ()
+{
+	// Letters drawn for the first time (at a size) are added to the fonts'
+	// textures as they are needed. The ImGui backend uploads them with a wait
+	// for all of the GPU's work (10-16 ms of a frame: a crash's banners); here
+	// they are copied in the frame's own commands
+#if IMGUI_VERSION_NUM == 19250 // (the start of its ImGui_ImplVulkan_Texture; another version: its own way)
+	struct BackendTexture { VkDeviceMemory memory; VkImage image; };
+	const ImDrawData *dd = ImGui::GetDrawData ();
+	if (!dd || !dd->Textures) return;
+	for (ImTextureData *tex : *dd->Textures) {
+		if (tex->Status != ImTextureStatus_WantUpdates || !tex->BackendUserData) continue;
+		const ImTextureRect r = tex->UpdateRect;
+		const size_t pitch = (size_t)r.w * tex->BytesPerPixel;
+		if (!pitch || !r.h || tex->BytesPerPixel != 4) continue;
+		vkc::Buffer staging = ctx.CreateBuffer (pitch * r.h, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+		for (int y = 0; y < r.h; y++) memcpy ((char*)staging.mapped + pitch * y, tex->GetPixelsAt (r.x, r.y + y), pitch);
+		VkCommandBuffer cmd = ctx.Cmd ();
+		ctx.EndTarget ();
+		const VkImage image = ((const BackendTexture*)tex->BackendUserData)->image;
+		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		VkBufferImageCopy region{};
+		region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		region.imageOffset = { r.x, r.y, 0 };
+		region.imageExtent = { r.w, r.h, 1 };
+		vkCmdCopyBufferToImage (cmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+		ctx.DeferDestroy ([this, staging] () mutable { ctx.DestroyBuffer (staging); });
+		tex->SetStatus (ImTextureStatus_OK);
+	}
+#endif
+}
+
 void VulkanClient::clbkImGuiRenderDrawData ()
 {
 	if (!imguiReady) return;
 	ImGui::Render ();
 	if (frameActive && !CleanShotFrame ()) {
 		r2d->Flush ();
+		UploadGlyphs ();
 		ctx.BindBackbuffer (false);
 		ImGui_ImplVulkan_RenderDrawData (ImGui::GetDrawData(), ctx.Cmd());
 	}
+}
+
+uint64_t VulkanClient::PerfViewKey (std::string *text) const
+{
+	// the kind of view, for comparing frame times: inside (which cockpit) or
+	// outside (which camera), its target, the body near it, the band of the
+	// camera's altitude (a factor of 8 each) and of its distance
+	const bool inside = oapiCameraInternal ();
+	const int mode = inside ? oapiCockpitMode () : oapiCameraMode ();
+	OBJHANDLE target = oapiCameraTarget (), body = oapiCameraProxyGbody ();
+	auto band = [](double x) { return (int)std::floor (std::log2 (std::max (x, 1.0)) / 3.0); };
+	double alt = 0.0, dist = 0.0;
+	if (body) {
+		VECTOR3 p, c;
+		oapiGetGlobalPos (body, &p), oapiCameraGlobalPos (&c);
+		alt = length (c - p) - oapiGetSize (body);
+	}
+	if (!inside) dist = oapiCameraTargetDist ();
+	if (text) {
+		char t[64] = "", b[64] = "", f[64] = "", s[320];
+		if (target) oapiGetObjectName (target, t, 64);
+		if (body) oapiGetObjectName (body, b, 64);
+		if (OBJHANDLE v = oapiGetFocusObject ()) oapiGetObjectName (v, f, 64);
+		snprintf (s, sizeof (s), "%s%d %s focus=%s body=%s alt=%.3g dist=%.3g fov=%.0f", inside ? "in" : "out", mode, t, f, b, alt, dist, 2.0 * oapiCameraAperture () * DEG);
+		*text = s;
+	}
+	uint64_t k = 14695981039346656037ull;
+	for (uint64_t x : { (uint64_t)inside, (uint64_t)mode, (uint64_t)(uintptr_t)target, (uint64_t)(uintptr_t)body, (uint64_t)band (alt), (uint64_t)band (dist) })
+		k = (k ^ x) * 1099511628211ull;
+	return k;
+}
+
+void VulkanClient::WritePerfLog ()
+{
+	PerfLog::View v;
+	v.key = PerfViewKey (&v.text);
+	PerfLog::Named l;
+	l.push_back ({ "vessels", (double)oapiGetVesselCount () });
+	l.push_back ({ "debris", (double)oapiGetDebrisCount () });
+	scene->Levels (l);
+	l.push_back ({ "textures", (double)texmgr.Live () });
+	uint32_t na, nb;
+	uint64_t bytes, live, use = 0, bud = 0;
+	ctx.HeapCounts (na, nb, bytes, live);
+	l.push_back ({ "gpuallocs", (double)na });
+	l.push_back ({ "gpublocks", (double)nb });
+	l.push_back ({ "gpublockmb", (double)(bytes >> 20) });
+	l.push_back ({ "gpulivemb", (double)(live >> 20) });          // (far below the blocks: fragmented)
+	l.push_back ({ "terrainmb", (double)(PlanetSurface::TileBytes () >> 20) });
+	l.push_back ({ "destroys", (double)ctx.DeferredPending () });
+	l.push_back ({ "swapchains", (double)ctx.SwapchainGeneration () });
+	l.push_back ({ "focused", !offscreen && window && (SDL_GetWindowFlags (window) & SDL_WINDOW_INPUT_FOCUS) ? 1.0 : 0.0 });
+	ctx.HeapBudget (use, bud);
+	perfLog->Write (v, oapiGetTimeAcceleration (), l, use, bud);
 }
 
 bool VulkanClient::clbkDisplayFrame ()
@@ -705,9 +851,23 @@ bool VulkanClient::clbkDisplayFrame ()
 		static bool firstLogged = false;
 		if (frameActive && scene && !firstLogged) firstLogged = true, oapiWriteLog ("VulkanClient: first frame");
 	}
-	if (frameTimes && frameActive && scene) {
+	const bool timed = Timing () && frameActive && scene;
+	double now = 0.0, wall = 0.0, wait = 0.0;
+	uint64_t viewKey = 0;
+	if (timed) {
 		ctx.CpuMark ("2d ui"); // (the core's 2D output, the dialogs)
-		double now = WallNow ();
+		now = WallNow ();
+		wall = lastFrameWall < 0.0 ? 0.0 : (now - lastFrameWall) * 1e3, wait = ctx.TakeFenceWait ();
+		double acquire, present;
+		ctx.TakeDisplayWait (acquire, present);
+		if (perfLog && wall > 0.0) {
+			viewKey = PerfViewKey (nullptr);
+			perfLog->Add ({ oapiGetSimTime (), wall, (now - renderStart) * 1e3, std::max (0.0, wait - acquire - present), acquire, present,
+				ctx.LastGpuPace (), !oapiGetPause (), &ctx.LastGpuTimes (), &ctx.CpuTimes (), &vkc::Stats () }, viewKey);
+		}
+		lastFrameWall = now;
+	}
+	if (frameTimes && timed) {
 		if (!frameTimesCount) {
 			// a header: what the frames were measured on (ORBITER_BENCH_STAMP:
 			// the benchmark's own, e.g. the build and the run's settings)
@@ -729,7 +889,8 @@ bool VulkanClient::clbkDisplayFrame ()
 		// per GPU pass the CPU time up to its mark, less any wait; "submit":
 		// the previous frame's); "@bound=" G when the CPU waited on the GPU,
 		// else C
-		// Then (version 3): "@glag=" how many frames before this one the GPU
+		// Then (version 3): "@pace=" the time between the ends of the GPU's
+		// last two frames [ms], "@glag=" how many frames before this one the GPU
 		// times are from (frames in flight: the GPU's frame N-2 on line N);
 		// "@n" the frame's workload counters (vkc::FrameStats, those not 0);
 		// "@mem" the device-local heap's use and budget [MB] (the driver's,
@@ -739,13 +900,13 @@ bool VulkanClient::clbkDisplayFrame ()
 		const auto &gpu = ctx.LastGpuTimes ();
 		double total = 0.0;
 		for (const auto &m : gpu) total += m.second;
-		double wall = lastFrameWall < 0.0 ? 0.0 : (now - lastFrameWall) * 1e3, wait = ctx.TakeFenceWait ();
 		fprintf (frameTimes, "%u %.6f %.3f %.3f", ++frameTimesCount, oapiGetSimTime (), wall, total);
 		for (const auto &m : gpu) fprintf (frameTimes, " %s=%.3f", m.first, m.second);
 		fprintf (frameTimes, " CPU render=%.3f CPU wait=%.3f @cpu", (now - renderStart) * 1e3, wait);
 		for (const auto &m : ctx.CpuTimes ()) fprintf (frameTimes, " %s=%.3f", m.first, m.second);
 		fprintf (frameTimes, " @bound=%c", wait > std::max (0.5, 0.05 * wall) ? 'G' : 'C');
 		// (this frame is submitted as FrameSerial + 1)
+		if (!gpu.empty ()) fprintf (frameTimes, " @pace=%.3f", ctx.LastGpuPace ());
 		if (!gpu.empty ()) fprintf (frameTimes, " @glag=%llu", (unsigned long long)(ctx.FrameSerial () + 1 - ctx.LastGpuSerial ()));
 		{
 			vkc::FrameStats &st = vkc::Stats ();
@@ -759,17 +920,15 @@ bool VulkanClient::clbkDisplayFrame ()
 			cnt ("tdrawn", st.tilesDrawn); cnt ("tnew", st.tilesNew); cnt ("tfreed", st.tilesFreed);
 			cnt ("mplain", st.meshPlain); cnt ("mgpu", st.meshGpu); cnt ("mapplied", st.meshApplied); cnt ("mpending", st.meshPending);
 			cnt ("tmeshes", st.tileMeshes); cnt ("tmb", st.tileBytes >> 20); cnt ("tdraws", st.tileDraws);
-			st = vkc::FrameStats ();
 		}
 		uint64_t use, bud;
 		if (ctx.HeapBudget (use, bud)) {
 			fprintf (frameTimes, " @mem used=%llu budget=%llu", (unsigned long long)(use >> 20), (unsigned long long)(bud >> 20));
-			double rss = GpuSensors::Get ().RssMb ();
+			double rss = PerfSensors::Get ().Read (PerfSensors::RSS);
 			if (rss > 0) fprintf (frameTimes, " rss=%.0f", rss);
 		}
-		if (GpuSensors::Get ().Valid ()) {
-			double sclk, mclk, watts, tj, busy;
-			GpuSensors::Get ().Read (sclk, mclk, watts, tj, busy);
+		if (PerfSensors &hw = PerfSensors::Get (); hw.HasGpu ()) {
+			const double sclk = hw.Read (hw.SCLK), mclk = hw.Read (hw.MCLK), watts = hw.Read (hw.WATTS), tj = hw.Read (hw.TJ), busy = hw.Read (hw.BUSY);
 			fprintf (frameTimes, " @hw");
 			if (sclk > 0) fprintf (frameTimes, " sclk=%.0f", sclk);
 			if (mclk > 0) fprintf (frameTimes, " mclk=%.0f", mclk);
@@ -778,9 +937,9 @@ bool VulkanClient::clbkDisplayFrame ()
 			if (busy >= 0) fprintf (frameTimes, " busy=%.0f", busy);
 		}
 		fputc ('\n', frameTimes);
-		ctx.ClearCpuTimes ();
-		lastFrameWall = now;
-	} else if (frameTimes) ctx.ClearCpuTimes (), vkc::Stats () = vkc::FrameStats ();
+	}
+	if (Timing ()) ctx.ClearCpuTimes (), vkc::Stats () = vkc::FrameStats ();
+	if (perfLog && perfLog->Due ()) WritePerfLog ();
 	if (frameActive) {
 		if (!videoFile.empty ()) StreamFrame ();
 		if (!autoScreenshot.empty() && !videoDir.empty() && frameCount + 1 + videoFrames >= autoScreenshotFrame && frameCount + 1 < autoScreenshotFrame) {
@@ -814,10 +973,10 @@ bool VulkanClient::clbkDisplayFrame ()
 			const char *ex = getenv ("ORBITER_VK_SCREENSHOT_EXIT");
 			if (ex && *ex && *ex != '0') oapiInputCloseRequest ();
 		}
-		double ts = frameTimes ? WallNow () : 0.0;
+		double ts = Timing () ? ctx.SectionMs () * 1e-3 : 0.0;
 		ctx.EndFrame ();
-		if (frameTimes) {
-			displayEnd = WallNow ();
+		if (Timing ()) {
+			displayEnd = ctx.SectionMs () * 1e-3, displayWait = ctx.WaitTotal ();
 			ctx.CpuAdd ("submit", (displayEnd - ts) * 1e3); // (the next frame's line)
 		}
 	} else {
@@ -938,7 +1097,7 @@ bool VulkanClient::SaveSurface (const VkTexture *t, const char *fname, bool png,
 // [creator] A picture of the frame being rendered (the hangar's ship
 // pictures): cropped to the picture's aspect, filtered down, JPEG or PNG
 // by the name's extension
-bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality)
+bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD height, float quality, bool later)
 {
 	if (!fname || !ready || !width || !height) return false;
 	std::string path (fname);
@@ -947,7 +1106,7 @@ bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD he
 	for (char &c : ext) c = (char)tolower ((unsigned char)c);
 	bool png = ext == ".png";
 	int q = std::clamp ((int)(quality * 100.0f + 0.5f), 1, 100);
-	ctx.RequestCapture ([path, width, height, png, q](const uint8_t *px, uint32_t w, uint32_t h, VkFormat fmt) {
+	ctx.RequestCapture ([path, width, height, png, q, later](const uint8_t *px, uint32_t w, uint32_t h, VkFormat fmt) {
 		bool bgr = (fmt == VK_FORMAT_B8G8R8A8_SRGB || fmt == VK_FORMAT_B8G8R8A8_UNORM);
 		std::vector<uint8_t> rgb ((size_t)w * h * 3);
 		for (size_t i = 0; i < (size_t)w * h; i++) {
@@ -957,10 +1116,12 @@ bool VulkanClient::clbkSaveFrameScaled (const char *fname, DWORD width, DWORD he
 		}
 		uint32_t ow = std::min<uint32_t> (width, w), oh = std::min<uint32_t> (height, h);
 		std::vector<uint8_t> pic = image::Scaled (rgb.data(), w, h, ow, oh);
-		bool ok = png ? image::WritePNG (path, ow, oh, pic.data()) : image::WriteJPG (path, ow, oh, pic.data(), q);
+		const std::string to = later ? path + ".part" : path; // (read by name while it is written)
+		bool ok = png ? image::WritePNG (to, ow, oh, pic.data()) : image::WriteJPG (to, ow, oh, pic.data(), q);
+		if (ok && later) ok = !rename (to.c_str (), path.c_str ());
 		if (!ok) oapiWriteLogError ("VulkanClient: could not write %s", path.c_str());
 		else oapiWriteLogV ("VulkanClient: saved frame %s", path.c_str());
-	});
+	}, later);
 	return true;
 }
 

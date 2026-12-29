@@ -1348,6 +1348,126 @@
    ]
   },
   {
+   "circuit": "area",
+   "dir": [
+    0.394,
+    -0.866,
+    0.3078
+   ],
+   "group": "LampArea",
+   "name": "AreaCabinR",
+   "pos": [
+    1.677,
+    -0.724,
+    5.624
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    -0.394,
+    -0.866,
+    0.3078
+   ],
+   "group": "LampArea",
+   "name": "AreaCabinL",
+   "pos": [
+    -1.677,
+    -0.724,
+    5.624
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    0.1735,
+    -0.9613,
+    -0.2142
+   ],
+   "group": "LampArea",
+   "name": "AreaRootR",
+   "pos": [
+    3.509,
+    -0.737,
+    0.904
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    -0.1735,
+    -0.9613,
+    -0.2142
+   ],
+   "group": "LampArea",
+   "name": "AreaRootL",
+   "pos": [
+    -3.509,
+    -0.737,
+    0.904
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    0.1549,
+    -0.9563,
+    -0.2479
+   ],
+   "group": "LampArea",
+   "name": "AreaWingR",
+   "pos": [
+    5.503,
+    -0.721,
+    -3.6
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    -0.1549,
+    -0.9563,
+    -0.2479
+   ],
+   "group": "LampArea",
+   "name": "AreaWingL",
+   "pos": [
+    -5.503,
+    -0.721,
+    -3.6
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    0.1299,
+    -0.3584,
+    -0.9245
+   ],
+   "group": "LampArea",
+   "name": "AreaEngineR",
+   "pos": [
+    2.237,
+    -0.884,
+    -5.35
+   ]
+  },
+  {
+   "circuit": "area",
+   "dir": [
+    -0.1299,
+    -0.3584,
+    -0.9245
+   ],
+   "group": "LampArea",
+   "name": "AreaEngineL",
+   "pos": [
+    -2.237,
+    -0.884,
+    -5.35
+   ]
+  },
+  {
    "circuit": "cabin",
    "dir": [
     -0.2429,
@@ -5030,6 +5150,7 @@
   "HoverDoorFwd_b",
   "HoverDoorFwd_b_mech",
   "Inner",
+  "LampArea",
   "LampBay",
   "LampCabin",
   "LampDock",

@@ -53,7 +53,7 @@ Matrix::Matrix ()
 	memset (data, 0, 9*sizeof(double));
 }
 
-Matrix::Matrix (const Matrix &A)
+Matrix::Matrix (const Matrix &A) noexcept
 {
 	memcpy (data, A.data, 9*sizeof(double));
 }

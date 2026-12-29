@@ -91,8 +91,13 @@ set(SHADER_SRC
 	Shaders/building.vert
 	Shaders/building.frag
 	Shaders/prepass_building.vert
+	Shaders/cityfar.vert
+	Shaders/cityfar.frag
+	Shaders/prepass_cityfar.vert
+	Shaders/prepass_cityfar.frag
 	Shaders/shadow_building.vert
 	Shaders/lamp.vert
+	Shaders/lamp.frag
 	Shaders/post.vert
 	Shaders/bloom_down.frag
 	Shaders/bloom_up.frag
@@ -102,6 +107,7 @@ set(SHADER_SRC
 	Shaders/doppler.frag
 	Shaders/histogram.comp
 	Shaders/adapt.comp
+	Shaders/localgrid.comp
 	Shaders/prepass.vert
 	Shaders/prepass.frag
 	Shaders/ao.comp
@@ -114,6 +120,7 @@ set(SHADER_SRC
 	Shaders/cloudmap.vert
 	Shaders/cloudmap.frag
 	Shaders/clouds.comp
+	Shaders/cloudweather.comp
 	Shaders/cloudcomp.frag
 	Shaders/envfilter.comp
 	Shaders/envfilter32.comp
@@ -123,6 +130,7 @@ set(SHADER_SRC
 	Shaders/ssr_trace.comp
 	Shaders/ssr_trace_rt.comp
 	Shaders/rtlight_trace.comp
+	Shaders/room_trace.comp
 	Shaders/rtlight_temporal.comp
 	Shaders/rtlight_filter.comp
 	Shaders/ssr_resolve.comp
@@ -138,12 +146,18 @@ set(SHADER_SRC
 	Shaders/plasma_vol.frag
 	Shaders/plasma_trail.vert
 	Shaders/plasma_trail.frag
+	Shaders/reentry_trail.vert
+	Shaders/reentry_trail.frag
+	Shaders/reentry_trail_under.frag
 	Shaders/plume_comp.frag
 	Shaders/fireball_grid.comp
 	Shaders/fireball_sun.comp
 	Shaders/fireball.vert
 	Shaders/fireball.frag
 	Shaders/fireball_comp.frag
+	Shaders/crashcolumn.comp
+	Shaders/crashcolumn_sun.comp
+	Shaders/crashcolumn.frag
 	Shaders/shimmer.frag
 	Shaders/scorch.vert
 	Shaders/scorch.frag
@@ -159,6 +173,7 @@ set(SHADER_SRC
 	Shaders/particle_sortkeys.comp
 	Shaders/particle_sort.comp
 	Shaders/particle_sort_local.comp
+	Shaders/particle_batches.comp
 	Shaders/smoke_splat.comp
 	Shaders/smoke_resolve.comp
 	Shaders/smoke_march.frag
@@ -168,6 +183,8 @@ set(SHADER_SRC
 	Shaders/smoke_screen.frag
 	Shaders/gpuparticle.vert
 	Shaders/gpuparticle.frag
+	Shaders/sprite_depth.frag
+	Shaders/sprite_full.frag
 	Shaders/ring.vert
 	Shaders/ring.frag
 	Shaders/ringshadow.frag
@@ -200,7 +217,7 @@ foreach(shader ${SHADER_SRC})
 		COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_OUT_DIR}
 		COMMAND ${GLSLANG_CMD} -V --target-env vulkan1.3 -o ${spv} ${CMAKE_CURRENT_SOURCE_DIR}/${shader}
 		COMMAND ${CMAKE_COMMAND} -DINPUT=${spv} -DOUTPUT=${hdr} -DSYMBOL=spv_${symbol} -P ${CMAKE_CURRENT_SOURCE_DIR}/EmbedFile.cmake
-		DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${shader} ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/atmosphere.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/shadow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/frame.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lights.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/brdf.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/exposure.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/veil.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/preexp.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/viewcam.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/taa.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/envfilter.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/atmlut.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/material.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/meshshade.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/building.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ssr.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ssr_trace.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rt.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rtvertex.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tilevertex.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rtlight.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/plume.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/fireball.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/fireball_flow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particles.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_update.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_light.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/surfdetail.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tile_main.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/terraindetail.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/detailcore.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/smokevol.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ring.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/galaxy.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/starfield.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/nebula.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/skyobjects.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/zodiacal.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/relativity.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/doppler.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/relsky.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/kerr.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lensstars.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lenscell.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/cosmicbg.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/runway.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/pad.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/mark.glsl ${CMAKE_CURRENT_SOURCE_DIR}/EmbedFile.cmake ${GLSLANG_DEP}
+		DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${shader} ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/atmosphere.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/shadow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/frame.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lights.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/brdf.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/exposure.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/veil.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/preexp.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/viewcam.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/taa.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/envfilter.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/atmlut.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/material.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/meshshade.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/building.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/cityreach.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/cityfar.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/citynight.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ssr.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ssr_trace.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rt.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rtvertex.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tilevertex.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rtlight.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/rtsolid.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/plume.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/fireball.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/fireball_flow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/firehue.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/gashue.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/reentry_trail.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/fireglow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/crashcolumn.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particles.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_update.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_common.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/particle_light.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/surfdetail.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tile_main.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tilewater.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/swell.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/shelter.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ocean.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tilecity.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/tilecloud.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/texbspline.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/cloudshape.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/aurora.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/terraindetail.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/detailcore.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/groundmat.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lampglow.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/skylut.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/smokevol.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/ring.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/galaxy.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/starfield.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/nebula.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/skyobjects.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/zodiacal.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/relativity.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/doppler.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/relsky.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/kerr.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lensstars.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/lenscell.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/cosmicbg.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/runway.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/pad.glsl ${CMAKE_CURRENT_SOURCE_DIR}/Shaders/mark.glsl ${CMAKE_CURRENT_SOURCE_DIR}/EmbedFile.cmake ${GLSLANG_DEP}
 		COMMENT "Compiling shader ${name}"
 	)
 	list(APPEND SHADER_HEADERS ${hdr})
@@ -210,6 +227,8 @@ endforeach()
 
 add_library(VulkanClient SHARED
 	VulkanClient.cpp
+	PerfLog.cpp
+	PerfSensors.cpp
 	VkContext.cpp
 	VkTexture.cpp
 	VkMesh.cpp
@@ -224,6 +243,7 @@ add_library(VulkanClient SHARED
 	Clouds.cpp
 	GroundTracks.cpp
 	Fracture.cpp
+	TornMap.cpp
 	EnvProbe.cpp
 	ViewCamera.cpp
 	Fsr.cpp
@@ -249,6 +269,7 @@ add_library(VulkanClient SHARED
 	Plumes.cpp
 	Plasma.cpp
 	PlasmaTrail.cpp
+	ReentryTrail.cpp
 	TileArchive.cpp
 	ProcSurface.cpp
 	SurfaceQuery.cpp
@@ -256,6 +277,11 @@ add_library(VulkanClient SHARED
 	OceanFft.cpp
 	WaterFx.cpp
 	CrashFire.cpp
+	BaseLamps.cpp
+	LampMap.cpp
+	RoomLight.cpp
+	CrashBlast.cpp
+	GroundStrike.cpp
 	Fireball.cpp
 	WaterSpray.cpp
 	PlanetSurface.cpp
@@ -267,6 +293,7 @@ add_library(VulkanClient SHARED
 	ScatterAssets.cpp
 	ScatterField.cpp
 	CityField.cpp
+	CityFar.cpp
 	CityKit.cpp
 	TestInput.cpp
 	RemoteControl.cpp

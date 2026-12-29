@@ -54,7 +54,7 @@ namespace {
 		float toFlow[16]; // view -> flow frame (units of the vessel's size)
 		float tile[4];    // atlas offset (uv), tile scale (uv), WN
 		float box[4];     // s: start, near/far split, end; the streaks' phase
-		float look[4];    // glow, the streaks' stretch, shock layer thickness (units of size), size [m]
+		float look[4];    // glow, the streaks' phase along the flow [1/size], shock layer thickness (units of size), size [m]
 		float misc[4];    // jitter frame, sheet length, wake length (units of size), intensity
 	};
 	static_assert (sizeof (VolPC) <= 128, "push constants");
@@ -63,31 +63,52 @@ namespace {
 // ======================================================================
 // SheathState
 
-float SheathState::Level (double flux)
-{
-	return (float)std::clamp ((flux - 5e4) / (8e5 - 5e4), 0.0, 1.0);
+namespace {
+	double Rise (double x, double a, double b)
+	{
+		x = std::clamp ((x - a) / (b - a), 0.0, 1.0);
+		return x * x * (3.0 - 2.0 * x);
+	}
 }
 
-float SheathState::Glow (double flux)
+double SheathState::StagnationTemp (double V, OBJHANDLE body)
 {
+	const ATMCONST *atm = body ? oapiGetPlanetAtmConstants (body) : nullptr;
+	const double R = atm && atm->R > 0.0 ? atm->R : 286.91, g = atm && atm->gamma > 1.0 ? atm->gamma : 1.4;
+	return 220.0 + 0.5 * V * V * (g - 1.0) / (g * R);
+}
+
+float SheathState::Level (double flux, double T)
+{
+	// (the hull glows no hotter than the gas on it: a dull red from about
+	// 900 K, in air from 1.2 km/s, all of it from 1.9 km/s)
+	return (float)(std::clamp ((flux - 5e4) / (8e5 - 5e4), 0.0, 1.0) * Rise (T, 900.0, 2000.0));
+}
+
+float SheathState::Glow (double flux, double T)
+{
+	// (air shines from some 2500 K - its oxygen comes apart, nitric oxide -
+	// and brightly from 6000: in air from 2.1 km/s, all of it from 3.4 km/s)
+	const double hot = Rise (T, 2500.0, 6000.0);
+	if (hot <= 0.0) return 0.0f;
 	// (the gas glows well before the hull is hot: Starship's onboard views
 	// show it vivid at 83 km and 7.4 km/s, some 2.5e5 W/m^2 - by the log of
 	// the flux, from about 100 km at orbital speed)
 	const double q0 = 3e4, q1 = 5e5;
 	if (flux <= q0) return 0.0f;
-	return (float)std::clamp (std::log (flux / q0) / std::log (q1 / q0), 0.0, 1.0);
+	return (float)(hot * std::clamp (std::log (flux / q0) / std::log (q1 / q0), 0.0, 1.0));
 }
 
 void SheathState::Colour (float t, float rgb[3])
 {
 	// the hull's heat glowing by its temperature, from a dull red at the
-	// onset through orange to a pinkish white at peak heating
+	// onset through orange to a yellow-white at peak heating
 	static const float key[5][4] = {
 		{ 0.00f, 0.55f, 0.06f, 0.02f },
 		{ 0.25f, 1.00f, 0.30f, 0.06f },
 		{ 0.50f, 1.00f, 0.52f, 0.22f },
-		{ 0.75f, 1.00f, 0.66f, 0.62f },
-		{ 1.00f, 1.00f, 0.86f, 0.92f } };
+		{ 0.75f, 1.00f, 0.62f, 0.34f },
+		{ 1.00f, 1.00f, 0.82f, 0.52f } };
 	t = std::clamp (t, 0.0f, 1.0f);
 	int i = 0;
 	while (i < 3 && t > key[i + 1][0]) i++;
@@ -97,9 +118,39 @@ void SheathState::Colour (float t, float rgb[3])
 
 void SheathState::GasColour (float glow, float rgb[3])
 {
-	// (the layer's mean: pink-magenta, whiter as its hot core grows)
+	// (the layer's mean: red-pink, towards orange as its hot core grows)
 	float g = std::clamp (glow, 0.0f, 1.0f);
-	rgb[0] = 1.0f, rgb[1] = 0.32f + 0.22f * g, rgb[2] = 0.62f - 0.08f * g;
+	rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
+}
+
+double SheathState::Buffet (double amount) const
+{
+	// (irregular: noise at some 5, 11 and 23 a second, together about 1 rms)
+	const double t = oapiGetSimTime () / std::max (1.0, oapiGetTimeAcceleration ()), w = std::min (speed / 7400.0, 1.0);
+	auto noise = [](double x, uint32_t salt) {
+		auto at = [salt](double k) {
+			uint32_t h = (uint32_t)(int64_t)k * 0x8da6b343u ^ salt;
+			h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+			return h / 2147483648.0 - 1.0;
+		};
+		double i = floor (x), f = x - i;
+		f = f * f * (3.0 - 2.0 * f);
+		return at (i) + (at (i + 1.0) - at (i)) * f;
+	};
+	double n = 0.8 * noise (5.0 * t, 1u) + 1.2 * noise (11.0 * t, 2u) + 1.2 * noise (23.0 * t, 3u);
+	return 1.0 + amount * w * glow * n;
+}
+
+double SheathState::Hold (double display, float glow)
+{
+	double g = std::clamp (glow / 0.6, 0.0, 1.0);
+	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.05 + 0.95 * g * g * (3.0 - 2.0 * g));
+	return v > most ? most * (1.0 + 0.03 * std::log (v / most)) / v : 1.0;
+}
+
+void SheathState::TrailColour (const float hull[3], float rgb[3])
+{
+	rgb[0] = hull[0], rgb[1] = 0.22f * hull[1], rgb[2] = 0.17f + 0.20f * hull[2];
 }
 
 double SheathState::Thickness (double size) const
@@ -304,7 +355,19 @@ bool PlasmaRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout, V
 		g.pVertexInputState = &viNone;
 		g.pDepthStencilState = &dsNone; // (none: the march stops at the prepass depth)
 		g.layout = volLayout;
-		VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &volPipe));
+		// (over what is behind it, covering some of it: the shader's alpha)
+		VkPipelineColorBlendAttachmentState over[2] = { cba, cbm };
+		over[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		VkPipelineColorBlendStateCreateInfo cbo = cb;
+		cbo.pAttachments = over;
+		g.pColorBlendState = &cbo;
+		// (constant 0: INSIDE)
+		const VkSpecializationMapEntry se{ 0, 0, sizeof (VkBool32) };
+		for (VkBool32 in = 0; in < 2; in++) {
+			const VkSpecializationInfo si{ 1, &se, sizeof (in), &in };
+			stages[1].pSpecializationInfo = &si;
+			VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &volPipe[in]));
+		}
 		for (VkShaderModule m : mods) vkDestroyShaderModule (ctx->device, m, nullptr);
 	}
 	return true;
@@ -314,12 +377,12 @@ void PlasmaRenderer::Shutdown ()
 {
 	if (!ctx) return;
 	FreeAtlas ();
-	for (VkPipeline p : { pipe, flowPipe, jfaPipe, volPipe }) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
+	for (VkPipeline p : { pipe, flowPipe, jfaPipe, volPipe[0], volPipe[1] }) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	for (VkPipelineLayout l : { layout, flowLayout, jfaLayout, volLayout }) if (l) vkDestroyPipelineLayout (ctx->device, l, nullptr);
 	for (VkDescriptorSetLayout l : { jfaSetLayout, volSetLayout }) if (l) vkDestroyDescriptorSetLayout (ctx->device, l, nullptr);
 	if (pool) vkDestroyDescriptorPool (ctx->device, pool, nullptr);
 	for (VkSampler s : { linearClamp, nearestClamp, repeatSampler }) if (s) vkDestroySampler (ctx->device, s, nullptr);
-	pipe = flowPipe = jfaPipe = volPipe = VK_NULL_HANDLE;
+	pipe = flowPipe = jfaPipe = volPipe[0] = volPipe[1] = VK_NULL_HANDLE;
 	layout = flowLayout = jfaLayout = volLayout = VK_NULL_HANDLE;
 	ctx = nullptr;
 }
@@ -436,21 +499,15 @@ int PlasmaRenderer::AddSheath (const SheathState &s, double size, const VECTOR3 
 	if (!enabled || s.glow <= 0.0f || size <= 0.0) return -1;
 	Sheath sh;
 	sh.s = s, sh.size = size, sh.centre = centreView;
-	// the streaks move downstream with the gas streaming off the hull, some
-	// 0.3 of the airspeed - at a fixed rate (some 90 m/s for a glider) the
-	// plasma of a 47 km/s entry crept back in slow motion. Stretched along
-	// the flow by its motion over an exposure of three steps (at least 0.1
-	// s): its blur, and never more than a third of a noise period's move
-	// per frame (faster, it strobed)
+	// the streaks go downstream with the gas, at the airspeed: some 120 m
+	// between two pictures at Mach 20 (plasma_vol.frag Layer). In real time,
+	// also when time is accelerated
 	{
-		double Vg = 0.3 * s.speed;
-		double T = std::max (0.1, 3.0 * stepDt);
-		double B = Vg * T / size;             // [sizes] moved over the exposure
-		double g = 1.0 / (1.0 + B / 4.0);    // (the finer layer's period 4 sizes)
+		const double RATE = 2.6 / 28.0, V = 7400.0; // [1/s] at Mach 20 [m/s]: 28 of a layer's streaks a phase
 		Flow &fl = flows[key];
-		fl.phase = std::fmod (fl.phase + 0.10 * g * Vg * stepDt / size, 2.0); // (the coarse layer's frequency 0.10/size; mod 2: the fine layer's 2.5 times it whole)
+		fl.phase = std::fmod (fl.phase + RATE * std::clamp (s.speed / 7400.0, 0.1, 1.5) * stepDt / std::max (1.0, oapiGetTimeAcceleration ()), 1.0);
 		fl.seen = lastSimT;
-		sh.phase = (float)fl.phase, sh.stretch = (float)g;
+		sh.phase = (float)fl.phase, sh.phaseLen = (float)(RATE * size / V);
 	}
 	sh.px = size / std::max (length (centreView), 1.0);
 	// the flow's frame: s downstream (against the motion through the air),
@@ -610,19 +667,19 @@ void PlasmaRenderer::Draw ()
 {
 	if (!enabled || sheaths.empty ()) return;
 	VkCommandBuffer cmd = ctx->Cmd ();
-	bool bound = false;
+	int bound = -1; // (volPipe's)
 	for (const Sheath &sh : sheaths) {
 		if (sh.meshes.empty ()) continue;
 		if (sh.tile < 0 || !prepared) {
 			// (the shell: the level's cubed glow, as before the volume)
-			if (sh.s.level > 0.0f) DrawShell (sh), bound = false, count++;
+			if (sh.s.level > 0.0f && !sh.s.inside) DrawShell (sh), bound = -1, count++;
 			continue;
 		}
-		if (!bound) {
-			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volPipe);
+		if (bound != (int)sh.s.inside) {
+			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volPipe[sh.s.inside]);
 			VkDescriptorSet s[2] = { frameSet, volSet };
 			vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, volLayout, 0, 2, s, 0, nullptr);
-			bound = true;
+			bound = sh.s.inside;
 		}
 		const float g = sh.s.glow;
 		VolPC p{};
@@ -632,12 +689,15 @@ void PlasmaRenderer::Draw ()
 		// (the sheets fade over some vessel sizes, the lee wake's glow
 		// behind it over more: longer at stronger heating)
 		float Lc = 1.5f + 3.0f * g, Lw = 1.0f + 2.5f * g;
-		p.box[0] = -1.6f, p.box[1] = 4.0f, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
-		p.look[0] = g, p.look[1] = sh.stretch, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
+		// (from afar the rush goes over into the trail's slow change: its
+		// streaks fainter from some 40 vessel sizes on, gone at 300)
+		const float rush = (float)std::clamp ((std::log (sh.px) - std::log (0.0033)) / (std::log (0.025) - std::log (0.0033)), 0.0, 1.0);
+		p.box[0] = -1.6f, p.box[1] = rush, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
+		p.look[0] = g, p.look[1] = sh.phaseLen, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
-		p.misc[0] = (float)(frameNo & 0xffff), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g;
+		p.misc[0] = (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03 * rush);
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;

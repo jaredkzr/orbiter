@@ -98,7 +98,7 @@ CFG_VISUALPRM CfgVisualPrm_default = {
 	true,		// bSpecular (enable specular reflections from objects)
 	true,		// bReentryFlames (enable reentry flame effects)
 	true,		// bParticleStreams (enable particle streams)
-	false,		// bLocalLight (disable local light sources)
+	true,		// bLocalLight (local light sources: on, as the Vulkan client drew them whatever the setting)
 	32,			// MaxLight (max number of light sources, 0=max supported by device)
 	0x02,		// AmbientLevel (default ambient light level)
 	SURF_MAX_PATCHLEVEL2, // PlanetMaxLevel (max surface resolution level)
@@ -213,21 +213,16 @@ CFG_JOYSTICKPRM CfgJoystickPrm_default = {
 CFG_UIPRM CfgUIPrm_default = {
 	1,			// MouseFocusMode (click required for child windows)
 	2,          // MenuMode (auto-hide menu bar)
-	35,         // MenuButtonSize
-	35,         // MenuButtonHoverSize
-	18,          // MenuButtonSpacing
-	false,      // bMenuLabelAlways (always display labels)
 	true,       // bWarpAlways (always display time acceleration != 1)
 	0,          // InfoMode (show info bars)
 	0,          // FPS (0=hidden, 1=on the left, 2=on the right)
-	2,          // MenuOpacity (menubar opacity, 0-10)
 	2,          // InfoOpacity (infobar opacity, 0-10)
-	10,         // MenuScrollspeed (1-20)
 	0,          // SelVesselTab: tab to open in vessel selection dialog
 	4,          // SelVesselRange "nearby" range for vessel selection dialog (100km)
 	false,      // bSelVesselFlat (no flat assemblies) in vessel selection dialog)
 	1.0f,       // UIScale (interface size 100 %)
-	true        // bLaunchpadBackdrop (a live scene behind the launchpad)
+	true,       // bLaunchpadBackdrop (a live scene behind the launchpad)
+	false       // bDeveloper
 };
 
 CFG_DEMOPRM CfgDemoPrm_default = {
@@ -275,7 +270,8 @@ CFG_CMDLINEPRM CfgCmdlinePrm_default = {
 	0.0,                // Max sys time (0 = unlimited)
 	0.0,                // Max sim time (0 = unlimited)
 	std::string(),      // launch scenario (empty: open Launchpad dialog)
-	std::list<std::string>() // list of plugins to load
+	std::list<std::string>(), // list of plugins to load
+	false               // the developer switch
 };
 
 CFG_WINDOWPOS CfgWindowPos_default = {
@@ -766,30 +762,20 @@ bool Config::Load(const char *fname)
 		CfgUIPrm.MouseFocusMode = (DWORD)i;
 	if (GetInt (ifs, "MenubarMode", i) && i >= 0 && i <= 2)
 		CfgUIPrm.MenuMode = (DWORD)i;
-	GetBool (ifs, "MenubarLabelAlways", CfgUIPrm.bMenuLabelAlways);
-	if (GetInt (ifs, "MenuButtonHoverSize", i))
-		CfgUIPrm.MenuButtonHoverSize = i;
-	if (GetInt (ifs, "MenuButtonSize", i))
-		CfgUIPrm.MenuButtonSize = i;
-	if (GetInt (ifs, "MenuButtonSpacing", i))
-		CfgUIPrm.MenuButtonSpacing = i;
 	GetBool (ifs, "ShowWarpAlways", CfgUIPrm.bWarpAlways);
 	if (GetInt (ifs, "InfobarMode", i) && i >= 0 && i <= 2)
 		CfgUIPrm.InfoMode = i;
 	if (GetInt (ifs, "FPS", i) && i >= 0 && i <= 2)
 		CfgUIPrm.FPS = i;
-	if (GetInt (ifs, "MenubarOpacity", i) && i >= 0 && i <= 10)
-		CfgUIPrm.MenuOpacity = i;
 	if (GetInt (ifs, "InfobarOpacity", i) && i >= 0 && i <= 10)
 		CfgUIPrm.InfoOpacity = (DWORD)i;
-	if (GetInt (ifs, "MenubarSpeed", i) && i >= 1 && i <= 20)
-		CfgUIPrm.MenuScrollspeed = (DWORD)i;
 	GetInt (ifs, "SelVesselTab", CfgUIPrm.SelVesselTab);
 	GetInt (ifs, "SelVesselRange", CfgUIPrm.SelVesselRange);
 	GetBool (ifs, "SelVesselFlat", CfgUIPrm.bSelVesselFlat);
 	if (GetReal (ifs, "UIScale", d) && d >= 0.5 && d <= 2.5)
 		CfgUIPrm.UIScale = (float)d;
 	GetBool (ifs, "LaunchpadBackdrop", CfgUIPrm.bLaunchpadBackdrop);
+	GetBool (ifs, "Developer", CfgUIPrm.bDeveloper); // [start]
 
 	// demo parameters
 	GetBool (ifs, "DemoMode", CfgDemoPrm.bDemo);
@@ -1376,26 +1362,14 @@ BOOL Config::Write (const char *fname) const
 			ofs << "MouseFocusMode = " << CfgUIPrm.MouseFocusMode << '\n';
 		if (CfgUIPrm.MenuMode != CfgUIPrm_default.MenuMode || bEchoAll)
 			ofs << "MenubarMode = " << CfgUIPrm.MenuMode << '\n';
-		if (CfgUIPrm.bMenuLabelAlways != CfgUIPrm_default.bMenuLabelAlways || bEchoAll)
-			ofs << "MenubarLabelAlways = " << BoolStr (CfgUIPrm.bMenuLabelAlways) << '\n';
-		if (CfgUIPrm.MenuButtonSize != CfgUIPrm_default.MenuButtonSize || bEchoAll)
-			ofs << "MenuButtonSize = " << CfgUIPrm.MenuButtonSize << '\n';
-		if (CfgUIPrm.MenuButtonHoverSize != CfgUIPrm_default.MenuButtonHoverSize || bEchoAll)
-			ofs << "MenuButtonHoverSize = " << CfgUIPrm.MenuButtonHoverSize << '\n';
-		if (CfgUIPrm.MenuButtonSpacing != CfgUIPrm_default.MenuButtonSpacing || bEchoAll)
-			ofs << "MenuButtonSpacing = " << CfgUIPrm.MenuButtonSpacing << '\n';
 		if (CfgUIPrm.bWarpAlways != CfgUIPrm_default.bWarpAlways || bEchoAll)
 			ofs << "ShowWarpAlways = " << BoolStr (CfgUIPrm.bWarpAlways) << '\n';
 		if (CfgUIPrm.InfoMode != CfgUIPrm_default.InfoMode || bEchoAll)
 			ofs << "InfobarMode = " << CfgUIPrm.InfoMode << '\n';
 		if (CfgUIPrm.FPS != CfgUIPrm_default.FPS || bEchoAll)
 			ofs << "FPS = " << CfgUIPrm.FPS << '\n';
-		if (CfgUIPrm.MenuOpacity != CfgUIPrm_default.MenuOpacity || bEchoAll)
-			ofs << "MenubarOpacity = " << CfgUIPrm.MenuOpacity << '\n';
 		if (CfgUIPrm.InfoOpacity != CfgUIPrm_default.InfoOpacity || bEchoAll)
 			ofs << "InfobarOpacity = " << CfgUIPrm.InfoOpacity << '\n';
-		if (CfgUIPrm.MenuScrollspeed != CfgUIPrm_default.MenuScrollspeed || bEchoAll)
-			ofs << "MenubarSpeed = " << CfgUIPrm.MenuScrollspeed << '\n';
 		if (CfgUIPrm.SelVesselTab != CfgUIPrm_default.SelVesselTab || bEchoAll)
 			ofs << "SelVesselTab = " << CfgUIPrm.SelVesselTab << '\n';
 		if (CfgUIPrm.SelVesselRange != CfgUIPrm_default.SelVesselRange || bEchoAll)
@@ -1406,6 +1380,8 @@ BOOL Config::Write (const char *fname) const
 			ofs << "UIScale = " << CfgUIPrm.UIScale << '\n';
 		if (CfgUIPrm.bLaunchpadBackdrop != CfgUIPrm_default.bLaunchpadBackdrop || bEchoAll)
 			ofs << "LaunchpadBackdrop = " << BoolStr (CfgUIPrm.bLaunchpadBackdrop) << '\n';
+		if (CfgUIPrm.bDeveloper != CfgUIPrm_default.bDeveloper || bEchoAll)
+			ofs << "Developer = " << BoolStr (CfgUIPrm.bDeveloper) << '\n';
 	}
 
 	if (memcmp (&CfgDemoPrm, &CfgDemoPrm_default, sizeof(CFG_DEMOPRM)) || bEchoAll) {
@@ -1515,6 +1491,16 @@ char *Config::MeshPath (const char *name)
 {
 	strcpy (mshpath+mshlen, name);
 	return orbiter::platform::ResolvePathInPlace (strcat (mshpath, ".msh"));
+}
+
+std::string Config::MeshFile (const std::string &name) const
+{
+	return orbiter::platform::ResolvePath (CfgDirPrm.MeshDir + name + ".msh");
+}
+
+std::string Config::ConfigFile (const std::string &name) const
+{
+	return orbiter::platform::ResolvePath (CfgDirPrm.ConfigDir + name);
 }
 
 char *Config::TexPath (const char *name, const char *ext)

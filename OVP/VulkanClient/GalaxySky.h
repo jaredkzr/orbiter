@@ -50,6 +50,7 @@ public:
 	/// colours (CIE 1931 -> sRGB, white balanced to the Sun)
 	struct Display {
 		float gain;              ///< scene radiance of 1 S10 (pre-exposed)
+		float band = 1.0f;       ///< the Milky Way's band so many times brighter, the dark sky beside it as it is (the balanced picture)
 		bool zodiacal = true;
 	};
 

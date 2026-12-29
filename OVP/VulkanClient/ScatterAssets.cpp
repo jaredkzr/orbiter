@@ -9,10 +9,19 @@
 #include "VesselAPI.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <map>
+#include <thread>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -179,11 +188,12 @@ namespace {
 		VECTOR3 t1 = unit (crossp (ax, std::fabs (ax.y) < 0.9 ? _V(0, 1, 0) : _V(1, 0, 0)));
 		VECTOR3 t2 = crossp (ax, t1);
 		Builder s;
+		const double uRep = std::max (1.0, std::floor (TWOPI * ra / 1.3 + 0.5)); // (a metre or so of bark a texture)
 		for (int k = 0; k <= sides; k++) {
 			double ang = TWOPI * k / sides;
 			VECTOR3 d = t1 * std::cos (ang) + t2 * std::sin (ang);
-			s.Add (a + d * ra, d, (double)k / sides, 0.0);
-			s.Add (e + d * rb, d, (double)k / sides, vScale);
+			s.Add (a + d * ra, d, uRep * k / sides, 0.0);
+			s.Add (e + d * rb, d, uRep * k / sides, vScale);
 		}
 		for (int k = 0; k < sides; k++) {
 			uint16_t p0 = 2 * k, p1 = 2 * k + 1, p2 = 2 * k + 2, p3 = 2 * k + 3;
@@ -382,15 +392,23 @@ namespace {
 		return t;
 	}
 
+	// Grass blades: green in the left half of u, straw in the right; the
+	// field tints them as the ground they stand on (GRASS_MEAN: the green's
+	// mean, ScatterAssets.h)
 	Tex GrassTexture (uint32_t seed)
 	{
-		Tex t (64, 256);
+		Tex t (128, 256);
+		const VECTOR3 green = _V(vkscatter::GRASS_MEAN[0], vkscatter::GRASS_MEAN[1], vkscatter::GRASS_MEAN[2]), straw = _V(0.19, 0.17, 0.08);
 		for (uint32_t y = 0; y < t.h; y++)
 			for (uint32_t x = 0; x < t.w; x++) {
-				double u = (x + 0.5) / t.w, v = (y + 0.5) / t.h; // v 0: base, 1: tip
-				VECTOR3 c = _V(0.03, 0.07, 0.015) * (1.0 - v) + _V(0.16, 0.22, 0.05) * v;
-				c = c * (1.0 + 0.25 * Noise (u * 24, v * 3, 0.5, seed)); // (streaks along the blade)
-				if (v > 0.85) c = c * (1.0 - (v - 0.85) / 0.15) + _V(0.30, 0.27, 0.12) * ((v - 0.85) / 0.15); // dry tips
+				bool dry = x >= t.w / 2;
+				double u = ((x % (t.w / 2)) + 0.5) / (t.w / 2), v = (y + 0.5) / t.h; // v 0: base, 1: tip
+				double l = 0.30 + 1.15 * std::pow (v, 0.7); // (dark among the stems)
+				VECTOR3 c = (dry ? straw : green) * l;
+				c = c * (1.0 + 0.22 * Noise (u * 14 + (dry ? 50 : 0), v * 3, 0.5, seed)); // (streaks along the blade)
+				c = c * (0.86 + 0.28 * std::fabs (u - 0.5) * 2.0);  // (the midrib's fold)
+				double tip = std::clamp ((v - 0.88) / 0.12, 0.0, 1.0);
+				c = c * (1.0 - 0.6 * tip) + _V(0.26, 0.22, 0.10) * (0.6 * tip); // dry tips
 				t.Set (x, y, c.x, c.y, c.z);
 			}
 		return t;
@@ -450,7 +468,7 @@ namespace {
 
 	// Foliage cards (alpha-tested): leaves on twigs, or needle sprays,
 	// painted procedurally
-	enum class LeafShape { BROAD, SMALL, NEEDLE };
+	enum class LeafShape { BROAD, SMALL, NEEDLE, FAN };
 
 	struct Canvas {
 		int n;
@@ -493,42 +511,99 @@ namespace {
 		}
 	};
 
-	// a twig with leaves (or a needle spray) along it, from the card's
-	// bottom centre upwards, branching
+	// a twig with leaves (a conifer's: a flat spray of needled twigs) along it, from the card's
+	// bottom centre upwards, branching; a palm's fan leaf. Leaves: many small
+	// ones with gaps between them, the lower ones in the shade of the upper
 	void PaintSpray (Canvas &cv, Rng &r, LeafShape shape, const VECTOR3 &colour)
 	{
-		VECTOR3 twig = _V(0.16, 0.11, 0.06);
-		auto leaf = [&](const VECTOR3 &p, const VECTOR3 &d, double scale) {
-			VECTOR3 c = colour * r.R (0.75, 1.25);
-			c.y *= r.R (0.95, 1.08);
-			if (shape == LeafShape::BROAD) cv.Leaf (p + d * (0.06 * scale), d, 0.13 * scale, 0.07 * scale, c, 0.6);
-			else if (shape == LeafShape::SMALL) cv.Leaf (p + d * (0.035 * scale), d, 0.07 * scale, 0.04 * scale, c, 0.8);
-			else cv.Line (p, p + d * (0.075 * scale), 0.003, c * 0.8);
-		};
+		VECTOR3 twig = _V(0.10, 0.075, 0.045);
+		if (shape == LeafShape::FAN) { // segments from the end of the stalk, folded, their tips split and drooping
+			const int N = 38;
+			VECTOR3 hub = _V(0.5, 0.40, 0);
+			cv.Line (_V(0.5, 0.0, 0), hub, 0.016, colour * 1.1);
+			for (int k = 0; k < N; k++) {
+				double a = (k + 0.5) / N * 5.0 - 2.5 + r.R (-0.03, 0.03); // (from the stalk's direction)
+				VECTOR3 d = _V(std::sin (a), std::cos (a), 0);
+				double len = (0.52 - 0.05 * std::fabs (a)) * r.R (0.88, 1.04);
+				VECTOR3 c = colour * r.R (0.75, 1.2);
+				if (r.U () < 0.06) c = _V(0.22, 0.17, 0.08); // (dry)
+				const int S = 220;
+				for (int i = 0; i <= S; i++) {
+					double t = (double)i / S, w = 0.030 * std::sin (3.14159 * std::min (0.12 + 0.95 * t, 1.0)) + 0.002;
+					VECTOR3 q = hub + d * (len * t) - _V(0, 0.07 * t * t * t, 0), sd = _V(d.y, -d.x, 0);
+					cv.Line (q - sd * (0.5 * w), q, 0.004, c * (0.62 + 0.3 * t)); // (its fold: one side in shade)
+					cv.Line (q, q + sd * (0.5 * w), 0.004, c * (0.95 + 0.25 * t));
+				}
+			}
+			return;
+		}
+		if (shape == LeafShape::NEEDLE) {
+			// a flat spray: side twigs in opposite pairs, shorter towards the
+			// tip, with pairs of their own; short needles along all of them
+			auto turn = [](const VECTOR3 &d, double a) { return d * std::cos (a) + _V(-d.y, d.x, 0) * std::sin (a); };
+			std::function<void(VECTOR3, VECTOR3, double, int)> bough = [&](VECTOR3 p, VECTOR3 d, double len, int level) {
+				double shade = r.R (0.7, 1.15), step = level == 0 ? 0.055 : 0.042, next = step * (level ? 1.6 : 0.8);
+				int n = (int)(len / 0.0055);
+				for (int i = 0; i < n; i++) {
+					double t = (i + 0.5) / n;
+					VECTOR3 q = p + d * (len / n);
+					if (q.x < 0.03 || q.x > 0.97 || q.y > 0.97) break;
+					for (int sgn = -1; sgn <= 1; sgn += 2) {
+						VECTOR3 c = colour * (shade * r.R (0.75, 1.2) * (0.8 + 0.5 * t));
+						cv.Line (q, q + turn (d, sgn * r.R (0.5, 0.95)) * (0.027 * r.R (0.75, 1.1) * (1.0 - 0.4 * t)), 0.002, c);
+					}
+					cv.Line (p, q, level ? 0.002 : 0.006, twig);
+					if (level < 2 && i * (len / n) > next && t < 0.93) {
+						next += step * r.R (0.85, 1.2);
+						double l = (level ? 0.34 : 0.47) * len * (1.0 - 0.85 * t) + 0.03;
+						for (int sgn = -1; sgn <= 1; sgn += 2)
+							if (r.U () < 0.93) bough (q, turn (d, sgn * r.R (0.75, 1.0)), l * r.R (0.8, 1.1), level + 1);
+					}
+					p = q;
+					d = unit (d + _V(r.R (-0.012, 0.012), r.R (-0.012, 0.012) - (level ? 0.002 : 0.0), 0));
+				}
+			};
+			bough (_V(0.5, 0.02, 0), _V(0, 1, 0), 0.93, 0);
+			return;
+		}
+		struct L { VECTOR3 p, d; double scale; };
+		std::vector<L> leaves;
 		std::function<void(VECTOR3, VECTOR3, double, int)> grow = [&](VECTOR3 p, VECTOR3 d, double len, int level) {
-			int n = (int)(len * (shape == LeafShape::NEEDLE ? 140 : shape == LeafShape::SMALL ? 22 : 12));
+			int n = std::max (2, (int)(len * (shape == LeafShape::SMALL ? 34 : 24)));
 			for (int i = 0; i < n; i++) {
 				VECTOR3 q = p + d * (len / n);
-				cv.Line (p, q, shape == LeafShape::NEEDLE ? 0.004 : 0.01, twig);
-				// leaves or needles to both sides
+				if (q.x < 0.07 || q.x > 0.93 || q.y > 0.93) break; // (not cut off at the card's edge)
+				cv.Line (p, q, level ? 0.003 : 0.006, twig);
+				// leaves to both sides
 				for (int sgn = -1; sgn <= 1; sgn += 2) {
-					double ang = r.R (0.5, 1.1) * sgn;
+					double ang = r.R (0.5, 1.2) * sgn;
 					VECTOR3 ld = unit (d * std::cos (ang) + _V(-d.y, d.x, 0) * std::sin (ang));
-					if (shape == LeafShape::NEEDLE || r.U () < 0.7) leaf (q, ld, r.R (0.75, 1.2));
+					if (r.U () < 0.62) leaves.push_back ({ q, ld, r.R (0.7, 1.2) });
 				}
 				// side branches
-				if (level < 2 && r.U () < 0.18) {
-					double ang = r.R (0.4, 0.9) * (r.U () < 0.5 ? -1 : 1);
-					grow (q, unit (d * std::cos (ang) + _V(-d.y, d.x, 0) * std::sin (ang)), len * r.R (0.35, 0.55), level + 1);
+				if (level < 2 && r.U () < 0.42) {
+					double ang = r.R (0.45, 1.0) * (r.U () < 0.5 ? -1 : 1);
+					grow (q, unit (d * std::cos (ang) + _V(-d.y, d.x, 0) * std::sin (ang)), len * (1.0 - 0.5 * i / n) * r.R (0.4, 0.6), level + 1);
 				}
 				p = q;
 				d = unit (d + _V(r.R (-0.08, 0.08), r.R (-0.08, 0.08), 0));
 			}
-			leaf (p, d, 1.1); // (at the tip)
+			leaves.push_back ({ p, d, 1.1 }); // (at the tip)
 		};
-		int nTwig = shape == LeafShape::NEEDLE ? 4 : 2;
+		const int nTwig = 2;
 		for (int k = 0; k < nTwig; k++)
 			grow (_V(0.5 + r.R (-0.05, 0.05), 0.04, 0), unit (_V(r.R (-0.35, 0.35), 1.0, 0)), r.R (0.75, 0.9), 0);
+		for (size_t i = leaves.size (); i > 1; i--) std::swap (leaves[i - 1], leaves[std::min ((size_t)(r.U () * i), i - 1)]);
+		for (size_t i = 0; i < leaves.size (); i++) {
+			const L &l = leaves[i];
+			double up = (double)i / leaves.size ();
+			VECTOR3 c = colour * (r.R (0.8, 1.25) * (0.45 + 0.8 * up));
+			c.y *= r.R (0.93, 1.08), c.x *= r.R (0.85, 1.25);
+			if (shape == LeafShape::BROAD) {
+				cv.Leaf (l.p + l.d * (0.036 * l.scale), l.d, 0.080 * l.scale, 0.042 * l.scale, c, 0.6);
+				cv.Line (l.p, l.p + l.d * (0.062 * l.scale), 0.001, c * 1.35);
+			} else cv.Leaf (l.p + l.d * (0.022 * l.scale), l.d, 0.050 * l.scale, 0.026 * l.scale, c, 0.8);
+		}
 	}
 
 	// mip levels that keep the coverage of the alpha test (alpha scaled so
@@ -760,43 +835,57 @@ namespace {
 
 	// a tuft of grass blades (two-sided); coarser levels of detail: seg
 	// segments per blade, every n-th blade (wider, the same tuft otherwise)
-	Builder Grass (uint32_t seed, int SEG = 4, int every = 1)
+	// A patch of grass, GRASS_PATCH in radius: tufts and single blades
+	// between them, some straw; variants 0-2 a lawn's, 3 and 4 tall with
+	// seed stalks, 5 low with broad-leaved weeds. every: one of so many
+	// blades, wider
+	const double GRASS_PATCH = 0.8;
+	Builder Grass (int variant, int SEG = 3, int every = 1)
 	{
-		Rng r (seed);
+		Rng r (2000 + variant * 31);
 		Builder b;
-		int n = 14 + (int)(r.U () * 12);
-		for (int k = 0; k < n; k++) {
-			double a = r.U () * TWOPI, rr = 0.12 * std::sqrt (r.U ());
-			VECTOR3 base = _V(rr * std::cos (a), 0.0, rr * std::sin (a));
-			double h = r.R (0.22, 0.55), w = r.R (0.008, 0.016);
-			double yaw = r.U () * TWOPI, bend = r.R (0.15, 0.55);
+		const double H = variant == 5 ? 0.35 : variant >= 3 ? 0.6 : 0.45;
+		struct Tuft { double x, z, rad; int n; double h; };
+		std::vector<Tuft> tufts;
+		int nt = variant >= 3 ? 9 : 12;
+		for (int k = 0; k < nt; k++) {
+			double a = r.U () * TWOPI, d = GRASS_PATCH * std::sqrt (r.U ());
+			tufts.push_back ({ d * std::cos (a), d * std::sin (a), r.R (0.05, 0.12), 6 + (int)(r.U () * 7), r.R (0.65, 1.0) });
+		}
+		tufts.push_back ({ 0, 0, GRASS_PATCH, variant >= 3 ? 90 : 130, 0.6 }); // (between them)
+		int count = 0;
+		for (const Tuft &t : tufts) for (int k = 0; k < t.n; k++) {
+			double a = r.U () * TWOPI, rr = t.rad * std::sqrt (r.U ());
+			VECTOR3 base = _V(t.x + rr * std::cos (a), -0.03, t.z + rr * std::sin (a));
+			double h = H * t.h * r.R (0.55, 1.0), w = r.R (0.0028, 0.0055);
+			bool weed = variant == 5 && r.U () < 0.45, stalk = variant >= 3 && variant < 5 && r.U () < 0.12;
+			bool dry = r.U () < (weed ? 0.0 : stalk ? 0.6 : 0.06);
+			if (weed) h *= 0.4, w *= 2.6;
+			if (stalk) h = H * r.R (0.85, 1.0), w *= 0.6;
+			double yaw = r.U () * TWOPI, bend = stalk ? r.R (0.05, 0.2) : r.R (0.2, 0.75);
 			// leaning outwards from the tuft's centre, randomly
-			VECTOR3 lean = unit (_V(std::cos (a) + r.R (-0.5, 0.5), 0.0, std::sin (a) + r.R (-0.5, 0.5)));
+			VECTOR3 lean = unit (_V(std::cos (a) + r.R (-0.7, 0.7), 0.0, std::sin (a) + r.R (-0.7, 0.7)));
 			VECTOR3 side = _V(std::cos (yaw), 0.0, std::sin (yaw));
 			VECTOR3 face = unit (crossp (side, _V(0, 1, 0)));
-			if (k % every) continue; // (after all random numbers of the blade: the same tuft)
-			w *= std::sqrt ((double)every);
-			Builder s;
-			for (int i = 0; i <= SEG; i++) {
-				double t = (double)i / SEG;
-				VECTOR3 c = base + lean * (bend * h * t * t) + _V(0, h * t * (1.0 - 0.25 * bend * t), 0);
-				double ww = w * (1.0 - t * 0.9);
-				VECTOR3 n = unit (face * 0.4 + _V(0, 1, 0) * 0.6);
-				s.Add (c - side * ww, n, 0.0, t);
-				s.Add (c + side * ww, n, 1.0, t);
+			if (count++ % every) continue; // (after all random numbers of the blade: the same patch)
+			w *= std::pow ((double)every, 0.8);
+			double u0 = dry ? 0.52 : 0.02, u1 = u0 + 0.46;
+			for (int bk = 0; bk < 2; bk++) { // (both sides)
+				VECTOR3 n = unit ((bk ? -face : face) * 0.12 + _V(0, 1, 0) * 0.88); // (lit as the ground is)
+				uint16_t first = (uint16_t)b.v.size ();
+				for (int i = 0; i <= SEG; i++) {
+					double q = (double)i / SEG;
+					VECTOR3 c = base + lean * (bend * h * q * q) + _V(0, h * q * (1.0 - 0.3 * bend * q), 0);
+					double ww = weed ? w * (0.25 + std::sin (3.14159 * std::min (0.15 + 0.85 * q, 1.0))) : stalk && q > 0.7 ? w * 1.6 : w * (1.0 - 0.9 * q * q);
+					b.Add (c - side * ww, n, u0, q);
+					b.Add (c + side * ww, n, u1, q);
+				}
+				VECTOR3 f = bk ? -face : face;
+				for (int i = 0; i < SEG; i++) {
+					uint16_t a0 = first + 2 * i, a1 = a0 + 1, b0 = a0 + 2, b1 = a0 + 3;
+					b.Tri (a0, b0, a1, f), b.Tri (a1, b0, b1, f);
+				}
 			}
-			Builder back = s; // the other side
-			for (auto &v : back.v) {
-				VECTOR3 n = unit (-face * 0.4 + _V(0, 1, 0) * 0.6);
-				v.nx = (float)n.x, v.ny = (float)n.y, v.nz = (float)n.z;
-			}
-			for (int i = 0; i < SEG; i++) {
-				uint16_t a0 = 2 * i, a1 = 2 * i + 1, b0 = 2 * i + 2, b1 = 2 * i + 3;
-				s.Tri (a0, b0, a1, face), s.Tri (a1, b0, b1, face);
-				back.Tri (a0, b0, a1, -face), back.Tri (a1, b0, b1, -face);
-			}
-			b.Append (s);
-			b.Append (back);
 		}
 		return b;
 	}
@@ -871,7 +960,7 @@ namespace {
 		minRad *= lod == 0 ? 1.0 : lod == 1 ? 3.0 : 8.0;
 		for (const Branch &x : br) {
 			if (x.ra < minRad) continue; // (thin twigs: the cards show them)
-			int sides = x.ra > 0.15 ? 9 : x.ra > 0.05 ? 6 : 4;
+			int sides = x.ra > 0.15 ? 12 : x.ra > 0.05 ? 6 : 4;
 			if (lod) sides = std::max (3, sides - 2 * lod);
 			Cylinder (b, x.a, x.b, x.ra, x.rb, sides, length (x.b - x.a) / 1.5);
 		}
@@ -894,7 +983,7 @@ namespace {
 	}
 
 	enum class Species { OAK, POPLAR, BIRCH, ACACIA, SPRUCE, FIR, PINE, SHRUB_ROUND, SHRUB_SPREAD, SHRUB_TALL,
-		CREOSOTE, SAGEBRUSH, SAGUARO, BARREL, PRICKLY_PEAR };
+		CREOSOTE, SAGEBRUSH, SAGUARO, BARREL, PRICKLY_PEAR, KAPOK, RUBBER, PALM, PALMETTO };
 	inline bool IsCactus (Species sp) { return sp == Species::SAGUARO || sp == Species::BARREL || sp == Species::PRICKLY_PEAR; }
 
 	// a tree or shrub of the species: bark and foliage parts
@@ -942,6 +1031,93 @@ namespace {
 			double card = height * (sp == Species::BIRCH ? 0.09 : sp == Species::POPLAR ? 0.08 : 0.11);
 			Foliage (leaves, r, g.leafPoints, card, 3, cc, cr);
 			} break;
+		case Species::KAPOK: case Species::RUBBER: {
+			// the rain forest: a high bare trunk; the kapok's on buttresses,
+			// its crown a wide umbrella, the others' round and dense
+			bool kap = sp == Species::KAPOK;
+			double trunkH = height * (kap ? r.R (0.55, 0.62) : r.R (0.38, 0.45)), trunkR = height * (kap ? 0.022 : 0.018);
+			Grower g{ r, 3, kap ? 0.95 : 0.8, kap ? 0.0 : 0.5, kap ? 0.66 : 0.6, 3 };
+			VECTOR3 top = _V(0, -0.3, 0), d = lean ();
+			for (int s = 0; s < 3; s++) {
+				VECTOR3 q = top + d * ((trunkH + 0.3) / 3.0);
+				g.branches.push_back ({ top, q, trunkR * (s ? 1.0 - 0.12 * s : 1.25), trunkR * (0.88 - 0.12 * s) });
+				top = q, d = unit (d + _V(r.R (-0.05, 0.05), 0.0, r.R (-0.05, 0.05)));
+			}
+			if (kap) for (int k = 0; k < 5; k++) { // (buttresses: from the trunk's side down and out)
+				double az = TWOPI * k / 5 + r.R (-0.3, 0.3);
+				VECTOR3 o = _V(std::cos (az), 0, std::sin (az));
+				double w = trunkR * r.R (2.6, 4.2), h = trunkR * r.R (4.0, 6.5), th = trunkR * 0.16;
+				VECTOR3 s = _V(-o.z, 0, o.x) * th;
+				// (a fin, its back hollowed: thin outside, running out on the trunk)
+				const int NB = 4;
+				for (int side = -1; side <= 1; side += 2) {
+					uint16_t first = (uint16_t)bark.v.size ();
+					VECTOR3 n = s * ((double)side / th);
+					for (int i = 0; i <= NB; i++) {
+						double q = (double)i / NB, x = trunkR * 0.7 + (w - trunkR * 0.7) * q, y = h * (1.0 - q) * (1.0 - q);
+						bark.Add (o * x + s * (side * (1.6 - q)) + _V(0, -0.4, 0), n, x * 0.7, 0.0);
+						bark.Add (o * x + s * (side * 0.35) + _V(0, y, 0), unit (n + _V(0, 0.6, 0) + o * 0.3), x * 0.7, (y + 0.4) * 0.5);
+					}
+					for (int i = 0; i < NB; i++) {
+						uint16_t a = first + 2 * i;
+						bark.Tri (a, a + 1, a + 2, n), bark.Tri (a + 2, a + 1, a + 3, n);
+					}
+				}
+				uint16_t first = (uint16_t)bark.v.size (); // (its back)
+				for (int i = 0; i <= NB; i++) {
+					double q = (double)i / NB, x = trunkR * 0.7 + (w - trunkR * 0.7) * q, y = h * (1.0 - q) * (1.0 - q);
+					VECTOR3 n = unit (_V(0, 0.6, 0) + o * 0.8);
+					bark.Add (o * x + s * 0.35 + _V(0, y, 0), n, 0.0, q), bark.Add (o * x - s * 0.35 + _V(0, y, 0), n, 0.1, q);
+				}
+				for (int i = 0; i < NB; i++) {
+					uint16_t a = first + 2 * i;
+					VECTOR3 n = unit (_V(0, 0.6, 0) + o * 0.8);
+					bark.Tri (a, a + 1, a + 2, n), bark.Tri (a + 2, a + 1, a + 3, n);
+				}
+			}
+			int nMain = kap ? 5 : 4;
+			for (int k = 0; k < nMain; k++) {
+				double az = TWOPI * k / nMain + r.R (-0.4, 0.4), el = kap ? r.R (0.3, 0.6) : r.R (0.6, 1.0);
+				g.Grow (top, unit (_V(std::cos (az) * std::cos (el), std::sin (el), std::sin (az) * std::cos (el))), height * (kap ? 0.24 : 0.24) * r.R (0.8, 1.1), trunkR * 0.55, 1);
+			}
+			g.Grow (top, lean (), height * 0.25, trunkR * 0.7, 1);
+			BranchMesh (bark, g.branches, trunkR * 0.1, lod);
+			VECTOR3 cc = _V(0, 0, 0);
+			for (auto &lp : g.leafPoints) cc += lp.first;
+			cc = cc / std::max ((double)g.leafPoints.size(), 1.0) - _V(0, height * 0.08, 0);
+			double cr = 0.0;
+			for (auto &lp : g.leafPoints) cr = std::max (cr, length (lp.first - cc));
+			Foliage (leaves, r, g.leafPoints, height * (kap ? 0.075 : 0.095), 4, cc, cr);
+			} break;
+		case Species::PALM: case Species::PALMETTO: {
+			// fan leaves on stalks: about the top of a trunk (the dead ones
+			// hanging under the crown), or straight from the ground
+			bool tree = sp == Species::PALM;
+			VECTOR3 top = _V(0, 0.05, 0);
+			double fan = tree ? 1.7 : height * 0.75;
+			if (tree) {
+				VECTOR3 d = unit (_V(r.R (-0.1, 0.1), 1, r.R (-0.1, 0.1))), p = _V(0, -0.3, 0);
+				double rad = height * 0.0145, len = (height - 1.6 + 0.3) / 4.0;
+				for (int s = 0; s < 4; s++) {
+					VECTOR3 q = p + d * len;
+					Cylinder (bark, p, q, rad * (s ? 1.0 : 1.25), rad, 9 - 2 * lod, 0.7);
+					p = q, d = unit (d + _V(-d.x * 0.5, 0.1, -d.z * 0.5));
+				}
+				top = p;
+			}
+			int n = tree ? 46 : 16;
+			for (int k = 0; k < n; k++) {
+				double az = 2.39996 * k + r.R (-0.2, 0.2), f = (k + 0.5) / n;
+				double el = tree ? 1.45 - 2.5 * f : r.R (0.45, 1.35); // (young ones upright in the middle, old ones hanging)
+				VECTOR3 d = _V(std::cos (az) * std::cos (el), std::sin (el), std::sin (az) * std::cos (el));
+				VECTOR3 side = unit (_V(-std::sin (az), r.R (-0.25, 0.25), std::cos (az)));
+				double sz = fan * r.R (0.8, 1.1);
+				VECTOR3 up = unit (d - _V(0, tree ? 0.25 : 0.1, 0)); // (the blade droops from its stalk)
+				VECTOR3 c = top + d * (tree ? 0.45 : 0.1 * height) + up * (0.5 * sz);
+				Card (leaves, c, side * (0.5 * sz), up * (0.5 * sz), top - _V(0, 0.3, 0), fan * 1.2);
+				if (!tree) Cylinder (bark, _V(0, -0.1, 0), c - up * (0.35 * sz), 0.014, 0.009, 3, 1.0); // (its stalk)
+			}
+			} break;
 		case Species::SPRUCE: case Species::FIR: case Species::PINE: {
 			// a straight trunk with whorls of drooping branches, needle sprays along them
 			double trunkR = height * 0.016;
@@ -977,7 +1153,7 @@ namespace {
 				whorl++;
 			}
 			pts.push_back ({ _V(0, height * 0.98, 0), _V(0, 1, 0) }); // (the top)
-			double card = height * (sp == Species::PINE ? 0.06 : 0.045);
+			double card = height * (sp == Species::PINE ? 0.065 : 0.062);
 			Foliage (leaves, r, pts, card, 2, _V(0, (h0 + height) * 0.5, 0), (height - h0) * 0.5);
 			} break;
 		case Species::SAGUARO: {
@@ -1068,6 +1244,51 @@ namespace {
 
 	// every k-th foliage card (Card: 8 vertices, 12 indices), larger by
 	// sqrt(k) about its centre: about the same cover with fewer triangles
+	/// CPU copy of a texture (sRGB RGBA8)
+	struct CpuTex { uint32_t w = 0, h = 0; std::vector<uint8_t> px; };
+
+	// The cards as solid scraps: of a grid over each card the cells its
+	// texture fills most, as many as their area comes to (runs of them as one)
+	Builder SolidCards (const Builder &in, const CpuTex &tex)
+	{
+		const int N = 4;
+		double cov[N * N] = {}, sum = 0.0;
+		for (uint32_t y = 0; y < tex.h; y++)
+			for (uint32_t x = 0; x < tex.w; x++)
+				if (tex.px[((size_t)y * tex.w + x) * 4 + 3] > 127) cov[(y * N / tex.h) * N + x * N / tex.w] += 1.0;
+		int order[N * N];
+		for (int k = 0; k < N * N; k++) order[k] = k, cov[k] /= (double)tex.w * tex.h / (N * N), sum += cov[k];
+		std::sort (order, order + N * N, [&](int a, int b) { return cov[a] > cov[b]; });
+		bool on[N * N] = {};
+		for (int k = 0; k < (int)(sum + 0.5); k++) on[order[k]] = true;
+		Builder out;
+		for (size_t c = 0; c * 4 < in.v.size (); c++) { // (each side of a card: four corners, u to the right, v down)
+			const NTVERTEX *q = &in.v[c * 4];
+			for (int y = 0; y < N; y++)
+				for (int x = 0; x < N; x++) {
+					if (!on[y * N + x]) continue;
+					int e = x;
+					while (e + 1 < N && on[y * N + e + 1]) e++;
+					if (out.v.size () + 4 > 65535) return out;
+					uint16_t base = (uint16_t)out.v.size ();
+					const float u0 = (float)x / N, u1 = (float)(e + 1) / N, v0 = (float)y / N, v1 = (float)(y + 1) / N;
+					const float uv[4][2] = { { u0, v1 }, { u1, v1 }, { u1, v0 }, { u0, v0 } };
+					for (int j = 0; j < 4; j++) {
+						NTVERTEX v = q[3];
+						float a = uv[j][0], b = uv[j][1];
+						v.x += (q[2].x - q[3].x) * a + (q[0].x - q[3].x) * b;
+						v.y += (q[2].y - q[3].y) * a + (q[0].y - q[3].y) * b;
+						v.z += (q[2].z - q[3].z) * a + (q[0].z - q[3].z) * b;
+						v.tu = a, v.tv = b;
+						out.v.push_back (v);
+					}
+					for (int j = 0; j < 6; j++) out.i.push_back (base + (in.i[c * 6 + j] - (uint16_t)(c * 4)));
+					x = e;
+				}
+		}
+		return out;
+	}
+
 	Builder ThinCards (const Builder &in, int k)
 	{
 		Builder out;
@@ -1091,8 +1312,6 @@ namespace {
 	// ------------------------------------------------------------------
 	// impostors: plants far away as a picture on a quad
 
-	/// CPU copy of a texture (sRGB RGBA8)
-	struct CpuTex { uint32_t w = 0, h = 0; std::vector<uint8_t> px; };
 
 	/// A plant seen from IMP_VIEWS directions around it (side frames of an
 	/// atlas, IMP_FW x IMP_FH texels each, in a row) and from above (a
@@ -1263,6 +1482,23 @@ bool Library::LoadRock (const std::string &stem, double rad, double h)
 	return true;
 }
 
+// f(0) to f(n-1), on some threads (quiet: a few, behind the frames being drawn)
+static void ParallelFor (int n, bool quiet, const std::function<void(int)> &f)
+{
+	std::atomic<int> next{ 0 };
+	auto run = [&] { for (int i; (i = next++) < n; ) f (i); };
+	auto own = [&] {
+#ifdef __linux__
+		if (quiet) setpriority (PRIO_PROCESS, (id_t)syscall (SYS_gettid), 10);
+#endif
+		run ();
+	};
+	std::vector<std::thread> th;
+	for (int t = std::min (n, std::clamp ((int)std::thread::hardware_concurrency () - 2, 1, quiet ? 5 : 10)); t > 1; t--) th.emplace_back (own);
+	own ();
+	for (auto &t : th) t.join ();
+}
+
 bool Library::LoadRocks (const char *body)
 {
 	// Config/Scatter/<body>_rocks.cfg: ROCK <mesh stem> <radius> <height> <triangles>...
@@ -1282,9 +1518,99 @@ bool Library::LoadRocks (const char *body)
 	return n > 0;
 }
 
-void Library::Generate (const char *body, RockStyle style, bool vegetation, bool ownRocks)
+// the plants made on threads (pictures and meshes: seconds on one), uploaded in turn (Library::Generate)
+namespace {
+struct Spec { Species sp; Kind kind; const char *name; double height; LeafShape shape; VECTOR3 colour; };
+static const Spec PLANTS[] = {
+	{ Species::SHRUB_ROUND,  Kind::SHRUB, "shrub_round",  1.4, LeafShape::SMALL,  _V(0.06, 0.10, 0.035) },
+	{ Species::SHRUB_SPREAD, Kind::SHRUB, "shrub_spread", 1.1, LeafShape::BROAD,  _V(0.07, 0.11, 0.03) },
+	{ Species::SHRUB_TALL,   Kind::SHRUB, "shrub_tall",   2.2, LeafShape::SMALL,  _V(0.05, 0.09, 0.03) },
+	{ Species::SPRUCE,       Kind::CONIFER, "spruce",     16.0, LeafShape::NEEDLE, _V(0.034, 0.056, 0.024) },
+	{ Species::FIR,          Kind::CONIFER, "fir",        12.0, LeafShape::NEEDLE, _V(0.036, 0.064, 0.028) },
+	{ Species::PINE,         Kind::CONIFER, "pine",       14.0, LeafShape::NEEDLE, _V(0.050, 0.074, 0.028) },
+	{ Species::OAK,          Kind::BROADLEAF, "oak",      11.0, LeafShape::BROAD, _V(0.06, 0.10, 0.03) },
+	{ Species::POPLAR,       Kind::BROADLEAF, "poplar",   16.0, LeafShape::SMALL, _V(0.07, 0.12, 0.035) },
+	{ Species::BIRCH,        Kind::BROADLEAF, "birch",    10.0, LeafShape::SMALL, _V(0.09, 0.14, 0.04) },
+	{ Species::ACACIA,       Kind::BROADLEAF, "acacia",    7.0, LeafShape::SMALL, _V(0.08, 0.10, 0.035) },
+	{ Species::KAPOK,        Kind::BROADLEAF, "kapok",    27.0, LeafShape::BROAD, _V(0.05, 0.095, 0.022) },
+	{ Species::RUBBER,       Kind::BROADLEAF, "rubber",   17.0, LeafShape::BROAD, _V(0.035, 0.075, 0.018) },
+	{ Species::PALM,         Kind::BROADLEAF, "palm",     11.0, LeafShape::FAN,   _V(0.075, 0.115, 0.035) },
+	{ Species::PALMETTO,     Kind::SHRUB, "palmetto",     1.3, LeafShape::FAN,    _V(0.07, 0.12, 0.035) },
+	{ Species::CREOSOTE,     Kind::SHRUB, "creosote",     1.5, LeafShape::SMALL,  _V(0.07, 0.08, 0.03) },
+	{ Species::SAGEBRUSH,    Kind::SHRUB, "sagebrush",    0.9, LeafShape::SMALL,  _V(0.15, 0.17, 0.12) },
+	{ Species::SAGUARO,      Kind::CONIFER, "saguaro",    9.0, LeafShape::SMALL,  _V(0.10, 0.15, 0.08) },
+	{ Species::BARREL,       Kind::SHRUB, "barrel",       0.8, LeafShape::SMALL,  _V(0.12, 0.17, 0.07) },
+	{ Species::PRICKLY_PEAR, Kind::SHRUB, "pricklypear",  1.2, LeafShape::SMALL,  _V(0.12, 0.18, 0.06) },
+};
+static constexpr int nSpec = (int)std::size (PLANTS);
+
+struct Plants {
+	Tex gt{ 1, 1 }, bt{ 1, 1 }, wb{ 1, 1 }, ct{ 1, 1 }, pt{ 1, 1 };
+	Builder grass[6][4];
+	struct Made {
+		MipChain card, impMips;
+		CpuTex leafCpu;
+		Builder bark, leaves, wood[3], thin[3], solid;
+		std::unique_ptr<Impostor> imp;
+	};
+	std::vector<Made> made = std::vector<Made> (nSpec);
+	VkTexture *grassTex = nullptr, *barkTex = nullptr, *birchTex = nullptr, *cactusTex = nullptr, *padTex = nullptr;
+	void Grow (bool quiet);
+};
+
+void Plants::Grow (bool quiet)
 {
-	auto part = [&](Builder &b, VkTexture *tex, float roughness, float alphaTest = 0.0f) {
+	const int lseg[3] = { 2, 1, 1 }, levery[3] = { 2, 4, 12 }; // (grass, coarser: two and one segments per blade, fewer and wider blades)
+	ParallelFor (11, quiet, [&](int i) {
+		if (i == 0) gt = GrassTexture (7);
+		else if (i == 1) bt = BarkTexture (17, _V(0.105, 0.080, 0.060), false);
+		else if (i == 2) wb = BarkTexture (29, _V(0.34, 0.33, 0.30), true);
+		else if (i == 3) ct = CactusTexture (41, _V(0.10, 0.15, 0.08), true);
+		else if (i == 4) pt = CactusTexture (43, _V(0.12, 0.18, 0.06), false);
+		else for (int l = 0, k = i - 5; l < 4; l++) grass[k][l] = l ? Grass (k, lseg[l-1], levery[l-1]) : Grass (k);
+	});
+	auto cpuOf = [](const Tex &t) { CpuTex c; c.w = t.w, c.h = t.h, c.px = t.px; return c; };
+	const CpuTex barkCpu = cpuOf (bt), birchCpu = cpuOf (wb), cactusCpu = cpuOf (ct);
+	ParallelFor (nSpec, quiet, [&](int k) {
+		const Spec &s = PLANTS[k];
+		Made &d = made[k];
+		const uint32_t seed = 5000 + 97 * (uint32_t)k;
+		const bool cactus = IsCactus (s.sp);
+		if (!cactus) {
+			Canvas cv (512);
+			Rng r (seed + 1);
+			PaintSpray (cv, r, s.shape, s.colour);
+			d.card = CardMips (cv);
+			d.leafCpu.w = d.card.w, d.leafCpu.h = d.card.h;
+			d.leafCpu.px.assign (d.card.data.begin(), d.card.data.begin() + (size_t)d.card.w * d.card.h * 4);
+		}
+		Plant (s.sp, seed, s.height, d.bark, d.leaves);
+		// far away: impostors (trees and saguaros)
+		if (s.kind == Kind::CONIFER || s.kind == Kind::BROADLEAF) {
+			const CpuTex *bc = s.sp == Species::BIRCH ? &birchCpu : cactus ? &cactusCpu : &barkCpu;
+			d.imp = std::make_unique<Impostor> (BakeImpostor ({ { &d.bark, bc, false }, { &d.leaves, &d.leafCpu, true } }));
+			d.impMips = CardMips (d.imp->albedo);
+		}
+		// coarser levels of detail: fewer branches, a third, a tenth and a
+		// fortieth of the cards
+		for (int lod = 1; lod <= 3; lod++) {
+			Builder &lb = d.wood[lod-1], ll;
+			Plant (s.sp, seed, s.height, lb, ll, cactus ? lod : std::min (lod, 2));
+			d.thin[lod-1] = ThinCards (ll, lod == 1 ? 3 : lod == 2 ? 10 : 40);
+			if (lod == 3 && !cactus) { // (the trunk alone, four-sided)
+				lb = Builder ();
+				double r0 = s.height * 0.02;
+				Cylinder (lb, _V(0, -0.3, 0), _V(0, s.height * (s.kind == Kind::CONIFER || s.sp == Species::PALM ? 0.85 : 0.45), 0), r0, r0 * 0.4, 4, s.height / 3.0);
+			}
+		}
+		if (!d.thin[1].i.empty ()) d.solid = SolidCards (d.thin[1], d.leafCpu);
+	});
+}
+} // namespace
+
+void Library::Generate (const char *body, RockStyle style, bool vegetation, bool ownRocks, bool spread)
+{
+	auto part = [](Builder &b, VkTexture *tex, float roughness, float alphaTest = 0.0f) {
 		VkMesh::Part p;
 		p.vtx = std::move (b.v);
 		p.idx = std::move (b.i);
@@ -1293,7 +1619,7 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		p.alphaTest = alphaTest;
 		return p;
 	};
-	auto add = [&](Kind kind, const std::string &name, std::vector<VkMesh::Part> &&parts, double radius, double height) {
+	auto add = [this](Kind kind, const std::string &name, std::vector<VkMesh::Part> &&parts, double radius, double height) {
 		for (auto &p : parts)
 			if (p.vtx.size() > 65535) oapiWriteLogError ("Scatter: %s has %zu vertices in a part (16-bit indices)", name.c_str(), p.vtx.size());
 		Asset a;
@@ -1301,13 +1627,7 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		a.mesh = std::make_unique<VkMesh> (ctx, texmgr, parts);
 		assets.push_back (std::move (a));
 	};
-	auto cardTexture = [&](uint32_t seed, LeafShape shape, const VECTOR3 &colour, CpuTex *cpu) {
-		Canvas cv (256);
-		Rng r (seed);
-		PaintSpray (cv, r, shape, colour);
-		MipChain m = CardMips (cv);
-		cpu->w = m.w, cpu->h = m.h;
-		cpu->px.assign (m.data.begin(), m.data.begin() + (size_t)m.w * m.h * 4);
+	auto cardTexture = [this](const MipChain &m) {
 		VkTexture *t = texmgr->CreateRGBAMips (m.w, m.h, m.nMip, m.data.data(), m.ofs, m.data.size());
 		textures.push_back (t);
 		return t;
@@ -1345,63 +1665,39 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 	}
 	if (!vegetation) return;
 
-	Tex gt = GrassTexture (7);
-	VkTexture *grassTex = Texture (gt.w, gt.h, gt.px);
-	for (int k = 0; k < 6; k++) {
-		Builder b = Grass (2000 + k * 31);
+	auto p = std::make_shared<Plants> ();
+	auto grown = std::make_shared<std::future<void>> (std::async (std::launch::async, [p, spread] { p->Grow (spread); }));
+	steps.push_back ({ [grown] { grown->get (); }, [grown] { return grown->wait_for (std::chrono::seconds (0)) == std::future_status::ready; } });
+	steps.push_back ({ [=, this] {
+		p->grassTex = Texture (p->gt.w, p->gt.h, p->gt.px);
+		p->barkTex = texmgr->Load ("Ground\\bark.dds", true, false, true); // (a scan, Utils/GroundMat; its far view as painted here)
+		if (p->barkTex) textures.push_back (p->barkTex);
+		else p->barkTex = Texture (p->bt.w, p->bt.h, p->bt.px);
+		p->birchTex = Texture (p->wb.w, p->wb.h, p->wb.px);
+		// cactus skins: ribbed columns, pads
+		p->cactusTex = Texture (p->ct.w, p->ct.h, p->ct.px);
+		p->padTex = Texture (p->pt.w, p->pt.h, p->pt.px);
+	} });
+	for (int k = 0; k < 6; k++) steps.push_back ({ [=, this] {
+		Builder &b = p->grass[k][0];
 		double rad, h;
 		Extent (b, rad, h);
 		std::vector<VkMesh::Part> parts;
-		parts.push_back (part (b, grassTex, 0.7f));
+		parts.push_back (part (b, p->grassTex, 0.7f));
 		add (Kind::GRASS, "grass" + std::to_string (k), std::move (parts), rad, h);
-		// coarser: two and one segments per blade, then half the blades
-		const int lseg[3] = { 2, 1, 1 }, levery[3] = { 1, 1, 2 };
 		for (int l = 0; l < 3; l++) {
-			Builder lb = Grass (2000 + k * 31, lseg[l], levery[l]);
 			std::vector<VkMesh::Part> lp;
-			lp.push_back (part (lb, grassTex, 0.7f));
+			lp.push_back (part (p->grass[k][l+1], p->grassTex, 0.7f));
 			assets.back().lods.push_back (std::make_unique<VkMesh> (ctx, texmgr, lp));
 		}
-	}
-
-	Tex bt = BarkTexture (17, _V(0.10, 0.07, 0.045), false);
-	VkTexture *barkTex = Texture (bt.w, bt.h, bt.px);
-	Tex wb = BarkTexture (29, _V(0.62, 0.60, 0.55), true);
-	VkTexture *birchTex = Texture (wb.w, wb.h, wb.px);
-	auto cpuOf = [](const Tex &t) { CpuTex c; c.w = t.w, c.h = t.h, c.px = t.px; return c; };
-	CpuTex barkCpu = cpuOf (bt), birchCpu = cpuOf (wb);
-	struct Spec { Species sp; Kind kind; const char *name; double height; LeafShape shape; VECTOR3 colour; };
-	const Spec specs[] = {
-		{ Species::SHRUB_ROUND,  Kind::SHRUB, "shrub_round",  1.4, LeafShape::SMALL,  _V(0.06, 0.10, 0.035) },
-		{ Species::SHRUB_SPREAD, Kind::SHRUB, "shrub_spread", 1.1, LeafShape::BROAD,  _V(0.07, 0.11, 0.03) },
-		{ Species::SHRUB_TALL,   Kind::SHRUB, "shrub_tall",   2.2, LeafShape::SMALL,  _V(0.05, 0.09, 0.03) },
-		{ Species::SPRUCE,       Kind::CONIFER, "spruce",     16.0, LeafShape::NEEDLE, _V(0.025, 0.05, 0.025) },
-		{ Species::FIR,          Kind::CONIFER, "fir",        12.0, LeafShape::NEEDLE, _V(0.03, 0.06, 0.03) },
-		{ Species::PINE,         Kind::CONIFER, "pine",       14.0, LeafShape::NEEDLE, _V(0.045, 0.07, 0.03) },
-		{ Species::OAK,          Kind::BROADLEAF, "oak",      11.0, LeafShape::BROAD, _V(0.06, 0.10, 0.03) },
-		{ Species::POPLAR,       Kind::BROADLEAF, "poplar",   16.0, LeafShape::SMALL, _V(0.07, 0.12, 0.035) },
-		{ Species::BIRCH,        Kind::BROADLEAF, "birch",    10.0, LeafShape::SMALL, _V(0.09, 0.14, 0.04) },
-		{ Species::ACACIA,       Kind::BROADLEAF, "acacia",    7.0, LeafShape::SMALL, _V(0.08, 0.10, 0.035) },
-		{ Species::CREOSOTE,     Kind::SHRUB, "creosote",     1.5, LeafShape::SMALL,  _V(0.07, 0.08, 0.03) },
-		{ Species::SAGEBRUSH,    Kind::SHRUB, "sagebrush",    0.9, LeafShape::SMALL,  _V(0.15, 0.17, 0.12) },
-		{ Species::SAGUARO,      Kind::CONIFER, "saguaro",    9.0, LeafShape::SMALL,  _V(0.10, 0.15, 0.08) },
-		{ Species::BARREL,       Kind::SHRUB, "barrel",       0.8, LeafShape::SMALL,  _V(0.12, 0.17, 0.07) },
-		{ Species::PRICKLY_PEAR, Kind::SHRUB, "pricklypear",  1.2, LeafShape::SMALL,  _V(0.12, 0.18, 0.06) },
-	};
-	// cactus skins: ribbed columns, pads
-	Tex ct = CactusTexture (41, _V(0.10, 0.15, 0.08), true);
-	VkTexture *cactusTex = Texture (ct.w, ct.h, ct.px);
-	Tex pt = CactusTexture (43, _V(0.12, 0.18, 0.06), false);
-	VkTexture *padTex = Texture (pt.w, pt.h, pt.px);
-	CpuTex cactusCpu = cpuOf (ct);
-	uint32_t seed = 5000;
-	for (const Spec &s : specs) {
+	} });
+	for (int k = 0; k < nSpec; k++) steps.push_back ({ [=, this] {
+		const Spec &s = PLANTS[k];
+		Plants::Made &d = p->made[k];
 		bool cactus = IsCactus (s.sp);
-		CpuTex leafCpu;
-		VkTexture *leafTex = cactus ? nullptr : cardTexture (seed + 1, s.shape, s.colour, &leafCpu);
-		VkTexture *bt = s.sp == Species::BIRCH ? birchTex : s.sp == Species::PRICKLY_PEAR ? padTex : cactus ? cactusTex : barkTex;
-		Builder bark, leaves;
-		Plant (s.sp, seed, s.height, bark, leaves);
+		VkTexture *leafTex = cactus ? nullptr : cardTexture (d.card);
+		VkTexture *bt = s.sp == Species::BIRCH ? p->birchTex : s.sp == Species::PRICKLY_PEAR ? p->padTex : cactus ? p->cactusTex : p->barkTex;
+		Builder &bark = d.bark, &leaves = d.leaves;
 		double rad, h, rb, hb;
 		Extent (leaves, rad, h);
 		Extent (bark, rb, hb);
@@ -1409,45 +1705,53 @@ void Library::Generate (const char *body, RockStyle style, bool vegetation, bool
 		for (auto &v : (leaves.v.empty() ? bark : leaves).v)
 			crownLo = std::min (crownLo, (double)v.y), crownHi = std::max (crownHi, (double)v.y),
 			crownR = std::max (crownR, std::hypot ((double)v.x, (double)v.z));
-		// far away: impostors (trees and saguaros)
 		std::unique_ptr<VkMesh> imp0;
-		if (s.kind == Kind::CONIFER || s.kind == Kind::BROADLEAF) {
-			const CpuTex *bc = s.sp == Species::BIRCH ? &birchCpu : cactus ? &cactusCpu : &barkCpu;
-			Impostor imp = BakeImpostor ({ { &bark, bc, false }, { &leaves, &leafCpu, true } });
-			MipChain m = CardMips (imp.albedo);
+		if (d.imp) {
+			const MipChain &m = d.impMips;
 			VkTexture *it = texmgr->CreateRGBAMips (m.w, m.h, m.nMip, m.data.data(), m.ofs, m.data.size());
-			texmgr->SetNormalMap (it, IMP_N, IMP_N, imp.normal.data());
+			texmgr->SetNormalMap (it, IMP_N, IMP_N, d.imp->normal.data());
 			textures.push_back (it);
-			Builder q = ImpostorQuads (imp, 0); // (the shader turns it to the other views)
+			Builder q = ImpostorQuads (*d.imp, 0); // (the shader turns it to the other views)
 			std::vector<VkMesh::Part> ip;
 			ip.push_back (part (q, it, cactus ? 0.6f : 0.8f, 0.5f));
 			imp0 = std::make_unique<VkMesh> (ctx, texmgr, ip);
 		}
 		std::vector<VkMesh::Part> parts;
+		const bool bare = leaves.v.empty(), leafy = !leaves.i.empty(); // (part takes them)
 		parts.push_back (part (bark, bt, cactus ? 0.6f : 0.9f));
-		if (!leaves.i.empty()) parts.push_back (part (leaves, leafTex, 0.75f, 0.5f));
-		if (leaves.v.empty()) rad = rb, h = hb;
+		if (leafy) parts.push_back (part (leaves, leafTex, 0.75f, 0.5f));
+		if (bare) rad = rb, h = hb;
 		add (s.kind, s.name, std::move (parts), std::max (rad, rb), std::max (h, hb));
 		assets.back().impostor = std::move (imp0);
 		assets.back().crownLo = std::max (crownLo, 0.0), assets.back().crownHi = crownHi, assets.back().crownR = crownR;
-		// coarser levels of detail: fewer branches, a third, a tenth and a
-		// fortieth of the cards
-		for (int lod = 1; lod <= 3; lod++) {
-			Builder lb, ll;
-			Plant (s.sp, seed, s.height, lb, ll, cactus ? lod : std::min (lod, 2));
-			Builder thin = ThinCards (ll, lod == 1 ? 3 : lod == 2 ? 10 : 40);
-			if (lod == 3 && !cactus) { // (the trunk alone, four-sided)
-				lb = Builder ();
-				double r0 = s.height * 0.02;
-				Cylinder (lb, _V(0, -0.3, 0), _V(0, s.height * (s.kind == Kind::CONIFER ? 0.9 : 0.45), 0), r0, r0 * 0.4, 4, s.height / 3.0);
-			}
+		for (int l = 0; l < 3; l++) {
+			Builder &lb = d.wood[l], &thin = d.thin[l];
 			std::vector<VkMesh::Part> lp;
+			if (l == 1 && !d.solid.i.empty ()) {
+				Builder wood = lb;
+				if (!wood.i.empty ()) lp.push_back (part (wood, bt, 0.9f));
+				lp.push_back (part (d.solid, leafTex, 0.75f));
+				assets.back().solid = std::make_unique<VkMesh> (ctx, texmgr, lp);
+				lp.clear ();
+			}
 			if (!lb.i.empty()) lp.push_back (part (lb, bt, cactus ? 0.6f : 0.9f));
 			if (!thin.i.empty()) lp.push_back (part (thin, leafTex, 0.75f, 0.5f));
 			assets.back().lods.push_back (std::make_unique<VkMesh> (ctx, texmgr, lp));
 		}
-		seed += 97;
+	} });
+	if (!spread) Continue (true);
+}
+
+bool Library::Continue (bool all)
+{
+	const auto t0 = std::chrono::steady_clock::now ();
+	while (!steps.empty ()) {
+		if (!all && ((steps.front ().ready && !steps.front ().ready ()) || std::chrono::duration<double> (std::chrono::steady_clock::now () - t0).count () > 0.003)) return false;
+		const auto run = std::move (steps.front ().run);
+		steps.pop_front ();
+		run ();
 	}
+	return true;
 }
 
 // ======================================================================
@@ -1581,6 +1885,7 @@ void Gallery::Render (RenderPass pass)
 	for (const Item &it : items) {
 		VECTOR3 gpos = pp + mul (prot, it.pos);
 		scene->Sunlight (gpos);
+		scene->SetObjectFill (scene->GroundFill (gpos));
 		double px = scene->PixelSize (std::max (it.asset->radius, it.asset->height), length (gpos - scene->CameraPos ()));
 		scene->DrawMesh (it.asset->ForPixels (px), scene->ModelView (gpos, mul (prot, it.rot)), pass);
 	}

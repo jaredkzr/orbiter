@@ -20,12 +20,20 @@ namespace launch {
 
 struct Result { Vessel *v = nullptr; std::string err; };
 
+/// whether a ship made gets the focus at once (the world map gives it a frame later)
+extern bool focusNow;
+
 /// a ship of class cls on pad (0-based) of the base; an empty name: UniqueName
 Result OnPad (Planet *pl, const std::string &base, int pad, const std::string &cls, const std::string &name);
 /// a ship at the start of a runway (0-based) from its end (0: END1 towards END2, 1: back)
 Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls, const std::string &name);
 /// a ship on an orbit about the body, now
 Result ToOrbit (Planet *pl, const OrbitRequest &q, const std::string &cls, const std::string &name);
+
+/// [start] a ship standing on the ground at a place [rad], heading hdg [rad]
+Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::string &cls, const std::string &name);
+/// a place's state (as PadRefusal): water, another ship there
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls);
 
 /// a pad's state for a class (cls empty: occupancy only): "" free, else the reason it is refused
 std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls);

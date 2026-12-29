@@ -71,6 +71,13 @@ bool RTCandidateSolid (rayQueryEXT q)
 	return textureLod (rtTex[nonuniformEXT (r.tex)], uv * r.uv.zw + r.uv.xy, 0.0).a >= 0.5;
 }
 
+// (the terrain, as the sun's ray meets it: rtvertex.glsl)
+bool RTGroundBlocks (rayQueryEXT q)
+{
+	return (inst[rayQueryGetIntersectionInstanceCustomIndexEXT (q, false) + rayQueryGetIntersectionGeometryIndexEXT (q, false)].flags & RT_TERRAIN) == 0u
+		|| RTTerrainSolid (rayQueryGetIntersectionFrontFaceEXT (q, false), rayQueryGetIntersectionTEXT (q, false), length (rayQueryGetWorldRayOriginEXT (q)));
+}
+
 // the sun is not hidden from p by vessels or bases
 float RTSunVisible (vec3 p, vec3 toSun)
 {
@@ -78,16 +85,16 @@ float RTSunVisible (vec3 p, vec3 toSun)
 	rayQueryEXT sq;
 	rayQueryInitializeEXT (sq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullBackFacingTrianglesEXT, 0xFF, p, 0.0, toSun, 1e5);
 	while (rayQueryProceedEXT (sq))
-		if (rayQueryGetIntersectionTypeEXT (sq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (sq))
+		if (rayQueryGetIntersectionTypeEXT (sq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (sq) && RTGroundBlocks (sq))
 			rayQueryConfirmIntersectionEXT (sq);
 	return rayQueryGetIntersectionTypeEXT (sq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
-bool TraceRT (vec3 o, vec3 d, float tMin, out RTHit h)
+bool TraceRT (vec3 o, vec3 d, float tMin, uint mask, out RTHit h)
 {
 	if (!RayFinite (o, d, 1e5) || !(tMin < 1e5)) return false;
 	rayQueryEXT rq;
-	rayQueryInitializeEXT (rq, tlas, gl_RayFlagsNoneEXT, 0xFB, o, tMin, d, 1e5); // (no shadow stand-ins)
+	rayQueryInitializeEXT (rq, tlas, gl_RayFlagsNoneEXT, mask, o, tMin, d, 1e5);
 	while (rayQueryProceedEXT (rq))
 		if (rayQueryGetIntersectionTypeEXT (rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && RTCandidateSolid (rq))
 			rayQueryConfirmIntersectionEXT (rq);
@@ -128,11 +135,12 @@ bool TraceRT (vec3 o, vec3 d, float tMin, out RTHit h)
 	vec3 col = base * (1.0 - metal) * (frame.ambient.rgb + sun * NoL);
 	col += r.emissive.rgb * texel.rgb;
 	// own reflections: the environment probe
-	if (r.pbr.z > 0.0 && frame.probe.x > 0.5) {
+	float ps = r.pbr.z > 0.0 ? ProbeShare (p) : 0.0;
+	if (ps > 0.0) {
 		vec3 R = reflect (d, N);
 		vec3 env = textureLod (envProbe, mat3 (frame.viewToGlobal) * R, rough * frame.probe.y).rgb;
 		vec3 F0 = mix (vec3 (0.04 * r.pbr.w), base, metal);
-		col += env * F0 * r.pbr.z;
+		col += env * F0 * (r.pbr.z * ps);
 	}
 	h.radiance = col;
 	return true;

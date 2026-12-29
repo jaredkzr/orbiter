@@ -2,6 +2,8 @@
 // Licensed under the MIT License
 
 #include "Debris.h"
+#include "Parallel.h"
+#include "GroundCull.h"
 #include "Psys.h"
 #include "Planet.h"
 #include "Element.h"
@@ -44,20 +46,27 @@ namespace {
 	const double REST_TIME = 2.0;   // [s] ... for this long: at rest
 }
 
-Debris::Debris (const std::string &_name, const std::string &_source, double m, const Vector &cg,
-	const StateVectors &s, std::vector<Group> &&_groups, const std::vector<std::vector<Vector>> &parts)
-: VesselBase (m, 1.0, Vector (1,1,1)), source (_source), groups (std::move (_groups))
+Debris::Geometry::Geometry (std::vector<Group> &&_groups, const std::vector<std::vector<Vector>> &parts, const Vector &_cg, bool _refill)
+: groups (std::move (_groups)), cg (_cg), refill (_refill)
 {
-	VesselBase::SetDefaultState ();
-	name = _name;
-	created_t = td.SimT1;
-	static DWORD next = 0;
-	serial = ++next;
+	// its second moments about the vessel's origin (a thin shell, as the
+	// structure's mass is shared out by area)
+	for (const Group &g : groups)
+		for (size_t k = 0; k + 2 < g.vtx.size(); k += 3) {
+			Vector p[3];
+			for (int i = 0; i < 3; i++) p[i] = Vector (g.vtx[k+i].x, g.vtx[k+i].y, g.vtx[k+i].z);
+			double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
+			Vector sum (p[0] + p[1] + p[2]);
+			area0 += a;
+			for (int j = 0; j < 3; j++)
+				S0[j] += a / 12.0 * (p[0].data[j]*p[0].data[j] + p[1].data[j]*p[1].data[j] + p[2].data[j]*p[2].data[j] + sum.data[j]*sum.data[j]);
+		}
 
 	// the triangles about the centre of gravity; area and moments of
 	// inertia (a thin shell of uniform density)
 	double S[3] = {0,0,0};
 	for (Group &g : groups) {
+		g.vofs = g.ofs;
 		g.ofs -= cg;
 		for (NTVERTEX &v : g.vtx) v.x -= (float)cg.x, v.y -= (float)cg.y, v.z -= (float)cg.z;
 		for (size_t k = 0; k + 2 < g.vtx.size(); k += 3) {
@@ -86,6 +95,52 @@ Debris::Debris (const std::string &_name, const std::string &_source, double m, 
 	size = std::max (hullBound, 0.1);
 	MakePanels ();
 	if (hulls.empty()) hullBound = -1.0; // (no collisions)
+	if (refill)
+		for (Group &g : groups) g.vtx.clear (), g.vtx.shrink_to_fit ();
+}
+
+const std::vector<Debris::Group> &Debris::Geometry::Groups () const
+{
+	std::call_once (filled, [this] {
+		if (!refill) return;
+		for (Group &g : groups) {
+			const GroupSpec *grp = const_cast<Mesh*>(g.mesh)->GetGroup (g.group);
+			if (!grp) continue;
+			Group at; // (placed as it was made: in the vessel's frame, then about cg)
+			at.ofs = g.vofs, at.lin = g.lin, at.xf = g.xf;
+			g.vtx.reserve (g.tris.size() * 3);
+			for (DWORD k : g.tris)
+				for (int j = 0; j < 3; j++) {
+					NTVERTEX v = Place (grp->Vtx[grp->Idx[3*k + Corner (at, j)]], at);
+					v.x -= (float)cg.x, v.y -= (float)cg.y, v.z -= (float)cg.z;
+					g.vtx.push_back (v);
+				}
+		}
+	});
+	return groups;
+}
+
+const hydro::Model &Debris::Geometry::Water () const
+{
+	std::call_once (wet, [this] {
+		water = std::make_unique<hydro::Model> (hulls.empty() ? hydro::Sphere (Vector (0, 0, 0), 0.5 * size) : hydro::Build (hulls, nullptr));
+	});
+	return *water;
+}
+
+Debris::Debris (const std::string &_name, const std::string &_source, double m, const Vector &cg,
+	const StateVectors &s, std::shared_ptr<const Geometry> _geom)
+: VesselBase (m, 1.0, Vector (1,1,1)), source (_source), geom (std::move (_geom)), hulls (geom->hulls), panels (geom->panels)
+{
+	VesselBase::SetDefaultState ();
+	name = _name;
+	created_t = td.SimT1;
+	static DWORD next = 0;
+	serial = ++next;
+	area = geom->area;
+	pmi = geom->pmi;
+	hullBound = geom->hullBound;
+	size = geom->size;
 
 	// the state of the vessel's point at cg
 	el = new Elements;
@@ -186,7 +241,7 @@ void Debris::AddVelocity (const Vector &dv)
 
 // =======================================================================
 
-void Debris::MakePanels ()
+void Debris::Geometry::MakePanels ()
 {
 	// the triangles merged by where they are and which way they face
 	// (cells of a grid, and the six directions), fewer if too many
@@ -460,32 +515,25 @@ void Debris::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	double wrot = Pi2 / proxybody->RotT();
 
 	// the vertices of the hulls (with their skin) against the terrain
-	for (const collision::Hull &hull : hulls)
-		for (const Vector &v : hull.v) {
-			Vector pg (s.pos + mul (s.R, v));     // global position
-			Vector pl (tmul (P0.R, pg - P0.pos)); // planet-local position
-			double lng, lat, rad, elev = 0.0;
-			proxybody->LocalToEquatorial (pl, lng, lat, rad);
-			Vector nh (0,1,0);
-			if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, std::max (rad - proxybody->Size(), sp.alt0)); // (under water: the seabed; not a deck over the point, nor over where the step began)
-			double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
-			Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
-			Vector nl (tmul (L2H, nh));
-			double C = (rad - proxybody->Size() - elev) * dotp (nl, pl/rad) - collision::SKIN;
-			if (C > margin) continue;
-			if (C < 0.02) touching = true;
-			contact::Point p;
-			p.a = body, p.b = -1;
-			p.ra = pg - sb.pos;
-			p.n = mul (P0.R, nl);
-			contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
-			p.vs = P1.vel + mul (P1.R, Vector (-pl.z*wrot, 0, pl.x*wrot));
-			p.C = C;
-			p.k = p.c = 0.0;
-			p.mu1 = p.mu2 = FRICTION;
-			p.warm = nullptr;
-			pts.push_back (p);
-		}
+	const GroundCull cull (emgr ? (const Planet*)proxybody : nullptr, P0, s, reslvl, margin);
+	static std::vector<GroundCull::Point> near;
+	near.clear ();
+	for (const collision::Hull &hull : hulls) cull.Add (hull, near);
+	cull.Look (proxybody, 1e30, sp.alt0, Name (), near);
+	for (const GroundCull::Point &q : near) {
+		if (q.C < 0.02) touching = true;
+		contact::Point p;
+		p.a = body, p.b = -1;
+		p.ra = q.pg - sb.pos;
+		p.n = mul (P0.R, q.n);
+		contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
+		p.vs = P1.vel + mul (P1.R, Vector (-q.pl.z*wrot, 0, q.pl.x*wrot));
+		p.C = q.C;
+		p.k = p.c = 0.0;
+		p.mu1 = p.mu2 = FRICTION;
+		p.warm = nullptr;
+		pts.push_back (p);
+	}
 }
 
 // =======================================================================
@@ -493,7 +541,7 @@ void Debris::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 
 void Debris::Write (std::ostream &os) const
 {
-	for (const Group &g : groups)
+	for (const Group &g : geom->Bare ())
 		if (!g.mesh || !g.mesh->GetName() || !g.mesh->GetName()[0]) return; // (a mesh made by a module: not written)
 	os << "PIECE " << name << '\n';
 	os << "  SOURCE " << source << '\n';
@@ -514,7 +562,7 @@ void Debris::Write (std::ostream &os) const
 		mat (s0->R);
 		os << "  VROT " << s0->omega.x << ' ' << s0->omega.y << ' ' << s0->omega.z << '\n';
 	}
-	for (const Group &g : groups) {
+	for (const Group &g : geom->Bare ()) {
 		os << "  GROUP " << g.mesh->GetName() << ' ' << g.group << ' ' << g.ofs.x << ' ' << g.ofs.y << ' ' << g.ofs.z;
 		if (g.xf) { // [parts] the mesh's rotation times scale
 			os << " L";
@@ -627,7 +675,7 @@ Debris *Debris::Read (std::istream &is, const std::string &name)
 		s.omega = w;
 	}
 	s.Q.Set (s.R);
-	Debris *d = new Debris (name, source, m, Vector (0,0,0), s, std::move (groups), hullPts);
+	Debris *d = new Debris (name, source, m, Vector (0,0,0), s, std::make_shared<Geometry> (std::move (groups), hullPts, Vector (0,0,0), false));
 	d->SetParts (parts);
 	if (rest && cb->Type() == OBJTP_PLANET) d->InitLanded ((Planet*)cb, 0.0, 0.0, 0.0, &R);
 	return d;
@@ -642,17 +690,13 @@ namespace { const double FLOOD_DENSITY = 2700.0; } // [kg/m^3] (aluminium)
 void Debris::StartWaterModel ()
 {
 	if (water_model || water_job.valid()) return;
-	// (its hulls and size: fixed once made)
-	water_job = std::async (std::launch::async, [h = hulls, sz = Size()] {
-		return std::make_shared<hydro::Model> (h.empty() ? hydro::Sphere (Vector (0, 0, 0), 0.5 * sz) : hydro::Build (h, nullptr));
-	});
+	water_job = std::async (std::launch::async, [g = geom] { parallel::Team t (3); g->Water (); }); // (the step keeps its own threads)
 }
 
 const hydro::Model *Debris::WaterModel () const
 {
 	if (water_model) return water_model.get();
-	auto m = water_job.valid() ? water_job.get() // (StartWaterModel's: the same model)
-		: std::make_shared<hydro::Model> (hulls.empty() ? hydro::Sphere (Vector (0, 0, 0), 0.5 * Size()) : hydro::Build (hulls, nullptr));
+	auto m = std::make_shared<hydro::Model> (geom->Water ()); // (StartWaterModel's, waited for, if it is being made)
 	double vs = mass / FLOOD_DENSITY;
 	if (m->volume > vs && m->volume > 0.0) {
 		double k = vs / m->volume;

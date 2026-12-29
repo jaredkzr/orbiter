@@ -24,8 +24,9 @@ vec2 OceanLong (vec2 u, float fp, out float var)
 // The wind's sea's slope (planet frame) at p (relative to the camera); footprint: the pixel [m].
 // The long layer twice (the second turned 37 deg and scaled 1.37, slopes turned back: its period not
 // seen), through its levels as the pixels grow; the ripples once, fading as their texels shrink below
-// 1.5-3 pixels; what is drawn of the variance comes out in drawnVar
-vec3 OceanSlope (vec3 p, float footprint, out float drawnVar)
+// 1.5-3 pixels; what is drawn of the variance comes out in drawnVar. aL, aR: the layers' shares in
+// sheltered water
+vec3 OceanSlope (vec3 p, float footprint, float aL, float aR, out float drawnVar)
 {
 	vec3 P = p + atm.oceanD.xyz;
 	vec2 q = vec2 (dot (P, atm.oceanT1.xyz), dot (P, atm.oceanT2.xyz));
@@ -36,9 +37,9 @@ vec3 OceanSlope (vec3 p, float footprint, out float drawnVar)
 	vec2 sa = OceanLong (q / L0, footprint / t0, va);
 	vec2 sb = OceanLong (vec2 (C * q.x - S * q.y, S * q.x + C * q.y) * (K / L0) + vec2 (0.291, 0.638), footprint * K / t0, vb);
 	sb = vec2 (C * sb.x + S * sb.y, -S * sb.x + C * sb.y); // (turned back: R^T)
-	vec2 s = 0.70710678 * (sa + sb);
-	float a1 = 1.0 - smoothstep (0.35, 0.7, footprint / t1);
+	vec2 s = 0.70710678 * aL * (sa + sb);
+	float a1 = aR * (1.0 - smoothstep (0.35, 0.7, footprint / t1));
 	if (a1 > 0.0) s += a1 * textureLod (oceanRipple, q / L1, 0.0).rg;
-	drawnVar = 0.5 * (va + vb) + a1 * a1 * atm.oceanVar.y;
+	drawnVar = 0.5 * aL * aL * (va + vb) + a1 * a1 * atm.oceanVar.y;
 	return s.x * atm.oceanT1.xyz + s.y * atm.oceanT2.xyz;
 }

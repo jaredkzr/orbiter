@@ -21,6 +21,8 @@
 #ifndef __VESSEL_H
 #define __VESSEL_H
 
+#include "../Controls/Flight.h"
+#include <future>
 #include <array>
 #include <vector>
 #include <map>
@@ -32,8 +34,10 @@
 #include "Maneuver.h"
 #include "Structure.h"
 #include "HullWater.h"
+#include "Rumble.h"
 
 class Elements;
+class PiecePrep;
 class Debris;
 class VesselStack; // [stacks]
 namespace aero { class Model; }
@@ -403,6 +407,9 @@ public:
 	// Return value indicates if side-force is present
 
 	bool GetForceVector (Vector &F) const;
+	/// what someone aboard feels: the last step's change of velocity, whatever made it, less gravity [m/s^2], and the
+	/// change of the rotation rate [rad/s^2], as s0->omega; vessel frame (VESSEL::GetFeltAcceleration)
+	void FeltAcceleration (Vector &a, Vector &aa) const;
 	// Returns total linear force vector acting on the vessel
 	// Return value is always true
 
@@ -887,7 +894,7 @@ public:
 	void ClearVariableDragElements ();
 	// Remove all drag element definitions
 
-	void ApplyUserAttitudeControls (DWORD *ctrl);
+	void ApplyUserAttitudeControls (DWORD *ctrl, bool both = false); // both: turn and move at once, whatever the RCS mode
 	// translate user keyboard/joystick input into RCS or airfoil response (single frame)
 
 	void IncTrim (AIRCTRL_TYPE ctrl);
@@ -929,6 +936,7 @@ public:
 
 	inline double CamCatchRange () const { return camcatchangle; }
 	// camera autocatch angle
+	inline bool CamStrapped () const { return camstrapped; }
 
 	static void SetCameraShiftRange (const VECTOR3 &fwd, const VECTOR3 &left, const VECTOR3 &right);
 	static void SetCameraMovement (const VECTOR3 &fwdpos, double fwdphi, double fwdtht,
@@ -1161,6 +1169,8 @@ public:
 	// Keyboard handler for immediate keys
 
 	int ConsumeBufferedKey (DWORD key, bool down, char *kstate);
+	/// a recorder event played to the module (how some ships are told a function: ControlsHost)
+	bool ModuleEvent (const char *type, const char *event);
 	// Keyboard handler for buffered keys
 
 	void Update (bool force = false);
@@ -1170,6 +1180,11 @@ public:
 	void UpdateThrustForces ();
 	void UpdateRadiationForces ();
 	void UpdateAerodynamicForces ();
+	void StepRumble (); // (VesselRumble.cpp)
+	/// the tremble the vessel is drawn with now (or its carrier): moved by shift [m], turned by rot (global frame)
+	bool RumbleNow (Vector &shift, Matrix &rot) const;
+	/// its acceleration at the point r at time t, and the angular one (vessel frame, about the axes as cross (al, r))
+	void RumbleAccel (double t, const Vector &r, Vector &a, Vector &al) const;
 	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
 	void UpdateAerodynamicForces_OLD ();
 	void CollectGroundContacts (const StateVectors &s, const StateVectors &sb, int body, double h,
@@ -1288,10 +1303,20 @@ public:
 	// ask current landing target for takeoff/landing clearance
 
 	DWORD DamageVersion () const;
+	DWORD StructureVersion () const { Structure (); return structure_serial; } // (changes when the structure is made again; > 0)
+	/// Makes the structure on a thread, from the vessel as it is now; Structure () waits for it.
+	/// False: parts are lost, or it is made when it is asked for
+	bool PrepareStructure () const;
+	bool StructureReady () const;                // (none being made)
+	std::shared_ptr<const structure::PartMap> PartMap () const { return Structure ().Map (); } // (where its parts lie)
 	// changes when the parts shown change (the number of parts not shown)
 	DWORD HiddenTriangles (UINT mesh, DWORD grp, BYTE *mask, DWORD ntri) const;
 	// for each triangle of a group of a mesh: 0 shown, 1 not shown (its part
 	// broke off), 2 shown at the fracture. Returns the number not shown.
+	/// parts broken off; and the hulls of its remains looked for in the ground
+	/// each step (each corner of each: costly; none of a whole or a resting vessel)
+	size_t PartsLost () const { size_t n = 0; for (char c : part_lost) n += c != 0; return n; }
+	size_t GroundHulls () const { return part_lost.empty () || destroyed || fstatus != FLIGHTSTATUS_FREEFLIGHT ? 0 : Hulls ().size (); }
 	bool Destroyed () const { return destroyed; }
 	double DestroyedT () const { return destroyed_t; }           ///< [s] simulation time it was destroyed
 	const std::string &DestroyReason () const { return destroy_reason; }
@@ -1406,13 +1431,16 @@ private:
 	// (the part, then those above it) that is a part of the structure.
 	// Empty: by its position again
 	void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) override;
+	bool GearPoint (int id) const override;
 	/// What the step's contacts sound like (to the audio system)
 	void SoundContacts (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre) const;
 	/// The ground under it, as it sounds (paved, regolith, soil)
 	audio::SurfaceKind ContactSurface () const;
+public:
 	/// what the ground is at a point of its proxy planet (paved, regolith,
 	/// or by the surface texture: soil, rock, snow, water)
 	static audio::SurfaceKind SurfaceAt (const Planet *pl, double lng, double lat);
+private:
 	void UpdateStructuralLoads ();
 	void KeepImpulse (class Debris *d, const Vector &J);
 	Vector BoundKept (const std::vector<int> &parts, const Vector &dv) const;
@@ -1876,7 +1904,8 @@ private:
 	DWORD ctrlsurfmode;          // disable/enable airfoil control surfaces. bit0=elevator, bit1=rudder, bit2=aileron
 
 	bool nosesteering;           // nosewheel steering active?
-	double nosewheeldir;         // nosewheel orientation (-1..1)
+	double nosewheeldir;         // nosewheel turned by the rudder keys while the rudder is off (-1..1; positive: to the right)
+	double nosewheelkey;         // ... what the keys ask for in this step
 
 	// impulses on the touchdown points in the last step (normal, longitudinal,
 	// lateral; for warm starting the contact solver)
@@ -1893,6 +1922,19 @@ private:
 	mutable unsigned hull_gen = 0;               // (counts the hulls made)
 	mutable structure::Model structure_;
 	mutable unsigned structure_gen = (unsigned)-1; // (hull_gen it was made for)
+	mutable DWORD structure_serial = 0;          // (counts the structures made)
+	// the pieces it can break into, made ahead on a thread (PiecePrep.h);
+	// those of an earlier structure, until their threads have stopped
+	mutable std::unique_ptr<PiecePrep> piece_prep;
+	mutable std::vector<std::unique_ptr<PiecePrep>> piece_prep_old;
+	void PreparePieces () const;                 // what can break off next, as it is now
+	std::vector<std::vector<int>> WreckPieces () const; // the pieces Destroy makes, as it is now
+	struct StructureJob;
+	mutable std::unique_ptr<StructureJob> structure_job; // (being made ahead)
+	std::unique_ptr<StructureJob> NewStructureJob () const;
+	void FinishStructure (std::unique_ptr<StructureJob> job) const;
+	bool StructureCurrent (double Me, unsigned gen) const; // (one made so: still good)
+	void DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double M, double Me) const;
 	mutable double structure_emass = -1.0;
 	mutable std::vector<double> structure_thrust; // (each thruster's thrust the joints were designed for)
 	std::vector<std::array<double,6>> module_force; // (the most force a module applied to each part along +-x,y,z: designed for too)
@@ -1913,6 +1955,13 @@ private:
 		Vector refV, refH;                       // shift of their lift points
 	} dmg;
 	void UpdateDamageEffects ();
+	/// The skin left without some parts: its area, first and second moments
+	/// about the origin; for parts to break off one after another now: made
+	/// together, on several threads
+	struct SkinLeft { double A = 0.0, S[3] = { 0, 0, 0 }; Vector M; };
+	SkinLeft SkinWithout (const std::vector<char> &gone) const;
+	void BreaksAhead (const std::vector<int> &order);
+	std::map<std::vector<char>, SkinLeft> skin_left; // (by the parts lost)
 	mutable std::map<const void*, std::pair<Vector,int>> element_part; // (ElementPart cache)
 	mutable std::map<const void*, std::pair<std::vector<std::string>, int>> element_pin; // [m0] (PinElementPart: names, the part found; -2 not yet)
 	// the water (VesselWater.cpp)
@@ -1921,6 +1970,23 @@ private:
 	int WaterParts () const override;
 	void WaterLoads (const hydro::Result &r, double h) override;
 	mutable std::unique_ptr<hydro::Model> water_model;
+	/// The next one, made beside the step from the hulls as they are (the first
+	/// one, after a break, for a pose that holds): taken if they are the same
+	/// when it is needed
+	struct WaterAhead {
+		std::vector<convex::Polytope> hulls;
+		std::shared_ptr<const structure::PartMap> parts;
+		std::unique_ptr<hydro::Model> model;
+		std::future<void> done;
+	};
+	mutable std::unique_ptr<WaterAhead> water_ahead;
+	mutable std::vector<std::unique_ptr<WaterAhead>> water_ahead_old; // (not needed any more, still being made)
+	mutable uint64_t water_ahead_pose = 0;                        // (asked for it: the pose, the damage)
+	mutable DWORD water_ahead_dmg = 0;
+	mutable bool water_first = false;                                   // (it is the first: water_model from when it was asked for)
+	bool WaterModelAhead () override;
+	std::vector<convex::Polytope> WaterHulls (int &moved) const;
+	void StartWaterAhead (std::vector<convex::Polytope> &&hs) const;
 	mutable unsigned water_model_gen = (unsigned)-1;  // (hull_gen it was made for)
 	mutable DWORD water_model_dmg = (DWORD)-1;        // (DamageVersion it was made for)
 	uint64_t WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const; // (the animations' pose: a key; each hull's transform)
@@ -1956,6 +2022,7 @@ private:
 	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
 	std::vector<double> part_temp;               // [K] temperature of each part
 	bool destroyed = false;
+	double prop_spilt = 0.0;                     // (0..1) the share of its propellant that burned with parts torn off (Destroy: the rest)
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
 	double step_groundspd = 0.0;                 // [impl13] the ground speed at the step's start (ImpactWords)
 	std::string destroy_reason;                  // (why: "broke up at 14 g ...")
@@ -2048,6 +2115,10 @@ private:
 	Vector camdir0;            // internal default camera direction (cockpit mode)
 	double camtilt0;           // internal default camera rotation around default direction (cockpit mode)
 	double camcatchangle;      // internal camera autochenter catch range
+	bool camstrapped = true;   // 3D cockpit: the pilot sits strapped in, the head on its spring (HeadSpring.h)
+	Rumble rumble;             // the tremble in the air (StepRumble)
+	Vector feltDv, feltDw;     // the last step's change of velocity (global) and rotation rate (EndStateUpdate)
+	double feltDt = 0.0;       // its length [s]
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges
 	static struct LeanCam {    // cockpit camera 'leaning' ranges'
 		LeanCam() { phi = tht = 0; }
@@ -2069,6 +2140,8 @@ private:
 	mutable bool weight_valid; // flag for 'Weight' up to date
 	double Lift, Drag, SideForce;         // current lift and drag magnitudes
 
+	controls::AttitudeHold attHold; // NAVMODE_HOLDATT
+	void HoldAttitude (const Vector &fullpmi);
 	DWORD navmode;             // bitflags for currently active navmodes
 	struct HoverHoldAlt {      // Hover hold altitude data
 		double alt;            //   hover hold target altitude

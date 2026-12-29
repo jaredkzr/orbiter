@@ -27,7 +27,7 @@ struct PlumeParams { // must match PlumeRenderer::Params
 	vec4 boxMax;
 	vec4 hit;      // where the jet meets a surface (xyz, plume space), w: its heat there (0: no surface)
 	vec4 hitN;     // the surface normal (xyz, plume space, towards the jet), w: jet radius there
-	vec4 hit2;     // reach of the gas spreading along the surface, fraction of the jet blocked, -, -
+	vec4 hit2;     // reach of the gas spreading along the surface, fraction of the jet blocked, how far it cools as it expands in vacuum (0..1), -
 };
 
 const uint MAX_PLUMES = 64u; // per frame slot
@@ -156,7 +156,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	if (P.shape2.z < 0.5 && xi < 1.2) {
 		float ang = atan (p.y, p.x);
 		float sk = texture (plumeShapeNoise, vec3 (0.5 * cos (ang), 0.5 * sin (ang), P.misc.x * 0.35 + (x - t) / (2.0 * len)) + P.misc2.y * 0.137).r;
-		streak = smoothstep (0.6, 0.7, sk) * streakEnv * smoothstep (0.05, 0.3, r);
+		streak = smoothstep (0.6, 0.7, sk) * streakEnv * smoothstep (0.05, 0.3, r) * (1.0 - P.hit2.z); // (none in the see-through bell in vacuum: a dark crease)
 	}
 
 	// envelope radius
@@ -204,14 +204,24 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	// hot core, cooling as the jet mixes
 	float lam = mix (1.0, 0.3 + 1.4 * n2, min (turb, 1.0)) * (1.0 - STREAK_DARK * streak);
 	vec3 e = P.core.rgb * rho * exp (-3.0 * xi * xi) * lam;
+	// in vacuum: the gas cools as it expands, its light falls far faster than
+	// its density - brilliant at the nozzle, then a see-through bell paling
+	// into its own colour (by the density alone the whole bell was an opaque
+	// white balloon)
+	if (P.hit2.z > 0.0) {
+		float s = P.hit2.z * smoothstep (1.2, 5.0, R);
+		vec3 hue = P.core.rgb / max (max (P.core.r, max (P.core.g, P.core.b)), 1e-6);
+		e *= pow (max (R, 1.0), -1.5 * P.hit2.z) * pow (max (hue, vec3 (1e-3)), vec3 (2.0 * s));
+	}
 	if (P.shape2.z > 0.5) {
 		// attitude thrusters: a narrow cone whose brightness across falls off
 		// slowly (density times path, about 1/R), with a brighter axis
-		float cone = prof / R * exp (-1.6 * xi) * (0.35 + 0.65 * exp (-6.0 * u * u));
-		e = P.core.rgb * cone * 0.1 * lam;
-		// (white-hot where it leaves the nozzle)
+		float cone = prof / R * (0.3 + 0.7 * exp (-5.0 * u * u));
+		e = P.core.rgb * cone * (0.9 * exp (-5.0 * xi) + 0.12 * exp (-1.6 * xi)) * lam;
+		// (white-hot where it leaves the nozzle, a bright spike along its
+		// axis some way out)
 		float peak = max (P.core.r, max (P.core.g, P.core.b));
-		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 1.2) * exp (-4.0 * u * u) * 0.5);
+		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 2.0) * exp (-4.0 * u * u) * 4.0 * clamp (0.12 / P.shape.x, 0.25, 1.0) + exp (-9.0 * xi) * exp (-12.0 * u * u) / R * 1.5);
 	}
 	// shock cells: a bright Mach disc across the jet in each, and the
 	// oblique shocks between them (the diamonds)
@@ -235,6 +245,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	// seen - and evenly: kept redder, a near-white jet's turned pink; soot
 	// as smoke scattered the sunlight: grey haze, not darker)
 	e *= 1.0 - STREAK_DARK_LOW * streakLow;
+	if (P.shape2.z > 0.5) smoke = P.misc.z * prof / R * exp (-2.2 * xi) * (0.4 + 0.6 * exp (-3.0 * u * u)) * lam;
 	vec4 m = vec4 (e, smoke) * fadeIn * fadeOut;
 
 	// a surface in the way: the jet ends there, and its gas spreads along
@@ -251,7 +262,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 		// Plumes.cpp; cut off there, a long jet's layer showed its edges)
 		float wall = exp (-max (h, 0.0) / delta) * smoothstep (-0.1 * Rh, 0.0, h) * exp (-PlumeSq (rw / reach))
 			* (1.0 - smoothstep (reach, 1.3 * reach + Rh, rw)) * Rh / (delta * (Rh + rw)) * blocked;
-		float cool = exp (-rw / reach);
+		float cool = exp (-rw / reach * (1.0 + 3.0 * P.hit2.z)); // (in vacuum it cools as it spreads, as the jet does)
 		float lamW = 0.25 + 1.5 * n1 * n2 * 2.0;
 		// the blast: the gas races out from where the jet meets the surface,
 		// in spokes (WALL_SPOKES around) broken into puffs - the eddies
@@ -414,21 +425,33 @@ PlumeLight MarchPlume (PlumeParams P, vec3 lo, vec3 ld, float t0, float t1, int 
 				// times it. An attitude thruster's: PlumeClip's cone)
 				float Re = att ? (max (P.shape.z, 1.0) + (x + 0.15) * (P.shape.w + P.diamond.w)) * (1.0 + 0.12 * P.shape2.y) * (1.0 + 0.45 * P.misc.w)
 					: (R + max (0.0, x - 0.5 * P.shape.y) * P.diamond.w) * 1.6;
-				float freeJet = length (pc.xy) - abs (PlumeBend (P, x)) - 3.0 * Re;
+				// (in vacuum, without afterburning and smoke, nothing past the
+				// profile's edge, 1.5 times it; nor behind the nozzle or past
+				// 1.6 lengths: three hover jets at full thrust some metres over
+				// the Moon's ground, 8.5 ms)
+				float wide = !att && P.outer.r + P.outer.g + P.outer.b + P.misc.z <= 0.0 ? 1.5 : 3.0;
+				float freeJet = length (pc.xy) - abs (PlumeBend (P, x)) - wide * Re;
+				if (!att) freeJet = max (freeJet, max (pc.z - 1.6 * P.shape.y, -0.15 - pc.z));
 				float free = freeJet;
 				if (P.hit.w > 0.0) {
 					vec3 rel = pc - P.hit.xyz;
 					float h = dot (rel, P.hitN.xyz), rw = length (rel - h * P.hitN.xyz);
-					free = min (free, max (h - 5.0 * (0.3 * P.hitN.w + 0.12 * rw), rw - 2.5 * P.hit2.x));
+					// (the layer up to where a thousandth of its light is left, by
+					// its height and, cooling, by how far out: thin at its rim, not
+					// the whole box)
+					float g = rw / P.hit2.x, up = min (5.0, 7.0 - g * (g + 1.0 + 3.0 * P.hit2.z));
+					free = min (free, max (h - up * (0.3 * P.hitN.w + 0.12 * rw), rw - 2.5 * P.hit2.x));
 					// (an attitude thruster's: within the gas over the surface,
 					// outside the jet, steps of half the finer of the layer's
 					// thickness and its puffs' length - not the jet's own, fine
 					// at its nozzle, or the box's most steps across 40 m)
-					if (att && freeJet > 0.0)
-						dt = max (dt, 0.5 * min (0.3 * P.hitN.w + 0.12 * rw, max (1.6 * P.hitN.w, 0.25 * P.hit2.x)));
+					// (a main jet's too, finer: three hover jets over the Moon's
+					// ground took 21 ms)
+					if (freeJet > 0.0)
+						dt = max (dt, (att ? 0.5 : 0.3) * min (0.3 * P.hitN.w + 0.12 * rw, max (1.6 * P.hitN.w, 0.25 * P.hit2.x)));
 				}
 				if (free > 0.0) dt = max (dt, 0.5 * free);
-				else if (tail && freeJet <= 0.0 && x < xCells) dt = dtFine;
+				else if (tail && P.shape2.y >= 0.01 && freeJet <= 0.0 && x < xCells) dt = dtFine; // (without cells: as a free jet)
 			}
 			dt = min (dt, t1 - tc);
 		}

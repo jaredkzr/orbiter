@@ -32,6 +32,7 @@ enum MapSlot { MAP_NORM, MAP_RGHN, MAP_METAL, MAP_EMIS, MAP_SPEC, MAP_REFL, MAP_
 /// "_night" map; a mesh group's night texture, TexIdxEx): scaled by the
 /// object's night factor (Scene::SetObjectNight; material.glsl MAP_NIGHT)
 constexpr uint32_t MAP_NIGHT_BIT = 1u << 16; // (above the slots' bits)
+constexpr uint32_t MAP_OLDCABIN_BIT = 1u << 18; // (a draw's flag: an older ship's cockpit, lit as any mesh, material.glsl MAP_OLDCABIN)
 constexpr uint32_t MAP_CABIN_BIT = 1u << 17; // (a draw's flag: a cabin's inside, material.glsl MAP_CABIN)
 
 struct TexMaps {
@@ -77,9 +78,17 @@ public:
 	/// RGBA8 linear, with mip levels; the upload recorded into the current
 	/// frame (no wait)
 	VkTexture *CreateRGBADeferred (uint32_t w, uint32_t h, const uint8_t *rgba);
+	/// the same from a buffer that holds the pixels already (Context::CreateStagingBuffer): no copy here
+	VkTexture *CreateRGBAStaged (uint32_t w, uint32_t h, const vkc::Buffer &pixels);
 	/// An array of RGBA8 linear layers (sampler2DArray; layers one after
 	/// another in rgba), with mip levels
 	VkTexture *CreateArrayLinear (uint32_t w, uint32_t h, uint32_t layers, const uint8_t *rgba);
+	/// The same from a staging buffer that is filled already; it is the
+	/// manager's from now on
+	VkTexture *CreateArrayStaged (uint32_t w, uint32_t h, uint32_t layers, const vkc::Buffer &pixels);
+	/// An array of DDS files of the same size, format and mip levels (names
+	/// under Textures; sampler2DArray); null: one missing or unlike the first
+	VkTexture *LoadArray (const std::vector<std::string> &names, bool linear);
 	/// RGBA8 (sRGB) with the given mip levels (offsets into data; e.g.
 	/// alpha-tested foliage whose coverage the levels preserve)
 	VkTexture *CreateRGBAMips (uint32_t w, uint32_t h, uint32_t nMip, const uint8_t *data,
@@ -128,6 +137,7 @@ public:
 	/// maps set of a texture without additional maps
 	VkDescriptorSet DefaultMapSet () const { return defaultMapSet; }
 	VkTexture *White () const { return white; }
+	size_t Live () const { return live.size (); } // textures
 
 private:
 	struct DDSImage {
@@ -150,7 +160,7 @@ private:
 	VkTexture *CreateImage (VkFormat fmt, uint32_t w, uint32_t h, uint32_t nMip,
 		const uint8_t *data, const std::vector<size_t> &mipOffsets, size_t dataSize, bool genMips,
 		const VkComponentMapping *swizzle = nullptr, bool deferred = false, uint32_t layers = 1,
-		bool clampEdges = false);
+		bool clampEdges = false, const vkc::Buffer *ready = nullptr); // (ready: the data, in the place of data)
 	VkDescriptorSet AllocSet (VkImageView view, bool clampEdges = false);
 	void Destroy (VkTexture *tex);
 

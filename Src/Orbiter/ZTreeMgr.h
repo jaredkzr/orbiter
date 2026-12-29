@@ -9,6 +9,7 @@
 #ifndef __ZTREEMGR_H
 #define __ZTREEMGR_H
 
+#include <mutex>
 #include <iostream>
 #include <windows.h>
 
@@ -109,6 +110,7 @@ private:
 	char *path;
 	Layer layer;
 	FILE *treef;
+	std::mutex fmtx;   // for the file's position: any thread may read
 	TreeTOC toc;
 	DWORD rootPos1;    // index of level-1 tile ((DWORD)-1 for not present)
 	DWORD rootPos2;    // index of level-2 tile ((DWORD)-1 for not present)

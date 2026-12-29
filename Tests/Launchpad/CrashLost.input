@@ -1,0 +1,20 @@
+# [start] A player's only ship flown into the runway in the world: the crash is
+# seen, then the map comes by itself, with "Put a ship" (WorldShell::Step).
+# Not registered (it needs the damage model): ORBITER_DAMAGE=1 and Player.input's environment.
+timeout 200
+waitfor @shell.stepin
+wait 10
+click @shell.stepin
+wait 60
+lua A = vessel.get_focusinterface (); E = oapi.get_objhandle ("Earth"); g = A:get_globalpos (); up = vec.unit (vec.sub (g, oapi.get_globalpos (E))); z = vec.sub (A:local2global ({x=0,y=0,z=1}), g); path = vec.unit (vec.sub (z, vec.mul (up, tonumber (os.getenv ("CRASH_DOWN") or "1"))))
+lua st = A:get_status (2); st.status = 0; st.vrot = {x=0,y=0,z=0}; st.rpos = vec.add (st.rpos, vec.mul (up, 250)); st.rvel = vec.add (st.rvel, vec.mul (path, tonumber (os.getenv ("CRASH_SPEED") or "150"))); A:defset_status (st)
+wait 60
+lua oapi.write_log (string.format ("CrashLost: in the air %.0f m", A:get_altitude ()))
+wait 400
+lua oapi.write_log (string.format ("CrashLost: %d pieces, simt %.1f", oapi.get_debriscount (), oapi.get_simtime ()))
+waitfor @shell.dock.put
+wait 30
+lua oapi.write_log (string.format ("CrashLost: the map at simt %.1f", oapi.get_simtime ()))
+lua check ("the map", oapi.get_debriscount () > 0, "no crash")
+wait 30
+exit

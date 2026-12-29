@@ -50,7 +50,7 @@ T.run(function()
 	ok, err = oapi.base_move_object(hM, "Brighton Beach", idx or -1, -300, -380, math.rad(90))
 	B.settle()
 	local after = oapi.base_vklights(B.base("Brighton Beach")) or ""
-	local f0, f1 = lights(file, "FLOODLIGHT"), lights(after, "FLOODLIGHT")
+	local f0, f1 = lights(file, "FLOODLIGHTH"), lights(after, "FLOODLIGHTH")
 	local same = #f0 == #f1 and #f0 > 0
 	for i = 1, math.min(#f0, #f1) do same = same and f0[i].line == f1[i].line end
 	T.check("StockKept", ok and same and #lights(after, "LIGHT") == #lights(file, "LIGHT") and after ~= file,

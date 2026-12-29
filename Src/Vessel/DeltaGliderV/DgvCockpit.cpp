@@ -51,7 +51,7 @@ const struct { const char *key, *control, *load; } SWITCH[] = {
 	{"BrkRxPump", "cb_rx_pump", nullptr}, {"BrkBay", "cb_bay", nullptr}, {"BrkAuxV", "cb_aux", nullptr}, {"BrkHydraulic", "cb_hydraulics", nullptr},
 	{"BrkCabinPump", "cb_cab_pump", nullptr}, {"BrkLights", "cb_lights", nullptr}, {"BrkHeater", "cb_heater", nullptr},
 	{"BrkWindshield", "cb_windshield", nullptr},
-	{"KeyDockLight", "lt_dock", "lt_dock"}, {"KeyFlood", "lt_flood", "lt_flood"}, {"TogBayPower", "bay_power", nullptr},
+	{"KeyDockLight", "lt_dock", "lt_dock"}, {"KeyFlood", "lt_flood", "lt_flood"}, {"KeyArea", "lt_area", "lt_area"}, {"TogBayPower", "bay_power", nullptr},
 };
 const struct { const char *key; int door; bool inverse; } DOOR[] = { // (inverse: the lever's lower end is open)
 	{"TogRetro", DeltaGliderV::RCOVER, false}, {"LeverGear", DeltaGliderV::GEAR, true}, {"LeverAirbrake", DeltaGliderV::BRAKE, false},
@@ -320,6 +320,7 @@ bool DgvCockpit::Load (int id)
 	else glide = 0, from = camera;                       // (from one place to the next: the head moves there)
 	ship.SetCameraOffset (put = camera);
 	ship.SetCameraCatchAngle (view >= MODULE ? 0 : 5 * RAD);
+	ship.SetCameraStrapped (Seated () && view < MODULE);  // (not at a page, nor floating about)
 	fill->SetPosition (Seated () ? _V(0, 1.36, 5.55) : OnPanel (0, 0.35, 0.95));
 	if (Seated ()) {                                       // (level: the head turns about the upright)
 		ship.SetCameraDefaultDirection (_V(0, 0, 1));
@@ -924,6 +925,54 @@ bool DgvCockpit::Cycle ()
 	return true;
 }
 
+DgvCockpit::Keyed DgvCockpit::ControlUnder (double x, double y) const
+{
+	static const struct { const char *part; Keyed is; } HAS[] = {
+		{"LeverGear", {"Landing gear", {"gear"}}}, {"LeverAirbrake", {"Airbrake", {"airbrake_out"}}}, {"LeverNosecone", {"Nose cone", {"nose_cone"}}},
+		{"TogHatch", {"Top hatch", {"hatch"}}}, {"TogBay", {"Payload bay doors", {"bay_doors"}}}, {"TogRetro", {"Retro doors", {"retro_doors"}}},
+		{"TogRadiator", {"Radiator", {"radiator"}}}, {"TogLockInner", {"Inner airlock", {"airlock_inner"}}}, {"TogLockOuter", {"Outer airlock", {"airlock_outer"}}},
+		{"KeyLanding", {"Landing light", {"landing_light"}}}, {"KeyNav", {"Navigation lights", {"nav_lights"}}}, {"KeyStrobe", {"Beacon, strobes", {"strobes"}}},
+		{"KeyCabin", {"Cabin light", {"cabin_light"}}}, {"KeyDockLight", {"Docking light", {"docking_light"}}}, {"KeyFlood", {"Floodlights", {"floodlights"}}}, {"KeyArea", {"Area lights", {"area_lights"}}},
+		{"TogParkBrk", {"Parking brake", {"parking_brake"}}}, {"LeverBrakeL", {"Wheel brakes", {"brakes", "brake_left"}}}, {"LeverBrakeR", {"Wheel brakes", {"brakes", "brake_right"}}},
+		{"KeyLevel", {"Hover: hold level", {"hover_level"}}}, {"KeyHoldVS", {"Hover: hold vertical speed", {"hover_speed"}}}, {"KeyHoldAlt", {"Hold altitude", {"hold_altitude"}}},
+		{"KeyKillR", {"Stop rotation", {"stop_rotation"}}}, {"KeyHrlvl", {"Level with the horizon", {"level"}}}, {"KeyProG", {"Prograde", {"prograde"}}},
+		{"KeyRetG", {"Retrograde", {"retrograde"}}}, {"KeyNmlP", {"Orbit normal", {"normal"}}}, {"KeyNmlM", {"Orbit antinormal", {"antinormal"}}},
+		{"LeverMainL", {"Main engines", {"throttle_up", "throttle_down"}}}, {"LeverMainR", {"Main engines", {"throttle_up", "throttle_down"}}},
+		{"LeverHover", {"Hover engines", {"hover_up", "hover_down"}}}, {"WheelTrim", {"Trim", {"trim_down", "trim_up"}}},
+		{"RotRcsMode", {"RCS", {"rcs"}}}, {"RotAfCtrl", {"Control surfaces", {"surfaces"}}}, {"KeyHudColour", {"HUD colour", {"hud_colour"}}},
+		{"LeverDockRelease", {"Undock", {"undock"}}}, {"KeyPayload", {"Payload", {"payload_window"}}},
+	};
+	if (!shown || view >= PASSENGER) return {};
+	const Sight s = Camera ();
+	const VECTOR3 dir = unit (s.dir + s.right * (x * s.tx) + s.up * (y * s.ty));
+	const char *hit = nullptr;
+	double best = 9, u, v, t;
+	for (int p = 0; p < NPAGE; p++) if (InView (p))
+		for (size_t i = 0; i < page[p].parts.size (); i++)
+			if (OnQuad (p, (int)i, s.eye, dir, u, v, t) && t < best) best = t, hit = page[p].parts[i].name;
+	if (hit) for (const auto &h : HAS) if (!std::strcmp (h.part, hit)) return h.is;
+	return {};
+}
+
+bool DgvCockpit::InFront (double &x, double &y)
+{
+	if (!Free () || ship.Host ().CrewLocked ()) return false;
+	x = pointX, y = pointY;
+	if (std::fabs (x) <= 1 && std::fabs (y) <= 1 && !Under (x, y).empty ()) return true;
+	x = y = 0;
+	return !Under (0, 0).empty ();
+}
+
+bool DgvCockpit::UseInFront ()
+{
+	double x, y;
+	if (!InFront (x, y)) return false;
+	const VECTOR3 at = _V ((x + 1) / 2, (1 - y) / 2, 0);   // (as a click there)
+	const bool r = Mouse (AID_VIEW, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED, at);
+	Mouse (AID_VIEW, PANEL_MOUSE_LBUP, at);
+	return r;
+}
+
 void DgvCockpit::GetUp ()
 {
 	if (ship.Host ().CrewLocked ()) return;
@@ -1000,10 +1049,10 @@ void DgvCockpit::Step (double dt)
 			&& ship.Host ().Sys ().Elec ().ReactorState (i ? "rx2" : "rx1") != osys::Electrical::RxState::Starting) { ship.Host ().SetControl (c, 0); scram[i] = false; }
 	}
 	Alarms ();
-	VECTOR3 F, G;
-	if (ship.GetWeightVector (G) && dt > 0) {              // (a ship at rest on the ground has no forces worked out: it feels its weight)
-		const bool rest = (ship.GetFlightStatus () & 1) || !ship.GetForceVector (F);
-		gLoad += std::min (1.0, dt / 0.2) * (length (rest ? G : F - G) / ship.GetMass () / 9.80665 - gLoad);
+	if (dt > 0) {
+		VECTOR3 a;
+		ship.GetFeltAcceleration (a);
+		gLoad += std::min (1.0, dt / 0.2) * (length (a) / 9.80665 - gLoad);
 	}
 	// (with the lamps out, what daylight comes in at the windows and is thrown about: enough to find the switches by.
 	// None where the Sun is behind the planet)
@@ -1048,7 +1097,12 @@ void DgvCockpit::Step (double dt)
 		if (DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, seat) : nullptr) oapiEditMeshGroup (dev, 0, &ge);
 	}
 	const double now = oapiGetSysTime ();                  // (20 pictures a second are enough for the instruments)
-	if (fresh || drawnAt < 0 || (power ? now - drawnAt > 0.05 : !dark)) { drawnAt = now, dark = !power; Draw (); }
+	if (fresh || drawnAt < 0 || (!power && !dark)) { drawnAt = now, dark = !power, nextPage = NPAGE; Draw (); }
+	else if (power) {                                      // (one page a frame: all in one made that frame a millisecond longer)
+		if (nextPage >= NPAGE && (now - drawnAt > 0.05 || now < drawnAt)) drawnAt = now, dark = false, nextPage = 0;
+		while (nextPage < NPAGE && !(InView (nextPage) && page[nextPage].W)) nextPage++;
+		if (nextPage < NPAGE) { at = nextPage++; DrawPage (); at = MAIN; }
+	}
 	fresh = false;
 }
 

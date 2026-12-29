@@ -107,6 +107,7 @@ void main ()
 	int nl = int (frame.lightCount.x);
 	for (int k = 0; k < nl; k++) {
 		LocalLight l = frame.lights[k];
+		if (l.spot.w < -0.5) continue; // (a cabin's)
 		if (l.dir.w > 2.5) light += l.col.rgb * 0.8;
 		else local = true;
 	}

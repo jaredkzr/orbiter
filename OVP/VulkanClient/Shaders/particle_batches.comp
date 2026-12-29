@@ -1,0 +1,26 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The sorted sprites, near to far, in batches (an indirect draw each):
+// between them the pixels already full are closed (sprite_full.frag). The
+// near ones, large on the screen, in small batches, the far ones in large
+// ones. The shares: Particles.cpp SPRITE_BATCHES
+
+#version 450
+
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 21, std430) buffer DrawArgs { uint args[]; }; // [0..3] all; then 4 per batch
+layout(push_constant) uniform Params { uint batches, unused0, n, unused1; } pc; // n: the sort's size
+
+void main ()
+{
+	uint count = min (args[1], pc.n), from = 0u;
+	for (uint k = 0u; k < pc.batches; k++) {
+		float f = float (k + 1u) / float (pc.batches);
+		uint to = k + 1u == pc.batches ? count : min (uint (ceil (float (count) * f * f)), count);
+		uint at = 4u * (k + 1u);
+		args[at] = 4u, args[at + 1u] = to - from, args[at + 2u] = 0u, args[at + 3u] = from;
+		from = to;
+	}
+}

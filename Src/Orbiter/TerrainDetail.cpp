@@ -259,6 +259,12 @@ namespace {
 static const double LEVEL_SPACING = 200.0;
 // ... and its noise subdued (fully below half of it)
 static const double BUILT_SPACING = 400.0;
+// the rivers of the cities' maps: none in meshes of this shortest wavelength [m], whole in meshes of
+// this one (oapiSurfaceDetail's lambdaMesh; the client's RIVER_MESH)
+static const double RIVER_MESH_NONE = 400.0, RIVER_MESH_FULL = 200.0;
+// ... of nodes this far apart (four of them) the water is asked for point by point: a grid of the map's
+// ground for every node or two took more time than all the rest of a city's far tiles
+static const double SPARSE_MESH = 72.0;
 
 bool TerrainDetail::clientSupport = false;
 
@@ -380,7 +386,10 @@ TerrainDetail::Params TerrainDetail::Defaults (const Planet *planet)
 	const char *name = planet->Name();
 	if (!strcmp (name, "Earth")) {
 		// eroded relief; plains gently rolling, the sea flat
-		p.gain = 0.5, p.ridge = 1.0, p.floor = 0.03, p.sea = true;
+		// (no ridged part: its crests lay on hillsides as regular ripples and
+		// in low sun as bright worms; finer octaves fall off fast, soil rounds
+		// what is under some 50 m)
+		p.gain = 0.3, p.ridge = 0.0, p.floor = 0.03, p.sea = true, p.hurst = 1.4;
 		// gravel and grit in arid ground (shading mostly; not on vegetation, snow, bright flats)
 		p.pebbles = 0.6, p.shape = PebblePreset (PEBBLE_ANGULAR), p.pebbleAlbedo = 0.85, p.grit = 0.6, p.micro = 0.02, p.pebbleGate = true;
 		// dry lakes and salt flats: flat (and cracked by the client)
@@ -434,7 +443,7 @@ TerrainDetail::Params TerrainDetail::Defaults (const Planet *planet)
 		// Rosenburg 2011, met with the craters)
 		p.gain = 0.3, p.ridge = 0.3, p.floor = 0.05, p.hurst = 1.2;
 		p.craters = 4.0, p.craterDepth = 1.0, p.craterFresh = 0.25;
-		p.pebbles = 1.2; // (clods and fragments in the regolith)
+		p.pebbles = 1.2, p.pebbleAlbedo = 1.3; // (clods and fragments in the regolith, brighter than it)
 	} else if (const ProcTerrain *pt = planet->ProcSurface ()) {
 		// atmosphere with a procedural surface (exoplanets): by surface class
 		p.gain = 0.35, p.ridge = 1.0, p.floor = 0.02;
@@ -831,6 +840,7 @@ const std::vector<int> &TerrainDetail::FlatsNear (const FlatSet &fs, const Vecto
 double TerrainDetail::PadLevel (const Vector &dir, double &g) const
 {
 	double w = 0.0;
+	g = 0.0; // (it goes into the sum below with no weight where only a road reaches: what the caller's variable held could be NaN)
 	double wm = 0.0, gm = 0.0; // ([basebuilder] M8: the roads' and patches' ground)
 	const FlatSet &fs = Flats ();
 	for (int i : FlatsNear (fs, dir)) {
@@ -934,7 +944,7 @@ double TerrainDetail::Playa (double lat, double lng, double elev, double relief,
 }
 
 double TerrainDetail::Height (double lat, double lng, double elev, double spacing, double relief, double lmin,
-	double *amplitude, double *fade, double *playa) const
+	double *amplitude, double *fade, double *playa, double lmesh) const
 {
 	if (amplitude) *amplitude = 0.0;
 	if (fade) *fade = 0.0;
@@ -955,9 +965,19 @@ double TerrainDetail::Height (double lat, double lng, double elev, double spacin
 	// built-up ground levelled to the ground the data's buildings and trees
 	// stand on (surface models)
 	double wl = fb * built * SmoothStep (LEVEL_SPACING, 0.5 * LEVEL_SPACING, spacing);
-	if (wl > 0.0 && (!prm.sea || fabs (elev) > 0.25)) { // (not the sea; holes in the data are)
+	if (wl > 0.0 && (!prm.sea || fabs (elev) > 0.25 || cities->Mapped (dir))) { // (not the sea; holes in the data are. Under a city's map no cliffs about its rivers)
 		double g = cities->Ground (lat, lng);
 		if (!std::isnan (g)) lev = lev * (1.0 - wl) + wl * (g - elev);
+	}
+	// the rivers and ponds of a city's map lie lower than their banks (where the mesh can show them)
+	if (cities && spacing < LEVEL_SPACING) {
+		double wc = SmoothStep (RIVER_MESH_NONE, RIVER_MESH_FULL, lmesh >= 0.0 ? lmesh : lmin);
+		if (wc > 0.0) {
+			double level, rim;
+			const double w = wc * cities->WaterLevel (ll[0], ll[1], level, nullptr, nullptr, &rim, (lmesh >= 0.0 ? lmesh : lmin) > SPARSE_MESH);
+			if (elev + lev < rim) lev += wc * (rim - elev - lev);
+			if (w > 0.0) lev = lev * (1.0 - w) + w * (level - elev), f *= 1.0 - w;
+		}
 	}
 	// landing pads: level
 	double gp, wp = PadLevel (dir, gp);

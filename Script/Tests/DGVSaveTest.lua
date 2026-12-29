@@ -20,7 +20,7 @@ local function main()
 	v:set_channel("sys:ctrl:bay_power", 1)
 	v:set_channel("sys:ctrl:rx1_mode", 3)
 	v:set_channel("sys:ctrl:rx1_drums", 0.4)
-	v:set_channel("sys:ctrl:lt_strobe", 0)
+	v:set_channel("sys:ctrl:lt_strobe", 0); v:set_channel("sys:ctrl:lt_area", 1)
 	v:set_channel("sys:ctrl:cb_bay", 0); v:set_channel("sys:ctrl:park_brk", 1); v:set_channel("sys:ctrl:hov_set", 2.5)
 	v:set_channel("sys:ctrl:cabin_temp_set", 291)
 	local ship, room = vessel.get_interface("SM"), vessel.get_interface("SM-living_module")
@@ -53,7 +53,7 @@ local function main()
 	if f then f:close() end
 	local block = s:match("\nSV:DeltaGliderV\n(.-\n)END\n") or ""
 	log("SV's lines:\n" .. block)
-	check("lines", block:find("  SYS CTRL lights 0\n") and block:find("  SYS RX rx2 1 ") and block:find("  SYS STORE o2 ") and block:find("  GEAR 0%.") ~= nil,
+	check("lines", block:find("  SYS CTRL lights 0\n") and block:find("  SYS CTRL lt_area 1\n") and block:find("  SYS RX rx2 1 ") and block:find("  SYS STORE o2 ") and block:find("  GEAR 0%.") ~= nil,
 		"SYS CTRL/RX/STORE and GEAR lines written")
 	local n
 	s, n = s:gsub("Script Tests/DGVSaveTest", "Script Tests/DGVLoadTest", 1)

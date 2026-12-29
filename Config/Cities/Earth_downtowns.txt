@@ -91,8 +91,11 @@
 10.990  -74.800  100 1000    *  Barranquilla
 10.400  -75.550  120  800    *  Cartagena
 ; Europe
-51.514   -0.083  230 1000    *  London City
-51.505   -0.020  230  600    *  London Canary Wharf
+51.5145  -0.0815 200  450    *  London City
+51.5045  -0.0195 210  450    *  London Canary Wharf
+51.4815  -0.1290 140  300    *  London Nine Elms
+51.5415  -0.0035 110  300    *  London Stratford
+51.3750  -0.0980 100  350    *  London Croydon
 51.510   -0.150   35 3500    *  London West End
 48.890    2.240  200  700    *  Paris La Defense
 48.860    2.340   30 4500    *  Paris

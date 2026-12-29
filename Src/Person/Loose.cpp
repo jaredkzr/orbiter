@@ -41,10 +41,16 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 	dt = std::min (dt, 0.1);
 	const Vec felt = FieldAt (f, q.pose.t, {});
 	if (q.rests) {                                       // until it is taken, the weight changes, or what it lies on goes
-		bool lies = Len (felt) < 0.02 || q.corded;
+		bool lies = Len (felt) < 0.02 || q.corded;         // (what hangs on a cord feels the least push)
 		for (auto &b : q.shape) lies = lies || !around.Free (Apply (q.pose, b.at), b.r * 1.15 + 0.002);
-		if (!q.held && lies && Len (felt - q.restField) < 0.15) return;
+		if (!q.held && lies && Len (felt - q.restField) < (q.corded ? 0.005 : 0.15)) return;
 		q.rests = false, q.calm = 0;
+	}
+	if (q.corded) {                                       // a cord let go of draws back a little
+		const Vec d = Apply (q.pose, q.eye) - q.hook;
+		const double l = Len (d), t = l > q.cord - 0.002 && l > 0 ? std::max (Dot (felt, d) / l, 0.0) : 0;
+		if (t < 0.5 * q.taut && l > 0) q.speed = q.speed - d * (0.0035 * (q.taut - t) / l);
+		q.taut = t;
 	}
 	double small = 1e9, wide = 0;
 	for (auto &b : q.shape) small = std::min (small, b.r), wide = std::max (wide, Len (b.at));
@@ -127,7 +133,7 @@ void StepLoose (Loose &q, const Space &around, const Field &f, double dt)
 	for (auto &b : q.shape) gone = std::max (gone, Len (Apply (q.pose, b.at) - Apply (q.calmAt, b.at)));
 	if (gone > 0.004) q.calm = 0, q.calmAt = q.pose;
 	else q.calm += dt;
-	if (q.calm > 0.6 && Len (felt) > 0.02) q.rests = true, q.speed = {}, q.spin = {}, q.restField = felt;   // (weightless it drifts on)
+	if (q.calm > 0.6 && Len (felt) > (q.corded ? 2.0 : 0.02)) q.rests = true, q.speed = {}, q.spin = {}, q.restField = felt;   // (weightless it drifts on)
 }
 
 } // namespace person

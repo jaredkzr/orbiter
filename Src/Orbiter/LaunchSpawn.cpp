@@ -10,17 +10,23 @@
 #include "Vessel.h"
 #include "Camera.h"
 #include "Log.h"
+#include "ShipList.h"
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <map>
+#include <sstream>
 
 extern Orbiter *g_pOrbiter;
 extern PlanetarySystem *g_psys;
 
 namespace launch {
+
+bool focusNow = true;
 namespace {
 
 std::map<std::string, double> sizes;
+const double RUNWAY_HALF = 40.0;  ///< [start] a ship this near its middle line stands on it [m]
 const double RUNWAY_CLEAR = 60.0; ///< a runway start: this far from its end, and this clear of other ships [m]
 
 std::string Fmt (const char *f, ...)
@@ -64,15 +70,41 @@ std::string Name (const std::string &cls, const std::string &name)
 	return UniqueName (cls, [](const std::string &n) { return g_psys->GetVessel (n.c_str (), true) != nullptr; });
 }
 
+/// [start] the lines a ship of the class has in a save when it stands on the ground (Ships.cfg: the gear down)
+std::vector<std::string> GroundLines (const std::string &cls)
+{
+	std::ifstream ifs (std::string (g_pOrbiter->Cfg ()->CfgDirPrm.ConfigDir) + "/Launchpad/Ships.cfg");
+	const shiplist::Lists l = shiplist::Parse (ifs);
+	const shiplist::Ship *s = shiplist::Find (l.ships, cls);
+	return s ? s->ground : std::vector<std::string> ();
+}
+
+/// [start] a ship on the ground made as a save makes it, with its own lines
+Vessel *FromLines (const std::string &n, const std::string &cls, const VESSELSTATUS2 &vs, const std::vector<std::string> &lines)
+{
+	std::string text = std::string ("STATUS Landed ") + ((Planet*)vs.rbody)->Name () + "\n";
+	if (vs.base) text += std::string ("BASE ") + ((Base*)vs.base)->Name () + Fmt (":%d\n", (int)vs.port + 1);
+	else text += Fmt ("POS %.8f %.8f\nHEADING %.4f\n", vs.surf_lng * DEG, vs.surf_lat * DEG, vs.surf_hdg * DEG);
+	for (const std::string &s : lines) text += s + "\n";
+	std::stringbuf buf (text + "FUEL 1\nEND\n");
+	std::ifstream in;
+	static_cast<std::ios&> (in).rdbuf (&buf); // (the save's reader takes a file stream)
+	Vessel *v = new Vessel (g_psys, n.c_str (), cls.c_str (), in); TRACENEW
+	return v;
+}
+
 Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 {
 	Result r;
 	if (name.find_first_of (" \t:") != std::string::npos) { r.err = "the name may not hold spaces or colons"; return r; } // (a save could not read it back)
 	std::string n = Name (cls, name);
 	if (g_psys->GetVessel (n.c_str (), true)) { r.err = "a ship is named " + n + " already"; return r; }
-	r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW
+	std::vector<std::string> lines;
+	if (vs.status == 1 && !(vs.base && strchr (((Base*)vs.base)->Name (), ':'))) lines = GroundLines (cls); // (a base's name with a colon could not be read back)
+	if (!lines.empty ()) r.v = FromLines (n, cls, vs, lines);
+	else { r.v = new Vessel (g_psys, n.c_str (), cls.c_str (), &vs); TRACENEW }
 	g_pOrbiter->InsertVessel (r.v);
-	g_pOrbiter->SetFocusObject (r.v);
+	if (focusNow) g_pOrbiter->SetFocusObject (r.v);
 	LOGOUT ("Launch: %s (%s)", n.c_str (), cls.c_str ());
 	g_pOrbiter->LaunchDone ();
 	return r;
@@ -139,6 +171,19 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR)) return std::string ("the runway end is taken by ") + on->Name ();
+	// [start] (or a ship farther along it: in the way of a takeoff, up to the middle; from there it is the other end's)
+	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), 0.0, lng, lat, hdg);
+	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), 0.0, lng, lat, hdg);
+	const double ground = pl->GroundElevation (lng, lat);
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		const SurfParam *sp = v->GetSurfParam ();
+		if (!sp || sp->ref != pl || v->GetStatus () != FLIGHTSTATUS_LANDED || v->KillPending () || v->Destroyed ()) continue;
+		const double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
+		const double along = dn * cos (hdg) + de * sin (hdg), across = de * cos (hdg) - dn * sin (hdg);
+		if (along > 0.0 && along < 0.5 * r->length && std::fabs (across) < RUNWAY_HALF && std::fabs (sp->alt0 - ground) < v->Size () + 50.0)
+			return std::string ("the runway end is taken by ") + v->Name ();
+	}
 	return "";
 }
 
@@ -176,6 +221,39 @@ Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const st
 	else RunwayStart (rs->lng2, rs->lat2, rs->lng1, rs->lat1, pl->Size (), inset, vs.surf_lng, vs.surf_lat, vs.surf_hdg);
 	if (vs.surf_hdg < 0.0) vs.surf_hdg += 2.0 * PI;
 	vs.arot.x = 10.0;
+	return Make (cls, name, vs);
+}
+
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls)
+{
+	std::string err;
+	if (!Surface (pl, err)) return err;
+	if (oapiIsWater ((OBJHANDLE)pl, lng, lat)) return "that is water";
+	const double reach = 30.0 + (cls.empty () ? 0.0 : ClassSize (cls));
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		const SurfParam *sp = v->GetSurfParam ();
+		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed () || sp->alt > v->Size () + 10.0) continue;
+		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
+		if (std::hypot (dn, de) < reach + v->Size ()) return std::string ("too near ") + v->Name ();
+	}
+	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "no vessel class " + cls;
+	return "";
+}
+
+Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::string &cls, const std::string &name)
+{
+	Result r;
+	if (!(r.err = GroundRefusal (pl, lng, lat, cls)).empty ()) return r;
+	if (cls.empty ()) { r.err = "no vessel class"; return r; }
+	VESSELSTATUS2 vs;
+	memset (&vs, 0, sizeof (vs));
+	vs.version = 2;
+	vs.rbody = (OBJHANDLE)pl;
+	vs.status = 1;
+	vs.surf_lng = lng, vs.surf_lat = lat;
+	vs.surf_hdg = hdg - 2.0 * PI * floor (hdg / (2.0 * PI)); // (0 to 360 deg)
+	vs.arot.x = 10.0; // (no orientation given: set down level)
 	return Make (cls, name, vs);
 }
 

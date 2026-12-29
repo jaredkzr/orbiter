@@ -4,6 +4,7 @@
 #define STRICT 1
 #define OAPI_IMPLEMENTATION
 
+#include <sstream>
 #include <stdio.h>
 #include <iomanip>
 #include <algorithm>
@@ -148,7 +149,7 @@ bool Camera::ProcessMouse (UINT event, DWORD state, DWORD x, DWORD y, const char
 		}
 		break;
 	case WM_MOUSEWHEEL:
-		if (KEYMOD_CONTROL(kstate)) { // (external: the field of view; in the cockpit, the wheel does that already)
+		if (g_pOrbiter->Controls ().ZoomHeld (kstate)) { // (external: the field of view; in the cockpit, the wheel does that already)
 			if (external_view) g_pOrbiter->IncFOV ((short)HIWORD(state)*(-2.0 / 120.0*RAD));
 		}
 		else {
@@ -754,6 +755,14 @@ void Camera::ResetExtView ()
 	rdistT = max (1.0, FrameDistance () / target->Size());
 }
 
+void Camera::StartExtView (ExtCamMode mode)
+{
+	if (mode == CAMERA_GROUNDOBSERVER || mode == CAMERA_INERTIAL) mode = CAMERA_AUTO;
+	SetTrackMode (mode);
+	if (extmode != CAMERA_FLYBY) SetExtView (max (1.0, FrameDistance () / target->Size()), 0.0, CHASE_PITCH);
+	CancelBlend ();
+}
+
 double Camera::FrameDistance () const
 {
 	// (HOME_FRAME radii at a 50 deg field of view; farther in a narrower one)
@@ -869,7 +878,12 @@ void Camera::SetTrackMode (ExtCamMode mode, const Body *ref)
 	if (adopt) {
 		StartBlend (); // (the place stays, the orientation turns to the new frame's up)
 		Adopt (F);
-		if (fromFlyby && flybyReturn > 0.0) rdistT = flybyReturn; // (eased back to the distance before Flyby)
+		if (fromFlyby) { // (behind the target, at the distance before Flyby)
+			if (flybyReturn > 0.0) rdist = rdistT = flybyReturn;
+			ephi = yawT = 0.0, etheta = pitchT = CHASE_PITCH;
+			lockQ = lockQT = camrig::YawPitch (0.0, CHASE_PITCH);
+			UpdateTrack (0.0);
+		}
 	}
 	if (mode == CAMERA_CHASE) {
 		yawT = 0.0, pitchT = CHASE_PITCH;
@@ -878,14 +892,19 @@ void Camera::SetTrackMode (ExtCamMode mode, const Body *ref)
 	if (!adopt) UpdateTrack (0.0);
 }
 
+const std::vector<ExtCamMode> &Camera::Cycle ()
+{
+	static const std::vector<ExtCamMode> cycle = { CAMERA_AUTO, CAMERA_CHASE, CAMERA_FLYBY };
+	return cycle;
+}
+
 void Camera::CycleTrackMode (int dir)
 {
-	static const ExtCamMode cycle[] = { CAMERA_AUTO, CAMERA_FREE, CAMERA_ORBITAL, CAMERA_CHASE, CAMERA_LOCKED, CAMERA_FLYBY };
-	const int n = sizeof (cycle) / sizeof (cycle[0]);
-	int i = 0;
-	for (int k = 0; k < n; k++) if (cycle[k] == extmode) i = k;
-	if (!external_view || extmode == CAMERA_GROUNDOBSERVER || extmode == CAMERA_INERTIAL)
-		i = (dir > 0 ? n - 1 : 1); // (into the cycle at Auto)
+	const std::vector<ExtCamMode> &cycle = Cycle ();
+	const int n = (int)cycle.size ();
+	int i = (dir > 0 ? n - 1 : 1); // (from another mode into the cycle at Auto)
+	if (external_view)
+		for (int k = 0; k < n; k++) if (cycle[k] == extmode) i = k;
 	for (int k = 0; k < n; k++) {
 		i = (i + (dir > 0 ? 1 : n - 1)) % n;
 		if (TrackModeAvailable (cycle[i])) break;
@@ -1286,6 +1305,37 @@ DWORD Camera::UpdateExternalControl (ExternalCameraControl *ecc)
 	return dmode;
 }
 
+double Camera::headMotion = 1.0;
+
+bool Camera::UpdateHead ()
+{
+	Vessel *v = (Vessel*)target;
+	if (intmode != CAMERA_VIRTUALCOCKPIT || headMotion <= 0.0 || !v->CamStrapped ()) {
+		head = Head ();
+		return false;
+	}
+	const double dt = td.SimT0 - head.t;
+	if (dt == 0.0 && head.body == v) return true; // (paused, or turned within the frame)
+	// what the seat presses on the head with, over the step: what is felt aboard, at the head's place
+	// (a point p of the ship moves with cross (p, omega))
+	const Vector r (*v->CamPos () + rpos), &w = v->s0->omega;
+	Vector f, aa;
+	v->FeltAcceleration (f, aa);
+	f += crossp (r, aa) + crossp (crossp (r, w), w);
+	if (head.body != v || dt < 0.0 || dt > 0.5 || td.Warp () > 2.0 || f.length () * dt > 20.0) // (another ship, a jump: from rest)
+		head.spring.Relax (head.body == v && dt > 0.0 ? dt / td.Warp () : 1e3);
+	else
+		head.spring.Step (dt, f, -aa,
+			[&](double s, Vector &a, Vector &al) { v->RumbleAccel (td.SimT0 + s, r, a, al); });
+	head.body = v, head.t = td.SimT0;
+	return true;
+}
+
+DLLEXPORT void oapiSetHeadMotion (double scale)
+{
+	Camera::headMotion = max (scale, 0.0);
+}
+
 void Camera::Update ()
 {
 	double dt = td.UiDT ();
@@ -1516,6 +1566,11 @@ void Camera::Update ()
 
 		grot.Set (target->GRot() * (isStdDir ? rrot : rrot0*rrot));
 		gspos.Set (mul (target->GRot(), *rofs + rpos + eyeofs));
+		if (UpdateHead ()) {
+			const Vector p (head.spring.Pos () * headMotion), t (head.spring.Turn () * headMotion);
+			gspos += mul (target->GRot(), p);
+			grot.Set (target->GRot() * Rumble::Turn (t) * (isStdDir ? rrot : rrot0*rrot));
+		}
 		gpos.Set (gspos + target->GPos());
 		GPOS = MakeVECTOR3 (gpos);
 	}
@@ -1706,15 +1761,19 @@ void Camera::PlaceFlyby ()
 	if (spd <= 0.5) spd = 0.0;
 	Vector up (UpAtTarget ());
 	double ahead;
-	double pass = min (spd, FLYBY_VMAX);
+	// (low: in air that matters, or near the ground of a body without)
+	bool low = false;
+	if (surface) {
+		const SurfParam *sp = target->Type() == OBJTP_VESSEL ? ((const Vessel*)target)->GetSurfParam() : ((const VesselBase*)target)->SurfaceParams();
+		low = spd <= FLYBY_VMAX || (sp->is_in_atm && sp->atmrho > 1e-6) || sp->alt < 0.01 * sp->ref->Size();
+	}
+	double pass = camrig::FlybyPass (spd, low);
 	Vector off (camrig::FlybyOffset (vdir, up, pass, target->Size(), fly.side, ahead));
 	fly.side = -fly.side;
 	fly.ref = RefBody ();
-	fly.vdir = vdir;
-	fly.ahead = ahead;
 	// fixed on the ground if the target is slow enough to pass it, else
 	// drifting with the target (in space: an orbit next to its own)
-	fly.ground = (surface && fly.ref && spd <= FLYBY_VMAX);
+	fly.ground = (low && fly.ref && pass >= spd);
 	if (fly.ground) {
 		fly.local = tmul (fly.ref->GRot(), target->GPos() + off - fly.ref->GPos());
 	} else {
@@ -1734,16 +1793,7 @@ void Camera::UpdateFlyby (double dt)
 		fly.off -= fly.drift * dt;
 		off = fly.off;
 	}
-	// passed (or left behind): ahead again, a cut
-	bool surface;
-	Vector v (TravelVelocity (surface));
-	Vector vdir (fly.ground ? (v.length() > 0.5 ? v.unit() : fly.vdir) : fly.vdir);
-	if (dt > 0.0 && camrig::FlybyPassed (off, vdir, fly.ahead)) {
-		PlaceFlyby ();
-		blend.on = false;
-		off = fly.ground && fly.ref ? fly.ref->GPos() + mul (fly.ref->GRot(), fly.local) - target->GPos() : fly.off;
-	}
-	gspos = off;
+	gspos = off; // (once passed it stays there: put ahead again only when asked, ResetExtView)
 	gpos = target->GPos() + off;
 	GPOS = MakeVECTOR3 (gpos);
 	// looking at the target, horizon level
@@ -1778,11 +1828,12 @@ void Camera::KeepAboveTerrain ()
 	double elev = emgr->Elevation (lat, lng, lvl, &clampTile);
 	double rmin = p->Size() + elev + CLEARANCE;
 	// (and above trees, rocks: not inside a crown after a crash)
-	if (h < 100.0) if (scatter::GroundScatter *sc = p->Scatter ()) if (sc->Active ()) {
+	// (once they are made: the picture does not wait for them)
+	if (h < 100.0 && p->ScatterAhead ()) if (scatter::GroundScatter *sc = p->Scatter ()) if (sc->Active ()) {
 		static std::vector<const scatter::Obstacle*> obs;
 		obs.clear ();
 		Vector pl (tmul (p->GRot(), gpos - p->GPos()));
-		sc->Obstacles (pl, 3.0, obs);
+		sc->Obstacles (pl, 3.0, obs, false);
 		Vector upl (pl.unit());
 		for (const scatter::Obstacle *o : obs) {
 			const Vector &c = o->hull.centre;
@@ -1846,6 +1897,22 @@ void Camera::InitState (const char *scn, Body *default_target)
 		ifstream ifs (g_pOrbiter->ScnPath(scn));
 		if (ifs) Read (ifs);
 	}
+	ApplyRead ();
+}
+
+void Camera::Restore (const std::string &text, Body *default_target)
+{
+	ClearPresets (); // (the text has them)
+	target = default_target;
+	external_view = (target->Type() != OBJTP_VESSEL);
+	std::istringstream is (text);
+	Read (is);
+	ApplyRead ();
+	CancelBlend ();
+}
+
+void Camera::ApplyRead ()
+{
 	Body *newtgt = target; target = NULL;
 	int mode = (external_view ? 1:0); external_view = true;
 	Attach (newtgt, mode);
@@ -1909,7 +1976,7 @@ CameraMode *Camera::GetPreset (DWORD idx)
 	return preset[idx];
 }
 
-bool Camera::Read (ifstream &ifs)
+bool Camera::Read (istream &ifs)
 {
 	char cbuf[256] = "", ctrackmode[64] = "", cdirref[256] = "", * pc = NULL;
 	Body *tg = 0;

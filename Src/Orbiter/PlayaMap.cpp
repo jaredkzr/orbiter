@@ -310,6 +310,7 @@ double PlayaMap::Colour (double lat, double lng, double spacing)
 	double Y = std::clamp ((Pi05 - lat) / Pi * NY - 0.5, 0.0, NY - 1.0);
 	X = std::remainder (X, NX);
 	if (X < 0.0) X += NX;
+	if (X >= NX) X = 0.0;   // (a hair west of the first texel: the sum rounds to NX, a tile past the last)
 	double fx0 = std::floor (X), fy0 = std::floor (Y);
 	double fx = X - fx0, fy = Y - fy0;
 	long x0 = (long)fx0, y0 = (long)fy0;

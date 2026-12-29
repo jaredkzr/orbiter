@@ -8,6 +8,7 @@
 #ifndef __SCENE_H
 #define __SCENE_H
 
+#include "LampMap.h"
 #include "VkContext.h"
 #include "GalacticFrame.h"
 #include "VkMath.h"
@@ -15,17 +16,22 @@
 #include "Plumes.h"
 #include "Plasma.h"
 #include "PlasmaTrail.h"
+#include "ReentryTrail.h"
 #include "SkySettings.h"
 #include "FrameState.h"
 #include "SkyAmbient.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <future>
 #include <map>
 #include <memory>
 #include <vector>
 
 class VulkanClient;
 class VObject;
+class VVessel;
 class VkMesh;
 namespace vkcity { class Kit; }
 class StarSphere;
@@ -66,7 +72,9 @@ struct LightSource {
 	double sortRange = 0.0; // its reach for the order of the lights (if above range: the range capped)
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
 	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
+	bool window = false;    // of cabins: the glow outside their windows, brightest towards dir (rtlight_trace.comp WindowGlow): by rays only
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
+	uint64_t room = 0;      // a lamp in a room, a bay or a well: its key (RoomLight), its light ends at what it meets
 };
 constexpr int MAX_LIGHTS = 64; // must match frame.glsl (the nearest; each costs every lit pixel a test: 64 in use ~0.6 ms more than 26 at 1080p, RX 9070 XT)
 /// A base's runway with markings, as the shaders take it (frame.glsl
@@ -97,6 +105,7 @@ struct GroupTexOverride {
 	uint32_t group;
 	VkTexture *tex;
 	bool additive;
+	bool off = false; // (a display switched off: dark)
 };
 
 class Scene {
@@ -118,9 +127,31 @@ public:
 	/// still coming
 	bool WarmUpStep (bool report = false);
 	bool warmingUp = false; // (the loading's hold: streaming budgets raised)
+	/// whether something that takes a good part of a frame (a base's visual,
+	/// a planet's plants) may be made now: one a frame
+	bool MayMake ()
+	{
+		if (MakeNow ()) return true;
+		if (madeOne || (Elapsed () > 0.02 && held < 5)) { held++; return false; }
+		held = 0;
+		return madeOne = true;
+	}
+	/// nothing is to be spread over frames: the loading, or a fixed frame time
+	bool MakeNow () const { return !shown || warmingUp || vkc::FixedFrames (); }
+	bool madeOne = false;
+	bool shown = false; // (a picture shown: until then all that is new is the loading's)
+	int held = 0;
+	VECTOR3 updatePos{};
+	OBJHANDLE updateTarget = nullptr;
+	unsigned updates = 0;
+	bool jumped = false; ///< the camera went to another ship far away in this frame (Update)
+	/// [s] since the last frame was rendered: this frame so far
+	double Elapsed () const { return std::chrono::duration<double> (std::chrono::steady_clock::now () - rendered).count (); }
+	std::chrono::steady_clock::time_point rendered = std::chrono::steady_clock::now ();
 
 	VObject *GetVisual (OBJHANDLE hObj);
-	void DeleteVisual (OBJHANDLE hObj);
+	/// \param later let go in a frame with time for it (a ship's: 5 ms), its object still there
+	void DeleteVisual (OBJHANDLE hObj, bool later = false);
 
 	// --- accessed by visual objects during rendering ---
 	VulkanClient *Client () const { return gc; }
@@ -164,6 +195,11 @@ public:
 	void ObservedPos (OBJHANDLE h, VECTOR3 &p) const;
 	/// object-to-view transform for an object at global position gpos with rotation grot
 	Mat4 ModelView (const VECTOR3 &gpos, const MATRIX3 &grot) const;
+	/// An object's meshes drawn into the prepass from here to FlushRT: their
+	/// static groups in one structure for rays, where their model-view is mv
+	/// (a cabin's meshes fill the same space: a ray would search each)
+	void JoinRT (const Mat4 &mv);
+	void FlushRT ();
 	void DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass,
 		const std::vector<Mat4> *groupTransforms = nullptr, const std::vector<uint8_t> *groupVisible = nullptr,
 		const std::vector<GroupTexOverride> *texOverride = nullptr, const std::vector<Mat4> *prevGroupTransforms = nullptr);
@@ -189,28 +225,48 @@ public:
 	/// base: a base's buildings (no fade by distance or the camera's altitude)
 	void DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32_t nIndex, VkBuffer inst, VkDeviceSize instOfs,
 		uint32_t count, RenderPass pass, const Mat4 &frameToView, VkDescriptorSet kit, float hour = 12.0f, bool base = false);
+	/// Buildings of the cities far off (CityFar; cityfar.glsl): the first count of
+	/// inst (16 bytes each) in a tile's frame; ib: a box's 18 indices
+	void DrawFarBuildings (VkBuffer ib, VkBuffer inst, uint32_t count, RenderPass pass, const Mat4 &frameToView, const float thin[4], float hour);
+	/// How far the cities' buildings under 10 m and the higher ones are drawn in
+	/// full [m] while the far ones are drawn (CityFar, every frame; 0: they are not)
+	void SetCityNear (float low, float high) { cityNear[0] = low, cityNear[1] = high; }
 	/// the building kit of the bases' generic buildings (made on first use)
 	vkcity::Kit *BaseKit ();
+	bool BaseKitReady (); // (made: BaseKit does not wait)
 	/// Street lamps of the cities (lamp.vert): count instances in buf (four
 	/// floats each: position, LED or not) in the frame frameToView maps to
 	/// the view, with origin centre (planet frame); sun: direction to the sun
 	/// (planet frame); drawn from fadeFrom fading out to range [m], halfSize
 	/// [m], brightness bright
 	void DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
-		float fadeFrom, float range, float halfSize, float bright);
+		float fadeFrom, float range, float halfSize, float bright, VkDeviceSize ofs = 0);
 	/// The road map of the cities around the camera (CityField; tile
 	/// shading): textures of its fine and coarse level (r: asphalt, g:
 	/// pavement; null: none), on the tangent plane at centre (planet frame)
 	/// with axes X, Y (planet frame, unit), their sizes [m]
-	void SetCityMap (VkTexture *fine, VkTexture *coarse, VkTexture *far, OBJHANDLE hPlanet, const VECTOR3 &centre,
-		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize);
+	/// a base's lamp map is about to go
+	void ForgetLampMap (VkTexture *t) { if (lampRef.tex == t) lampRef = LampMapRef (); for (auto &b : lampBound) if (b == t) b = nullptr; }
+	/// the light the lamps of a base of hPlanet nearby throw into its air (lampglow.glsl): the groups' places from
+	/// the camera (global frame) and strengths [scene units x m]; returns their number (at most 4)
+	int LampGlow (OBJHANDLE hPlanet, VECTOR3 p[4], double k[4]) const;
+	/// the volumetric clouds over the scene, a lit base's air before them
+	void ComposeClouds ();
+	/// how far the camera is at a base whose lamps light its ground (1: over it, 0: 4 km off)
+	double AtLampLight () const;
+	/// a planet that stands large (over some 8 degrees) in a moon's sky, seen from the camera: 1 (Jupiter over Io), under 3 degrees 0 (the Earth over the Moon)
+	double PlanetInSky () const;
+	/// the setting for local light sources (Orbiter.cfg EnableLocalLights)
+	bool LocalLights () const;
+	void SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
+		const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, int rules = 1);
 	/// The camera's altitude above the ground of the planet with cities [m]
 	/// (CityField, every frame; 0: none): the shaders' hand-off from the
 	/// procedural city to the night light texture (frame.city[3].w)
 	void SetCityAltitude (float alt) { cityAlt = alt; }
 	/// A mesh into the ray tracing scene of this frame (without drawing it)
-	/// (shadowOnly: a stand-in that only blocks light)
-	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false);
+	/// (shadowOnly: a stand-in that only blocks light; colour: in place of its materials')
+	void AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly = false, const float *colour = nullptr);
 	/// the camera's view matrix (global frame relative to the camera -> view)
 	const Mat4 &View () const { return view; }
 	/// Per-frame uniforms and state (after RenderShadows, before the prepass)
@@ -244,6 +300,44 @@ public:
 	/// (exclude: a body not counted, e.g. the one the point is on)
 	double SunVisibility (const VECTOR3 &gpos, OBJHANDLE exclude = nullptr) const;
 	void SetObjectLight (double f) { objLight = (float)f; }
+	/// the fill light (PostFX::Look) of the objects drawn next, a share of the
+	/// style's (Sunlight sets it to 1): it stands for the light that sunlit
+	/// things about them throw back, so on the ground it goes with the sun's
+	/// height (GroundFill); a ship keeps all of it
+	void SetObjectFill (double f) { objFill = (float)f; }
+	/// the fill light of what stands on the ground at a global position: all of
+	/// it from a sun 9 degrees up, none at the horizon (tile_main.glsl: the same
+	/// for the ground itself)
+	/// how many times brighter than the camera's exposure has them the stars are drawn
+	float StarsShown () const;
+	/// the light from all sides at p, without lamps: the star's, the planets', the sky's
+	double DayLight (const VECTOR3 &p) const;
+	/// what the air of body hp leaves of the star's light at p
+	double AirClear (OBJHANDLE hp, const VECTOR3 &p) const;
+	double GroundFill (const VECTOR3 &gpos) const;
+	/// what TerrainSunVisibility keeps of a place between its searches
+	struct HillSight {
+		/// first: the answer until the first search about a body is done (it is
+		/// waited for with a fixed frame time only)
+		explicit HillSight (double first = 1.0): first (first) {}
+		~HillSight () { Stop (); }
+		void Stop () { // (waits for the tile being read at most)
+			if (stop) *stop = true;
+			if (job.valid ()) job.get ();
+			stop.reset (), tiles.reset (), body = nullptr, seen = -1.0;
+		}
+		const double first;
+		OBJHANDLE body = nullptr, jobBody = nullptr; // (the answer's, the search's)
+		uint64_t frame = ~0ull; // (the frame of the last call: several passes ask)
+		double wait = 0.0;      // [s] to the next search
+		double target = 1.0, seen = -1.0;
+		VECTOR3 from = {0, 0, 0}; // (where the last search began, in the body's frame)
+		std::shared_ptr<std::vector<ElevationTile>> tiles; // (its own: a search runs on a thread)
+		std::shared_ptr<std::atomic<bool>> stop;
+		std::future<double> job; // (the next answer)
+	};
+	/// how much of the star's disc the terrain leaves to a place (0..1; its hills, not the body's sphere: SunVisibility)
+	double TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h);
 	/// how dark it is about the objects drawn next (0 day .. 1 night): night-only
 	/// emission (MAP_NIGHT_BIT: windows) scaled by it; 1 unless an object sets it
 	void SetObjectNight (float f) { objNight = f; }
@@ -254,14 +348,27 @@ public:
 	/// ([basebuilder] M8: its road and patch groups' looks from marks[first, first + count))
 	void SetBaseGround (bool on, int rwFirst = 0, int rwCount = 0, int padFirst = 0, int padCount = 0, int markFirst = 0, int markCount = 0)
 	{ groundOn = on, groundRw[0] = rwFirst, groundRw[1] = rwCount, groundPad[0] = padFirst, groundPad[1] = padCount, groundMark[0] = markFirst, groundMark[1] = markCount; }
+	/// the next meshes are a base's: on its night side they are lit as the terrain is
+	void SetBaseObject (bool on) { objBase = on; }
 	float ObjectLight () const { return objLight; }
 	/// Of a cabin (VkMesh::GRP_CABIN): displays, lit legends and lamps that only the cockpit sees follow the camera's exposure, as avionics follow the
+	/// The cabin's light by rays (what stands outside its windows does not shine through its walls)
+	bool RaysInCabin () const;
 	/// light around them: a display's white (emission 1) shows at about 0.8 of the picture's white by day and by night.
 	float CockpitGain () const { return 0.8f / (7.5e-3f * std::max (displayExposure, 1e-6f)); }
 	/// The next meshes are a cabin's inside: the gain on their emission, and lit by cabin lamps only
 	/// The vessel being drawn is seen from its own cockpit (without its GRP_OUTSIDE groups)
 	void SetInside (bool on);
-	void SetCabin (bool on) { objCabin = on, cabinDrawn |= on, displayGain = on ? CockpitGain () : 1.0f; }
+	/// the next meshes were moved in this frame, as a whole, from was to now (VESSEL::SetMeshTransform; null: not)
+	void SetMoved (const Mat4 *was, const Mat4 *now) { objWas = was, objNow = now; }
+	void SetCabin (bool on)
+	{
+		objCabin = on, cabinDrawn |= on;
+		displayGain = on ? CockpitGain () : objOldCabin ? std::min (CockpitGain (), 1.0f) : 1.0f;
+	}
+	/// Before SetCabin: the next mesh is an older ship's cockpit, seen from inside. Lit as any mesh, but what it emits - its
+	/// displays, and its walls, all of them self-lit - not over what the exposure takes: by night they were white
+	void SetOldCabin (bool on) { objOldCabin = on; }
 	/// emission added to transparent (glass) groups of subsequent DrawMesh calls
 	void SetObjectGlassGlow (const float g[3]) { for (int i = 0; i < 3; i++) objGlassGlow[i] = g[i]; }
 	/// aerodynamic heating glow of subsequent DrawMesh calls: windward
@@ -295,6 +402,34 @@ public:
 	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
 	void MeterSubject (const std::vector<LightSource> &ls);
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
+	float subjectLit = 0.0f; // the same meter's light from all sides together (scene units): 0 in the dark
+	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
+	/// the camera near the ground: 1 up to 3 km, 0 from 12 km (the metering of lit surfaces at night, PostFX::litWeight)
+	float nearGround = 0.0f;
+	/// and in an air: 1 up to 15 km, 0 from 40 km up
+	float inAir = 0.0f;
+	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
+	float floorLight = 0.0f, starExposure = 0.0f;
+	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
+	float bandShown = 1.0f, airglowShown = 1.0f;
+	float sunsets = 0.0f; ///< PostFX::Look::sunsets
+	/// how far the picture style's sunrise and sunset hold at the camera (0: not at all, away from them and from Earth)
+	float SunsetShare (OBJHANDLE planet) const { return std::min (sunsets, 1.0f) * SunsetTime (planet); }
+	/// ... and what they have beyond that: a richer evening (1), a blazing one (2); none from orbit
+	float SunsetRich (OBJHANDLE planet) const;
+	/// 1 at sunrise and sunset on Earth, 0 away from them; the Sun's height [deg] over the level, and over the horizon seen from the camera
+	float SunsetTime (OBJHANDLE planet) const;
+	double SunHeight (OBJHANDLE planet, double *overHorizon = nullptr) const;
+	/// the exposure (log2) at which the floor of light shows in full: what the light there allows (VulkanClient::CameraExposure)
+	float floorCap = 0.0f;
+	/// the light from all sides at the camera, as subjectLit
+	float cameraLit = 0.0f;
+	/// how far the ship in focus is seen from outside, be it small (a hundredth of the screen's height: all)
+	float subjectSeen = 0.0f;
+	/// how strongly the gas around it glows as it reenters (SheathState::glow), 0..1
+	float subjectGas = 0.0f;
+	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])
+	float flamePower = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
 	/// giant's decks and gas (green): the unscattered share (direct) and the
 	/// share diffused by the clouds on the way (diffuse); false if no decks
@@ -363,6 +498,8 @@ public:
 	TileRenderer *Tiles () { return tiles.get(); }
 	/// ray tracing scene, if enabled (geometry of the prepass goes into it)
 	class RTScene *RT () const;
+	/// counts of all that can grow, as they are now (the performance log)
+	void Levels (std::vector<std::pair<const char*, double>> &l) const;
 	AtmosphereRenderer *Atm () { return atm.get(); }
 	const MATRIX3 &CamRot () const { return camRot; }
 	double ProjX () const { return proj[0]; }   ///< horizontal focal factor fx
@@ -398,6 +535,9 @@ public:
 	/// the display exposure of this frame (the last frame's meter, PostFX):
 	/// the temporal filters work on the values as seen
 	float displayExposure = 1.0f;
+	/// by day in the Cinematic style: how far faint flames and hot metal are drawn as bright as they look by night
+	/// (0..1, by the exposure; DayLook)
+	float dayShow = 0.0f;
 	/// the camera's pre-exposure (exposure plan M3, vkc::PreExposed): scene
 	/// light is stored as P times its value, P a quarter of the display exposure when the
 	/// frame began, so that a 16-bit image holds a frame's range (the faint
@@ -464,12 +604,31 @@ public:
 	/// I [cd]: its integral over the sprite I / (0.1374 h^2) cd/m^2 (the
 	/// texture's profile integrates to 0.1374 h^2)
 	static float PointGlow (double candela, double h) { return (float)(candela / (0.1374 * std::max (h * h, 1e-6) * 4.0e4)); }
+	/// A lamp or a lit room of radiance r (scene units): the share of it that is
+	/// drawn. shown: how bright it would be shown (1: white); up to free all of
+	/// it, beyond by the power 0.1. With the camera open for the night (EV100
+	/// -8) each lamp within a kilometre was drawn at the image's limit, 1.3e5
+	/// times white, and its glare as wide as that makes it: a disc 240 pixels
+	/// in radius at 2560 across. The lamp is white either way, the nearer one's
+	/// glare still the wider. Not in the reflections' probe. (Shaders: HeldShare)
+	static constexpr double HELD_LAMP = 100.0, HELD_ROOM = 4.0;
+	float Held (double r, double free) const
+	{
+		double shown = r * displayExposure;
+		return !inProbe && shown > free ? (float)std::pow (shown / free, -0.9) : 1.0f;
+	}
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
 	/// lens's stray light (veil.glsl); false: none (no light, or a disc)
 	bool SunAtLens (float dir[3], double &irr);
+	/// (TerrainSunVisibility: at the camera)
+	HillSight camHills {0.0}; // (no glare before it is known)
+	double subjectSun = 1.0;         // (how much of the star the hills leave to the ship metered, eased: MeterSubject)
+	OBJHANDLE subjectHill = nullptr; // (that ship)
 	/// fraction of the sun's disc visible from the camera
 	double CameraSunlight () { return Sunlight (camPos); }
+	/// day at the camera: 1 with the Sun up, 0 from 5 degrees under the horizon it sees (without air: 0.5), whatever the clouds
+	double Daylight () const;
 	/// 1 S10 in scene radiance (V = 27.78 mag/arcsec^2, 8.4e-7 cd/m^2 over a
 	/// sunlit white surface's 4.0e4 cd/m^2)
 	static constexpr double S10_RADIANCE = 2.1e-11;
@@ -509,7 +668,7 @@ public:
 
 private:
 	void CreatePipelines ();
-	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask };
+	enum class MeshShader { Mesh, Ring, RingShadow, Building, Star, DisplayMask, FarBuilding };
 	// the displays of the cabin the camera is in, drawn in this frame: what
 	// changed on them goes into the reactive mask
 	struct DisplayDraw { VkBuffer vb, ib; uint32_t first, count; int32_t vertexOffset; float modelView[16]; VkTexture *tex; };
@@ -520,7 +679,7 @@ private:
 	void DrawDisplayMask (); ///< (in the scene's scope with its mask)
 	void KeepDisplays ();    ///< what they show, for the next frame (outside rendering scopes)
 	VkPipeline CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass = false, bool instanced = false, bool impostor = false,
-		MeshShader shader = MeshShader::Mesh);
+		MeshShader shader = MeshShader::Mesh, bool depthEqual = false);
 	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false);
 	void UpdateCamera ();
 	void BuildSphere ();
@@ -563,11 +722,13 @@ private:
 	struct DeferredBuildings { VkBuffer vb, ib, inst; VkDeviceSize instOfs; uint32_t firstIndex, nIndex, count; VkDescriptorSet atmSet; float pr[40]; };
 	std::vector<DeferredBuildings> deferredBuildings;
 	bool deferBuildings = false;
+	bool depthKept = false; // (the scene's depth starts as the prepass's, this frame)
 	double softSunRadius = 0.0; // C3: angular radius of the light's apparent source under an overcast (0: none; the RT sun cone)
 	int probeFace = 0, probeFacesDone = 0;
 	OBJHANDLE probeTarget = nullptr;
 	void FillFrameUniforms (void *fu);
 	void FillSwell (void *fu);
+	void UpdateShelter ();
 	void UpdateCamAtmSet ();
 	VkPipelineLayout meshLayout = VK_NULL_HANDLE;
 	VkPipeline starPipe = VK_NULL_HANDLE; // (star discs: star.frag)
@@ -580,7 +741,9 @@ private:
 	VkPipeline meshPrepassInst = VK_NULL_HANDLE;
 	VkPipeline meshOpaqueImp = VK_NULL_HANDLE;   // instanced impostors (far plants)
 	VkPipeline meshPrepassImp = VK_NULL_HANDLE;
+	VkPipeline meshEqualInst = VK_NULL_HANDLE, meshEqualImp = VK_NULL_HANDLE; // (over the prepass's depth)
 	VkPipeline buildOpaque = VK_NULL_HANDLE;     // buildings of the cities
+	VkPipeline farOpaque = VK_NULL_HANDLE, farPrepass = VK_NULL_HANDLE; // those far off
 	VkPipeline buildPrepass = VK_NULL_HANDLE;
 	VkPipeline lampPipe = VK_NULL_HANDLE;         // street lamps
 	VkPipelineLayout lampLayout = VK_NULL_HANDLE;
@@ -588,7 +751,11 @@ private:
 	std::unique_ptr<class ScreenReflections> ssr;
 	std::unique_ptr<class RTScene> rt;
 	std::unique_ptr<class RTLighting> rtl;
+	std::unique_ptr<class RoomLight> rooms;
 	std::vector<RTScene::Part> rtParts; // static groups of the mesh being drawn into the prepass
+	std::vector<RTScene::Part> rtJoined[2]; // ... of all meshes since JoinRT (1: a cabin's)
+	Mat4 rtJoinMv;
+	bool rtJoin = false;
 	void WriteRTLightDescriptors ();
 	static void PlanetAlbedo (OBJHANDLE hp, float alb[3]);
 	/// Sunlight reflected by a planet (centre pp, radius R; s: the unit
@@ -618,13 +785,26 @@ private:
 	vkframe::FrameState frameState;
 	void WriteSSRDescriptors ();
 	void WriteCityDescriptors ();
-	VkTexture *cityMap[3] = {}, *cityNone = nullptr;
-	VkTexture *cityBound[vkc::FRAMES_IN_FLIGHT][3];
+	VkTexture *cityMap[5] = {}, *cityNone = nullptr;
+	// the water's shelter (UpdateShelter)
+	static constexpr int SHELTER_N = 512;
+	static constexpr double SHELTER_ALT = 300e3; // [m] the camera's height above which the surf is not seen
+	VkTexture *shelterTex = nullptr, *shelterBound[vkc::FRAMES_IN_FLIGHT] = {};
+	LampMapRef lampRef;       // the ground light of the lamps of the base nearby
+	VkTexture *lampBound[vkc::FRAMES_IN_FLIGHT] = {};
+	OBJHANDLE shelterPlanet = nullptr;
+	bool shelterHave = false;
+	int shelterOrg[2][2] = {}, shelterRows[2] = {}; // (first row, column of each grid's map)
+	VkTexture *cityBound[vkc::FRAMES_IN_FLIGHT][5];
 	VkSampler citySampler = VK_NULL_HANDLE;
 	OBJHANDLE cityPlanet = nullptr;
 	VECTOR3 cityCentre{}, cityX{}, cityY{};
 	double citySize[3] = { 1.0, 1.0, 1.0 };
+	int cityRules = 1; // (1 American, 2 its rivers run between walls, 3 and grass behind the houses)
 	float cityAlt = 0.0f; // (SetCityAltitude)
+	float cityNear[2] = { 0.0f, 0.0f }; // (SetCityNear)
+	float farHold = 0.0f; // (FarHold, this frame's)
+	float FarHold (double height) const;
 	std::unique_ptr<class TemporalAA> taa;
 	std::unique_ptr<class FsrUpscaler> fsr;
 	std::unique_ptr<class VolumetricClouds> vclouds;
@@ -635,12 +815,22 @@ private:
 	std::unique_ptr<PlumeRenderer> plumes;
 	std::unique_ptr<vkcity::Kit> baseKit; // (BaseKit)
 	std::unique_ptr<class PlasmaRenderer> plasma;
-	std::unique_ptr<PlasmaTrails> trails;
+	std::unique_ptr<PlasmaTrails> trails;        // (debris)
+	std::unique_ptr<ReentryTrails> reentryTrails; // (ships)
 	std::unique_ptr<class ParticleSystem> particles;
 	vkc::Image reactive, reactiveMS; // (multisampled: drawn to, resolved into reactive)
 	uint32_t reactiveGen = ~0u;
 	void EnsureReactiveMask ();
 	bool cloudsActive = false;   // volumetric clouds this frame
+	float cloudRange = 0.0f;     // their reach [m]
+	bool CloudGround (OBJHANDLE hp, const VECTOR3 &cam, double &ground); // (false: not known yet)
+	struct CloudGroundCell { OBJHANDLE hp; int i, j; double h[4]; };
+	std::future<CloudGroundCell> cloudGroundJob;
+	VECTOR3 cloudGroundAt{}; // (where it was last asked for, and the answer)
+	double cloudGroundLast = 0.0;
+	OBJHANDLE cloudGroundPlanet = NULL; // (its cell: CloudGround)
+	int cloudGroundCell[2] = {};
+	double cloudGround[4] = {};
 	float ambientRGB[3] = {};
 	void RenderVolumetricClouds ();
 	bool taaEnabled = true;  // temporal anti-aliasing (jitter, motion vectors)
@@ -712,6 +902,7 @@ private:
 	// interstellar travel: named stars drawn as bodies, the light
 	struct NearStar { int index; uint32_t seed; VECTOR3 pos; double radius, teff, flux, dist; OBJHANDLE body; }; // (index: the star field's, -1: none)
 	std::vector<NearStar> nearStars;
+	size_t nLights = 0; // (lights in reach of the main view, before the cap: Levels)
 	StarLight light;
 	std::vector<StarLight> extraLights;
 	bool sunAsBody = true;
@@ -729,7 +920,6 @@ private:
 	VECTOR3 camVel{};     // the camera's velocity [m/s] the light-time is taken for (ObservedPos)
 	OBJHANDLE relSelf = nullptr; // the camera's own vessel (moving with it)
 	double relSelfRad = 0.0;
-	VECTOR3 shakeLP{}, shakeV{}; // the cockpit view's jolts: the vessel's aerodynamic acceleration, low-passed; the jolt, smoothed
 	// an explosion's thud on its way (Jolt): where (the body's frame), when
 	// it flashed [s], its strength and radius; once it arrived at the camera
 	// (by the camera's distance then: the view may have cut away at the
@@ -744,6 +934,14 @@ private:
 
 	// visuals
 	std::map<OBJHANDLE, std::unique_ptr<VObject>> visuals;
+	std::vector<std::pair<OBJHANDLE, std::unique_ptr<VObject>>> leaving; // (no longer shown)
+	int leftFor = 0;
+	void ForgetLeaving (OBJHANDLE hObj);
+	/// a vessel's visual being made over a few frames while the time stands
+	/// (a ship put down on the world map): its meshes took 18 ms in one
+	std::unique_ptr<VVessel> making;
+	OBJHANDLE makingOf = nullptr;
+	std::unique_ptr<VVessel> MakeVessel (OBJHANDLE h); // (null: not yet)
 	double lensSun = 1.0;    // how much of the Sun the camera in a cockpit sees past its vessel's walls (eased over a few frames)
 	OBJHANDLE lensShip = nullptr;
 	// ... iterated in the order of Orbiter's object list (vessels by creation,
@@ -769,11 +967,18 @@ private:
 	class VkTexture *fireTex = nullptr, *sparkTex = nullptr, *fragTex = nullptr, *fireballTex[6] = {};
 	OBJHANDLE hSun = nullptr;
 	float objLight = 1.0f;
+	float objFill = 1.0f;    // (SetObjectFill)
+	float groundFill = 1.0f; // (GroundFill at the camera: what is scattered over the ground, buildings)
 	float objNight = 1.0f; // (SetObjectNight)
+	bool objBase = false; // (SetBaseObject)
+	static constexpr double PROBE_RANGE = 1000.0; // [m] about the focus vessel: the probe's reflections, gone by here
 	bool groundOn = false; int groundRw[2] = { 0, 0 }, groundPad[2] = { 0, 0 }, groundMark[2] = { 0, 0 }; // (SetBaseGround)
 	float objGlassGlow[3] = { 0, 0, 0 };
 	float displayGain = 1.0f; // (SetCabin)
-	bool objCabin = false;
+	bool objCabin = false, objOldCabin = false;
+	const Mat4 *objWas = nullptr, *objNow = nullptr;
+	/// a cabin's things that move, for its lighting (RTLighting::AddMoving)
+	void AddMovingGroups (const VkMesh *mesh, const Mat4 &modelView, const std::vector<Mat4> *now, const std::vector<Mat4> *was, const std::vector<uint8_t> *visible);
 	bool cabinDrawn = false; // (one was, since the last frame's ray traced visibility)
 	DWORD hiddenGroups = 0x2; // (SetInside)
 	float objHeat[4] = { 0, 0, 0, 0 };

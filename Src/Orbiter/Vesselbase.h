@@ -225,6 +225,23 @@ protected:
 	// relative to the turning ground, close to a planet's surface)
 
 	virtual void ContactStateChanged () {}
+public:
+	/// A point of it on the ground (or on what stands on it) in the last step:
+	/// for the client's dust, sparks and gouges (oapiGetSurfaceTouches)
+	struct Touch {
+		Vector pos, n, slip;      // where (global, at the step's end), the normal, its sliding velocity
+		double vn = 0.0;          // its closing speed before the contact, beyond the step's fall [m/s]
+		double J = 0.0, Jt = 0.0; // the impulses along the normal, across it [N s]
+		double m = 0.0;           // the effective mass along the normal [kg]
+		int id = -1;              // a touchdown point's index
+		bool gear = false;        // the landing gear's
+	};
+	static constexpr size_t MAX_TOUCHES = 12;
+	const std::vector<Touch> &Touches () const;
+	void NoteTouches (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre);
+	/// touchdown point id is a sprung gear's (not the hull's)
+	virtual bool GearPoint (int id) const { return false; }
+protected:
 	/// (pre: the bodies' velocities before the contacts, if known)
 	virtual void ContactsResolved (const std::vector<contact::Point> &pts, int index, double h, const std::vector<contact::Body> *pre = nullptr) {}
 	// the contacts of the step were resolved (index: the body's in pts; the
@@ -284,6 +301,8 @@ public:
 protected:
 	/// the water's model of the body (built on demand; null: none)
 	virtual const hydro::Model *WaterModel () const { return nullptr; }
+	/// It will be needed in a while: made beside the steps until then (false: not so made)
+	virtual bool WaterModelAhead () { return false; }
 	/// centre of gravity (body frame)
 	virtual Vector WaterCG () const { return Vector (0, 0, 0); }
 	/// structural parts the water's forces are given to (0: none)
@@ -330,6 +349,8 @@ protected:
 	// the points of contact
 	Vector contact_force, contact_moment;
 	std::vector<contact::Point> contact_pts;
+	std::vector<Touch> touches;  // (of the step ending at touches_t)
+	double touches_t = -1e30;
 
 	// Status flags
 	FlightStatus fstatus;

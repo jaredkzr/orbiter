@@ -1,7 +1,7 @@
 BEGIN_HYPERDESC
 <h1>Homeworld: The Blue Planet.</h1>
 <p>A list of sights and places can be selected from the Preset list of the Camera
-dialog (Ctrl-F1).</p>
+dialog ({camera_window}).</p>
 <p>For most spectacular results, make sure you have a high-resolution Earth texture
 packs installed.</p>
 END_HYPERDESC

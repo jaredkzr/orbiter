@@ -12,6 +12,7 @@
 #include "VkContext.h"
 #include "VkMath.h"
 #include "TileArchive.h"
+#include "PolarAlbedo.h"
 #include <atomic>
 #include <cstdlib>
 #include <condition_variable>
@@ -31,6 +32,7 @@ class TextureManager;
 struct PlanetLayers {
 	std::unique_ptr<TileLayer> surf, mask, elev, elevMod;
 	std::atomic<bool> alive{ true };
+	std::future<PolarAlbedo> polarJob; // (airless bodies with a texture of photographs: their poles)
 };
 
 /// Elevation grid of one tile: 259x259 heights [m], rows from south to
@@ -113,6 +115,9 @@ public:
 	VkPipeline CloudPipeline () const { return cloudPipeline; }
 	VkPipeline DepthPipeline () const { return depthPipeline; }
 	VkPipelineLayout Layout () const { return layout; }
+	/// the ground materials (groundmat.glsl): 0 colours, 1 normals (stand-ins without them)
+	VkDescriptorSet GroundSet (int i) const;
+	bool GroundMaterials () const { return groundMats; }
 	/// tile meshes with the terrain detail made on the GPU (tile_mesh.comp;
 	/// null without double precision or buffer device addresses)
 	VkPipeline MeshPipeline () const { return meshPipe; }
@@ -156,10 +161,14 @@ private:
 	std::unique_ptr<TileLoader> loader;
 	std::unique_ptr<MeshWorkers> meshers;
 	bool compact = false;
+	VkTexture *groundTex[2] = {}; // (the texture manager's)
+	bool groundMats = false;
 };
 
 class PlanetSurface {
 public:
+	/// all surfaces' tile meshes and textures [bytes]
+	static size_t TileBytes ();
 	/// Returns nullptr if the planet has no tiled surface data. With clouds,
 	/// the surface is the planet's cloud layer.
 	static std::unique_ptr<PlanetSurface> Create (OBJHANDLE hPlanet, Scene *scene, bool clouds = false);
@@ -178,6 +187,7 @@ public:
 	/// a cloud layer's opacity (a gas giant's: fading out as its cloud decks
 	/// fade in over it)
 	float layerAlpha = 1.0f;
+	double drawScale = 1.0; ///< a cloud layer: its radius as drawn (Scene: continuing the volumetric clouds near the camera)
 	/// opaque surface into the ambient occlusion prepass
 	void RenderDepth ();
 	/// terrain tiles near the shadow region into a shadow map
@@ -186,6 +196,10 @@ public:
 	/// by the caller); toMap: planet frame -> map clip space
 	void RenderCoverage (const Mat4 &toMap, VkPipelineLayout layout, const VECTOR3 &mapCentre, double mapRadius);
 	/// level 4 root texture of the western (0) or eastern (1) hemisphere
+	/// The colour that takes the place of the photographs' shadows about an
+	/// airless body's poles, linear, w: 1 the north, 2 the south, 3 both (0:
+	/// none, or not known yet)
+	const float *PolarColour ();
 	VkTexture *RootTexture (int i) const { TakeRoots (); return root[i] ? root[i]->surf : nullptr; }
 	/// The roots are in (a procedural planet's, made in the background:
 	/// taken now if they are done, or if the planet is near enough to be
@@ -239,6 +253,7 @@ private:
 		uint32_t rtVersion = 0;
 		int meshElevLvl = -1; // level of the elevation tile the mesh was built from (0: sphere)
 		bool meshDetailed = false; // the mesh has the terrain detail's geometry
+		bool sea = false;          // the mesh is flat at the sea's level all over (AddRTClusters)
 		int vessel = -1;      // nearest vessel on the ground (groundVessels)
 		double pixPerRad = 1.0; // the screen scale its split went by (smaller out of view: Select)
 		double viewPixPerRad = 1.0; // the view's scale if it is in view, else the scale out of view (its children's: Select)
@@ -269,6 +284,8 @@ private:
 	};
 	static RootData ReadRoots (const std::shared_ptr<PlanetLayers> &layers);
 	void ApplyRoots (RootData &d) const;
+	PolarAlbedo polar;
+	float polarColour[4] = { 0, 0, 0, 0 };
 	mutable std::future<RootData> rootJob;
 	void TakeRoots () const { if (rootJob.valid ()) { RootData d = rootJob.get (); ApplyRoots (d); } }
 	Node *NewNode (int lvl, int ilat, int ilng, Node *parent);
@@ -299,7 +316,10 @@ private:
 	};
 	static ElevSrc SrcOf (const Node *n) { return { n->elev, n->latmin, n->latmax, n->lngmin, n->lngmax, n->lvl }; }
 	template <class S> double SampleElevT (const S *src, double lat, double lng) const;
-	template <class S> double SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa) const;
+	/// what to add to the elevation of a mesh's border node beyond the edge
+	/// of its elevation tile (i, j: -1 .. GRID + 1; 0 for all others)
+	template <class S, class T> double BorderElevT (const S *src, const T *n, int i, int j) const;
+	template <class S> double SurfaceElevT (const S *src, double lat, double lng, double lmin, double *amp, double *fade, double *playa, double lmesh = -1.0) const;
 	/// A tile as the mesh jobs see it
 	struct TileGeo {
 		int lvl, ilat, ilng;
@@ -318,6 +338,7 @@ private:
 		float detailSpacing = 0.0f, detailLmesh = 0.0f;
 		int elevLvl = 0;
 		bool detailed = false;
+		bool sea = false;    // flat at the sea's level all over (Node::sea)
 		float decErr[6];     // (as Node::decErr)
 		std::vector<uint32_t> packed; // compact vertices (Pack), their scale and origin
 		float scale = 1.0f;
@@ -434,6 +455,7 @@ private:
 	int elevMode = 1;     // interpolation of the elevation data as in the core: 1 linear, 2 cubic spline
 	bool detail = false;  // procedural terrain detail (oapiSurfaceDetail)
 	SURFDETAILPARAM detailPrm{}; // its parameters
+	int groundWorld = 0;  // the kind of world for the ground materials (groundmat.glsl; 0: none)
 	uint64_t frame = 0;
 	double frameTime = 0.0; // [s] steady clock at this frame's selection
 	size_t nMeshes = 0;     // nodes holding a mesh (the tree's video memory, ~0.25 MB each)

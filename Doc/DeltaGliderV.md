@@ -76,8 +76,8 @@ engines run; the autopilots still use it.
   ground at about 107 m/s. Pull early and hold: it rotates when it can.
 - With the gear down the stick has 8° instead of 15°, up to 16° in all, rising at
   5°/s and between 0.3 and 1.6 g, and half the roll. Let go, it holds its climb.
-- The pedals turn the nose wheel and the rudders together. Steered hard at speed
-  the nose tyre skids (0.35 g) long before the ship would tip over (0.9 g).
+- The rudder keys (Q, E) turn the nose wheel and the rudders together, the wheel
+  up to 20°, at speed as far as it turns the ship with 0.25 g. A and D do not steer.
 
 `Scenario.DGVTakeoffTest` flies this with the RCS off.
 
@@ -200,6 +200,7 @@ hovering from a sea-level pad needs under 14.9 t: a quarter of the hydrogen
 | `lt_land` | main_b | 400 | landing lamps on the nose leg (lit only with the gear down) |
 | `lt_dock` | main_b | 150 | docking floodlight |
 | `lt_flood` | main_b | 120 | floodlights on the wings and fins |
+| `lt_area` | main_b | 120 | area lights: eight flush lamps in the lower hull, for the ground about the parked ship |
 | `lt_cabin` | main_b | 60 | cabin light |
 | `cabin_heater` | main_b | 1500 | the cabin heater (thermostat) |
 
@@ -227,32 +228,33 @@ The cabin seats a pilot, in the middle under the three-pane windscreen, and four
 to see the panels; F8 goes from the glass cockpit to the first, then to the second, then to the glass cockpit again:
 
 - **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
-  every page change them, or Ctrl and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
-- **From the pilot's seat** (the SEAT key, or Ctrl+Left): Main ahead, Docking on the left, Reactors on the right, Systems
-  below Main, and free look (drag with the right mouse button, or Alt and the arrow keys; looking back, the head leans round
+  every page change them, or Alt and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
+- **From the pilot's seat** (the SEAT key, or Alt+Left): Main ahead, Docking on the left, Reactors on the right, Systems
+  below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
   the headrest). Everything works there as on its page. The page keys under Main lead back.
 
-Ctrl+Left once more is a **passenger's seat**: a view only, nothing is in reach (Ctrl+Right leads back). With the living
-module aboard, Ctrl+Left leads on into it.
+Alt+Left once more is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
+module aboard, Alt+Left leads on into it.
 
-**Out of the seat** (Alt+W, SEAT once more while seated, or Ctrl+Up from a passenger's seat): the pilot moves about the cabin, the
+**Out of the seat** (O, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
 airlocks and the living module. In free fall they float; with weight (on the ground, in the air, under thrust) they walk, step
 over sills, stoop under door frames and climb down into the footwell. Walls, furniture and shut doors stop them.
 
 | | |
 |---|---|
 | W A S D | ahead, left, back, right, the way the head is turned |
-| E, Q | floating: up, down. On foot: climb up, get down |
+| Shift, Ctrl | floating: up, down. On foot: climb up, get down |
+| Q, E | turn left, right |
 | right mouse button | look round, all the way |
-| click | use what is under the pointer; words beside it say what a click does |
-| Alt+W | back to the pilot's seat |
+| F, click | use what is under the pointer, or straight ahead; words beside it say what that does |
+| O | back to the pilot's seat |
 
 Within reach (about 1.2 m) every switch of the panel works as from the seat, the right button on guards, main throttles and wheel
 brakes too. Besides: both airlocks' doors and hatches, by the leaf or
 the hand wheel beside it, under the same rules as their switches (none shuts on the one in it); the seats, to sit down in; the two
 suit lockers in the nose. In the living module: table, each bed by itself (the table goes first), drawers, lockers, the food warmer,
 the washroom's door, reading lamps, the water dispenser, the keys on its panel; without weight the drink pouches and the checklist float when let go.
-While out of the seat these letters are the pilot's: A and D do not reach the ship.
+While out of the seat these letters are the pilot's: they do not reach the ship.
 
 **Small things.** On the rear wall, on the ship's right-hand side, is a rack with a pen, a torch, a multitool, a roll
 of tape and a drink pouch. Out of the seat, a click takes one in hand; another lets go of it; hold the button and release to throw it
@@ -260,7 +262,7 @@ of tape and a drink pouch. Out of the seat, a click takes one in hand; another l
 bounces off the walls; under thrust it goes aft; with weight it falls and lies still. The torch shines while it is out of the rack.
 Things do not touch each other. They are saved with the flight (`LOOSE` lines), and one that gets out of the cabin is back in the rack.
 
-The **capybara** in its space helmet hangs from the ceiling by the windscreen: it shows free fall, thrust and turns. A click gives it a nudge.
+The **capybara** in its space helmet hangs from the ceiling by the windscreen. It goes by the real motion of the ship at its hook, the attitude jets' small pushes too: it floats in free fall, hangs back under thrust, lags behind and leans out in a turn, and hangs straight down while the brakes hold the ship against the engines. A click gives it a nudge.
 
 The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
 switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2
@@ -393,6 +395,8 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - The **proximity sensors** show the nearest free docking port within 10 km: distance, closing speed, sideways offset and
   the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
 - **PULL TO UNDOCK** releases the nose port.
+- LIGHTS: the docking light, the wing and fin floodlights and the **area lights**, which light the ground 10 to 15 m about the
+  parked ship (no key of their own; one can be set in the settings).
 - The **external viewer** has four cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
   is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. ZOOM goes to ten times. It
   is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
@@ -425,23 +429,27 @@ with the tanks well down. Test: `DGVHoverTest`.
 
 ## Keys
 
-| Key | |
-|---|---|
-| G | landing gear |
-| K | nose cone |
-| U | top hatch |
-| D | radiator (deploy / stow) |
-| Alt+B | bay doors (not above 5 kPa dynamic pressure) |
-| Ctrl+B | airbrake |
-| Alt+R | retro covers |
-| Ctrl+L | landing lights |
-| Alt+L | docking light |
-| Ctrl+Alt+L | wing and fin floodlights |
-| Alt+K | cabin light |
-| Alt+P | payload window |
-| Alt+G | gimbal panel |
-| Alt+W | out of the seat, and back (virtual cockpit) |
-| Alt+Q | quick start (every system on, reactors on at once) |
+The keys a new player has; the Orbiter layout's old ones behind them. Settings, Controls changes them, and Tab held shows
+them in flight. Everything here has its switch on the panel too: rest the pointer on it for its key.
+
+| Key | Orbiter layout | |
+|---|---|---|
+| G | G | landing gear |
+| 1 / 2 | B / Ctrl+B | airbrake out / in |
+| 3 | K | nose cone |
+| 4 | Alt+B | bay doors (not above 5 kPa dynamic pressure) |
+| 5 | D | radiator (deploy / stow) |
+| 6 | Alt+R | retro covers |
+| 7, 8 | O, Ctrl+O | outer, inner airlock |
+| 9 | U | top hatch |
+| Y, Ins | none | hover: hold level, hold vertical speed |
+| Alt+B | none | parking brake |
+| U | Ctrl+L | landing lights |
+| Alt+1 to Alt+5 | Ctrl+N, Ctrl+Y, Alt+L, Ctrl+Alt+L, Alt+K | navigation lights, strobes, docking light, floodlights, cabin light |
+| Alt+P | Alt+P | payload window |
+| Alt+G | Alt+G | gimbal panel |
+| O | Alt+W | out of the seat, and back (3D cockpit) |
+| Alt+Q | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
 switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
@@ -453,7 +461,7 @@ alert sounds yet, so there is no master-caution reset key.)
 ## Lights and hot engines
 
 The lamps are the hull's (`LAMP[]` in `DgvHull.h`), one circuit each, and light the ground, the ship and other
-vessels. Channels `dgv:lamp:<land, dock, flood, cabin, bay, well>` give how bright each circuit is (0 to 1).
+vessels. Channels `dgv:lamp:<land, dock, flood, area, cabin, bay, well>` give how bright each circuit is (0 to 1).
 The cabin's screens are lit while `avionics` has power.
 
 The main engines are actively cooled by their hydrogen, so the nozzles never glow, inside or out. Only the throat and the
@@ -499,13 +507,13 @@ tank and supply pack are fixed to the ship.
 computer, receiver, reaction wheels, heater, radio, camera. In the bay the ship feeds it (200 W from main bus A, bay breaker);
 its slot on the Docking page shows its charge. A minute after its release its computer folds the wings out (40 s) and
 switches wheels, radio and camera on. The wings turn after the sun about their long axis; with the sun along that axis they give nothing,
-so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD (LShift+E)
+so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD
 shows power, heat and alerts and works its switches. Folded, its battery lasts about 14 hours. Like every ship's, its
 systems run only while it, or the ship it is aboard, is the one flown. Channels: `sys:...`, `sat:wings` (0 to 1),
 `sat:turn`; scenario: `WINGS <out> <turn> <seconds since its release, -1: done>` and `SYS` lines. Another payload gets
 systems with the key `systems` in its file; the wings are the satellite mesh's.
 
-**In the living module** (Ctrl+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
+**In the living module** (Alt+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
 table for four, by night the table folds down against the rear wall and four beds come out. The wall panel beside the washroom shows
 its air, temperature and the days the supplies last. Its keys, also in the payload window:
 

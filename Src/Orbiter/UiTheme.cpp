@@ -535,7 +535,7 @@ bool Segmented (const char *id, const char *const *labels, int n, int *sel, bool
 		ImVec2 ts = ImGui::CalcTextSize (labels[i], end);
 		ImGui::PushClipRect (a, b, true);
 		dl->AddText (ImVec2(std::max (a.x + Px (4), (a.x + b.x - ts.x) * 0.5f), (a.y + b.y - ts.y) * 0.5f),
-			Col32 (*sel == i ? ACCENT : hov ? TEXT : TEXT_DIM, al), labels[i], end);
+			Col32 (*sel == i || hov ? TEXT : TEXT_DIM, al), labels[i], end);
 		ImGui::PopClipRect ();
 	}
 	PopFont ();
@@ -683,7 +683,7 @@ bool ListRow (const char *id, const char *icon, const char *label, const char *d
 		PushFont (fonts.mono, SIZE_SMALL);
 		ImVec2 ds = ImGui::CalcTextSize (detail);
 		dw = ds.x + Px (10);
-		dl->AddText (ImVec2(q.x - ds.x - Px (10), p.y + (h - ds.y) * 0.5f), Col32 (TEXT_DIM), detail);
+		dl->AddText (ImVec2(q.x - ds.x - Px (10), p.y + (h - ds.y) * 0.5f), Col32 (selected ? TEXT : TEXT_DIM), detail);
 		PopFont ();
 	}
 	ImGui::PushClipRect (ImVec2(x, p.y), ImVec2(q.x - dw - Px (6), q.y), true);

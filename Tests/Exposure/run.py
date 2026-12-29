@@ -10,7 +10,8 @@
   python3 Tests/Exposure/run.py check [--build DIR] [--out DIR]
                                                 # Vulkan.ExposureCheck: render every scene (TAA) and compare
                                                 # its metered EV100 at frame 900 with expected.csv (+-0.5 EV);
-                                                # the still scenes' EV steady over the last 60 frames (0.05 EV)
+                                                # the still scenes' EV steady over the last 60 frames (0.05 EV);
+                                                # rows <scene>@<s>: at that simulation time (+-0.3 EV)
 
 One Orbiter session at a time; waits for 6 GB of free memory before each."""
 import os, re, shutil, subprocess, sys, time, csv, glob
@@ -38,23 +39,35 @@ SCENES = [
 	("12_blackhole_disc",   VK + "/nyx_view.scn", "bhview", {"BH_HOLE": "Nyx", "BH_R": "30"}, None),
 	("13_star_disc",        "Scenarios/Exoplanets/TRAPPIST-1 e - On the shore.scn", None, {}, None),
 	("14_earth_day",        VK + "/base_Canaveral_39apad_day.scn", None, {}, None),
+	# (08's launch from before ignition to T+60; a glider's take-off: both lit by their own flames)
+	("15_night_launch_all", "Tests/Exposure/scenes/08_night_launch.scn", "KEEP", {"ORBITER_VK_SCREENSHOT_FRAME": "3150"}, None),
+	("16_night_takeoff",    "Tests/Exposure/scenes/16_night_takeoff.scn", "KEEP", {"ORBITER_VK_SCREENSHOT_FRAME": "900"}, None),
 ]
 
 EXPECTED = os.path.join(ROOT, "Tests/Exposure/expected.csv")
-EV_TOL, STILL_TOL, STILL_FRAMES = 0.5, 0.05, 60
+EV_TOL, STILL_TOL, STILL_FRAMES, MOMENT_TOL = 0.5, 0.05, 60, 0.3
 
 def check(run):
 	"""The metered EV100 of each scene against expected.csv (the camera as
-	approved at gates G2 and G3, 2026-12-17/18). Prints 'ExposureCheck: passed' or
+	approved at gates G2 and G3, 2026-12-17/18; from 2026-12-27 as the balanced
+	picture gives it). Prints 'ExposureCheck: passed' or
 	'ExposureCheck: failed'."""
 	render(run, {"ORBITER_VK_UPSCALER": "taa"}, None)
 	fails = 0
 	for row in csv.DictReader(open(EXPECTED)):
-		name, want, still = row["scene"], float(row["ev100"]), row["still"] == "1"
+		want, still = float(row["ev100"]), row["still"] == "1"
+		name, _, at = row["scene"].partition("@") # (@<s>: at that simulation time)
 		f = os.path.join(OUT, run, name + ".csv")
 		rows = list(csv.DictReader(open(f))) if os.path.exists(f) else []
 		if len(rows) < STILL_FRAMES:
 			print("%-22s FAILED: no exposure log (%d frames)" % (name, len(rows))); fails += 1; continue
+		if at:
+			r = min((r for r in rows if r["simt"]), key=lambda r: abs(float(r["simt"]) - float(at)))
+			ev = float(r["ev100"])
+			ok = abs(ev - want) <= MOMENT_TOL and abs(float(r["simt"]) - float(at)) < 0.1
+			print("%-22s EV100 %6.2f (expected %6.2f)%s" % (row["scene"], ev, want, "  ok" if ok else "  FAILED: at %s s, +- %.1f" % (r["simt"], MOMENT_TOL)))
+			fails += not ok
+			continue
 		ev = [float(r["ev100"]) for r in rows[-STILL_FRAMES:]]
 		bad = []
 		if abs(ev[-1] - want) > EV_TOL: bad.append("EV100 %.2f, expected %.2f +- %.1f" % (ev[-1], want, EV_TOL))

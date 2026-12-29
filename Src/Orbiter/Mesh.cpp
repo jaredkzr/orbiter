@@ -1,12 +1,26 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
+#include <charconv>
 #include "Mesh.h"
 #include <stdio.h>
 #include "D3dmath.h"
 #include "Orbiter.h"
 #include "Log.h"
 #include "Util.h"
+#include "CollisionHull.h"
+#include "Parallel.h"
+#include <algorithm>
+#include <condition_variable>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <thread>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 using namespace std;
 
@@ -813,6 +827,27 @@ void Mesh::RenderGroup (LPDIRECT3DDEVICE7 dev, DWORD grp, bool setstate) const
 {
 }
 
+// A line of n numbers, as sscanf with n "%f" ("%hd") reads it (the count
+// read), some ten times faster: a ship's meshes are a million lines and
+// more. Anything but plain numbers with blanks between: false (sscanf then)
+template <class T> static bool Numbers (const char *s, T *v, int n, int &count)
+{
+	const char *end = s + strlen (s);
+	for (count = 0; count < n; count++) {
+		while (s < end && (*s == ' ' || *s == '\t' || *s == '\r')) s++;
+		if (s == end) return true;
+		auto r = std::from_chars (s, end, v[count]);
+		if (r.ec != std::errc () || (r.ptr < end && *r.ptr != ' ' && *r.ptr != '\t' && *r.ptr != '\r')) return false;
+		s = r.ptr;
+	}
+	return true;
+}
+
+namespace {
+	struct TexLater { DWORD idx; std::string name; bool uncompress; };
+	thread_local std::vector<TexLater> *texLater = nullptr; // (a mesh being read: its textures noted here, not loaded)
+}
+
 istream &operator>> (istream &is, Mesh &mesh)
 {
 	char cbuf[256];
@@ -892,7 +927,12 @@ istream &operator>> (istream &is, Mesh &mesh)
 						break;
 					}
 					if (bnormal) {
-						j = sscanf (cbuf, "%f%f%f%f%f%f%f%f",
+						float f[8];
+						if (Numbers (cbuf, f, 8, j)) {
+							float *to[8] = { &v.x, &v.y, &v.z, &v.nx, &v.ny, &v.nz, &v.tu, &v.tv };
+							for (int k = 0; k < j; k++) *to[k] = f[k];
+							if (!j) j = -1; // (as sscanf: an empty line)
+						} else j = sscanf (cbuf, "%f%f%f%f%f%f%f%f",
 							&v.x, &v.y, &v.z, &v.nx, &v.ny, &v.nz, &v.tu, &v.tv);
 						if (j < 6) {
 							calcnml = true;
@@ -905,7 +945,11 @@ istream &operator>> (istream &is, Mesh &mesh)
 							v.nz = 0.0f;
 						}
 					} else {
-						j = sscanf (cbuf, "%f%f%f%f%f",
+						float f[5];
+						if (Numbers (cbuf, f, 5, j)) {
+							float *to[5] = { &v.x, &v.y, &v.z, &v.tu, &v.tv };
+							for (int k = 0; k < j; k++) *to[k] = f[k];
+						} else j = sscanf (cbuf, "%f%f%f%f%f",
 							&v.x, &v.y, &v.z, &v.tu, &v.tv);
 					}
 				}
@@ -920,7 +964,10 @@ istream &operator>> (istream &is, Mesh &mesh)
 						nvtx = nidx = 0;
 						break;
 					}
-					sscanf (cbuf, "%hd%hd%hd", idx+j, idx+j+1, idx+j+2);
+					int k[3], nk;
+					if (Numbers (cbuf, k, 3, nk))
+						for (int q = 0; q < nk; q++) idx[j+q] = (WORD)k[q];
+					else sscanf (cbuf, "%hd%hd%hd", idx+j, idx+j+1, idx+j+2);
 					j += 3;
 				}
 				if (flipidx)
@@ -979,6 +1026,10 @@ istream &operator>> (istream &is, Mesh &mesh)
 			mesh.Tex[i] = 0;
 			if (texname[0] != '0' || texname[1] != '\0') {
 				bool uncompress = (toupper(flagstr[0]) == 'D');
+				if (texLater) { // (read on a thread: MeshManager::Prefetch)
+					texLater->push_back ({ (DWORD)i, std::string (texname), uncompress });
+					continue;
+				}
 				if (g_pOrbiter->GetGraphicsClient())
 					mesh.Tex[i] = g_pOrbiter->GetGraphicsClient()->clbkLoadTexture (texname, 8 | (uncompress ? 2:0));
 			}
@@ -1070,6 +1121,12 @@ bool Mesh::bEnableSpecular = false;
 // =======================================================================
 // Class MeshManager
 
+static void LoadTexture (Mesh &mesh, DWORD idx, const char *name, bool uncompress)
+{
+	if (g_pOrbiter->GetGraphicsClient ())
+		mesh.SetTexture (idx, g_pOrbiter->GetGraphicsClient ()->clbkLoadTexture (name, 8 | (uncompress ? 2 : 0)));
+}
+
 MeshManager::MeshManager()
 {
 	nmlist = nmlistbuf = 0;
@@ -1080,8 +1137,136 @@ MeshManager::~MeshManager()
 	Flush();
 }
 
+// What the thread reads and the main thread takes
+struct MeshManager::PrefetchJob {
+	struct Item {
+		std::string name, path;
+		bool hull = false;
+		enum { QUEUED, READING, READ, TAKEN } state = QUEUED;
+		std::unique_ptr<Mesh> mesh;
+		std::vector<TexLater> tex;
+		size_t nextTex = 0;
+	};
+	std::vector<Item> items;
+	std::string texDir;
+	std::mutex m;
+	std::condition_variable cv;
+	bool stop = false;
+	std::thread thread;
+
+	void Run ()
+	{
+#ifdef __linux__
+		setpriority (PRIO_PROCESS, (id_t)syscall (SYS_gettid), 10);
+#endif
+		parallel::Alone (); // (the pool is the main thread's)
+		std::unique_lock<std::mutex> lk (m);
+		for (Item &it : items) {
+			if (stop) return;
+			if (it.state != Item::QUEUED) continue;
+			it.state = Item::READING;
+			lk.unlock ();
+			auto mesh = std::make_unique<Mesh> ();
+			std::vector<TexLater> tex;
+			texLater = &tex;
+			{
+				std::ifstream ifs (it.path, std::ios::in);
+				ifs >> *mesh;
+			}
+			texLater = nullptr;
+			std::vector<std::vector<convex::Triangle>> hull;
+			const Mesh *of = mesh.get ();
+			if (it.hull) hull = collision::MeshTriangles (*mesh); // (before the mesh is handed over)
+			lk.lock ();
+			it.mesh = std::move (mesh), it.tex = std::move (tex);
+			it.state = Item::READ;
+			cv.notify_all ();
+			if (!hull.empty ()) hulls.emplace_back (std::move (hull), of);
+		}
+		lk.unlock ();
+		// (the textures' files: found in memory when they are loaded)
+		std::error_code ec;
+		std::vector<char> buf (1 << 20);
+		for (std::filesystem::directory_iterator d (texDir, ec), end; !ec && d != end; d.increment (ec)) {
+			if (Stopped ()) return;
+			std::ifstream f (d->path (), std::ios::binary);
+			while (f.read (buf.data (), buf.size ())) {}
+		}
+		for (const auto &h : hulls) {
+			if (Stopped ()) return;
+			collision::PrepareHulls (h.first, h.second);
+		}
+	}
+	bool Stopped () { std::lock_guard<std::mutex> lk (m); return stop; }
+	std::vector<std::pair<std::vector<std::vector<convex::Triangle>>, const Mesh*>> hulls;
+};
+
+void MeshManager::Prefetch (const std::vector<std::string> &names, const std::vector<std::string> &hull, const std::string &texDir)
+{
+	if (prefetch) return;
+	auto job = std::make_shared<PrefetchJob> ();
+	for (const std::string &n : names) {
+		const DWORDLONG crc = Str2Crc (n.c_str ());
+		bool have = false;
+		for (int i = 0; i < nmlist && !have; i++) have = crc == mlist[i].crc && !_strnicmp (n.c_str (), mlist[i].fname, 32);
+		if (have) continue;
+		job->items.emplace_back ();
+		job->items.back ().name = n, job->items.back ().path = g_pOrbiter->MeshPath (n.c_str ());
+		job->items.back ().hull = std::find (hull.begin (), hull.end (), n) != hull.end ();
+	}
+	if (job->items.empty ()) return;
+	job->texDir = texDir;
+	prefetch = job;
+	job->thread = std::thread ([j = job.get ()] { j->Run (); });
+}
+
+void MeshManager::PrefetchStep ()
+{
+	if (!prefetch) return;
+	PrefetchJob::Item *it = nullptr;
+	{
+		std::lock_guard<std::mutex> lk (prefetch->m);
+		for (auto &i : prefetch->items) if (i.state == PrefetchJob::Item::READ) { it = &i; break; }
+	}
+	if (!it) return;
+	if (it->nextTex < it->tex.size () && it->mesh->nGroup ()) {
+		LoadTexture (*it->mesh, it->tex[it->nextTex].idx, it->tex[it->nextTex].name.c_str (), it->tex[it->nextTex].uncompress);
+		it->nextTex++;
+		return;
+	}
+	it->state = PrefetchJob::Item::TAKEN;
+	if (it->mesh->nGroup ()) Add (it->name.c_str (), it->mesh.release ());
+	it->mesh.reset ();
+}
+
+Mesh *MeshManager::TakePrefetched (const char *fname)
+{
+	if (!prefetch) return nullptr;
+	std::unique_lock<std::mutex> lk (prefetch->m);
+	for (auto &it : prefetch->items) {
+		if (_stricmp (it.name.c_str (), fname) || it.state == PrefetchJob::Item::TAKEN) continue;
+		if (it.state == PrefetchJob::Item::QUEUED) { it.state = PrefetchJob::Item::TAKEN; return nullptr; }
+		prefetch->cv.wait (lk, [&] { return it.state == PrefetchJob::Item::READ; });
+		it.state = PrefetchJob::Item::TAKEN;
+		for (; it.nextTex < it.tex.size (); it.nextTex++)
+			LoadTexture (*it.mesh, it.tex[it.nextTex].idx, it.tex[it.nextTex].name.c_str (), it.tex[it.nextTex].uncompress);
+		return it.mesh.release ();
+	}
+	return nullptr;
+}
+
+void MeshManager::StopPrefetch ()
+{
+	if (!prefetch) return;
+	{ std::lock_guard<std::mutex> lk (prefetch->m); prefetch->stop = true; }
+	prefetch->thread.join ();
+	prefetch.reset ();
+}
+
 void MeshManager::Flush()
 {
+	StopPrefetch ();
+	collision::ForgetMeshes ();
 	for (int i = 0; i < nmlist; i++)
 		delete mlist[i].mesh;
 	if (nmlistbuf) {
@@ -1101,9 +1286,12 @@ const Mesh *MeshManager::LoadMesh (const char *fname, bool *firstload)
 		}
 	}
 	// not found, so load from file
-	ifstream ifs (g_pOrbiter->MeshPath (fname), ios::in);
-	Mesh *mesh = new Mesh; TRACENEW
-	ifs >> *mesh;
+	Mesh *mesh = TakePrefetched (fname);
+	if (!mesh) {
+		ifstream ifs (g_pOrbiter->MeshPath (fname), ios::in);
+		mesh = new Mesh; TRACENEW
+		ifs >> *mesh;
+	}
 	if (!mesh->nGroup()) { // load error
 		if (!fname[0]) LOGOUT_ERR ("Mesh file name not provided");
 		else LOGOUT_ERR ("Mesh not found: %s", g_pOrbiter->MeshPath (fname));
@@ -1111,6 +1299,12 @@ const Mesh *MeshManager::LoadMesh (const char *fname, bool *firstload)
 		delete mesh;
 		return 0;
 	}
+	if (firstload) *firstload = true;
+	return Add (fname, mesh);
+}
+
+const Mesh *MeshManager::Add (const char *fname, Mesh *mesh)
+{
 	if (nmlist == nmlistbuf) { // need to allocate buffer
 		MeshBuffer *tmp = new MeshBuffer[nmlistbuf += 32]; TRACENEW
 		if (nmlist) {
@@ -1122,15 +1316,24 @@ const Mesh *MeshManager::LoadMesh (const char *fname, bool *firstload)
 	}
 	mesh->SetName(fname);
 	mlist[nmlist].mesh = mesh;
-	mlist[nmlist].crc  = crc;
+	mlist[nmlist].crc  = Str2Crc (fname);
 	strncpy (mlist[nmlist].fname, fname, 32);
 	nmlist++;
-	if (firstload) *firstload = true;
 	return mesh;
 }
 
 // =======================================================================
 // Nonmember functions
+
+bool ReadMeshGeometry (const char *name, Mesh &mesh)
+{
+	std::vector<TexLater> tex;
+	texLater = &tex;
+	std::ifstream ifs (g_pOrbiter->Cfg ()->MeshFile (name), std::ios::in);
+	ifs >> mesh;
+	texLater = nullptr;
+	return mesh.nGroup () > 0;
+}
 
 bool LoadMesh (const char *meshname, Mesh &mesh)
 {

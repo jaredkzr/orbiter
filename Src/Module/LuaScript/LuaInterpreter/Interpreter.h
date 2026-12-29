@@ -455,6 +455,7 @@ protected:
 	static int oapi_set_trajectorytarget (lua_State *L);
 	static int oapi_set_mapview (lua_State *L);
 	static int oapi_get_mapview (lua_State *L);
+	static int oapi_function_key (lua_State *L);
 	static int oapi_open_mfdwindow (lua_State *L);
 	static int oapi_close_mfdwindow (lua_State *L);
 	static int oapi_get_mfdwindowmode (lua_State *L);
@@ -595,6 +596,7 @@ protected:
 	static int oapi_surface_playa(lua_State* L);
 	static int oapi_scatter_objects(lua_State* L);
 	static int oapi_site_material(lua_State* L);
+	static int oapi_city_prefetch(lua_State* L);
 	static int oapi_city_buildings(lua_State* L);
 	static int oapi_scatter_changes (lua_State *L); // [basebuilder]
 	static int oapi_city_changes (lua_State *L);
@@ -602,6 +604,12 @@ protected:
 	static int oapi_city_generation (lua_State *L);
 	static int oapi_scatter_cached (lua_State *L);
 	static int oapi_city_cached (lua_State *L);
+	static int oapi_city_maps (lua_State *L);
+	static int oapi_ground_ready (lua_State *L);
+	static int oapi_city_water (lua_State *L);
+	static int oapi_city_streets (lua_State *L);
+	static int oapi_city_props (lua_State *L);
+	static int oapi_city_ground (lua_State *L);
 
 	// Vessel functions
 	static int oapi_get_propellanthandle (lua_State *L);
@@ -864,6 +872,8 @@ protected:
 	// vessel state
 	static int v_get_mass (lua_State *L);
 	static int v_get_globalpos (lua_State *L);
+	static int v_get_rumble (lua_State *L);
+	static int v_get_feltacc (lua_State *L);
 	static int v_get_globalvel (lua_State *L);
 	static int v_get_relativepos (lua_State *L);
 	static int v_get_relativevel (lua_State *L);

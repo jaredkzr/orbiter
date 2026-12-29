@@ -1,4 +1,5 @@
-// Words over the picture while the pilot is out of the seat: what a click on the thing under the pointer does, and for a moment the keys
+// Words over the picture: out of the seat, what the use key does to the thing under the pointer or straight ahead; seated,
+// a control's name and key once the pointer rests on it
 #pragma once
 #include "imgui.h"
 #include "OrbiterAPI.h"
@@ -14,4 +15,6 @@ public:
 private:
 	DeltaGliderV &ship;
 	DgvCockpit &cockpit;
+	const char *on = nullptr;   // the control the pointer rests on, and since when
+	double since = 0;
 };

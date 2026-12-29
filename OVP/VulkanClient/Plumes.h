@@ -156,13 +156,23 @@ struct PlumeDraw {
 	double DeliveredThrust () const { return thrust * delivered * level; }
 };
 
+/// How faint flames and hot metal are shown by day (ORBITER_VK_PLUMEDAY), in shares of the picture's white
+struct DayLook {
+	float flame = 0.0f;  ///< a faint flame at full thrust (0: as it is)
+	float most = 1.0f;   ///< and nothing of it brighter than this
+	float veil = 0.0f;   ///< how much of what lies behind its brightest part it hides
+	float colour = 1.0f; ///< its saturation
+	float heat = 0.0f;   ///< metal glowing at 950 K (VkMesh::GRP_HEAT)
+	static DayLook Get ();
+};
+
 /// The plumes of a frame: collected before the prepass (screen-space
 /// reflections march through them too), drawn in the transparent pass
 class PlumeRenderer {
 public:
 	static constexpr uint32_t MAX_PLUMES = 64; ///< per frame (plume.glsl)
 	static constexpr VkFormat HALF_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT; ///< the half-size image of the plumes' light
-	static constexpr VkFormat HALF_Z_FORMAT = VK_FORMAT_R16G16_SFLOAT; ///< their light-weighted distance: sum of w t [km], sum of w
+	static constexpr VkFormat HALF_Z_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT; ///< their light-weighted distance: sum of w t [km], sum of w; b: the light added for the display (dayShow)
 
 	bool Init (vkc::Context *ctx, VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout texLayout,
 		VkDescriptorSetLayout atmLayout, VkImageView shapeNoise, VkImageView detailNoise);
@@ -180,6 +190,17 @@ public:
 	double FlameRadiance () const { return flameRadiance; }
 	/// the displayed exposure (the last frame's): the flames' highlights rolled off by it (plume.frag)
 	float exposure = 1.0f;
+	/// How far faint flames - hydrogen, methane, ions - are drawn as bright
+	/// against the picture as they are by night (0: at their own light; 1:
+	/// by day in the Cinematic style: Scene::dayShow). In the picture only: the
+	/// light they throw, and what the meter reads (Lifted), stay
+	float dayShow = 0.0f;
+	/// An engine's throat drawn glowing by day in this frame (view space, its
+	/// radius): the flame before it is not made brighter, the glow shows through
+	void AddThroat (const VECTOR3 &c, double r) { throats.push_back ({ c, r }); }
+	/// the light added so, half size (b; none: null)
+	VkImageView Lifted () const { return halfZ.view; }
+	bool AnyLifted () const { return layerReady && anyLifted; }
 	/// The prepass image (view depth) the plumes are clipped against
 	void SetPrepass (VkImageView prepass);
 	/// At half resolution (halfRes): march the plumes into half-size images
@@ -238,7 +259,7 @@ public:
 
 private:
 	struct Params;
-	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; };
+	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
 	vkc::Context *ctx = nullptr;
 	vkc::Buffer buf;
 	uint32_t slot = 0;
@@ -246,6 +267,8 @@ private:
 	double flameRadiance = 0.0;
 	double simt = 0.0;
 	std::vector<Entry> list;
+	struct Throat { VECTOR3 c; double r; };
+	std::vector<Throat> throats;
 	VkSampler clampSampler = VK_NULL_HANDLE, repeatSampler = VK_NULL_HANDLE;
 	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
 	VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -261,7 +284,7 @@ private:
 	struct Clip { VECTOR3 p, n, gpos; uint64_t frame; };
 	std::map<uint64_t, Clip> clips;
 	uint64_t frameNo = 0;
-	bool layerReady = false;
+	bool layerReady = false, anyLifted = false;
 	uint32_t halfGen = ~0u;
 	VkExtent2D halfExtent{};
 	bool halfDrawn = false;

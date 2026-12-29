@@ -25,7 +25,7 @@ layout(push_constant) uniform Params {
 	vec4 galFromView[3]; // rows of the rotation view -> Galactic (xyz); w: the camera's velocity (view, units of c)
 	vec4 proj;           // 1/fx, 1/fy, fade to skyB, zodiacal light: S10 per unit of its cube (0: none)
 	vec4 colour[3];      // bands (S10) -> scene RGB (incl. the eye's adaptation)
-	vec4 pad;            // (unused)
+	vec4 band;           // x: what is bright in it so many times brighter still (0: as it is), y: 1 / the radiance of 1 S10
 } pc;
 
 void main ()
@@ -43,5 +43,8 @@ void main ()
 	b += pc.proj.w * texture (zodiacal, d);
 	b = RelShiftBands (b, D);
 	vec3 c = max (vec3 (dot (pc.colour[0], b), dot (pc.colour[1], b), dot (pc.colour[2], b)), vec3 (0.0));
+	// (the balanced picture, exposed less than the night alone would be: the
+	// band brighter of its own, the sky between the stars as dark as it is)
+	if (pc.band.x > 0.0) c *= 1.0 + pc.band.x * smoothstep (130.0, 450.0, dot (c, vec3 (0.2126, 0.7152, 0.0722)) * pc.band.y);
 	outColor = vec4 (c, 1.0);
 }

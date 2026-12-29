@@ -1,0 +1,6 @@
+// Written by CMake from Config/Controls/Functions.cfg
+#include "Table.h"
+const char *controls::Table::BuiltIn ()
+{
+	return R"~TABLE~(@CONTROLS_TABLE@)~TABLE~";
+}

@@ -22,6 +22,7 @@
 #include "LegacyTex.h"
 #include "TileArchive.h"
 #include "Fracture.h"
+#include "TornMap.h"
 #include "Contrail.h"
 #include "ParticleStream.h"
 #include "Plasma.h"
@@ -31,6 +32,7 @@
 #include <random>
 #include "VesselAPI.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstring>
 #include <functional>
@@ -56,6 +58,9 @@ void VObject::Update ()
 {
 	scene->ObservedPos (hObj, gpos); // (light-time: where its light left it)
 	oapiGetRotationMatrix (hObj, &grot);
+	VECTOR3 shift;
+	MATRIX3 rot;
+	if (oapiGetVesselRumble (hObj, &shift, &rot)) gpos += shift, grot = mul (rot, grot); // (its tremble in the air: drawn only)
 	camDist = length (gpos - scene->CameraPos());
 }
 
@@ -68,11 +73,11 @@ void VObject::SetMotion (const Mat4 *moved) const
 // ======================================================================
 // VVessel
 
-VVessel::VVessel (OBJHANDLE h, Scene *s)
+VVessel::VVessel (OBJHANDLE h, Scene *s, bool later)
 	: VObject(h, s)
 {
 	vessel = oapiGetVesselInterface (hObj);
-	LoadMeshes ();
+	if (!later) LoadMeshes ();
 }
 
 VVessel::~VVessel ()
@@ -87,14 +92,25 @@ VVessel::~VVessel ()
 	water.Release (sys);
 	for (ParticleRing *r : { (ParticleRing*)&wake, (ParticleRing*)&flecks })
 		if (sys && r->sys == sys) sys->Release (*r);
-	if (trailId && scene->Trails ()) scene->Trails ()->Release (trailId);
+	StopWalls ();
 	// restore animated vertex lists to their default state
 	for (auto &it : vtxListDefaults)
 		std::copy (it.second.begin(), it.second.end(), it.first);
 }
 
+void VVessel::StopWalls ()
+{
+	if (breakJob) breakJob->drop = true;
+	for (auto &j : wallJobs) j->drop = true;
+	if (breakJob) std::lock_guard<std::mutex> lk (breakJob->running); // (until it has left the meshes)
+	for (auto &j : wallJobs) std::lock_guard<std::mutex> lk (j->running);
+	wallJobs.clear (), wallJob.reset (), breakJob.reset ();
+	cutMeshes = false;
+}
+
 void VVessel::LoadMeshes ()
 {
+	StopWalls ();
 	meshes.clear();
 	UINT n = vessel->GetMeshCount();
 	meshes.resize (n);
@@ -102,8 +118,30 @@ void VVessel::LoadMeshes ()
 		InsertMesh (i);
 }
 
+bool VVessel::MakeMeshes (bool some)
+{
+	vessel = oapiGetVesselInterface (hObj);
+	auto of = [&] (UINT i) { const char *name = vessel->GetMeshName (i); return std::make_pair (vessel->GetMeshTemplate (i), std::string (name ? name : "")); };
+	const UINT n = vessel->GetMeshCount ();
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (UINT i = (UINT)madeOf.size (); i < n; i++) {
+		if (some && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > 2.0) return false;
+		InsertMesh (i);
+		madeOf.push_back (of (i));
+	}
+	// (not told of what changed meanwhile: not registered yet)
+	meshes.resize (n), madeOf.resize (n);
+	for (UINT i = 0; i < n; i++) {
+		if (madeOf[i] != of (i)) InsertMesh (i);
+		else if (meshes[i].mesh) ReadMeshTransform (i), meshes[i].visMode = vessel->GetMeshVisibilityMode (i);
+	}
+	madeOf.clear ();
+	return true;
+}
+
 void VVessel::InsertMesh (UINT idx)
 {
+	StopWalls (); // (what is being made is of the meshes as they were)
 	if (idx >= meshes.size()) meshes.resize (idx + 1);
 	MeshRec &rec = meshes[idx];
 	rec = MeshRec();
@@ -122,7 +160,7 @@ void VVessel::InsertMesh (UINT idx)
 	rec.visMode = vessel->GetMeshVisibilityMode (idx);
 	rec.grpTransform.assign (rec.mesh->nGroup(), Mat4::Identity());
 	rec.grpVisible.assign (rec.mesh->nGroup(), 1);
-	damageVersion = 0; // (a new mesh: the parts broken off hidden again)
+	damageVersion = 0, cutMeshes = false; // (a new mesh: the parts broken off hidden again)
 }
 
 void VVessel::ReadMeshTransform (UINT idx)
@@ -152,6 +190,8 @@ int VVessel::VisEvent (DWORD msg, DWORD_PTR context)
 		InsertMesh ((UINT)context);
 		return 1;
 	case EVENT_VESSEL_DELMESH:
+		StopWalls ();
+		wallsDirty = true;
 		if ((UINT)context == (UINT)-1) meshes.clear();
 		else if ((UINT)context < meshes.size()) meshes[(UINT)context] = MeshRec();
 		return 1;
@@ -183,27 +223,21 @@ void VVessel::Update ()
 
 void VVessel::UpdateDamage ()
 {
-	// the triangles of parts broken off are not drawn
+	PrepareTorn ();
+	// the triangles of parts broken off are not drawn. A break while it is
+	// in view is made on threads (FollowBreak); here what is to be there
+	// from the first: the damage of a vessel (or a mesh) new in view, or
+	// what is not known ahead of its skin
 	DWORD v = oapiGetVesselDamageVersion (hObj);
-	if (v != damageVersion) {
-		damageVersion = v;
-		for (size_t m = 0; m < meshes.size(); m++) {
-			MeshRec &rec = meshes[m];
-			if (!rec.mesh) continue;
-			rec.hidden.resize (rec.mesh->nGroup());
-			for (uint32_t g = 0; g < rec.mesh->nGroup(); g++) {
-				std::vector<BYTE> &mask = rec.hidden[g];
-				DWORD ntri = rec.mesh->GetGroup (g).nIndex / 3;
-				mask.assign (ntri, 0);
-				DWORD n = v ? oapiGetVesselHiddenTriangles (hObj, (UINT)m, g, mask.data(), ntri) : 0;
-				if (!n) mask.clear ();
-				rec.mesh->SetHiddenTriangles (g, n ? mask.data() : nullptr);
-			}
-			rec.cutState.clear (), rec.cutKeep.clear (), rec.cutLose.clear ();
-		}
-		if (v && fracture::CutTriangles ()) CutGroups ();
-		wallsDirty = true;
-	} else if (v && !wallsDirty) {
+	if (v != damageVersion && !breakJob && !(cutMeshes && BesideFrames ())) {
+		auto c0 = std::chrono::steady_clock::now ();
+		MakeBreak (v);
+		breakJob->Run ();
+		ShowBreak ();
+		vkc::Stats ().wallBuilds++, vkc::Stats ().wallMs += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - c0).count ();
+	}
+	cutMeshes = true;
+	if (damageVersion && !wallsDirty) {
 		// the walls are made for the vessel as posed: again when it moves
 		// (a door opening away from the skin next to it)
 		// (only groups at the gaps: not every control surface in flight)
@@ -215,10 +249,22 @@ void VVessel::UpdateDamage ()
 							if (fabs (rec.wallPose[g].m[i] - rec.grpTransform[g].m[i]) > 1e-4) { wallsDirty = true; break; }
 			} else if (rec.mesh) wallsDirty = true;
 	}
+	if (wallJob && wallJob->done) {
+		FinishWalls (*wallJob);
+		wallJob.reset ();
+	}
+	wallJobs.erase (std::remove_if (wallJobs.begin (), wallJobs.end (), [] (const std::shared_ptr<WallJob> &j) { return j->done.load (); }), wallJobs.end ());
 	double t = oapiGetSysTime ();
-	if (wallsDirty && t - wallsBuilt >= 0.2) { // (not every frame while it moves)
-		BuildWalls ();
+	if (wallsDirty && cut && damageVersion && !wallJob && !breakJob && t - wallsBuilt >= 0.2) { // (not every frame while it moves)
+		auto c0 = std::chrono::steady_clock::now ();
+		wallJob = MakeWalls (cut);
+		wallJob->Start ();
+		for (size_t m = 0; m < meshes.size(); m++) {
+			WatchWalls (m);
+			for (uint32_t g : meshes[m].walls.group) if (g < meshes[m].wallWatch.size()) meshes[m].wallWatch[g] = 1;
+		}
 		wallsDirty = false, wallsBuilt = t;
+		vkc::Stats ().wallBuilds++, vkc::Stats ().wallMs += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - c0).count (); // (this thread's part)
 	}
 }
 
@@ -227,246 +273,504 @@ namespace {
 	// size of the gaps where parts broke off
 	constexpr double INSIDE_REACH = 0.15;
 
-	/// A part with the texture and material of a group of a mesh
-	VkMesh::Part GroupPart (const VkMesh &mesh, uint32_t g)
+	/// The texture and material of a group of a mesh, to a part
+	void SetLook (VkMesh::Part &p, const VkMesh &mesh, uint32_t g)
 	{
 		const VkMesh::Group &grp = mesh.GetGroup (g);
-		VkMesh::Part p;
 		p.tex = grp.tex;
 		p.mat = mesh.Material (grp.material);
 		p.pbr = mesh.PBR (grp.material);
 		p.alphaTest = grp.alphaTest;
-		return p;
-	}
-
-	/// Groups whose triangles are cut along the torn surface: drawn, opaque
-	/// (the same on the vessel and on the pieces: from the mesh template)
-	bool Cuttable (MESHHANDLE hm, DWORD g)
-	{
-		MESHGROUP *mg = oapiMeshGroup (hm, g);
-		if (!mg || (mg->UsrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE))) return false;
-		if (mg->MtrlIdx != (DWORD)-1)
-			if (MATERIAL *m = oapiMeshMaterial (hm, mg->MtrlIdx))
-				if (m->diffuse.a < 0.999f) return false;
-		return true;
 	}
 }
 
-void VVessel::CutGroups ()
+namespace {
+	/// Triangles (ids) of a mesh's group as a part with the look of proto,
+	/// their vertices shared, placed by P (flip: it mirrors; null: as they
+	/// are). inset >= 0: the inside of the skin instead (fracture::AddInside)
+	void AddTriangles (const MESHGROUP *mg, const std::vector<DWORD> &ids, const Mat4 *P, bool flip, const VkMesh::Part &proto,
+		std::vector<VkMesh::Part> &parts, double inset = -1.0)
+	{
+		if (ids.empty ()) return;
+		static thread_local std::vector<int32_t> at;
+		at.assign (mg->nVtx, -1);
+		VkMesh::Part p = proto;
+		p.vtx.reserve (std::min<size_t> (mg->nVtx, ids.size () * 3));
+		p.idx.reserve (ids.size () * 3);
+		const VECTOR3 p0 = P ? P->TransformPoint (_V(0, 0, 0)) : _V(0, 0, 0);
+		const bool turn = flip != (inset >= 0.0);
+		for (DWORD k : ids) {
+			const WORD *ix = mg->Idx + k * 3;
+			if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+			for (int j = 0; j < 3; j++) {
+				const WORD i = ix[turn && j ? 3 - j : j];
+				if (at[i] < 0) {
+					at[i] = (int32_t)p.vtx.size ();
+					NTVERTEX v = mg->Vtx[i];
+					if (P) {
+						VECTOR3 q = P->TransformPoint (_V(v.x, v.y, v.z)), n = P->TransformPoint (_V(v.nx, v.ny, v.nz)) - p0;
+						double l = length (n);
+						if (l > 0.0) n /= l;
+						v.x = (float)q.x, v.y = (float)q.y, v.z = (float)q.z;
+						v.nx = (float)n.x, v.ny = (float)n.y, v.nz = (float)n.z;
+					}
+					p.vtx.push_back (inset >= 0.0 ? fracture::InsideVertex (v, inset) : v);
+				}
+				p.idx.push_back ((uint16_t)at[i]);
+			}
+		}
+		if (!p.idx.empty ()) parts.push_back (std::move (p));
+	}
+}
+
+void VVessel::PrepareTorn ()
 {
-	// the parts not shown
+	DWORD sv = oapiGetVesselStructureVersion (hObj);
+	// (the meshes seen from outside may change: the DG-V's airlock with its
+	// bay open)
+	std::vector<uint8_t> seen (meshes.size());
+	for (size_t m = 0; m < meshes.size(); m++) seen[m] = meshes[m].mesh && (meshes[m].visMode & MESHVIS_EXTERNAL);
+	if (torn ? torn->Version () == sv && seen == tornSeen : !sv) return;
+	torn.reset ();
+	tornSeen = std::move (seen);
+	if (!sv || vessel->GetPartCount () < 2 || !fracture::CutTriangles ()) return;
+	std::vector<TornMap::Mesh> ms (meshes.size());
+	for (size_t m = 0; m < meshes.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) ms[m] = { rec.mesh->Template (), rec.xf, rec.mirrored };
+	}
+	torn = std::make_shared<TornMap> (hObj, std::move (ms), size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
+}
+
+uint32_t VVessel::FollowBreak ()
+{
+	const DWORD v = oapiGetVesselDamageVersion (hObj);
+	if (!breakJob) {
+		if (v == damageVersion || !cutMeshes || !BesideFrames ()) return breaksShown; // (nothing to do, or done in Update)
+		if (torn->Version () != oapiGetVesselStructureVersion (hObj)) return breaksShown + 1; // (once its skin is looked at anew)
+		auto c0 = std::chrono::steady_clock::now ();
+		MakeBreak (v);
+		fracture::Later ([w = std::weak_ptr<BreakJob> (breakJob)] { if (auto j = w.lock ()) j->Run (); }, true);
+		vkc::Stats ().wallBuilds++, vkc::Stats ().wallMs += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - c0).count (); // (this thread's part)
+	}
+	return breaksShown + (v == breakJob->version ? 1 : 2);
+}
+
+void VVessel::MakeBreak (DWORD version)
+{
+	fracture::Timing tim ("vessel, a break asked");
+	auto job = std::make_shared<BreakJob> ();
+	job->version = version;
 	DWORD np = vessel->GetPartCount ();
-	std::vector<uint8_t> gone (np, 0);
-	bool any = false;
+	job->gone.assign (np, 0);
 	for (DWORD k = 0; k < np; k++) {
 		PARTINFO pi;
-		if (vessel->GetPartInfo (k, &pi) && (pi.flags & PART_HIDDEN)) gone[k] = 1, any = true;
+		if (vessel->GetPartInfo (k, &pi) && (pi.flags & PART_HIDDEN)) job->gone[k] = 1;
 	}
-	if (!any) return;
-	fracture::Field field (vessel, size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
-	auto side = [&] (const VECTOR3 &p) { int k = field.PartAt (p); return k < 0 || k >= (int)np || !gone[k]; };
-	vessel->GetPartAt (_V(0, 0, 0)); // (its hulls and structure brought up to date here, not by the threads below)
-	// the groups with triangles shown and not shown: each triangle cut
-	// where the surface passes through it (the vessel's frame, unposed:
-	// as the structure was made). The groups cut on threads (each its own
-	// lists: 70 ms of a frame at a break), their triangles hidden after
-	struct Job { size_t m; uint32_t g; MESHGROUP *mg; };
-	std::vector<Job> jobs;
+	job->cut = std::make_shared<CutSkin> ();
+	job->cut->mesh.resize (meshes.size());
+	job->mesh.resize (meshes.size());
+	for (size_t m = 0; m < meshes.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (!rec.mesh) continue;
+		BreakJob::Mesh &jm = job->mesh[m];
+		const uint32_t ng = rec.mesh->nGroup();
+		if (rec.visMode & MESHVIS_EXTERNAL) jm.hm = rec.mesh->Template ();
+		jm.xf = rec.xf, jm.mirrored = rec.mirrored, jm.pose = rec.grpTransform;
+		jm.pose.resize (ng, Mat4::Identity());
+		job->cut->mesh[m].resize (ng);
+		for (uint32_t g = 0; g < ng; g++) {
+			const VkMesh::Group &vg = rec.mesh->GetGroup (g);
+			jm.ntri.push_back (vg.nIndex / 3);
+			jm.solid.push_back (!vg.transparent && !(vg.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE)));
+			std::vector<BYTE> &mask = job->cut->mesh[m][g].hidden;
+			mask.assign (vg.nIndex / 3, 0);
+			if (!version || !oapiGetVesselHiddenTriangles (hObj, (UINT)m, g, mask.data(), vg.nIndex / 3)) mask.clear ();
+			else job->any = true;
+		}
+	}
+	job->torn = torn;
+	job->size = size, job->ctx = scene->Client()->Ctx();
+	if (job->any && !torn && fracture::CutTriangles ())
+		job->own = std::make_unique<fracture::Field> (hObj, size, (uint32_t)std::hash<std::string>() (vessel->GetName ()));
+	job->walls = MakeWalls (job->cut);
+	breakJob = std::move (job);
+}
+
+void VVessel::ShowBreak ()
+{
+	fracture::Timing tim ("vessel, a break shown");
+	std::shared_ptr<BreakJob> job = std::move (breakJob);
+	breakJob.reset ();
+	breaksShown++;
+	for (size_t m = 0; m < meshes.size() && m < job->cut->mesh.size(); m++) {
+		MeshRec &rec = meshes[m];
+		if (!rec.mesh) continue;
+		for (uint32_t g = 0; g < rec.mesh->nGroup() && g < job->cut->mesh[m].size(); g++) {
+			const std::vector<BYTE> &mask = job->cut->mesh[m][g].hidden;
+			if (cut && damageVersion && m < cut->mesh.size() && g < cut->mesh[m].size() && cut->mesh[m][g].hidden == mask) continue; // (as it is)
+			rec.mesh->SetHiddenTriangles (g, mask.empty() ? nullptr : mask.data());
+		}
+	}
+	tim.Mark ("triangles");
+	cut = job->cut, damageVersion = job->version;
+	VulkanClient *gc = scene->Client();
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
-		if (!rec.mesh || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
-		MESHHANDLE hm = rec.mesh->Template ();
-		if (!hm) continue;
-		if (rec.mirrored) continue; // [parts] (a mirrored mesh's triangles are not cut: its parts are whole meshes)
-		uint32_t ng = std::min (rec.mesh->nGroup(), (uint32_t)rec.hidden.size());
-		rec.cutState.assign (ng, {}), rec.cutKeep.assign (ng, {}), rec.cutLose.assign (ng, {});
-		for (uint32_t g = 0; g < ng; g++) {
-			std::vector<BYTE> &mask = rec.hidden[g];
-			if (mask.empty() || !Cuttable (hm, g)) continue;
+		rec.walls = {}, rec.torn = {};
+		WatchWalls (m);
+		if (m < job->mesh.size()) rec.wallPose = job->mesh[m].pose; // (made for)
+		if (!rec.mesh || m >= job->made.size() || !job->made[m].up) continue;
+		BreakJob::Made &md = job->made[m];
+		for (size_t i = 0; i < md.group.size(); i++)
+			if (md.own[i]) SetLook (md.up->look[i], *rec.mesh, md.group[i]);
+		rec.torn.mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), std::move (*md.up));
+		rec.torn.group = std::move (md.group);
+	}
+	tim.Mark ("skin");
+	wallJob = job->any ? job->walls : nullptr; // (not for what was there before)
+	wallsDirty = false, wallsBuilt = oapiGetSysTime ();
+}
+
+void VVessel::WatchWalls (size_t m)
+{
+	MeshRec &rec = meshes[m];
+	rec.wallPose = rec.grpTransform;
+	rec.wallWatch.assign (rec.grpTransform.size(), 0);
+	if (cut && m < cut->mesh.size())
+		for (size_t g = 0; g < cut->mesh[m].size() && g < rec.wallWatch.size(); g++)
+			if (!cut->mesh[m][g].hidden.empty()) rec.wallWatch[g] = 1;
+}
+
+void VVessel::BreakJob::Run ()
+{
+	std::lock_guard<std::mutex> lk (running);
+	if (!drop && any) {
+		if (fracture::CutTriangles ()) Cut ();
+		if (!drop) walls->Start (); // (beside this)
+		if (!drop) Skin ();
+	} else walls->done = true;
+	torn.reset ();
+	done = true;
+}
+
+void VVessel::BreakJob::Cut ()
+{
+	fracture::Timing tim ("cut groups");
+	const DWORD np = (DWORD)gone.size ();
+	uint64_t goneSet = 0;
+	for (DWORD k = 0; k < np && k < 63; k++) if (gone[k]) goneSet |= 1ull << k;
+	if (torn) torn->Wait ();
+	if (std::none_of (gone.begin(), gone.end(), [] (uint8_t x) { return x; })) return;
+	const fracture::Field &field = torn ? torn->Field () : *own;
+	auto shownPart = [&] (int k) { return k < 0 || k >= (int)np || !gone[k]; };
+	auto side = [&] (const VECTOR3 &p) { return shownPart (field.PartAt (p)); };
+	// the groups with triangles shown and not shown: each triangle cut
+	// where the surface passes through it (the vessel's frame, unposed:
+	// as the structure was made). The groups cut on threads, each its own
+	// lists
+	struct Job { size_t m; uint32_t g; MESHGROUP *mg; };
+	std::vector<Job> jobs;
+	for (size_t m = 0; m < mesh.size(); m++) {
+		const Mesh &jm = mesh[m];
+		if (!jm.hm || jm.mirrored) continue; // [parts] (a mirrored mesh's triangles are not cut: its parts are whole meshes)
+		for (uint32_t g = 0; g < cut->mesh[m].size(); g++) {
+			const std::vector<BYTE> &mask = cut->mesh[m][g].hidden;
+			if (mask.empty() || !fracture::Cuttable (jm.hm, g)) continue;
 			bool shown = std::any_of (mask.begin(), mask.end(), [] (BYTE b) { return b != 1; });
-			MESHGROUP *mg = oapiMeshGroup (hm, g);
+			MESHGROUP *mg = oapiMeshGroup (jm.hm, g);
 			if (!shown || !mg || mg->nIdx / 3 != mask.size()) continue;
 			jobs.push_back ({ m, g, mg });
 		}
 	}
 	auto cutGroup = [&] (const Job &jb) {
-		MeshRec &rec = meshes[jb.m];
 		const uint32_t g = jb.g;
 		MESHGROUP *mg = jb.mg;
-		std::vector<BYTE> &mask = rec.hidden[g];
-		auto sideOf = [&] (const VECTOR3 &p) { return side (rec.xf.TransformPoint (p)); }; // [parts] (the mesh's frame -> the vessel's)
-		{
-			std::vector<uint8_t> &state = rec.cutState[g];
-			state.assign (mask.size(), 0);
-			for (size_t k = 0; k < mask.size(); k++) {
-				NTVERTEX v[3];
-				bool ok = true;
-				for (int j = 0; j < 3 && ok; j++) {
-					WORD i = mg->Idx[k * 3 + j];
-					if (i >= mg->nVtx) ok = false;
-					else v[j] = mg->Vtx[i];
-				}
-				if (!ok) continue;
-				int r = fracture::Cut (v, _V(0, 0, 0), sideOf, field.Resolution(), rec.cutKeep[g], rec.cutLose[g]);
-				bool hid = mask[k] == 1;
-				if ((r == 0 && !hid) || (r == 1 && hid)) continue; // (as it was)
-				if (r != 2) (r ? rec.cutLose[g] : rec.cutKeep[g]).insert ((r ? rec.cutLose[g] : rec.cutKeep[g]).end(), v, v + 3);
-				state[k] = 1, mask[k] = 1;
+		CutSkin::Grp &cg = cut->mesh[jb.m][g];
+		std::vector<BYTE> &mask = cg.hidden;
+		const Mat4 &xf = mesh[jb.m].xf;
+		auto sideOf = [&] (const VECTOR3 &p) { return side (xf.TransformPoint (p)); }; // [parts] (the mesh's frame -> the vessel's)
+		std::vector<uint8_t> &state = cg.state;
+		state.assign (mask.size(), 0);
+		const std::vector<uint64_t> *parts = torn ? torn->Parts (jb.m, g) : nullptr;
+		if (parts && parts->size() != mask.size()) parts = nullptr;
+		for (size_t k = 0; k < mask.size(); k++) {
+			// (all of it on one side, as it is shown: nothing to do)
+			int r = -1;
+			if (parts) {
+				const uint64_t in = (*parts)[k];
+				if (!in) continue;
+				if (in != TornMap::ACROSS) r = !(in & goneSet) ? 0 : !(in & ~goneSet) ? 1 : -1;
+				if (r >= 0 && (r == 1) == (mask[k] == 1)) continue;
 			}
+			NTVERTEX v[3];
+			bool ok = true;
+			for (int j = 0; j < 3 && ok; j++) {
+				WORD i = mg->Idx[k * 3 + j];
+				if (i >= mg->nVtx) ok = false;
+				else v[j] = mg->Vtx[i];
+			}
+			if (!ok) continue;
+			if (r < 0) {
+				if (const fracture::Memo *memo = parts ? torn->Memo (jb.m, g, (uint32_t)k) : nullptr)
+					r = fracture::Cut (v, *memo, shownPart, [&] (const VECTOR3 &p) { return field.PartAt (xf.TransformPoint (p)); }, field.Resolution(), cg.keep, cg.lose);
+				else r = fracture::Cut (v, _V(0, 0, 0), sideOf, field.Resolution(), cg.keep, cg.lose);
+			}
+			bool hid = mask[k] == 1;
+			if ((r == 0 && !hid) || (r == 1 && hid)) continue; // (as it was)
+			if (r != 2) (r ? cg.lose : cg.keep).insert ((r ? cg.lose : cg.keep).end(), v, v + 3);
+			state[k] = 1, mask[k] = 1;
 		}
 	};
-	{
-		std::atomic<size_t> next{ 0 };
-		auto work = [&] { for (size_t i; (i = next++) < jobs.size (); ) cutGroup (jobs[i]); };
-		unsigned nt = std::min<size_t> (jobs.size (), std::max (1u, std::thread::hardware_concurrency ()));
-		std::vector<std::thread> pool;
-		for (unsigned t = 1; t < nt; t++) pool.emplace_back (work);
-		work ();
-		for (auto &t : pool) t.join ();
-	}
-	for (const Job &jb : jobs) meshes[jb.m].mesh->SetHiddenTriangles (jb.g, meshes[jb.m].hidden[jb.g].data());
+	// (with what is known of the skin little is left to cut)
+	fracture::Share (jobs.size (), [&] (size_t i) { if (!drop) cutGroup (jobs[i]); }, torn ? 4u : std::max (1u, std::thread::hardware_concurrency ()));
+	tim.Mark ("cut");
 }
 
-void VVessel::BuildWalls ()
+void VVessel::BreakJob::Skin ()
 {
-	std::vector<fracture::Tri> tris; // (the skin, vessel frame, as posed)
-	std::vector<std::pair<size_t, uint32_t>> srcs; // (mesh and group of each source)
-	std::vector<std::vector<NTVERTEX>> inside;     // (the inside of the skin, by source)
-	struct InsideOf { size_t tri; const NTVERTEX *a, *b, *c; };
-	std::vector<InsideOf> insideOf;                 // (kept triangles that may show their inside)
-	bool cut = false;
-	for (size_t m = 0; m < meshes.size(); m++) {
-		MeshRec &rec = meshes[m];
-		rec.walls.reset ();
-		rec.wallGroup.clear ();
-		rec.wallPose = rec.grpTransform;
-		rec.wallWatch.assign (rec.grpTransform.size(), 0);
-		for (size_t g = 0; g < rec.hidden.size() && g < rec.wallWatch.size(); g++)
-			if (!rec.hidden[g].empty()) rec.wallWatch[g] = 1;
-		if (!rec.mesh || !damageVersion || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
+	fracture::Timing tim ("vessel, a break");
+	// the places near the gaps, where the inside of the skin shows (only
+	// there: elsewhere the vessel looks as it did, e.g. through its
+	// windows): cells of a grid, wrapped (vessels are a few tens of them)
+	const double cell = INSIDE_REACH * size;
+	std::vector<uint8_t> gaps (64 * 64 * 64, 0);
+	auto at = [] (int64_t x, int64_t y, int64_t z) { return (size_t)((x & 63) << 12 | (y & 63) << 6 | (z & 63)); };
+	auto place = [cell] (const VECTOR3 &p, int64_t *k) {
+		k[0] = (int64_t)std::floor (p.x / cell), k[1] = (int64_t)std::floor (p.y / cell), k[2] = (int64_t)std::floor (p.z / cell);
+	};
+	auto addGap = [&] (const VECTOR3 &c) {
+		int64_t k[3];
+		place (c, k);
+		if (gaps[at (k[0], k[1], k[2])] & 2) return;
+		gaps[at (k[0], k[1], k[2])] |= 2;
+		for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int l = -1; l <= 1; l++) gaps[at (k[0] + i, k[1] + j, k[2] + l)] |= 1;
+	};
+	auto atGap = [&] (const VECTOR3 &c) {
+		int64_t k[3];
+		place (c, k);
+		return gaps[at (k[0], k[1], k[2])] != 0;
+	};
+	struct InsideOf { VECTOR3 at; uint32_t src; DWORD tri; }; // (tri: the first corner in keep)
+	std::vector<InsideOf> insideOf;                // (pieces kept that may show their inside)
+	const std::vector<WallJob::Src> &srcs = walls->srcs;
+	auto solid = [&] (const WallJob::Src &s) { return mesh[s.m].solid[s.g] != 0; };
+	for (uint32_t src = 0; src < srcs.size(); src++) {
+		const WallJob::Src &s = srcs[src];
+		const CutSkin::Grp &cg = cut->mesh[s.m][s.g];
+		const MESHGROUP *mg = s.mg;
+		const Mat4 V = s.xf * s.pose; // (its place: the group's frame -> the vessel's)
+		for (DWORD k = 0; k < cg.hidden.size(); k++) {
+			if (cg.hidden[k] != 1 || (!cg.state.empty() && cg.state[k])) continue; // (cut: by its pieces)
+			const WORD *ix = mg->Idx + k * 3;
+			if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+			const NTVERTEX &a = mg->Vtx[ix[0]], &b = mg->Vtx[ix[1]], &c = mg->Vtx[ix[2]];
+			addGap (V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0));
+		}
+		// the pieces of the triangles cut
+		for (int kept = 0; kept < 2; kept++) {
+			const std::vector<NTVERTEX> &pc = kept ? cg.keep : cg.lose;
+			for (size_t k = 0; k + 2 < pc.size(); k += 3) {
+				const NTVERTEX &a = pc[k], &b = pc[k + 1], &c = pc[k + 2];
+				VECTOR3 ct = V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0);
+				if (!kept) addGap (ct);
+				else if (solid (s)) insideOf.push_back ({ ct, src, (DWORD)k });
+			}
+		}
+	}
+	tim.Mark ("gaps");
+
+	// the torn skin (made at a break only: it moves with its groups): the
+	// pieces of the triangles cut, on the vessel (their group's texture and
+	// material), and the inside of the skin near the gaps
+	std::vector<std::vector<DWORD>> whole (srcs.size());   // (the inside: by source)
+	std::vector<std::vector<NTVERTEX>> pieces (srcs.size());
+	const double ofs = 0.15 * fracture::WallDepth (size);
+	for (const InsideOf &io : insideOf) {
+		if (!atGap (io.at)) continue;
+		const NTVERTEX *v = &cut->mesh[srcs[io.src].m][srcs[io.src].g].keep[io.tri];
+		fracture::AddInside (v[0], v[1], v[2], ofs, pieces[io.src]);
+	}
+	std::vector<std::vector<VkMesh::Part>> parts (srcs.size()); // (of each source)
+	std::vector<size_t> inner (srcs.size(), 0);                 // (how many of them, the first, show the inside)
+	fracture::Share (srcs.size (), [&] (size_t i) {
+		if (drop) return;
+		const WallJob::Src &s = srcs[i];
+		const CutSkin::Grp &cg = cut->mesh[s.m][s.g];
+		const MESHGROUP *mg = s.mg;
+		if (solid (s)) { // (the triangles left whole near the gaps)
+			const Mat4 V = s.xf * s.pose;
+			for (DWORD k = 0; k < mg->nIdx / 3; k++) {
+				if ((!cg.state.empty() && cg.state[k]) || (!cg.hidden.empty() && cg.hidden[k] == 1)) continue;
+				const WORD *ix = mg->Idx + k * 3;
+				if (ix[0] >= mg->nVtx || ix[1] >= mg->nVtx || ix[2] >= mg->nVtx) continue;
+				const NTVERTEX &a = mg->Vtx[ix[0]], &b = mg->Vtx[ix[1]], &c = mg->Vtx[ix[2]];
+				if (atGap (V.TransformPoint (_V((double)a.x + b.x + c.x, (double)a.y + b.y + c.y, (double)a.z + b.z + c.z) / 3.0))) whole[i].push_back (k);
+			}
+		}
+		AddTriangles (mg, whole[i], nullptr, false, fracture::WallPart (true), parts[i], ofs);
+		fracture::AddParts (pieces[i], parts[i], true);
+		inner[i] = parts[i].size();
+		if (!cg.keep.empty()) fracture::AddParts (cg.keep, parts[i], VkMesh::Part ()); // (its look: ShowBreak)
+	});
+	tim.Mark ("skin");
+	made.resize (mesh.size());
+	for (size_t m = 0, i = 0; m < mesh.size() && !drop; m++) {
+		std::vector<VkMesh::Part> all;
+		for (; i < srcs.size() && srcs[i].m == m; i++) // (the sources: in the order of the meshes)
+			for (size_t k = 0; k < parts[i].size(); k++) {
+				all.push_back (std::move (parts[i][k]));
+				made[m].group.push_back (srcs[i].g), made[m].own.push_back (k >= inner[i]);
+			}
+		if (!all.empty()) made[m].up = std::make_unique<VkMesh::Upload> (ctx, std::move (all));
+	}
+	tim.Mark ("buffers");
+}
+
+std::shared_ptr<VVessel::WallJob> VVessel::MakeWalls (std::shared_ptr<const CutSkin> of)
+{
+	auto job = std::make_shared<WallJob> ();
+	const TornMap *tm = torn.get ();
+	for (size_t m = 0; m < meshes.size() && tm; m++) // (still of these meshes?)
+		for (uint32_t g = 0; g < tm->GroupCount (m) && tm; g++)
+			if (!meshes[m].mesh || g >= meshes[m].mesh->nGroup() || meshes[m].mesh->GetGroup (g).nIndex / 3 != tm->GroupTriangles (m, g)) tm = nullptr;
+	for (size_t m = 0; m < meshes.size() && m < of->mesh.size(); m++) {
+		const MeshRec &rec = meshes[m];
+		if (!rec.mesh || !(rec.visMode & MESHVIS_EXTERNAL)) continue;
 		if (rec.mirrored) continue; // [parts] (no walls in a mirrored mesh: its parts are whole meshes)
 		MESHHANDLE hm = rec.mesh->Template ();
 		if (!hm) continue;
-		for (uint32_t g = 0; g < rec.mesh->nGroup() && g < rec.hidden.size(); g++) {
-			const std::vector<BYTE> &mask = rec.hidden[g];
+		for (uint32_t g = 0; g < rec.mesh->nGroup() && g < of->mesh[m].size(); g++) {
 			MESHGROUP *mg = oapiMeshGroup (hm, g);
-			DWORD ntri = rec.mesh->GetGroup (g).nIndex / 3;
-			if (!mg || mg->nIdx / 3 != ntri) continue;
-			cut |= !mask.empty();
-			uint32_t src = (uint32_t)srcs.size();
-			srcs.push_back ({ m, g });
-			const VkMesh::Group &vg = rec.mesh->GetGroup (g);
-			inside.emplace_back ();
-			bool solid = !vg.transparent && !(vg.usrFlag & (VkMesh::GRP_HIDDEN | VkMesh::GRP_ADDITIVE));
+			if (!mg || mg->nIdx / 3 != rec.mesh->GetGroup (g).nIndex / 3) continue;
 			const Mat4 &M = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
-			const std::vector<uint8_t> *state = g < rec.cutState.size() && !rec.cutState[g].empty() ? &rec.cutState[g] : nullptr;
-			for (DWORD k = 0; k < ntri; k++) {
-				if (state && (*state)[k]) continue; // (drawn by its pieces)
-				fracture::Tri t;
-				VECTOR3 nm{};
-				bool ok = true;
-				for (int j = 0; j < 3; j++) {
-					WORD i = mg->Idx[k * 3 + j];
-					if (i >= mg->nVtx) { ok = false; break; }
-					const NTVERTEX &vx = mg->Vtx[i];
-					VECTOR3 p = _V(vx.x, vx.y, vx.z);
-					t.p[j] = rec.xf.TransformPoint (M.TransformPoint (p));
-					nm += rec.xf.TransformPoint (M.TransformPoint (p + _V(vx.nx, vx.ny, vx.nz))) - t.p[j];
-				}
-				if (!ok || length (nm) < 1e-9) continue;
-				t.n = unit (nm);
-				t.src = src;
-				t.kept = mask.empty() || mask[k] != 1;
-				tris.push_back (t);
-				if (t.kept && solid) insideOf.push_back ({ tris.size() - 1, &mg->Vtx[mg->Idx[k * 3]], &mg->Vtx[mg->Idx[k * 3 + 1]], &mg->Vtx[mg->Idx[k * 3 + 2]] });
-			}
-			// the pieces of the triangles cut
-			if (state)
-				for (int kept = 0; kept < 2; kept++) {
-					const std::vector<NTVERTEX> &pc = kept ? rec.cutKeep[g] : rec.cutLose[g];
-					for (size_t k = 0; k + 2 < pc.size(); k += 3) {
-						fracture::Tri t;
-						for (int j = 0; j < 3; j++) t.p[j] = rec.xf.TransformPoint (M.TransformPoint (_V(pc[k + j].x, pc[k + j].y, pc[k + j].z)));
-						VECTOR3 nm = crossp (t.p[1] - t.p[0], t.p[2] - t.p[0]);
-						if (length (nm) < 1e-12) continue;
-						VECTOR3 vn = _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz);
-						t.n = unit (nm);
-						if (dotp (t.n, rec.xf.TransformPoint (M.TransformPoint (vn)) - rec.xf.TransformPoint (M.TransformPoint (_V(0, 0, 0)))) < 0.0) t.n = -t.n;
-						t.src = src;
-						t.kept = kept != 0;
-						tris.push_back (t);
-						if (t.kept && solid) insideOf.push_back ({ tris.size() - 1, &pc[k], &pc[k + 1], &pc[k + 2] });
-					}
-				}
+			job->srcs.push_back ({ m, g, mg, rec.xf, M, M.AffineInverse () * rec.xfInv, tm && g < tm->GroupCount (m) ? tm->First (m, g) : SIZE_MAX });
 		}
 	}
-	if (!cut) return;
-	// the inside of the skin near the gaps (only there: elsewhere the vessel
-	// looks as it did, e.g. through its windows)
-	{
-		double cell = INSIDE_REACH * size;
-		auto key = [cell] (const VECTOR3 &p) {
-			return std::make_tuple ((int64_t)std::floor (p.x / cell), (int64_t)std::floor (p.y / cell), (int64_t)std::floor (p.z / cell));
-		};
-		std::set<std::tuple<int64_t,int64_t,int64_t>> near;
-		for (const fracture::Tri &t : tris)
-			if (!t.kept) {
-				auto [x, y, z] = key ((t.p[0] + t.p[1] + t.p[2]) / 3.0);
-				for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++)
-					near.insert ({ x + i, y + j, z + k });
+	job->cut = std::move (of);
+	if (tm) job->torn = torn;
+	job->size = size, job->seed = (uint32_t)std::hash<std::string>() (vessel->GetName ()), job->ctx = scene->Client()->Ctx();
+	job->self = job;
+	wallJobs.push_back (job);
+	return job;
+}
+
+void VVessel::WallJob::Start ()
+{
+	fracture::Later ([w = self] { if (auto j = w.lock ()) j->Run (); });
+}
+
+void VVessel::WallJob::Run ()
+{
+	std::lock_guard<std::mutex> lk (running);
+	if (drop) { done = true; return; }
+	// the triangles at the tear, by what is known of the skin: those that
+	// may share an edge with one lost (all of them, without a map)
+	std::vector<uint8_t> near;
+	if (torn) {
+		std::vector<uint8_t> kind (torn->TriangleCount (), 0);
+		for (size_t m = 0; m < cut->mesh.size(); m++)
+			for (uint32_t g = 0; g < torn->GroupCount (m); g++) {
+				const uint32_t nt = torn->GroupTriangles (m, g);
+				uint8_t *k = kind.data() + torn->First (m, g);
+				const CutSkin::Grp *cg = g < cut->mesh[m].size() ? &cut->mesh[m][g] : nullptr;
+				if (!cg || cg->hidden.size() != nt) { memset (k, 1, nt); continue; }
+				const bool state = cg->state.size() == nt;
+				for (uint32_t i = 0; i < nt; i++) k[i] = state && cg->state[i] ? 3 : cg->hidden[i] == 1 ? 2 : 1;
 			}
-		double ofs = 0.15 * fracture::WallDepth (size);
-		for (const InsideOf &io : insideOf) {
-			const fracture::Tri &t = tris[io.tri];
-			if (near.count (key ((t.p[0] + t.p[1] + t.p[2]) / 3.0)))
-				fracture::AddInside (*io.a, *io.b, *io.c, ofs, inside[t.src]);
-		}
+		torn->NearCut (kind, near);
 	}
-	// walls along the cuts, each moving with the group it is cut in
-	std::vector<std::vector<NTVERTEX>> walls;
-	fracture::Walls (tris, fracture::WallDepth (size), 1e-3, (uint32_t)std::hash<std::string>() (vessel->GetName ()), walls);
-	std::vector<std::vector<VkMesh::Part>> parts (meshes.size());
+	// ... in the vessel's frame as posed
+	std::vector<fracture::Tri> tris;
+	size_t n = 0;
+	for (uint8_t x : near) n += x;
+	for (const Src &s : srcs) n += (cut->mesh[s.m][s.g].keep.size () + cut->mesh[s.m][s.g].lose.size ()) / 3;
+	tris.reserve (n);
+	for (size_t i = 0; i < srcs.size (); i++) {
+		const Src &s = srcs[i];
+		const CutSkin::Grp &cg = cut->mesh[s.m][s.g];
+		const uint8_t *edge = near.empty () || s.first == SIZE_MAX ? nullptr : near.data () + s.first;
+		for (DWORD k = 0; k < s.mg->nIdx / 3; k++) {
+			if (!cg.state.empty () && cg.state[k]) continue; // (drawn by its pieces)
+			if (edge && !edge[k]) continue;
+			fracture::Tri t;
+			VECTOR3 nm{};
+			bool ok = true;
+			for (int j = 0; j < 3; j++) {
+				WORD x = s.mg->Idx[k * 3 + j];
+				if (x >= s.mg->nVtx) { ok = false; break; }
+				const NTVERTEX &vx = s.mg->Vtx[x];
+				VECTOR3 p = _V(vx.x, vx.y, vx.z);
+				t.p[j] = s.xf.TransformPoint (s.pose.TransformPoint (p));
+				nm += s.xf.TransformPoint (s.pose.TransformPoint (p + _V(vx.nx, vx.ny, vx.nz))) - t.p[j];
+			}
+			if (!ok || length (nm) < 1e-9) continue;
+			t.n = unit (nm);
+			t.src = (uint32_t)i;
+			t.kept = cg.hidden.empty () || cg.hidden[k] != 1;
+			tris.push_back (t);
+		}
+		// the pieces of the triangles cut
+		if (!cg.state.empty ())
+			for (int kept = 0; kept < 2; kept++) {
+				const std::vector<NTVERTEX> &pc = kept ? cg.keep : cg.lose;
+				for (size_t k = 0; k + 2 < pc.size(); k += 3) {
+					fracture::Tri t;
+					for (int j = 0; j < 3; j++) t.p[j] = s.xf.TransformPoint (s.pose.TransformPoint (_V(pc[k + j].x, pc[k + j].y, pc[k + j].z)));
+					VECTOR3 nm = crossp (t.p[1] - t.p[0], t.p[2] - t.p[0]);
+					if (length (nm) < 1e-12) continue;
+					VECTOR3 vn = _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz);
+					t.n = unit (nm);
+					if (dotp (t.n, s.xf.TransformPoint (s.pose.TransformPoint (vn)) - s.xf.TransformPoint (s.pose.TransformPoint (_V(0, 0, 0)))) < 0.0) t.n = -t.n;
+					t.src = (uint32_t)i;
+					t.kept = kept != 0;
+					tris.push_back (t);
+				}
+			}
+	}
+	fracture::RayFn ray;
+	if (torn) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o, d, reach, 1e-3); };
+	std::vector<std::vector<NTVERTEX>> walls; // (by source)
+	fracture::Walls (tris, fracture::WallDepth (size), 1e-3, seed, walls, ray);
+	std::vector<std::vector<VkMesh::Part>> parts (cut->mesh.size());
+	made.resize (cut->mesh.size());
 	for (size_t s = 0; s < walls.size(); s++) {
-		if (walls[s].empty()) continue;
-		auto [m, g] = srcs[s];
 		// back to the frame of the group, unposed
-		const MeshRec &rec = meshes[m];
-		Mat4 Mi = g < rec.grpTransform.size() ? rec.grpTransform[g].AffineInverse () : Mat4::Identity();
-		VECTOR3 o = Mi.TransformPoint (_V(0, 0, 0));
+		const Mat4 &B = srcs[s].back;
+		const VECTOR3 o = B.TransformPoint (_V(0, 0, 0));
 		for (NTVERTEX &vx : walls[s]) {
-			VECTOR3 p = Mi.TransformPoint (rec.xfInv.TransformPoint (_V(vx.x, vx.y, vx.z)));
-			VECTOR3 nv = rec.xfInv.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - rec.xfInv.TransformPoint (_V(0, 0, 0)); // [parts]
-			VECTOR3 n = unit (Mi.TransformPoint (nv) - o);
+			VECTOR3 p = B.TransformPoint (_V(vx.x, vx.y, vx.z)), n = unit (B.TransformPoint (_V(vx.nx, vx.ny, vx.nz)) - o);
 			vx.x = (float)p.x, vx.y = (float)p.y, vx.z = (float)p.z;
 			vx.nx = (float)n.x, vx.ny = (float)n.y, vx.nz = (float)n.z;
 		}
-		fracture::AddParts (walls[s], parts[m]);
-		meshes[m].wallGroup.resize (parts[m].size(), g);
+		if (walls[s].empty()) continue;
+		fracture::AddParts (walls[s], parts[srcs[s].m]);
+		made[srcs[s].m].group.resize (parts[srcs[s].m].size(), srcs[s].g);
 	}
-	for (size_t s = 0; s < inside.size(); s++) {
-		auto [m, g] = srcs[s];
-		fracture::AddParts (inside[s], parts[m], true);
-		meshes[m].wallGroup.resize (parts[m].size(), g);
-		// the pieces of its triangles cut, on the vessel (its texture and material)
-		const MeshRec &rec = meshes[m];
-		if (g < rec.cutKeep.size() && !rec.cutKeep[g].empty()) {
-			fracture::AddParts (rec.cutKeep[g], parts[m], GroupPart (*rec.mesh, g));
-			meshes[m].wallGroup.resize (parts[m].size(), g);
-		}
-	}
-	for (MeshRec &rec : meshes)
-		for (uint32_t g : rec.wallGroup)
-			if (g < rec.wallWatch.size()) rec.wallWatch[g] = 1;
+	for (size_t m = 0; m < parts.size(); m++)
+		if (!parts[m].empty()) made[m].up = std::make_unique<VkMesh::Upload> (ctx, std::move (parts[m]));
+	torn.reset ();
+	done = true;
+}
+
+void VVessel::FinishWalls (WallJob &job)
+{
 	VulkanClient *gc = scene->Client();
-	for (size_t m = 0; m < meshes.size(); m++)
-		if (!parts[m].empty())
-			meshes[m].walls = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), parts[m]);
+	for (size_t m = 0; m < meshes.size(); m++) {
+		MeshRec &rec = meshes[m];
+		rec.walls = {};
+		if (m >= job.made.size() || !job.made[m].up) continue;
+		rec.walls.mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), std::move (*job.made[m].up));
+		rec.walls.group = std::move (job.made[m].group);
+		for (uint32_t g : rec.walls.group) if (g < rec.wallWatch.size()) rec.wallWatch[g] = 1;
+	}
 }
 
 void VVessel::UpdateTracks ()
 {
 	// wheels and gear on bare ground near the camera leave tracks
 	GroundTracks *gt = scene->Tracks ();
+	if (scene->Fires () && camDist < 8000.0) scene->Fires ()->strikes.Touch (scene, hObj, vessel->GetSurfaceRef (), size);
 	if (!gt) return;
 	DWORD n = std::min (vessel->GetTouchdownPointCount (), (DWORD)3); // (the gear: the first three)
 	OBJHANDLE hp = vessel->GetSurfaceRef ();
@@ -626,9 +930,14 @@ void VVessel::Render (RenderPass pass)
 	bool internal = scene->CockpitOf (hObj);
 	bool vc = internal && oapiCockpitMode() == COCKPIT_VIRTUAL;
 	const bool inCabin = scene->CabinOf (vessel);
+	bool oldCabin = internal; // (a cockpit of the old kind: no mesh of the ship is a VkMesh::GRP_CABIN one)
+	for (const MeshRec &rec : meshes) oldCabin = oldCabin && !(rec.mesh && rec.mesh->IsCabin ());
 	Mat4 mv = scene->ModelView (gpos, grot);
+	// (all of the fill light, in a hill's shadow and under a sun at the horizon
+	// too, not GroundFill: without it a ship was black before a sunlit mountain,
+	// however far the camera opened)
 	scene->Sunlight (gpos);
-	scene->SetObjectGlassGlow (glassGlow);
+	scene->SetObjectGlassGlow (glassGlow[scene->InView ()]);
 	if (pass == RenderPass::Depth) SetMotion ();
 	SetHeating ();
 
@@ -642,6 +951,8 @@ void VVessel::Render (RenderPass pass)
 			SURFHANDLE surf = gc->GetVCMFDSurface (i, &spec);
 			if (surf && spec && spec->nmesh < meshes.size())
 				ovr[spec->nmesh].push_back ({ spec->ngroup, (VkTexture*)surf, false });
+			else if (!surf && spec && oldCabin && spec->nmesh < meshes.size())
+				ovr[spec->nmesh].push_back ({ spec->ngroup, gc->TexMgr ()->White (), false, true }); // (switched off: an old cockpit's mesh has a white screen there)
 		}
 		const VCHUDSPEC *hs = nullptr;
 		SURFHANDLE hud = gc->GetVCHUDSurface (&hs);
@@ -649,6 +960,7 @@ void VVessel::Render (RenderPass pass)
 			ovr[hs->nmesh].push_back ({ hs->ngroup, (VkTexture*)hud, true });
 	}
 
+	if (pass == RenderPass::Depth) scene->JoinRT (mv);
 	for (size_t m = 0; m < meshes.size(); m++) {
 		MeshRec &rec = meshes[m];
 		if (!rec.mesh) continue;
@@ -658,21 +970,30 @@ void VVessel::Render (RenderPass pass)
 		else
 			visible = (rec.visMode & MESHVIS_COCKPIT) || (vc && (rec.visMode & MESHVIS_VC)) || (rec.visMode & MESHVIS_EXTPASS);
 		if (!visible) continue;
+		scene->SetOldCabin (oldCabin && (rec.visMode & (MESHVIS_COCKPIT | MESHVIS_VC)));
 		Mat4 meshMv = mv * rec.xf;
 		const bool moved = pass == RenderPass::Depth && rec.haveXf && std::memcmp (rec.prevXf.m, rec.xf.m, sizeof(rec.xf.m)) != 0;
-		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); } // (VESSEL::SetMeshTransform each frame)
+		if (moved) { const Mat4 back = rec.prevXf * rec.xfInv; SetMotion (&back); scene->SetMoved (&rec.prevXf, &rec.xf); } // (VESSEL::SetMeshTransform each frame)
 		scene->SetCabin (inCabin && rec.mesh->IsCabin ());
 		scene->SetInside (internal);
+		// (the hull's heat not on what is only inside: at night a cabin's walls glowed like its nose)
+		if (internal) {
+			if (rec.visMode & MESHVIS_EXTERNAL) SetHeating ();
+			else scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
+		}
 		scene->DrawMesh (rec.mesh.get(), meshMv, pass, &rec.grpTransform, &rec.grpVisible,
 			(m < ovr.size() && !ovr[m].empty()) ? &ovr[m] : nullptr,
 			rec.prevGrpTransform.size() == rec.grpTransform.size() ? &rec.prevGrpTransform : nullptr);
-		if (rec.walls) {
-			WallTransforms (rec);
-			scene->DrawMesh (rec.walls.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
+		for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
+			if (!sh->mesh) continue;
+			WallTransforms (rec, sh->group);
+			scene->DrawMesh (sh->mesh.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
-		if (moved) SetMotion ();
+		if (moved) SetMotion (), scene->SetMoved (nullptr, nullptr);
 	}
+	if (pass == RenderPass::Depth) scene->FlushRT ();
 	static const float noGlow[3] = { 0, 0, 0 };
+	scene->SetOldCabin (false);
 	scene->SetCabin (false);
 	scene->SetInside (false);
 	scene->SetObjectGlassGlow (noGlow);
@@ -688,9 +1009,10 @@ bool VVessel::Sheath (SheathState &s) const
 	v->GetAirspeedVector (FRAME_LOCAL, as);
 	double spd = length (as), rho = v->GetAtmDensity ();
 	s.flux = 1.74e-4 * sqrt (rho) * spd * spd * spd;
-	s.level = SheathState::Level (s.flux); // (the hull's heating: onset 5e4 W/m^2, a faint one on a 2 km/s suborbital reentry)
-	s.glow = SheathState::Glow (s.flux);   // (the gas's: from 3e4 W/m^2, about 100 km at orbital speed)
-	if (s.glow <= 0.0f || spd <= 0.0) return false;
+	const double T = SheathState::StagnationTemp (spd, v->GetAtmRef ());
+	s.level = SheathState::Level (s.flux, T); // (the hull's heating: onset 5e4 W/m^2, a faint one on a 2 km/s suborbital reentry)
+	s.glow = SheathState::Glow (s.flux, T);   // (the gas's: from 3e4 W/m^2, about 100 km at orbital speed)
+	if (std::max (s.glow, s.level) <= 0.0f || spd <= 0.0) return false;
 	s.dirGlobal = mul (grot, as / spd);
 	s.speed = spd;
 	s.dirView = scene->ViewDir (s.dirGlobal);
@@ -705,21 +1027,20 @@ void VVessel::SetHeating ()
 		scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 		return;
 	}
-	scene->SetObjectHeat (s.dirView, s.level);
+	// (held at night as the gas is, by the direction's length: mesh.frag takes its fourth power)
+	scene->SetObjectHeat (s.dirView * pow (SheathState::Hold (scene->displayExposure, 1.0f), 0.25), s.level);
 }
 
 void VVessel::DrawPlasma (PlasmaRenderer &pr)
 {
-	// (the shell around the hull seen from outside; from the cockpit the
-	// hull is not drawn to hide it)
-	if (oapiCameraInternal () && oapiCameraTarget () == hObj) return;
 	if (reentryLegacy < 0) {
 		PlumeRenderer *plumes = scene->Plumes ();
 		reentryLegacy = plumes && plumes->config.ReentryLegacy (vessel) ? 1 : 0;
 	}
 	if (reentryLegacy) return;
 	SheathState s;
-	if (!Sheath (s)) return;
+	if (!Sheath (s) || s.glow <= 0.0f) return; // (the hull hot, the gas dark)
+	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
 	if (i < 0) return;
@@ -768,7 +1089,7 @@ namespace {
 		// down the sheath's, orange-pink at peak heating)
 		float col[3];
 		SheathState::Colour (0.7f * level, col);
-		col[1] *= 0.94f, col[2] = std::min (1.0f, 1.08f * col[2] + 0.03f); // (a touch pinker: dim orange edges read as brown smoke)
+		col[1] *= 0.85f, col[2] = std::min (1.0f, 0.95f * col[2] + 0.08f); // (a touch pinker: dim orange edges read as brown smoke)
 		VkTexture *tex = scene->FireballTexture (5); // (a smooth glow: puffs with structure read as smoke)
 
 		// near: from the outline (pushed a little downstream) and the tail's
@@ -820,32 +1141,28 @@ namespace {
 			}
 		}
 		// far: the afterglow, at rest in the air - a ribbon along the path
-		// (PlasmaTrails), some two lengths wide behind a vessel, about its
-		// width behind a piece (glowSize), widening behind it
+		// (PlasmaTrails), about a piece's width (glowSize), widening behind it
+		// (a vessel's, of hundreds of kilometres: ReentryTrails)
 		PlasmaTrails *trails = scene->Trails ();
 		// (kt: its strength, by the gas's glow - SheathState::glow, from
 		// about 100 km at orbital speed; the heating level, k, rises later)
 		if (kt < 0.0) kt = k;
-		if (kt > 0.15 && trails && trails->enabled) {
-			double gsize = glowSize > 0.0 ? glowSize : std::max (2.0 * len, 30.0);
+		if (glowSize > 0.0 && kt > 0.15 && trails && trails->enabled) {
 			PlasmaTrails::Lay l{};
-			l.pos = gpos - f * (glowSize > 0.0 ? 0.0 : 2.0 * len);
+			l.pos = gpos;
 			l.airVel = airVel, l.speed = V, l.simt = oapiGetSimTime ();
-			l.width = (float)gsize;
-			// (a vessel's: 3 s, about 20 km of it at orbital speed, widening
-			// by a third; a piece's: 0.35 s, 2.5 km, to 2.5 times its width)
-			l.life = (float)(3.0 * std::min (1.0, kt * 1.5) * (glowSize > 0.0 ? 0.12 : 1.0));
-			l.growth = (float)((glowSize > 0.0 ? 1.5 : 0.3) * gsize / l.life);
+			l.width = (float)glowSize;
+			// (0.35 s, 2.5 km at orbital speed, widening to 2.5 times its width)
+			l.life = (float)(0.36 * std::min (1.0, kt * 1.5));
+			l.growth = (float)(1.5 * glowSize / l.life);
 			// (the puffs it replaces: 0.08 of their colour each, two or three
 			// of them overlapping)
 			l.alpha = (float)(0.15 * (kt - 0.15) / 0.85 * alphaScale);
-			// (the recombining air: the sheath's colour towards violet)
+			// (the recombining air: the sheath's colour towards red-pink)
 			float hc[3];
 			SheathState::Colour (level, hc);
-			l.col[0] = 0.85f * hc[0], l.col[1] = 0.55f * hc[1], l.col[2] = std::min (1.0f, 0.4f + 0.6f * hc[2]);
-			// (from the body back: a vessel's sheath and its wake (the plasma
-			// volume) over its first lengths; a piece's from it)
-			l.fadeIn = (float)(glowSize > 0.0 ? 2.0 * gsize : 6.0 * len);
+			SheathState::TrailColour (hc, l.col);
+			l.fadeIn = (float)(2.0 * glowSize);
 			trail = trails->Add (trail, l);
 		}
 	}
@@ -881,29 +1198,26 @@ void VVessel::EmitWake (double dt)
 	cs.x = std::max (cs.x, 0.01), cs.y = std::max (cs.y, 0.01), cs.z = std::max (cs.z, 0.01);
 	double ax[3] = { sqrt (cs.y * cs.z / (PI * cs.x)), sqrt (cs.x * cs.z / (PI * cs.y)), sqrt (cs.x * cs.y / (PI * cs.z)) };
 	for (double &a : ax) a = std::clamp (a, 0.05 * size, size);
-	// (the near wake: the plasma volume's sheets and lee wake - Plasma.cpp -
-	// its particles read as smoke; the afterglow along the path as before)
-	EmitPlasmaWake (scene, sys, wake, wake.accum, trailId, gpos, grot, vel, air, ax, k, sh.level, dt, 12, 1.0,
-		1.0, 1.0, 0.0, false, kt);
+	// (the near wake: the plasma volume's sheets and lee wake, Plasma.cpp;
+	// the trail along its path: ReentryTrails)
 	EmitFlecks (sh, vel, air, ax, dt);
 }
 
 void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt)
 {
-	// flecks: flakes of ice and of the heat shield shed by the hull as it
-	// heats (Starship's onboard views: a snow of sunlit specks drifting past
-	// the flaps) - tiny, lit by the sun and the gas, leaving its surface at
-	// a few m/s, slowed by the thin air and falling back past it over a
-	// second or two
+	// sparks: glowing bits shed by the hull as it heats, torn away by the
+	// flow and past the ship within a picture or two: bright lines (flakes of
+	// ice drifting by for seconds were round pebbles in a breeze)
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	flecks.accum += 60.0 * sh.glow * std::min ((double)sys->density, 4.0) * dt;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 1000.0;
+	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
-	const double life = 2.5;
-	if (!n || !sys->Reserve (flecks, 60.0 * std::min ((double)sys->density, 4.0), life, ParticleSystem::Class::Fragment, 0.0, scene->FragmentTexture ()))
+	if (!n || !sys->Reserve (flecks, rate * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
+	const bool inside = scene->CockpitOf (hObj);
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
 	for (uint32_t j = 0; j < n; j++) {
@@ -917,15 +1231,16 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		e.v0 = 4.0, e.spread = 3.0;
-		e.lifetime = life * (0.6 + 0.4 * (U (rng) + 1.0) * 0.5);
-		e.size = 0.035 + 0.03 * (U (rng) + 1.0), e.growth = 0.0;
-		e.alpha = 1.0;
-		e.slowdown = 0.0025; // (some 15 m/s^2 against 7 km/s of air: drifting back past the hull)
-		e.tinted = true, e.cold = true, e.speck = true, e.spherical = true;
-		e.albedo[0] = 0.92f, e.albedo[1] = 0.94f, e.albedo[2] = 0.97f; // (ice, white tile)
-		e.streak = -1.0f;
-		e.cls = ParticleSystem::Class::Fragment;
+		// (seen from inside: those only just torn off, past the windows within a picture; at km/s they were gone before it)
+		e.v0 = (inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
+		e.lifetime = life;
+		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
+		e.alpha = 0.6 + 0.4 * U (rng);
+		e.slowdown = 0.35 * V / 7400.0;
+		e.emissive = e.bright = true, e.tinted = true, e.speck = true, e.spherical = true;
+		e.albedo[0] = 1.0f, e.albedo[1] = 0.56f, e.albedo[2] = 0.24f;
+		e.streak = (float)std::clamp (dt, 1.0 / 60.0, 1.0 / 30.0); // (their way during a picture)
+		e.cls = ParticleSystem::Class::Spark;
 		sys->Emit (flecks, e, 1);
 	}
 }
@@ -944,9 +1259,9 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	// (the vessel's meshes: found by WarmSource on the main thread when
 	// built on a thread - a mesh not loaded yet is loaded there, not here
 	// beside the main thread's own calls)
-	if (!warm) SourceMeshes (src);
 	for (DWORD i = 0; i < info.ngroup; i++) {
-		if (!oapiGetDebrisGroup (hObj, i, &dgs[i]) || !dgs[i].hMesh) continue;
+		dgs[i] = groups[i].dg;
+		if (!groups[i].byTri) continue; // (its own mesh, not a loaded one: none)
 		// ([parts] by its index in the vessel, where known: a mesh may be there more than once)
 		int mi = dgs[i].mesh;
 		if (mi >= 0 && mi < (int)srcMeshes.size() && srcMeshes[mi].hm == dgs[i].hMesh) {
@@ -959,12 +1274,12 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 	}
 	// its parts (not known for pieces from scenarios: those lost where its
 	// triangles are)
-	DWORD np = src->GetPartCount ();
-	unsigned long long mine = info.parts;
+	const DWORD np = sourceParts;
+	mine = info.parts;
 	if (!mine)
 		for (DWORD i = 0; i < info.ngroup; i++) {
-			if (!found[i]) continue;
-			const DEBRISGROUP &dg = dgs[i];
+			DEBRISGROUP dg;
+			if (!found[i] || !oapiGetDebrisGroup (hObj, i, &dg)) continue;
 			for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
 				VECTOR3 c = (_V(dg.vtx[k].x, dg.vtx[k].y, dg.vtx[k].z) + _V(dg.vtx[k + 1].x, dg.vtx[k + 1].y, dg.vtx[k + 1].z) +
 					_V(dg.vtx[k + 2].x, dg.vtx[k + 2].y, dg.vtx[k + 2].z)) / 3.0 - dg.ofs + vofs[i];
@@ -974,17 +1289,25 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 			}
 		}
 	if (!mine) return;
-	fracture::Field field (src, oapiGetSize (src->GetHandle ()), (uint32_t)std::hash<std::string>() (std::string (info.source)));
-	auto side = [&] (const VECTOR3 &p) { int k = field.PartAt (p); return k >= 0 && k < 64 && k < (int)np && ((mine >> k) & 1); };
+	for (DWORD i = 0; i < info.ngroup; i++)
+		if (found[i]) { tornOfs = vofs[i] - dgs[i].ofs; break; }
+	std::unique_ptr<fracture::Field> own;
+	if (torn) torn->Wait ();
+	else own = std::make_unique<fracture::Field> (src->GetHandle (), oapiGetSize (src->GetHandle ()), (uint32_t)std::hash<std::string>() (std::string (info.source)));
+	const fracture::Field &field = torn ? torn->Field () : *own;
+	auto sideOf = [&] (int k) { return k >= 0 && k < 64 && k < (int)np && ((mine >> k) & 1); };
+	auto side = [&] (const VECTOR3 &p) { return sideOf (field.PartAt (p)); };
 	// the groups only partly in it: all the triangles of the mesh's group
 	// cut where the surface passes through them
 	for (DWORD i = 0; i < info.ngroup; i++) {
 		const DEBRISGROUP &dg = dgs[i];
-		if (!found[i] || !Cuttable (dg.hMesh, dg.group)) continue;
+		if (!found[i] || !fracture::Cuttable (dg.hMesh, dg.group)) continue;
 		MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group);
 		if (!mg || mg->nIdx / 3 <= dg.nvtx / 3) continue;
 		PieceCut &c = cuts[i];
 		c.on = true;
+		const std::vector<uint64_t> *in = torn && dg.mesh >= 0 ? torn->Parts (dg.mesh, dg.group) : nullptr;
+		if (in && in->size() != mg->nIdx / 3) in = nullptr;
 		for (DWORD k = 0; k + 2 < mg->nIdx; k += 3) {
 			NTVERTEX v[3];
 			bool ok = true;
@@ -995,8 +1318,14 @@ void VDebris::CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<P
 			}
 			if (!ok) continue;
 			const Mat4 &X = vxf[i];
-			int r = fracture::Cut (v, _V(0, 0, 0), [&] (const VECTOR3 &p) { return side (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
-			if (r != 2) (r ? c.lose : c.keep).insert ((r ? c.lose : c.keep).end(), v, v + 3);
+			const uint64_t ps = in ? (*in)[k / 3] : TornMap::ACROSS;
+			int r = ps == TornMap::ACROSS || !ps ? -1 : !(ps & ~mine) ? 0 : !(ps & mine) ? 1 : -1; // (all of it in one part)
+			if (r < 0) {
+				if (const fracture::Memo *memo = in ? torn->Memo (dg.mesh, dg.group, k / 3) : nullptr)
+					r = fracture::Cut (v, *memo, sideOf, [&] (const VECTOR3 &p) { return field.PartAt (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
+				else r = fracture::Cut (v, _V(0, 0, 0), [&] (const VECTOR3 &p) { return side (X.TransformPoint (p)); }, field.Resolution(), c.keep, c.lose);
+			}
+			if (r != 2) (r ? c.gone : c.whole).push_back (k / 3);
 		}
 		// (in the piece's frame: [parts] placed as the group's mesh is)
 		Mat4 P = Mat4::FromRotTrans (dg.lin, dg.ofs);
@@ -1015,6 +1344,7 @@ VDebris::VDebris (OBJHANDLE h, Scene *s, DWORD sn, bool deferred)
 	: VObject (h, s), serial (sn)
 {
 	if (deferred) return;
+	WarmSource ();
 	Build ();
 	Finish ();
 }
@@ -1036,49 +1366,121 @@ void VDebris::SourceMeshes (const VESSEL *src)
 
 void VDebris::WarmSource ()
 {
-	DEBRISINFO i;
-	if (oapiGetDebrisInfo (hObj, &i))
-		if (OBJHANDLE hs = oapiGetVesselByName (i.source))
-			if (VESSEL *v = oapiGetVesselInterface (hs)) {
-				v->GetPartAt (_V(0, 0, 0));
-				SourceMeshes (v);
-				warm = true;
-			}
+	if (!oapiGetDebrisInfo (hObj, &made)) return;
+	fracture::Timing tim ("piece asked");
+	// its groups, their textures and materials (of the vessel's mesh groups)
+	hold = oapiHoldDebris (hObj);
+	bool all = true;
+	groups.resize (made.ngroup);
+	for (DWORD i = 0; i < made.ngroup; i++) {
+		PieceGroup &pg = groups[i];
+		pg.window = false;
+		// (by its triangles in the vessel's mesh, or - a mesh made by a
+		// module - by its own vertices)
+		pg.byTri = oapiGetDebrisTriangles (hObj, i, &pg.dg);
+		if (!pg.byTri) {
+			all = false;
+			if (!oapiGetDebrisGroup (hObj, i, &pg.dg)) pg.dg = {};
+		}
+		if (MESHGROUP *mg = pg.dg.hMesh ? oapiMeshGroup (pg.dg.hMesh, pg.dg.group) : nullptr) {
+			if (mg->MtrlIdx != (DWORD)-1) // (none: the default material)
+				if (MATERIAL *m = oapiMeshMaterial (pg.dg.hMesh, mg->MtrlIdx)) pg.base.mat = *m, pg.window = m->diffuse.a < 0.999f;
+			if (mg->TexIdx != (DWORD)-1)
+				pg.base.tex = (VkTexture*)oapiGetTextureHandle (pg.dg.hMesh, mg->TexIdx + 1);
+		}
+		pg.base.pbr = PBRParams::FromMaterial (pg.base.mat);
+	}
+	warm = true;
+	if (OBJHANDLE hs = oapiGetVesselByName (made.source))
+		if (VESSEL *v = oapiGetVesselInterface (hs)) {
+			source = hs;
+			v->GetPartAt (_V(0, 0, 0));
+			sourceParts = v->GetPartCount ();
+			sourceSize = oapiGetSize (hs);
+			SourceMeshes (v);
+			if (VVessel *vv = dynamic_cast<VVessel*>(scene->GetVisual (hs))) torn = vv->Torn ();
+			if (torn && torn->Version () != oapiGetVesselStructureVersion (hs)) torn.reset ();
+			free = all && hold && torn && made.parts; // (nothing left to ask the core)
+		}
+}
+
+void VDebris::Start ()
+{
+	auto task = std::make_shared<std::packaged_task<void ()>> ([this] { Build (); });
+	job = task->get_future ();
+	fracture::Later ([task] { (*task) (); }, true);
 }
 
 void VDebris::Finish ()
 {
-	if (built.empty()) return;
+	if (job.valid ()) job.wait ();
+	finished = true;
+	if (hold) oapiReleaseDebris (hold), hold = nullptr;
+	groups.clear ();
+	if (!built) return;
+	fracture::Timing tim ("piece mesh");
 	VulkanClient *gc = scene->Client();
-	mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), built);
-	built.clear ();
-	built.shrink_to_fit ();
+	mesh = std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), std::move (*built));
+	built.reset ();
+	if (wallJob) fracture::Later ([w = std::weak_ptr<WallJob> (wallJob)] { if (auto j = w.lock ()) j->Run (); });
+}
+
+void VDebris::WallJob::Run ()
+{
+	fracture::RayFn ray;
+	if (torn) ray = [this] (const VECTOR3 &o, const VECTOR3 &d, double reach) { return torn->RayHit (o + ofs, d, reach, 1e-3, &group); };
+	std::vector<std::vector<NTVERTEX>> walls;
+	fracture::Walls (tris, depth, 1e-3, seed, walls, ray);
+	std::vector<VkMesh::Part> parts;
+	for (auto &w : walls) fracture::AddParts (w, parts);
+	if (!parts.empty ()) made = std::make_unique<VkMesh::Upload> (ctx, std::move (parts));
+	torn.reset ();
+	done = true;
 }
 
 void VDebris::Build ()
 {
-	// (no GPU calls, nothing of the client's state: the core's data of the
-	// piece and its vessel only, read while the core waits)
-	DEBRISINFO info;
-	if (!oapiGetDebrisInfo (hObj, &info)) return;
-	OBJHANDLE hSrc = oapiGetVesselByName (info.source);
+	// (no GPU calls, nothing of the client's state; of the core only what
+	// WarmSource found and holds, and the global meshes. Not Free: also the
+	// core's data of the piece and its vessel, read while the core waits)
+	if (!warm) return;
+	const DEBRISINFO &info = made;
+	OBJHANDLE hSrc = source;
 	std::vector<PieceCut> cuts (info.ngroup);
-	if (hSrc && fracture::CutTriangles ()) CutPiece (oapiGetVesselInterface (hSrc), info, cuts);
+	fracture::Timing tim (info.name);
+	if (hSrc && fracture::CutTriangles ()) CutPiece (free ? nullptr : oapiGetVesselInterface (hSrc), info, cuts); // (Free: beside the frames, the vessel may go meanwhile)
+	tim.Mark ("cut");
 	std::vector<VkMesh::Part> parts;
-	for (DWORD i = 0; i < info.ngroup; i++) {
-		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg) || dg.nvtx < 3) continue;
-		// the texture and material of the vessel's mesh group
-		VkMesh::Part base;
-		if (dg.hMesh) {
-			if (MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group)) {
-				if (mg->MtrlIdx != (DWORD)-1) // (none: the default material)
-					if (MATERIAL *m = oapiMeshMaterial (dg.hMesh, mg->MtrlIdx)) base.mat = *m;
-				if (mg->TexIdx != (DWORD)-1)
-					base.tex = (VkTexture*)oapiGetTextureHandle (dg.hMesh, mg->TexIdx + 1);
-			}
+	std::vector<fracture::Tri> tris;  // (for the walls: those at the tear)
+	std::vector<NTVERTEX> inside;     // (of the skin, but not of its windows)
+	const double depth = fracture::WallDepth (hSrc ? sourceSize : info.size);
+	const double inset = 0.15 * depth;
+	// the triangles that may share an edge with one at the tear
+	std::vector<uint8_t> atCut, kind;
+	if (torn && mine) {
+		kind.assign (torn->TriangleCount (), 0);
+		for (DWORD i = 0; i < info.ngroup; i++) {
+			const DEBRISGROUP &dg = groups[i].dg;
+			if (!groups[i].byTri || dg.mesh < 0 || (uint32_t)dg.group >= torn->GroupCount (dg.mesh)) continue;
+			uint8_t *k = kind.data () + torn->First (dg.mesh, dg.group);
+			const DWORD nt = torn->GroupTriangles (dg.mesh, dg.group);
+			if (cuts[i].on) {
+				memset (k, 3, nt);
+				for (DWORD x : cuts[i].whole) if (x < nt) k[x] = 1;
+				for (DWORD x : cuts[i].gone) if (x < nt) k[x] = 2;
+			} else
+				for (DWORD x = 0; x < dg.nvtx / 3; x++) if (dg.tri[x] < nt) k[dg.tri[x]] = dg.edge && dg.edge[x] > 0.5f ? 3 : 1;
 		}
-		base.pbr = PBRParams::FromMaterial (base.mat);
+		torn->NearCut (kind, atCut);
+	}
+	tim.Mark ("near");
+	for (DWORD i = 0; i < info.ngroup; i++) {
+		const DEBRISGROUP &dg = groups[i].dg;
+		const bool byTri = groups[i].byTri, window = groups[i].window;
+		if (dg.nvtx < 3) continue;
+		MESHGROUP *mg = dg.hMesh ? oapiMeshGroup (dg.hMesh, dg.group) : nullptr;
+		if (byTri && !mg) continue;
+		const VkMesh::Part &base = groups[i].base;
 		// the triangles at the fracture: charred (dark, rough)
 		VkMesh::Part charred = base;
 		for (float *c : { &charred.mat.diffuse.r, &charred.mat.diffuse.g, &charred.mat.diffuse.b,
@@ -1087,80 +1489,105 @@ void VDebris::Build ()
 		charred.pbr = PBRParams::FromMaterial (charred.mat);
 		charred.pbr.roughness = 0.95f;
 		charred.pbr.metalness = 0.0f;
-		if (cuts[i].on) { // (its pieces of the triangles cut)
-			fracture::AddParts (cuts[i].keep, parts, base);
-			continue;
-		}
-		int cur[2] = { -1, -1 }; // (the parts being filled: plain, charred)
-		for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
-			int c = dg.edge && dg.edge[k / 3] > 0.5f ? 1 : 0;
-			// (16-bit indices: a new part when one is full)
-			if (cur[c] < 0 || parts[cur[c]].vtx.size() + 3 > 65535) {
-				parts.push_back (c ? charred : base);
-				cur[c] = (int)parts.size() - 1;
-			}
-			VkMesh::Part &p = parts[cur[c]];
+		const Mat4 P = Mat4::FromRotTrans (dg.lin, dg.ofs);
+		const MATRIX3 &L = dg.lin;
+		const bool flip = L.m11*(L.m22*L.m33 - L.m23*L.m32) - L.m12*(L.m21*L.m33 - L.m23*L.m31) + L.m13*(L.m21*L.m32 - L.m22*L.m31) < 0.0;
+		// a triangle for the walls, from its three vertices in the piece's frame
+		auto addTri = [&] (const VECTOR3 *q, const VECTOR3 &n, bool kept, bool open) {
+			if (length (n) < 1e-9) return;
+			fracture::Tri t;
+			for (int j = 0; j < 3; j++) t.p[j] = q[j];
+			t.n = unit (n);
+			t.kept = kept, t.open = open;
+			tris.push_back (t);
+		};
+		const VECTOR3 p0 = P.TransformPoint (_V(0, 0, 0));
+		const uint8_t *near = nullptr;
+		if (!atCut.empty () && dg.mesh >= 0 && (uint32_t)dg.group < torn->GroupCount (dg.mesh) && mg && torn->GroupTriangles (dg.mesh, dg.group) == mg->nIdx / 3)
+			near = atCut.data () + torn->First (dg.mesh, dg.group);
+		auto addOf = [&] (DWORD k, bool kept, bool open) { // (a triangle of the mesh's group)
+			if (near && !near[k]) return;
+			VECTOR3 q[3], n{};
 			for (int j = 0; j < 3; j++) {
-				p.idx.push_back ((uint16_t)p.vtx.size());
-				p.vtx.push_back (dg.vtx[k + j]);
+				const WORD ix = mg->Idx[k * 3 + (flip && j ? 3 - j : j)];
+				if (ix >= mg->nVtx) return;
+				const NTVERTEX &v = mg->Vtx[ix];
+				q[j] = P.TransformPoint (_V(v.x, v.y, v.z));
+				VECTOR3 m = P.TransformPoint (_V(v.nx, v.ny, v.nz)) - p0;
+				double l = length (m);
+				if (l > 0.0) n += m / l;
 			}
-		}
-	}
-	// walls along the cut edges (as deep as on the vessel it broke off)
-	std::vector<fracture::Tri> tris;
-	for (DWORD i = 0; i < info.ngroup; i++) {
-		if (cuts[i].on) {
+			addTri (q, n, kept, open);
+		};
+		const PieceCut &cut = cuts[i];
+		if (cut.on) { // (its pieces of the triangles cut)
+			AddTriangles (mg, cut.whole, &P, flip, base, parts);
+			fracture::AddParts (cut.keep, parts, base);
+			for (DWORD k : cut.whole) addOf (k, true, false);
+			for (DWORD k : cut.gone) addOf (k, false, false);
 			for (int kept = 0; kept < 2; kept++) {
-				const std::vector<NTVERTEX> &pc = kept ? cuts[i].keep : cuts[i].lose;
+				const std::vector<NTVERTEX> &pc = kept ? cut.keep : cut.lose;
 				for (size_t k = 0; k + 2 < pc.size(); k += 3) {
-					fracture::Tri t;
-					for (int j = 0; j < 3; j++) t.p[j] = _V(pc[k + j].x, pc[k + j].y, pc[k + j].z);
-					VECTOR3 nm = crossp (t.p[1] - t.p[0], t.p[2] - t.p[0]);
-					if (length (nm) < 1e-12) continue;
-					t.n = unit (nm);
-					if (dotp (t.n, _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz)) < 0.0) t.n = -t.n;
-					t.kept = kept != 0;
-					tris.push_back (t);
+					VECTOR3 q[3];
+					for (int j = 0; j < 3; j++) q[j] = _V(pc[k + j].x, pc[k + j].y, pc[k + j].z);
+					VECTOR3 nm = crossp (q[1] - q[0], q[2] - q[0]);
+					double l = length (nm);
+					if (l < 1e-12) continue;
+					nm /= l;
+					if (dotp (nm, _V(pc[k].nx + pc[k + 1].nx + pc[k + 2].nx, pc[k].ny + pc[k + 1].ny + pc[k + 2].ny, pc[k].nz + pc[k + 1].nz + pc[k + 2].nz)) < 0.0) nm = -nm;
+					addTri (q, nm, kept != 0, false);
 				}
 			}
+			if (!window) {
+				AddTriangles (mg, cut.whole, &P, flip, fracture::WallPart (true), parts, inset);
+				for (size_t k = 0; k + 2 < cut.keep.size(); k += 3)
+					fracture::AddInside (cut.keep[k], cut.keep[k + 1], cut.keep[k + 2], inset, inside);
+			}
 			continue;
 		}
-		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg) || !dg.edge) continue;
-		for (DWORD k = 0; k + 2 < dg.nvtx; k += 3) {
-			fracture::Tri t;
-			VECTOR3 n{};
-			for (int j = 0; j < 3; j++) {
-				const NTVERTEX &v = dg.vtx[k + j];
-				t.p[j] = _V(v.x, v.y, v.z);
-				n += _V(v.nx, v.ny, v.nz);
+		const DWORD ntri = dg.nvtx / 3;
+		if (byTri) {
+			std::vector<DWORD> ids[2]; // (plain, charred)
+			for (DWORD k = 0; k < ntri; k++) {
+				if (dg.tri[k] * 3 + 2 >= mg->nIdx) continue;
+				const bool edge = dg.edge && dg.edge[k] > 0.5f;
+				ids[edge].push_back (dg.tri[k]);
+				if (dg.edge) addOf (dg.tri[k], true, edge);
 			}
-			if (length (n) < 1e-9) continue;
-			t.n = unit (n);
-			t.open = dg.edge[k / 3] > 0.5f;
-			tris.push_back (t);
+			AddTriangles (mg, ids[0], &P, flip, base, parts);
+			AddTriangles (mg, ids[1], &P, flip, charred, parts);
+			if (!window)
+				for (auto &d : ids) AddTriangles (mg, d, &P, flip, fracture::WallPart (true), parts, inset);
+			continue;
 		}
+		std::vector<NTVERTEX> own[2];
+		for (DWORD k = 0; k < ntri; k++) {
+			const NTVERTEX *v = dg.vtx + k * 3;
+			const bool edge = dg.edge && dg.edge[k] > 0.5f;
+			own[edge].insert (own[edge].end (), v, v + 3);
+			if (dg.edge) {
+				VECTOR3 q[3], n{};
+				for (int j = 0; j < 3; j++) q[j] = _V(v[j].x, v[j].y, v[j].z), n += _V(v[j].nx, v[j].ny, v[j].nz);
+				addTri (q, n, true, edge);
+			}
+			if (!window) fracture::AddInside (v[0], v[1], v[2], inset, inside);
+		}
+		fracture::AddParts (own[0], parts, base);
+		fracture::AddParts (own[1], parts, charred);
 	}
-	double depth = fracture::WallDepth (hSrc ? oapiGetSize (hSrc) : info.size);
-	std::vector<NTVERTEX> inside; // (of the skin, but not of its windows)
-	for (DWORD i = 0; i < info.ngroup; i++) {
-		DEBRISGROUP dg;
-		if (!oapiGetDebrisGroup (hObj, i, &dg)) continue;
-		if (dg.hMesh)
-			if (MESHGROUP *mg = oapiMeshGroup (dg.hMesh, dg.group))
-				if (mg->MtrlIdx != (DWORD)-1)
-					if (MATERIAL *m = oapiMeshMaterial (dg.hMesh, mg->MtrlIdx))
-						if (m->diffuse.a < 0.999f) continue;
-		const NTVERTEX *vtx = cuts[i].on ? cuts[i].keep.data() : dg.vtx;
-		size_t nvtx = cuts[i].on ? cuts[i].keep.size() : dg.nvtx;
-		for (size_t k = 0; k + 2 < nvtx; k += 3)
-			fracture::AddInside (vtx[k], vtx[k + 1], vtx[k + 2], 0.15 * depth, inside);
-	}
-	std::vector<std::vector<NTVERTEX>> walls;
-	fracture::Walls (tris, depth, 1e-3, serial, walls);
-	for (auto &w : walls) fracture::AddParts (w, parts);
+	tim.Mark ("skin");
 	fracture::AddParts (inside, parts, true);
-	built = std::move (parts);
+	vkc::Context *ctx = scene->Client ()->Ctx ();
+	if (!parts.empty ()) built = std::make_unique<VkMesh::Upload> (ctx, std::move (parts));
+	tim.Mark ("buffers");
+	// walls along the cut edges (as deep as on the vessel it broke off): a
+	// few frames later, as the vessel's
+	auto job = std::make_shared<WallJob> ();
+	job->tris = std::move (tris);
+	if (mine) job->torn = std::move (torn);
+	torn.reset (); // (done with)
+	job->ofs = tornOfs, job->group = std::move (kind), job->depth = depth, job->seed = serial, job->ctx = ctx;
+	wallJob = std::move (job);
 }
 
 namespace {
@@ -1172,6 +1599,8 @@ namespace {
 
 VDebris::~VDebris ()
 {
+	if (job.valid ()) job.wait ();
+	if (hold) oapiReleaseDebris (hold);
 	auto &live = LiveFireballs ();
 	live.erase (std::remove (live.begin (), live.end (), this), live.end ());
 	ParticleSystem *sys = scene->Particles ();
@@ -1185,6 +1614,10 @@ void VDebris::Update ()
 {
 	VObject::Update ();
 	hidden = !oapiGetDebrisInfo (hObj, &info) || (info.flags & DEBRIS_HIDDEN);
+	if (finished && wallJob && wallJob->done) {
+		if (wallJob->made) walls = std::make_unique<VkMesh> (scene->Client ()->Ctx (), scene->Client ()->TexMgr (), std::move (*wallJob->made));
+		wallJob.reset ();
+	}
 	if (!hidden) Effects ();
 }
 
@@ -1337,6 +1770,19 @@ namespace {
 	// its centre: braked gently (the fuel travels on with the wreck for the
 	// first second) [1/s]
 	constexpr double FIREBALL_BRAKE = 1.0;
+	// All the burning pieces together keep to a share of the particle pool: a
+	// midair break-up's two dozen, falling fast, reserved twice the pool, and
+	// the engines' and the ground's dust got none. want: the particles this
+	// piece would keep alive; back: the fraction of them it may (by the sum
+	// of the frame before)
+	struct PoolShare {
+		double simt = -1e30, sum = 0.0, last = 0.0;
+		double Get (double want, double most, double now) {
+			if (now != simt) last = now - simt < 0.5 && now > simt ? sum : 0.0, sum = 0.0, simt = now;
+			sum += want;
+			return std::min (1.0, most / std::max (std::max (last, sum), 1.0));
+		}
+	} flameShare, trailShare;
 	// a burning piece's flames trail this many times its size behind it
 	constexpr double FLAME_LENGTH = 4.0;
 }
@@ -1367,6 +1813,17 @@ void VDebris::Effects ()
 	oapiGetGlobalPos (hp, &pp);
 	VECTOR3 up = unit (gpos - pp);
 	double alt = length (gpos - pp) - oapiGetSize (hp);
+	// (over the ground, not the mean radius: on high ground a wreck was never
+	// at rest - it trailed smoke lying there, and left no scorch mark)
+	if (alt < 12e3) {
+		if (std::fabs (simt - elevT) > 0.25 || (alt - elev < 300.0 && length (vel - GroundVelocity (hp, gpos)) > 1.0)) {
+			double lng, lat, rad;
+			oapiGlobalToEqu (hp, gpos, &lng, &lat, &rad);
+			vksurf::Point pt = vksurf::Query (scene, hp, lng, lat);
+			elev = pt.IsWater () ? 0.0 : pt.elev, elevT = simt;
+		}
+		alt -= elev;
+	}
 	ATMPARAM atm{};
 	const ATMCONST *ac = oapiGetPlanetAtmConstants (hp);
 	if (ac) oapiGetPlanetAtmParams (hp, length (gpos - pp), &atm); // (by radius)
@@ -1548,8 +2005,20 @@ void VDebris::Effects ()
 		if (fbLog) oapiWriteLogV ("VulkanClient: fireball %s fuel %.0f kg (rho %.2g, p %.3g Pa, O2 %.3g Pa: drag %.3f, burn %.2f, confine %.2f; water %d, v %.1f m/s)%s", info.name, info.fuel, rho, here.p, here.O2pp,
 			airDrag, burnOn, here.Confine (info.fuel), (int)onWater, length (vel - GroundVelocity (hp, gpos)), own ? " joins the first" : "");
 	}
-	// (the volume's soot ball rises on to 1.8 t_f: FireballRenderer)
-	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? 1.85 : 1.35) * fbTf) {
+	// (out of the air: what it throws out, the step after - its pieces joined by then)
+	if (fbFlash && fbTf <= 0.0 && fbCloudW > 0.0 && simt > fbT0) {
+		fbFlash = false;
+		if (scene->Fires ()) {
+			CrashBlasts::Source q;
+			q.hp = hp, q.pos = fbCloudPos + fbCloudVel * (simt - fbT0), q.vel = fbCloudVel, q.up = up;
+			q.height = fbCloudGround > -1e8 ? -fbCloudGround : 1e9;
+			q.fuel = fbFuel, q.R = FireModel (fbFuel, false).R, q.tf = 1.5, q.air = airDrag > 0.01 ? airDrag : 0.0, q.burn = 0.0, q.g = fbG;
+			q.seed = serial;
+			scene->Fires ()->blasts.Add (scene, q);
+		}
+	}
+	// (the volume's soot ball rises on to END_U t_f: FireballRenderer)
+	if (fbTf > 0.0 && simt - fbT0 < (fbVolume || fbVolFade > 0.0 ? SootEndU () + 0.05 : 1.35) * fbTf) {
 		VECTOR3 air = GroundVelocity (hp, fbPos); // (the air there: turning with the planet)
 		bool ignite = fbFlash;
 		fbPlanet = hp;
@@ -1644,7 +2113,8 @@ void VDebris::Effects ()
 	{
 		double V = length (airVel), rn = std::clamp (0.5 * size, 0.2, 3.0);
 		sheathFlux = 1.74e-4 * sqrt (std::max (rho, 0.0) / rn) * V * V * V;
-		sheathLevel = SheathState::Level (sheathFlux);
+		const double T = SheathState::StagnationTemp (V, hp);
+		sheathLevel = SheathState::Level (sheathFlux, T), sheathGlow = SheathState::Glow (sheathFlux, T);
 		sheathDir = V > 1.0 ? airVel / V : _V(0, 0, 0);
 		sheathSpeed = V;
 		if (sheathLevel > 0.0f && V > 300.0 && !sunk) EmitReentry (dt, rho, D, vel, airVel);
@@ -1658,19 +2128,30 @@ void VDebris::Effects ()
 	burning = flameLeft > 0.0 && burnOn > 0.02 && !sunk;
 	flameF = burning ? std::min (1.0, flameLeft / 2.0) * burnOn : 0.0;
 	bool atRest = alt < 2.0 * size + 3.0 && length (vel - groundVel) < 8.0;
+	// (one that burned lies burning on, for half a minute to a minute and a half,
+	// lower and lower: seen by its flames - it throws no light, a light for
+	// each of two dozen pieces costs more than the rest of the fire)
+	double lateF = 0.0;
+	if (atRest && !sunk && burnOn > 0.02 && tw < 1e29) {
+		double end = 30.0 + 60.0 * fmod (info.serial * 0.618034, 1.0), x = (simt - info.created) / end;
+		if (x < 1.0) lateF = 0.6 * std::pow (1.0 - x, 0.7) * std::min (burnOn, 1.0);
+	}
 	// (the flames stream aft of a flying piece, up from one at rest: the
 	// hull glows on that side - Render)
 	flameDir = airSpd > 1.0 ? airVel / airSpd : -up;
-	if (burning) {
-		double f = flameF;
-		double s = std::max (0.6 * size, 0.5);
+	if (burning || lateF > 0.0) {
+		double f = std::max (flameF, lateF);
+		double s = std::max (0.6 * size, 0.5) * (0.55 + 0.45 * std::max (flameF, 1.2 * lateF));
 		// (a burning piece's flames at a density of 4 at most - beyond it,
 		// larger particles: a midair break-up's two dozen falling pieces
 		// at density 8 reserved more of the pool than it has)
-		double Ds = std::min (D, 4.0), szs = std::pow (Ds, -1.0 / 3.0);
+		double rate = std::min (3.0 * (45.0 + airSpd / (0.35 * s)), 600.0);
+		double Ds = std::min (D, flameF > 0.0 ? 4.0 : 1.5);
+		Ds *= flameShare.Get (rate * Ds * 0.7, 20e3, simt);
+		double szs = std::pow (Ds, -1.0 / 3.0);
 		if (!fire.havePrev) fire.prev = gpos - vel * dt;
 		// (tongues streaming off it: three times the flames of a flicker)
-		fire.accum += std::min (3.0 * (45.0 + airSpd / (0.35 * s)), 600.0) * Ds * f * dt;
+		fire.accum += rate * Ds * f * dt;
 		uint32_t n = (uint32_t)fire.accum;
 		fire.accum -= n;
 		if (n) {
@@ -1688,6 +2169,16 @@ void VDebris::Effects ()
 			// about three times its size; up from one at rest (gpuparticle.vert)
 			e.streak = (float)std::clamp ((1.0 + 1.0 * fmod (simt * 7.3, 1.0)) * s / std::max (airSpd, 2.0), 0.03, 0.4);
 			e.cls = ParticleSystem::Class::Fire;
+			if (atRest) {
+				// (lying: tongues here and there along it, licking up - all from its middle they were a ball)
+				uint32_t h = (uint32_t)(simt * 25.0) * 2654435761u + info.serial * 40503u;
+				double a = (h >> 8 & 1023) * 6.2831853 / 1024.0, q = (h >> 18 & 1023) / 1024.0;
+				VECTOR3 side = unit (crossp (up, fabs (up.x) < 0.9 ? _V(1, 0, 0) : _V(0, 1, 0)));
+				e.p1 = gpos + (side * cos (a) + crossp (up, side) * sin (a)) * (0.7 * size * sqrt (q)) - up * std::min (0.5 * alt, 0.3 * size), e.p0 = e.p1 - vel * dt;
+				e.size *= 0.45, e.growth = 0.25 * e.size;
+				e.v0 = (2.0 + 1.6 * s) * (0.6 + 0.8 * (h >> 4 & 15) / 15.0), e.spread = 0.5;
+				e.lifetime = 0.55, e.slowdown = 0.4, e.streak = 0.22f;
+			}
 			Emit (fire, e, n, 0.7);
 		}
 		fire.prev = gpos, fire.havePrev = true;
@@ -1698,6 +2189,7 @@ void VDebris::Effects ()
 	{
 		double ember = 0.0;
 		if (burning) ember = 0.25 + 0.75 * (1.0 - flameF);
+		else if (lateF > 0.0) ember = 0.5 * lateF;
 		else if (burnEndT > -1e29 && !sunk && burnOn > 0.02) {
 			double tail = 0.5 * std::min (tw, 30.0);
 			ember = std::max (0.0, 1.0 - (simt - burnEndT) / tail);
@@ -1717,7 +2209,7 @@ void VDebris::Effects ()
 				e.alpha = 1.0, e.slowdown = std::max (drag, 0.6);
 				e.emissive = true, e.ramp = true, e.spherical = true, e.speck = true; // (a pixel at least: seen from afar)
 				e.tinted = true, e.albedo[0] = 1.0f, e.albedo[1] = 0.55f, e.albedo[2] = 0.2f;
-				e.streak = 0.04f;
+				e.streak = 0.04f, e.floats = true;
 				e.cls = ParticleSystem::Class::Spark;
 				Emit (embers, e, n, 2.0);
 			}
@@ -1740,8 +2232,10 @@ void VDebris::Effects ()
 		// not as a row of discs)
 		double s = std::max (0.6 * size, 0.5);
 		if (!smoke.havePrev) smoke.prev = gpos - vel * dt;
-		double puff = 2.5 * s * sz;
-		smoke.accum += (airSpd * dt / (0.4 * s) + 12.0 * dt) * D;
+		// (fewer, larger and thicker ones where many pieces burn at once)
+		double rate = (airSpd / (0.4 * s) + 12.0) * D, q = std::max (trailShare.Get (rate * (burning ? 5.0 : 4.0), 50e3, simt), 0.08);
+		double puff = 2.5 * s * sz * std::min (std::pow (q, -0.25), 1.7);
+		smoke.accum += rate * q * dt;
 		uint32_t m = (uint32_t)std::min (smoke.accum, 400.0);
 		smoke.accum -= m;
 		if (m) {
@@ -1750,9 +2244,13 @@ void VDebris::Effects ()
 			// (large, overlapping, little spread: a band widening as it
 			// ages; small eroded puffs scattered into dots - f6 midair)
 			e.v0 = 0.5, e.spread = 0.4;
-			e.lifetime = burning ? 8.0 : 4.0, e.dt = dt;
+			e.lifetime = burning ? 5.0 : 4.0, e.dt = dt;
+			// (about a spill's fire, whose column takes the smoke: gone soon, or it hung there in sheets)
+			// (and low over the ground: pieces come off a step or two before the spill is known, and those trails hung there longest)
+			if (alt < 80.0 || (scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) e.lifetime = std::clamp (3.0 - (simt - info.created), 0.6, e.lifetime);
 			e.size = burning ? puff : 0.6 * puff, e.growth = 1.5 * s * sz;
 			e.alpha = burning ? 0.35 * std::max (flameF, 0.3) : 0.12 * hot, e.slowdown = std::max (drag, 0.3);
+			e.alpha = 1.0 - std::pow (1.0 - e.alpha, std::min (std::pow (q, -0.5), 3.0));
 			e.tinted = true;
 			// (a burning piece's trail into the smoke volume (phase 5): as
 			// sprites it was a band of round discs, polka dots, however many
@@ -1766,7 +2264,7 @@ void VDebris::Effects ()
 			// (a trail of smoke: keeps its coverage as it ages, thins by
 			// opacity - the band erosion; eroded as puffs it broke up)
 			e.cls = ParticleSystem::Class::WreckSmoke;
-			Emit (smoke, e, m, 8.0);
+			Emit (smoke, e, m, 5.0);
 		}
 		smoke.prev = gpos, smoke.havePrev = true;
 	} else smoke.havePrev = false;
@@ -1775,10 +2273,16 @@ void VDebris::Effects ()
 	// as it smoulders on for a minute or so (not once it sank)
 	if (burning) burnEndT = simt;
 	double colStr = burning ? std::clamp (flameF, 0.5, 1.0) : (burnEndT > -1e29 ? exp (-(simt - burnEndT) / 25.0) : 0.0);
-	if (atRest && !sunk && colStr > 0.08 && burnOn > 0.02) WreckSmoke (dt, colStr, up, groundVel, onWater);
+	colStr = std::max (colStr, 0.8 * lateF);
+	// (not at once: the spill it lies in is known a moment later)
+	if (atRest && !sunk && simt - info.created > 3.0 && colStr > 0.08 && burnOn > 0.02 && !(scene->Fires () && scene->Fires ()->Covers (gpos, 150.0))) WreckSmoke (dt, colStr, up, groundVel, onWater);
 
 	// sliding on the ground: sparks (and a gouge); hitting it: dust
 	VECTOR3 contact = gpos - up * std::min (alt, 0.7 * size);
+	// (by its points of contact: GroundStrikes; in the replay, which has none
+	// of them, by its sliding and its blow alone, below)
+	bool touching = !(info.flags & DEBRIS_ATREST) && scene->Fires () && scene->Fires ()->strikes.Touch (scene, hObj, hp, size);
+	if (touching) info.scrape = info.impact = 0.0;
 	if (info.scrape > 3.0) {
 		double v = info.scrape;
 		sparks.accum += std::min (40.0 * v, 600.0) * D * dt;
@@ -1820,7 +2324,7 @@ void VDebris::Effects ()
 		// (thrown out at a few metres per second, however hard the blow:
 		// the ground gives way, it is not hit like a ball)
 		e.v0 = std::min (0.3 * info.impact, 6.0), e.spread = std::min (0.6 * info.impact, 12.0);
-		e.lifetime = 6.0, e.dt = dt;
+		e.lifetime = 4.0, e.dt = dt;
 		e.size = 0.8 * size * sz, e.growth = 0.5 * size * sz;
 		e.alpha = 0.4, e.slowdown = 1.5 * std::min (airDrag, 1.0);
 		e.tinted = true, e.cold = true, e.ballistic = false, e.planar = true, e.volumetric = true;
@@ -1858,6 +2362,8 @@ namespace {
 		e.trail = true;
 	}
 }
+
+double VDebris::SootEndU () const { return FireballRenderer::SootEnd (FireModel (fbFuel, fbWater).soot, std::max (fbTf, 1e-3)); }
 
 void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECTOR3 &air, bool onWater)
 {
@@ -1958,10 +2464,16 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	double lift = FireballRenderer::Lift (u);
 	{
 		VECTOR3 mom = (fbVel - air - up * fbRise) * exp (-brake * dt);
+		// (the surface stops it: a ship diving into the sea took its ball under with it)
+		double md = dotp (mom, up);
+		if (md < 0.0 && fbGround > -1.2 * R) mom -= up * md;
 		fbRise = FireballRenderer::Rise (u, R, fbG) * buoyant;
 		fbVel = air + mom + up * fbRise;
 	}
 	fbPos += fbVel * dt;
+	// (its smoke taken along by the wind, as the column under it is)
+	if (vol && t > 3.5 && fbPlanet)
+		fbPos += CrashFires::Wind (fbPlanet, fbPos) * ((1.0 - exp (-(t - 3.5) / 3.0)) * buoyant * dt);
 	fbRisen += fbRise * dt;
 	fbPosT = oapiGetSimTime ();
 	fbFlashPos += air * dt;
@@ -1974,6 +2486,14 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 		fbFootKnown = fbGround > -1e8;
 		fbFoot = fbFootKnown ? fbPos + up * fbGround : fbFlashPos;
 		FireballModel m = FireModel (fbFuel, fbWater);
+		if (fbPlanet && scene->Fires ()) {
+			CrashBlasts::Source q;
+			q.hp = fbPlanet, q.pos = fbPos, q.vel = fbVel, q.up = up;
+			q.height = fbGround > -1e8 ? -fbGround : 1e4;
+			q.fuel = fbFuel, q.R = R, q.tf = tf, q.air = airDrag, q.burn = AirAt (fbPlanet, fbPos).Burn (), q.g = fbG;
+			q.onWater = fbWater, q.seed = serial;
+			scene->Fires ()->blasts.Add (scene, q);
+		}
 		if (fbPlanet) scene->Jolt (fbPlanet, fbFoot, cbrt (m.Mp) * std::min (airDrag, 1.0), R); // (the thud carried by the air: weaker in thin air - VACUUM_PLAN V5)
 	} else fbFoot += air * dt;
 	// its size (FireballRenderer::Radius): its burst slowed by the air, and
@@ -2038,7 +2558,7 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	// mist thrown outward, over the ground a ring of dust in the ground's
 	// colour - a ring at its foot moving out with it for half a second
 	if (fbFootKnown && t < 0.5 && fbPlanet) {
-		double rate = fbWater ? 900.0 : 500.0;
+		double rate = fbWater ? 900.0 : 420.0;
 		fbSkirt.accum += rate * D * (1.0 - t / 0.5) * dt;
 		uint32_t n = (uint32_t)fbSkirt.accum;
 		fbSkirt.accum -= n;
@@ -2046,11 +2566,11 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			if (!fbSkirt.tex) fbSkirt.tex = sys->SmokeTexture ();
 			ParticleSystem::Emission e{};
 			e.vel = air, e.dt = dt;
-			e.v0 = fbWater ? 18.0 : 12.0, e.spread = 4.0;
-			e.lifetime = fbWater ? 1.4 : 2.5;
-			e.size = (fbWater ? 0.06 : 0.1) * R * sz, e.growth = 1.5 * e.size / e.lifetime;
-			e.alpha = fbWater ? 0.4 : 0.35, e.slowdown = fbWater ? 0.8 : 1.2;
-			e.tinted = true, e.cold = true, e.ballistic = fbWater;
+			e.v0 = fbWater ? 24.0 : 26.0, e.spread = fbWater ? 7.0 : 10.0;
+			e.lifetime = fbWater ? 1.8 : 4.0;
+			e.size = (fbWater ? 0.08 : 0.24) * R * sz, e.growth = (fbWater ? 1.5 : 2.2) * e.size / e.lifetime;
+			e.alpha = fbWater ? 0.4 : 0.26, e.slowdown = fbWater ? 0.8 : 1.4;
+			e.tinted = true, e.cold = true, e.ballistic = fbWater, e.soft = !fbWater; // (dust: a low wall rolling out, no edges to its puffs - a row of cotton balls)
 			if (fbWater) e.albedo[0] = 0.9f, e.albedo[1] = 0.93f, e.albedo[2] = 0.96f, e.cls = ParticleSystem::Class::Spray;
 			else vksurf::DustColourGlobal (scene, fbPlanet, fbFoot, e.albedo), e.cls = ParticleSystem::Class::Dust;
 			VECTOR3 ex = length (fbDir) > 0.5 ? fbDir - up * dotp (fbDir, up) : crossp (up, _V(1, 0, 0));
@@ -2058,8 +2578,8 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			ex = unit (ex);
 			VECTOR3 ey = crossp (up, ex);
 			double rs = 1.25 * r + 15.0 * t; // (outside its foot: its billows reach 1.2 r, and it sits 0.7 r up)
-			const int K = 8;
-			double a0 = (fbSkirt.accum > 0.5 ? 0.5 : 0.0) * 2.0 * PI / K;
+			const int K = std::min ((int)n, fbWater ? 8 : 24);
+			double a0 = 2.0 * PI * std::fmod (t * 61.803399, 1.0), size0 = e.size; // (turned from step to step: from the same one the first arcs took all of it, a ring on one side)
 			for (int k = 0; k < K && n; k++) {
 				uint32_t nk = (n + (K - 1 - k)) / (K - k);
 				n -= nk;
@@ -2067,6 +2587,7 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 				VECTOR3 ra = ex * cos (a) + ey * sin (a), rb = ex * cos (b) + ey * sin (b), rm = unit (ra + rb);
 				e.Segment (fbFoot + ra * rs, fbFoot + rb * rs); // (an arc at one time, not a path)
 				e.dir = -unit (rm * 0.9 + up * 0.35);
+				e.size = size0 * (1.0 + 0.4 * std::sin (17.0 * (a0 + k)));
 				Emit (fbSkirt, e, nk, e.lifetime + 0.5);
 			}
 		}
@@ -2162,17 +2683,12 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 	// its soot cap: from its upper half from 0.4 t_f, as it lifts off and
 	// burns out, rising on with it for most of a minute and spreading (the
 	// stem below it: the spill's, CrashFires)
-	// (the volume: from inside it from 0.9 t_f, hidden in it while it is
-	// opaque; as it burns out and fades the cap is there, the volume's soot
-	// passing into the smoke volume's. Not from 0.55 t_f: the cap's
-	// particles go on as the ball did when they left it, and those of its
-	// lift-off lagged it by the hand-over - the cap seen below the ball it
-	// replaced)
-	double uStart = vol ? 0.9 : 0.4, uEnd = vol ? 1.8 : 1.3;
-	if (u > uStart && u < uEnd) {
+	// (the volume's own soot goes on as its cap, to SootEnd)
+	double uStart = 0.4, uEnd = 1.3;
+	if (!vol && u > uStart && u < uEnd) {
 		if (!fbSmoke.tex) fbSmoke.tex = sys->SmokeTexture ();
 		FireballModel fm = FireModel (fbFuel, fbWater);
-		double total = std::clamp ((vol ? 6.0 : 4.0) * R * D, 8.0 * D, (vol ? 150.0 : 100.0) * D) * fbConf; // (the volume's: filling its soot ball; in thin air the ball's share - VACUUM_PLAN V5)
+		double total = std::clamp (4.0 * R * D, 8.0 * D, 100.0 * D) * fbConf; // (in thin air the ball's share - VACUUM_PLAN V5)
 		double w = std::clamp ((u - uStart) / 0.25, 0.0, 1.0);
 		double k = w * w * (3.0 - 2.0 * w) * std::min (1.0, (uEnd - u) * 3.0);
 		fbSmoke.accum += total / ((uEnd - uStart) * tf) * k * dt;
@@ -2180,9 +2696,8 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 		fbSmoke.accum -= n;
 		if (n) {
 			ParticleSystem::Emission m{};
-			// (its top: wrapping the fire, not hidden in it; the volume's: inside
-			// it, about its centre as drawn - raised above where it formed)
-			VECTOR3 top = up * (vol ? std::max (fbRaise, 0.0) * r : 0.6 * r);
+			// (its top: wrapping the fire, not hidden in it)
+			VECTOR3 top = up * (0.6 * r);
 			// (its velocity the ball's - its rise and what is left of its
 			// momentum - braked at the rate the ball's rise slows by then,
 			// FireballRenderer::Rise: the cap rises on as the ball did, slowing
@@ -2194,45 +2709,14 @@ void VDebris::Fireball (double dt, double airDrag, const VECTOR3 &up, const VECT
 			m.cold = true;
 			double capBrake = 0.5 / ((FireballRenderer::RISE_U + u) * tf);
 			// (large, little spread: one cap, not a scatter of puffs)
-			m.v0 = std::max (0.05 * R, FireballRenderer::ENTRAIN * fbRise), m.spread = (vol ? 0.6 : 0.3) * r;
+			m.v0 = std::max (0.05 * R, FireballRenderer::ENTRAIN * fbRise), m.spread = 0.3 * r;
 			m.lifetime = std::clamp (0.8 * fm.soot, 12.0, 90.0);
-			// (the volume's: as large as its soot ball, to take it over - its
-			// billows reach about 1.2 r: the puffs' 0.85 of their half size
-			// plus their spread; at 1.15 r and 0.5 r the cap it faded into
-			// was two thirds of its width)
-			m.size = (vol ? 1.7 : 0.8) * r * sz, m.growth = (vol ? 2.5 : 2.0) * R / m.lifetime * sz;
+			m.size = 0.8 * r * sz, m.growth = 2.0 * R / m.lifetime * sz;
 			m.alpha = 0.7, m.slowdown = capBrake * buoyant;
 			m.tinted = true, m.volumetric = true;
-			m.albedo[0] = m.albedo[1] = m.albedo[2] = vol ? 0.025f : 0.07f; // (soot: charcoal, lit on top; on the sea too. The volume's: as dark as its soot ball as drawn - at 0.08 the smoke volume's cap took over a pale grey, 85 to the ball's 51 in sRGB; 0.045: 65)
+			m.albedo[0] = m.albedo[1] = m.albedo[2] = 0.07f; // (soot: charcoal, lit on top; on the sea too)
 			m.cls = ParticleSystem::Class::FireballSmoke;
-			if (!vol) Emit (fbSmoke, m, n, m.lifetime);
-			else {
-				// the volume's cap shaped as the vortex ring rolls it: a third
-				// of it from its top, rising; the rest from its rim, going out
-				// and over (the cap wider than the ball, flat beneath: a
-				// mushroom cap over the stem of the spill's smoke)
-				uint32_t nt = (n + 2) / 3;
-				Emit (fbSmoke, m, nt, m.lifetime);
-				n -= nt;
-				VECTOR3 ex = length (fbDir) > 0.5 ? unit (fbDir - up * dotp (fbDir, up)) : crossp (up, _V(1, 0, 0));
-				if (length (ex) < 0.5) ex = crossp (up, _V(0, 1, 0));
-				VECTOR3 ey = crossp (up, ex);
-				double ring = 0.65 * r, vo = 0.15 * sqrt (9.81 * R) * lift; // (braked as gently as the cap: 0.25 carried its rim out past three radii)
-				const int K = 6;
-				for (int k = 0; k < K && n; k++) {
-					uint32_t nk = (n + (K - 1 - k)) / (K - k);
-					n -= nk;
-					double a = (k + 0.5 * (fbSmoke.accum > 0.5 ? 1.0 : 0.0)) * 2.0 * PI / K;
-					VECTOR3 rad = ex * cos (a) + ey * sin (a);
-					ParticleSystem::Emission e (m);
-					VECTOR3 at = fbPos + up * (std::max (fbRaise, 0.0) * r) + rad * ring;
-					e.p0 = at - fbVel * dt, e.p1 = at;
-					e.dir = -unit (rad * 0.8 + up * 0.35);
-					e.v0 = vo, e.spread = 0.3 * r;
-					e.size = 1.2 * r * sz;
-					Emit (fbSmoke, e, nk, e.lifetime);
-				}
-			}
+			Emit (fbSmoke, m, n, m.lifetime);
 		}
 	}
 }
@@ -2367,7 +2851,7 @@ void VDebris::EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, 
 	// (from 3 points of its outline at a quarter of a vessel's rate - a
 	// break-up's twenty pieces at 6 points and half reserved 88 % of the
 	// particle pool, every emission thinned by half: beads)
-	EmitPlasmaWake (scene, sys, pwake, pwake.accum, trailId, gpos, grot, vel, airVel, ax, k, sheathLevel, dt, 3, 0.25, 5.0, 6.0, gs, true, SheathState::Glow (sheathFlux));
+	EmitPlasmaWake (scene, sys, pwake, pwake.accum, trailId, gpos, grot, vel, airVel, ax, k, sheathLevel, dt, 3, 0.25, 5.0, 6.0, gs, true, sheathGlow);
 	double V = length (airVel);
 	VECTOR3 f = airVel / V;
 	ablate.accum += std::min (40.0 + 25.0 * size, 300.0) * k * k * std::min (D, 4.0) * dt;
@@ -2393,9 +2877,9 @@ void VDebris::EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, 
 void VDebris::DrawPlasma (PlasmaRenderer &pr)
 {
 	// a piece reentering: its plasma sheath, as a vessel's (VVessel::DrawPlasma)
-	if (!mesh || hidden || SheathState::Glow (sheathFlux) <= 0.0f) return;
+	if (!mesh || hidden || sheathGlow <= 0.0f) return;
 	SheathState s;
-	s.flux = sheathFlux, s.level = sheathLevel, s.glow = SheathState::Glow (sheathFlux);
+	s.flux = sheathFlux, s.level = sheathLevel, s.glow = sheathGlow;
 	s.dirGlobal = sheathDir, s.dirView = scene->ViewDir (sheathDir), s.speed = sheathSpeed;
 	{
 		VECTOR3 dl = tmul (grot, sheathDir); // (the piece's axis most across the flow)
@@ -2518,7 +3002,10 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		//   there (the sea and the ground under it, the wreck beside it, lit
 		//   from low down before it lifts off)
 		double t = simt - fbT0, u = t / fbTf;
+		// (flickering as its billows turn over)
 		double b = u < 0.25 ? 0.5 + 0.5 * u / 0.25 : pow (std::max (0.0, (1.3 - u) / 1.05), 1.5);
+		b *= 1.0 + 0.16 * sin (t * 27.0 + serial) * sin (t * 11.3) + 0.08 * sin (t * 47.0);
+		double G = FireballRenderer::NightGain (scene->displayExposure);
 		double heat = std::clamp (1.0 - (u - 0.25) / 1.05, 0.0, 1.0);
 		double k = std::min (1.0, fbR / 10.0);
 		double Ib = k * 14.0 * b;
@@ -2526,15 +3013,15 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		double range = 15.0 * std::max (fbR, 2.0);
 		VECTOR3 up = length (fbUp) > 0.5 ? fbUp : _V(0, 1, 0);
 		double raise = fbVolume ? std::max (fbRaise, 0.0) * fbRNow : 0.0;
-		if (Ib > 0.01) add (fbPos + up * raise, (float)Ib, col, range, 0.5 * fbRNow, range);
-		double If = t < 0.4 ? k * 20.0 * exp (-10.0 * t) : 0.0;
+		if (Ib > 0.01) add (fbPos + up * raise, (float)(Ib * G), col, range, 0.5 * fbRNow, range);
+		double If = t < 0.4 ? k * 50.0 * exp (-14.0 * t) : 0.0;
 		double Ig = fbGround > -1e8 && fbGround > -2.0 * fbR ? k * 8.0 * b * std::max (0.0, 1.0 - u / 0.6) : 0.0;
 		if (If + Ig > 0.01) {
 			double w = If / (If + Ig);
 			float cf[3] = { 1.0f, (float)(0.5 + 0.35 * w), (float)(0.15 + 0.45 * w) };
 			// (at the surface below its centre; before the ground is known: where it ignited)
 			VECTOR3 foot = fbGround > -1e8 ? fbPos + up * (fbGround + 0.1 * fbRNow) : fbFlashPos;
-			add (foot, (float)(If + Ig), cf, range, 0.35 * fbRNow, 0.0);
+			add (foot, (float)((If + Ig) * G), cf, range, 0.35 * fbRNow, 0.0);
 		}
 	} else if (fbTf <= 0.0 && flashR > 0.0 && simt - flashT >= 0.0 && simt - flashT < 1.5) {
 		// (out of the air: a dozen times the sun's light up close as it
@@ -2546,7 +3033,7 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		// its shadow rays over the lit ground of the Moon 5-11 ms at 1440p)
 		double f = pow (1.0 + (simt - flashT) / 0.08, -3.0);
 		float I = (float)(std::min (1.0, flashR / 10.0) * 6.0 * f);
-		if (f > 0.02 && I > 0.01f) add (gpos, I, fireCol, 10.0 * std::max (flashR, 2.0), 0.0, 0.0);
+		if (f > 0.02 && I > 0.01f) add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, 10.0 * std::max (flashR, 2.0), 0.0, 0.0);
 	}
 	float I = 0.0f;
 	double range = 0.0;
@@ -2560,14 +3047,17 @@ void VDebris::CollectLights (std::vector<LightSource> &lights)
 		float b = (float)(1.2 * flameF * (0.85 + 0.15 * sin (simt * 23.0) * sin (simt * 7.3)));
 		if (b > I) I = b, range = 8.0 * std::max (size, 1.0);
 	}
-	if (I > 0.01f) add (gpos, I, fireCol, range, 0.0, 0.0);
+	// (held down in the dark as the fire is: at a night's exposure it lit the
+	// smoke over it to a flat white. A point: with a size its rays, jittered
+	// over it, were incoherent, the trace 3-5 ms more in a DG-V's crash)
+	if (I > 0.01f) add (gpos, (float)(I * FireballRenderer::NightGain (scene->displayExposure)), fireCol, range, 0.0, 0.0);
 }
 
 void VDebris::CollectFireballs (FireballRenderer &fr)
 {
 	// its fireball in air, marched as a volume (VDebris::Fireball decided:
 	// large enough on screen), until its soot ball has passed to the smoke
-	// volume (1.8 t_f). Its age by the simulation time: frozen while paused
+	// volume (END_U t_f). Its age by the simulation time: frozen while paused
 	if (fbCloudW > 0.0 && fbVac && fbCloudR > 0.0) {
 		// out of the air (or its share in thin air): its free cloud
 		// (VACUUM_PLAN.md 3.3), expanding from where it burst (moving on with
@@ -2593,10 +3083,11 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 		fr.Add (b);
 		}
 	}
+	if (scene->Fires ()) scene->Fires ()->blasts.CollectFireballs (scene, fr), scene->Fires ()->CollectColumns (scene, fr);
 	if (fbTf <= 0.0) return;
 	if (!fbVolume && fbVolFade <= 0.0) return; // (or fading out to sprites)
 	double t = oapiGetSimTime () - fbT0;
-	if (t < 0.0 || t > 1.8 * fbTf || fbRNow <= 0.0) return;
+	if (t < 0.0 || t > SootEndU () * fbTf || fbRNow <= 0.0) return;
 	FireballRenderer::Ball b;
 	b.owner = id;
 	b.fade = fbVolFade;
@@ -2609,12 +3100,18 @@ void VDebris::CollectFireballs (FireballRenderer &fr)
 	b.axis = scene->ViewDir (length (fbDir) > 0.5 ? fbDir : fbUp);
 	b.r = fbRNow, b.R = fbR;
 	b.t = t, b.tf = fbTf;
+	b.end = SootEndU ();
 	b.elong = fbEl, b.lift = fbLift, b.roll = fbRoll, b.g = fbG;
 	b.ext = 1.0 / pow (fbThin, 1.5); // (thin air: spread wider, thinner - VACUUM_PLAN V5)
 	b.blend = fbConf; // (and its share of the burst: the rest a free cloud)
 	b.lean = scene->ViewDir (fbLean); // (phase 4b meant to pass it and did not: no lean was drawn - phase 4c)
-	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9;
+	b.ground = fbGround > -1e8 ? fbGround - raise : -1e9, b.loose = fbGround <= -1e8;
 	b.seed = serial * 2654435761u;
+	if (scene->Fires ()) {
+		VECTOR3 at;
+		b.below = scene->Fires ()->Below (fbPos, 6.0 * fbR, at, b.belowR);
+		if (b.below > 0.0) b.belowPos = scene->ViewPos (at);
+	}
 	fr.Add (b);
 }
 
@@ -2688,16 +3185,24 @@ void VDebris::Render (RenderPass pass)
 			d = length (v) > 1.0 ? unit (v) : _V(0, 1, 0);
 		}
 		if (sheathed && length (sheathDir) > 0.5) d = sheathDir;
+		else if (!sheathed) {
+			// (at night's exposure held down as the fire is, and to a dull red:
+			// its plates were flat white boxes)
+			double D = scene->displayExposure, dark = std::clamp (std::log2 (std::max (D, 1.0)) / 14.0, 0.0, 1.0);
+			glow *= (float)std::sqrt (FireballRenderer::NightGain (D) * (1.0 - 0.4 * dark));
+		}
 		scene->SetObjectHeat (scene->ViewDir (d), glow);
 	}
 	scene->DrawMesh (mesh.get(), mv, pass);
+	if (walls) scene->DrawMesh (walls.get(), mv, pass);
 	if (glow > 0.0f) scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 }
 
 void VDebris::RenderShadow (ShadowMap &sm)
 {
 	if (!mesh || hidden || length (gpos - sm.Centre()) > sm.Radius() + size) return;
-	sm.DrawMesh (mesh.get(), Mat4::FromRotTrans (grot, gpos - sm.Centre()));
+	for (const VkMesh *m : { mesh.get(), walls.get() })
+		if (m) sm.DrawMesh (m, Mat4::FromRotTrans (grot, gpos - sm.Centre()));
 }
 
 void VVessel::RenderShadow (ShadowMap &sm)
@@ -2707,20 +3212,21 @@ void VVessel::RenderShadow (ShadowMap &sm)
 	for (auto &rec : meshes)
 		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) {
 			sm.DrawMesh (rec.mesh.get(), model * rec.xf, &rec.grpTransform, &rec.grpVisible);
-			if (rec.walls) {
-				WallTransforms (rec);
-				sm.DrawMesh (rec.walls.get(), model * rec.xf, &wallTf, &wallVis);
+			for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
+				if (!sh->mesh) continue;
+				WallTransforms (rec, sh->group);
+				sm.DrawMesh (sh->mesh.get(), model * rec.xf, &wallTf, &wallVis);
 			}
 		}
 }
 
-void VVessel::WallTransforms (const MeshRec &rec)
+void VVessel::WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group)
 {
 	// the walls move with the groups they are cut in
-	size_t n = rec.wallGroup.size();
+	size_t n = group.size();
 	wallTf.resize (n), wallPrevTf.resize (n), wallVis.resize (n);
 	for (size_t i = 0; i < n; i++) {
-		uint32_t g = rec.wallGroup[i];
+		uint32_t g = group[i];
 		wallTf[i] = g < rec.grpTransform.size() ? rec.grpTransform[g] : Mat4::Identity();
 		wallPrevTf[i] = g < rec.prevGrpTransform.size() ? rec.prevGrpTransform[g] : wallTf[i];
 		wallVis[i] = g < rec.grpVisible.size() ? rec.grpVisible[g] : 1;
@@ -2736,6 +3242,7 @@ namespace {
 	constexpr double INTERIOR_SPILL = 0.5;
 	constexpr double INTERIOR_SPILL_REACH = 4.0;
 	constexpr float INTERIOR_GLASS_GLOW = 0.6f;
+	constexpr double CABIN_GAS_LIGHT = 25.0; // the reentry plasma's light on its ship's cabin, by the gas's radiance (more than the little its windows let in, or a lit cabin shows none of it)
 	// beacons at their real intensity (exposure plan M2) - navigation
 	// lights about 40-100 cd, anti-collision strobes 400-2e4 cd at their
 	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
@@ -2770,7 +3277,8 @@ double VVessel::LightExit (const LightEmitter *le)
 
 void VVessel::CollectLights (std::vector<LightSource> &lights)
 {
-	glassGlow[0] = glassGlow[1] = glassGlow[2] = 0.0f;
+	float (&glow)[3] = glassGlow[scene->InView ()];
+	glow[0] = glow[1] = glow[2] = 0.0f;
 	bool internal = scene->CockpitOf (hObj);
 	VECTOR3 cam = scene->CameraPos();
 	bool cabin = false;
@@ -2787,11 +3295,33 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
+		const double shed = in; // (not held: the same from the main view and the probe, which both set the glow)
+		// (a cabin seen through its windows: its lamps held as its walls, a metre
+		// away and 0.3 bright, would be shown - DeltaGlider V's light the cockpit
+		// and the outside; engines' lights and floodlights the outside only)
+		if (!internal && (spill || ((vis & LightEmitter::VIS_COCKPIT) && le->GetType () == LightEmitter::LT_POINT))) {
+			const COLOUR4 &c = le->GetDiffuseColour ();
+			in *= scene->Held (0.3 * in * std::max ({c.r, c.g, c.b}), Scene::HELD_ROOM);
+		}
+		else if (internal && le->IsEnclosed () && le->GetType () == LightEmitter::LT_SPOT) {
+			// (area lights, bay lamps: not in the cockpit's reflections. The probe has no ship in it, so they lit the
+			// ground through the hull, and the cabin's metal and panes mirrored that. A photograph has them all)
+			if (scene->InProbe () && !scene->InView ()) continue;
+			// (the ground a ship's own area lights light, seen from its cockpit, which is exposed for the cabin and
+			// the night: held a little under white where it comes into view over the sill - 10 m away, lit from
+			// 2.3 m up, 0.3 bright. The bay's lamps stay as they are)
+			if (le->IsGroundLight ()) {
+				const COLOUR4 &c = le->GetDiffuseColour ();
+				in *= scene->Held (0.3 * 2.3 / 1000.0 * in * std::max ({c.r, c.g, c.b}), 0.9);
+			}
+		}
 		const bool inCabin = cabin && vis == LightEmitter::VIS_COCKPIT; // (a lamp of a cabin seen from inside)
 		if (inCabin) in *= scene->CockpitGain ();
+		else if (internal && !cabin && vis == LightEmitter::VIS_COCKPIT) in *= std::min (0.02 * scene->CockpitGain (), 1.0); // (an older ship's, made for daylight: as bright as sunlight half a metre from it)
 		LightSource l{};
 		l.owner = id;
 		l.cabin = inCabin;
+		if (!inCabin && (spill || le->IsEnclosed ())) l.room = (uint64_t)id << 16 | (i + 1);
 		l.pos = gpos + mul (grot, le->GetPosition());
 		if (le->GetType() == LightEmitter::LT_POINT) {
 			const PointLight *pl = (const PointLight*)le;
@@ -2818,7 +3348,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		const COLOUR4 &c = le->GetDiffuseColour();
 		l.col[0] = (float)(c.r * in), l.col[1] = (float)(c.g * in), l.col[2] = (float)(c.b * in);
 		if (spill)
-			for (int k = 0; k < 3; k++) glassGlow[k] += l.col[k] * INTERIOR_GLASS_GLOW;
+			for (int k = 0; k < 3; k++) glow[k] += (float)((&c.r)[k] * shed) * INTERIOR_GLASS_GLOW;
 		lights.push_back (l);
 	}
 
@@ -2895,7 +3425,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	}
 
 	// the reentry plasma's gas, around the windward hull and streaming off
-	// it, lights the vessel and what is near it (seen at night, magenta):
+	// it, lights the vessel and what is near it (seen at night, pink):
 	// an extended source as the plumes, the windward side's area, its mean
 	// radiance
 	SheathState sh;
@@ -2912,7 +3442,9 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		if (peak > 0.0f && length (l.pos - cam) < l.range + 10e3) {
 			l.att[0] = 0.0, l.att[1] = 0.0, l.att[2] = PI / area;
 			// (not all of it reaches the hull: the layer glows mostly outwards)
-			for (int k = 0; k < 3; k++) l.col[k] = (float)(0.4 * PI * L * rgb[k]);
+			// (at night held as the gas itself is, less: the hull is seen by it)
+			const double held = std::min (1.0, 3.5 * SheathState::Hold (scene->displayExposure, sh.glow));
+			for (int k = 0; k < 3; k++) l.col[k] = (float)(0.4 * PI * L * held * rgb[k]);
 			lights.push_back (l);
 			// (and the sheets streaming off its outline: from behind and around
 			// it, the leeward side washed with their light)
@@ -2920,6 +3452,17 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 			l.range *= 0.8;
 			for (int k = 0; k < 3; k++) l.col[k] *= 0.6f;
 			lights.push_back (l);
+		}
+		// (its own cabin, through the windows: the gas past them, brightest where it comes from; flickering a little)
+		if (cabin && !scene->InProbe () && !scene->InView () && scene->RaysInCabin ()) {
+			LightSource w{};
+			w.owner = id, w.cabin = w.window = true;
+			w.pos = cam, w.range = 1e6;
+			w.dir = sh.dirGlobal;
+			w.att[0] = 1.0;
+			const double shown = CABIN_GAS_LIGHT * L * SheathState::Hold (scene->displayExposure, sh.glow) * sh.Buffet (0.07);
+			for (int k = 0; k < 3; k++) w.col[k] = (float)(shown * rgb[k]);
+			lights.push_back (w);
 		}
 	}
 
@@ -3037,6 +3580,8 @@ static float SmokeShare (const PlumeInfo &info)
 	return l > 0.0 ? (float)std::clamp (GAIN * lum (info.radiance) / l, 0.0, 1.0) : 1.0f;
 }
 
+static double PlumeSquare (double x) { return x * x; }
+
 void VVessel::CollectPlumes (PlumeRenderer &pr)
 {
 	EmitWake (oapiGetPause () ? 0.0 : oapiGetSimStep ());
@@ -3074,6 +3619,22 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		if (type == PlumeType::Texture) continue; // (the add-on's flame texture)
 		plumeExhaust[i] = 1;
 		double lvl = vessel->GetExhaustLevel (i);
+		// an attitude jet: lit in a flash (a valve opening on gas under
+		// pressure), gone within a tenth of a second after it is cut - an
+		// autopilot's pulses of a frame or two are seen as short jets, not as
+		// a flicker
+		const bool jet = type == PlumeType::RCS || type == PlumeType::ColdGas;
+		float flash = 1.0f;
+		if (jet) {
+			if (i >= jets.size ()) jets.resize (n);
+			JetState &j = jets[i];
+			const double FADE = 0.045, FLASH = 0.05; // [s]
+			j.on = lvl > 0.0 ? j.on + dt : 0.0;
+			j.level = std::max (std::min (lvl, 1.0), j.level * exp (-dt / FADE));
+			if (j.level < 0.02) j.level = 0.0;
+			if (lvl > 0.0) flash = (float)(1.0 + 1.2 * exp (-std::max (j.on - dt, 0.0) / FLASH));
+			lvl = j.level;
+		}
 		if (lvl <= 0.0) continue;
 		VECTOR3 gd = mul (grot, *es.ldir);
 		PlumeDraw pd{};
@@ -3089,6 +3650,10 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.wind = wind;
 		pd.exitRadius = 0.5 * es.wsize * o.scale;
 		pd.length = es.lsize * o.scale * o.length;
+		// (an attitude jet's flame texture is short - 0.6 m on the Delta-glider -
+		// where photographs of thrusters in space show a cone of several
+		// metres: by its spec, the short ones the more, about 1.7 m)
+		if (jet && o.length == 1.0f) pd.length *= 1.0 + 2.0 / (1.0 + PlumeSquare (es.lsize));
 		pd.level = std::min (1.0, lvl);
 		// the thrust: the vacuum rating (the class, 'unknown' when 0) and the
 		// fraction the ambient pressure leaves of it, as the core applies it
@@ -3101,7 +3666,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.ambientPressure = pa;
 		pd.airDensity = rho;
 		pd.type = type;
-		pd.brightness = o.brightness;
+		pd.brightness = o.brightness * flash;
 		pd.flicker = (float)(1.0 - 0.5 * es.modulate * uni (rng));
 		pd.sunlight = sun;
 		pd.tint = es.tex ? (VkTexture*)es.tex : nullptr;
@@ -3224,7 +3789,10 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		if (contrailBand < 0) contrailBand = (int)idx;
 		contrails[idx].Emit (sys, csrc, cvel, cair, g, std::max (1.5 * info.endRadius, 2.0), c.contrail * pd.level, dt, contrailBand == (int)idx);
 	} else if (idx < contrails.size()) contrails[idx].Reset ();
-	if (fade < 0.01 || dt <= 0.0) { r.havePrev = false; return; }
+	// (attitude thrusters: no particles. A puff of 0.3 m sprites as they lit
+	// drew as a handful of loose dots flying off; the jet itself flashes:
+	// CollectPlumes, plume.glsl)
+	if (fade < 0.01 || dt <= 0.0 || type == (int)PlumeType::RCS) { r.havePrev = false; return; }
 	// the smoke leaves the end of the flame, or spreads from the surface the
 	// jet meets
 	bool atSurface = info.hit && info.coverage > 0.5;
@@ -3287,9 +3855,14 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 		// then nothing lingers in vacuum; cold gas: a faint frosty stream
 		rate = (rcs ? (r.onTime < 0.08 ? 250.0 : 0.0) : 40.0) * D * pd.level;
 	}
+	// (a small engine's thin steam over the ground - the Delta-glider V's
+	// hover -: as sprites, a quarter as many and each as dense as four. In
+	// the smoke volume, hardly seen, it took 1.3 ms a frame)
+	const bool thin = atSurface && !rcs && !cold && c.smokeOpacity <= 0.1f && c.trail <= 0.0f;
+	if (thin) rate *= 0.25;
 	// (the ring for this rate: without one, no smoke, but the trail below
 	// still)
-	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke);
+	bool ring = sys->Reserve (r, rate, c.smokeLife, rcs || cold ? ParticleSystem::Class::Puff : thin ? ParticleSystem::Class::Spray : ParticleSystem::Class::EngineSmoke);
 	r.accum += rate * dt;
 	uint32_t n = (uint32_t)std::max (r.accum, 0.0);
 	r.accum -= n;
@@ -3331,8 +3904,13 @@ void VVessel::EmitSmoke (DWORD idx, int type, const PlumeOverride &o, const Plum
 			e.alpha = (rcs ? 0.2 : 0.05) * pd.level;
 		}
 		e.tinted = true;
-		e.volumetric = !rcs && !cold;
+		e.volumetric = !rcs && !cold && !thin;
 		e.cls = rcs || cold ? ParticleSystem::Class::Puff : ParticleSystem::Class::EngineSmoke;
+		if (thin) { // (veils without an outline, as the spray's mist)
+			e.cls = ParticleSystem::Class::Spray;
+			e.alpha = 0.45 * (1.0 - pow (1.0 - std::min (e.alpha, 1.0), 4.0));
+			e.size *= 1.5, e.growth *= 1.5;
+		}
 		for (int k = 0; k < 3; k++) e.albedo[k] = c.smokeAlbedo[k];
 		sys->Emit (r, e, n);
 	}
@@ -3493,7 +4071,7 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 
 	double life = air ? (water ? 2.2 : 6.0) : 2.5; // (a sheet from hovering lingered half a minute at 10 s)
 	double D = sys->density, sizeScale = std::pow (D, -1.0 / 3.0);
-	double rate = water ? 420.0 * D * std::min (1.0, 0.3 + strength) : (air ? 120.0 : 900.0) * D * std::min (1.0, 0.3 + strength); // [1/s] (spray: many fine droplets, W1)
+	double rate = water ? 280.0 * D * std::min (1.0, 0.3 + strength) : (air ? 120.0 : 900.0) * D * std::min (1.0, 0.3 + strength); // [1/s] (spray: many fine droplets, W1)
 	ParticleSystem::Class cls = water ? ParticleSystem::Class::Spray : ParticleSystem::Class::Dust;
 	if (!sys->Reserve (r, rate, life, cls)) { r.havePrev = false; mist[idx].havePrev = false; return; } // (no stale source next time)
 	double radial = air ? 6.0 + 18.0 * strength : 15.0 + 40.0 * strength; // [m/s]
@@ -3536,8 +4114,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		if (water) { // (the sheet of spray: small, quick droplets falling back)
 			// (pass 2, W1: a fine, translucent sheet of droplet clusters that stay small - 2.5 m sprites
 			// growing to 9 m read as cotton balls of dust - many more of them, so the sheet is as dense)
-			e.size = 0.9 * sizeScale, e.growth = 0.7 * sizeScale;
-			e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+			e.size = 1.4 * sizeScale, e.growth = 2.2 * sizeScale;
+			e.alpha = 0.55 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 			e.slowdown = 1.0;
 		}
 		e.tinted = true, e.cold = true, e.ballistic = true;
@@ -3572,8 +4150,8 @@ void VVessel::EmitDust (DWORD idx, int type, const PlumeDraw &pd, double dt)
 		e.v0 = 0.15 * radial, e.spread = 1.4 * radial;
 		e.planar = true;
 		e.lifetime = 3.0, e.dt = dt;
-		e.size = 3.0 * sizeScale, e.growth = 2.5 * sizeScale;
-		e.alpha = 0.5 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
+		e.size = 3.5 * sizeScale, e.growth = 4.0 * sizeScale;
+		e.alpha = 0.25 * strength * std::min (1.0, 1.3 / (D * sizeScale * sizeScale));
 		e.slowdown = 2.5;
 		e.tinted = true, e.cold = true, e.ballistic = false;
 		e.volumetric = false;
@@ -3597,7 +4175,7 @@ void VVessel::DrawParticles ()
 	for (const auto &c : contrails) c.Draw (sys, scene->FrameSet ());
 	water.Draw (scene);
 	if (wake.sys == sys) sys->Draw (wake, scene->FireballTexture (5), true, scene->FrameSet ()); // (EmitWake)
-	if (flecks.sys == sys) sys->Draw (flecks, scene->FragmentTexture (), false, scene->FrameSet ());
+	if (flecks.sys == sys) sys->Draw (flecks, scene->SparkTexture (), true, scene->FrameSet ());
 }
 
 void VVessel::RenderExhaust ()
@@ -3652,7 +4230,8 @@ void VVessel::RenderExhaust ()
 		float h = (float)std::max (bs->size, vp.z * 0.002);
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
-		const float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		float bg = Scene::PointGlow (BEACON_CANDELA, h);
+		bg *= scene->Held (bg, Scene::HELD_LAMP);
 		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -4062,10 +4641,12 @@ namespace {
 	constexpr double LIGHT_GLOW_MIN_NDC = 0.0015 * 2.1445, LIGHT_GLOW_MAX_NDC = 0.004 * 2.1445;
 	// a floodlight's light: its configured colour (Config/VK/Bases, which
 	// also sets its glow's brightness: about 6 for a xenon flood) times this
-	// is its irradiance [units of sunlight] up to a fifth of its range, the
-	// inverse square beyond: 6 lights the pad 100 m away with ~2 % of
-	// sunlight (~2000 lux, a floodlit stadium), not twice the sun
-	constexpr double FLOOD_IRRADIANCE = 0.01;
+	// is its irradiance [units of sunlight, 1.27e5 lux] up to a fifth of its
+	// range, the inverse square beyond: 6 gives 76 lux at 80 m, the 2 to 5e5
+	// cd its glow is drawn with (100 times that until 2026-12-25: grass at
+	// 200 to 500 cd/m^2 beside walls at 0.2, no exposure could show both)
+	constexpr double FLOOD_IRRADIANCE = 1e-4;
+	constexpr double LAMP_MESH_RANGE = 25e3; // the lamps' models drawn to this distance from the base [m]
 }
 
 VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (h)), scene(s)
@@ -4073,19 +4654,76 @@ VBase::VBase (OBJHANDLE h, Scene *s) : hBase(h), revision (oapiGetBaseRevision (
 	char nm[256];
 	oapiGetObjectName (h, nm, 256);
 	name = nm;
+	// (its lights' places above the ground: elevation tiles read, on a thread)
+	const char *src = oapiGetBaseSourceText (hBase), *own = oapiGetBaseVkLights (hBase);
+	heights = std::make_unique<Plain> (hBase, true);
+	std::vector<RUNWAYSPEC> rs (oapiGetBaseRunways (hBase, nullptr, 0));
+	if (!rs.empty ()) oapiGetBaseRunways (hBase, rs.data (), (DWORD)rs.size ());
+	readJob = std::async (std::launch::async, [this, rs, src = std::string (src ? src : ""), own = std::string (own ? own : ""), has = own != nullptr] {
+		heights->Y (0.0, 0.0);
+		// (and those the core lays the runways on: it finds what they need read, 24 ms at Cape Canaveral)
+		for (const RUNWAYSPEC &r : rs) {
+			const VECTOR3 d = r.end2 - r.end1;
+			const double len = std::hypot (d.x, d.z);
+			const int n = std::max (1, (int)std::ceil (len / 100.0));
+			if (len > 0.0) for (int i = 0; i <= n; i++) for (double s : { -0.5, 0.5 })
+				heights->Y (r.end1.x + d.x * i / n + s * r.width * d.z / len, r.end1.z + d.z * i / n - s * r.width * d.x / len);
+		}
+		ReadLights (src, has ? &own : nullptr);
+	});
+}
+
+bool VBase::Make (bool all)
+{
 	VulkanClient *gc = scene->Client();
-	MESHHANDLE *bs = nullptr, *as = nullptr;
-	DWORD nbs = 0, nas = 0;
-	gc->GetBaseStructures (hBase, &bs, &nbs, &as, &nas);
-	for (DWORD i = 0; i < nbs; i++)
-		if (bs[i]) ground.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), bs[i]));
-	for (DWORD i = 0; i < nas; i++)
-		if (as[i]) structures.push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), as[i]));
-	ReadLights ();
-	ReadPads ();
-	ReadMarks ();
-	ReadBuildings ();
-	ReadTrains ();
+	const auto t0 = std::chrono::steady_clock::now ();
+	const double ms = std::clamp (14.0 - 1e3 * scene->Elapsed (), 3.0, 8.0); // (more in a frame that has time)
+	auto spent = [&] { return !all && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms; };
+	if (!listed) { // (its files, then the core puts its objects together)
+		if (!all && !oapiReadBaseMeshes (hBase, ms, readJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) return false;
+		if (spent ()) return false;
+		MESHHANDLE *bs = nullptr, *as = nullptr;
+		DWORD nbs = 0, nas = 0;
+		gc->GetBaseStructures (hBase, &bs, &nbs, &as, &nas);
+		for (DWORD i = 0; i < nbs; i++) if (bs[i]) toMake.push_back ({ bs[i], false });
+		for (DWORD i = 0; i < nas; i++) if (as[i]) toMake.push_back ({ as[i], true });
+		listed = true;
+		if (spent ()) return false;
+	}
+	for (; nMade < toMake.size (); ) {
+		(toMake[nMade].second ? structures : ground).push_back (std::make_unique<VkMesh> (gc->Ctx(), gc->TexMgr(), toMake[nMade].first));
+		nMade++;
+		if (spent ()) return false;
+	}
+	if (readJob.valid ()) {
+		if (!all && readJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+		readJob.get ();
+		if (!lights.empty () || !floods.empty ())
+			oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name.c_str (), lights.size (), floods.size ());
+		ReadPads ();
+		ReadMarks ();
+		if (spent ()) return false;
+	}
+	if (stage == 0) {
+		if (!all && !scene->BaseKitReady ()) return false;
+		ReadBuildings ();
+		stage++;
+		if (spent ()) return false;
+	}
+	if (stage == 1) {
+		ReadTrains ();
+		stage++;
+		if (spent ()) return false;
+	}
+	RoadLamps ();
+	MakeLamps ();
+	ReadRunways ();
+	heights.reset (); // (its tiles: the ground may be edited later)
+	return true;
+}
+
+void VBase::ReadRunways ()
+{
 	// runways with markings
 	DWORD n = oapiGetBaseRunways (hBase, nullptr, 0);
 	std::vector<RUNWAYSPEC> rs (n);
@@ -4142,7 +4780,7 @@ void VBase::ReadPads ()
 		// its lights: about the perimeter (the octagon's or the square's edges, inset), about the touchdown circle
 		double sc = fabs (ps.scale), h = 40.0 * sc - PAD_PERIM_INSET * sc;
 		auto put = [&](double x, double z, const float *col, float size) {
-			lights.push_back ({ ps.pos + _V(c * x - s * z, 0.4, s * x + c * z), { col[0], col[1], col[2] }, size });
+			lights.push_back ({ ps.pos + _V(c * x - s * z, 0.4, s * x + c * z), { col[0], col[1], col[2] }, size, vklamps::PAD });
 		};
 		const float green[3] = { 0.25f, 1.0f, 0.35f }, yellow[3] = { 1.0f, 0.78f, 0.2f };
 		std::vector<std::pair<double, double>> corner;
@@ -4213,6 +4851,7 @@ void VBase::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu>
 
 VBase::~VBase ()
 {
+	if (lampTex) scene->ForgetLampMap (lampTex), scene->Client()->TexMgr()->Release (lampTex);
 	if (bldBuf.buffer) {
 		vkc::Context *c = scene->Client()->Ctx();
 		vkc::Buffer b = bldBuf;
@@ -4258,11 +4897,11 @@ void VBase::ReadBuildings ()
 		size_t nf = 0;
 		for (const vkcity::BaseLamp &l : lamps) {
 			VECTOR3 p = _V(l.pos[0], l.pos[1], l.pos[2]);
-			if (!l.flood) { lights.push_back ({ p, { l.col[0], l.col[1], l.col[2] }, l.size }); continue; }
+			if (!l.flood) { lights.push_back ({ p, { l.col[0], l.col[1], l.col[2] }, l.size, vklamps::BUILDING }); continue; }
 			Flood fl{};
 			fl.pos = p, fl.dir = _V(l.dir[0], l.dir[1], l.dir[2]);
 			for (int k = 0; k < 3; k++) fl.col[k] = l.col[k];
-			fl.range = l.range, fl.umbra = l.umbra * RAD, fl.penumbra = l.penumbra * RAD;
+			fl.range = l.range, fl.umbra = l.umbra * RAD, fl.penumbra = l.penumbra * RAD, fl.kind = vklamps::BLDFLOOD;
 			floods.push_back (fl), nf++;
 		}
 		if (!lamps.empty ()) {
@@ -4338,16 +4977,25 @@ namespace {
 	constexpr double BEAM_LEN = 150.0, MBEAM_LEN = 100.0; // (the spans' lengths as made)
 }
 
-double VBase::GroundY (double x, double z) const
+VBase::Plain::Plain (OBJHANDLE hBase, bool thread): hp (oapiGetBasePlanet (hBase)), R (oapiGetSize (hp))
+{
+	oapiGetBaseEquPos (hBase, &lng0, &lat0);
+	if (thread) tiles.reset (InitTileCache (32), ReleaseTileCache);
+}
+
+double VBase::Plain::Y (double x, double z) const
 {
 	// (the base frame's point on the planet: exact, as Base::Rel_EquPos - the tangent plane at the base)
-	OBJHANDLE hp = oapiGetBasePlanet (hBase);
-	double lng0, lat0, R = oapiGetSize (hp);
-	oapiGetBaseEquPos (hBase, &lng0, &lat0);
 	double sn = sin (lng0), cn = cos (lng0), st = sin (lat0), ct = cos (lat0);
 	double px = R * ct * cn + x * st * cn - z * sn, py = R * st - x * ct, pz = R * ct * sn + x * st * sn + z * cn;
 	double lng = atan2 (pz, px), lat = atan2 (py, std::sqrt (px * px + pz * pz));
-	return oapiSurfaceElevation (hp, lng, lat) - oapiSurfaceElevation (hp, lng0, lat0) + (R - std::sqrt (R * R + x * x + z * z));
+	auto elev = [this] (double lng, double lat) { return tiles ? oapiSurfaceElevationEx (hp, lng, lat, 0, tiles.get ()) : oapiSurfaceElevation (hp, lng, lat); };
+	return elev (lng, lat) - elev (lng0, lat0) + (R - std::sqrt (R * R + x * x + z * z));
+}
+
+double VBase::GroundY (double x, double z) const
+{
+	return heights ? heights->Y (x, z) : Plain (hBase, false).Y (x, z);
 }
 
 void VBase::ReadTrains ()
@@ -4382,7 +5030,7 @@ void VBase::ReadTrains ()
 				p.y = GroundY (p.x, p.z);
 				double f = std::max (rail - p.y + 1.2, 6.0) / (TRAIN_KIT_H + 1.2);
 				trStatic.push_back ({ TR_GIRDER, Mat4::FromRotTrans (yaw, p) * Mat4::Scale (1.0, f, 1.0) });
-				lights.push_back ({ p + _V(0, (TRAIN_KIT_H + 4.3) * f, 0), { red[0], red[1], red[2] }, 0.8f });
+				lights.push_back ({ p + _V(0, (TRAIN_KIT_H + 4.3) * f, 0), { red[0], red[1], red[2] }, 0.8f, vklamps::TRAIN });
 				if (i < ng) trStatic.push_back ({ TR_BEAM, Mat4::FromRotTrans (along, s.end1 + d * ((double)i / ng) + _V(0, s.height, 0)) * Mat4::Scale (1.0, 1.0, span / BEAM_LEN) });
 			}
 		} else {
@@ -4470,16 +5118,13 @@ namespace {
 	}
 }
 
-void VBase::ReadLights ()
+void VBase::ReadLights (const std::string &src, const std::string *own)
 {
-	char name[256];
-	oapiGetObjectName (hBase, name, 256);
 	// the base's configuration: the text it was made from ([basebuilder] a
 	// stock base's file, or a save's base - a file found by Name would be the
 	// stock one for an edited base, none for a new one)
-	const char *src = oapiGetBaseSourceText (hBase);
 	auto vec = [](std::istringstream &ss) { VECTOR3 v{}; ss >> v.x >> v.y >> v.z; return v; };
-	if (src && *src) {
+	if (!src.empty ()) {
 		std::istringstream f (src);
 		std::string line, block;
 		VECTOR3 e1{}, e2{};
@@ -4509,15 +5154,15 @@ void VBase::ReadLights ()
 					VECTOR3 u = d / len, side = unit (crossp (u, _V(0, 1, 0))) * (0.5 * width + 2.0);
 					for (double t = 0.0; t <= len; t += 60.0)
 						for (int k = -1; k <= 1; k += 2)
-							lights.push_back ({ e1 + u * t + side * k + _V(0, 6, 0), { 1.0f, 0.95f, 0.8f }, 1.2f });
+							lights.push_back ({ e1 + u * t + side * k + _V(0, 6, 0), { 1.0f, 0.95f, 0.8f }, 1.2f, vklamps::RUNWAY });
 					for (int k = -8; k <= 8; k++) {
 						VECTOR3 a = side * (k / 8.0);
-						lights.push_back ({ e1 + a + _V(0, 6, 0), { 0.2f, 1.0f, 0.3f }, 1.2f });
-						lights.push_back ({ e2 + a + _V(0, 6, 0), { 1.0f, 0.15f, 0.1f }, 1.2f });
+						lights.push_back ({ e1 + a + _V(0, 6, 0), { 0.2f, 1.0f, 0.3f }, 1.2f, vklamps::RUNWAY });
+						lights.push_back ({ e2 + a + _V(0, 6, 0), { 1.0f, 0.15f, 0.1f }, 1.2f, vklamps::RUNWAY });
 					}
 				} else if (block == "beaconarray" && count > 0) {
 					for (int i = 0; i < count; i++)
-						lights.push_back ({ e1 + d * (count > 1 ? (double)i / (count - 1) : 0.0) + _V(0, 6, 0), { col[0], col[1], col[2] }, (float)size });
+						lights.push_back ({ e1 + d * (count > 1 ? (double)i / (count - 1) : 0.0) + _V(0, 6, 0), { col[0], col[1], col[2] }, (float)size, vklamps::BEACON });
 				}
 				block.clear ();
 			}
@@ -4529,7 +5174,7 @@ void VBase::ReadLights ()
 	// the ground there), LIGHTABS x y z r g b size (base frame: a floating base's)
 	// ([basebuilder] a saved base's own lights, else Config/VK/Bases/<Name>.cfg)
 	std::unique_ptr<std::istream> fp;
-	if (const char *own = oapiGetBaseVkLights (hBase)) fp = std::make_unique<std::istringstream> (own);
+	if (own) fp = std::make_unique<std::istringstream> (*own);
 	else {
 		std::string vk = std::string ("Config/VK/Bases/") + name + ".cfg";
 		for (auto &c : vk) if (c == ' ') c = '_';
@@ -4545,6 +5190,7 @@ void VBase::ReadLights ()
 		tag = BaseLower (tag);
 		if (tag == "light" || tag == "lightabs") {
 			Light l{};
+			l.kind = vklamps::LIGHT;
 			l.pos = vec (ss);
 			ss >> l.col[0] >> l.col[1] >> l.col[2] >> l.size;
 			if (!ss) continue;
@@ -4552,8 +5198,42 @@ void VBase::ReadLights ()
 			lights.push_back (l);
 			continue;
 		}
+		// LAMPROW x1 z1 x2 z2 step h lux r g b: a row of street lamps, h above the ground
+		if (tag == "lamprow") {
+			double x1, z1, x2, z2, step, h, lux;
+			float c[3];
+			ss >> x1 >> z1 >> x2 >> z2 >> step >> h >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss || step < 5.0 || h < 1.0) continue;
+			int m = std::min (std::max (1, (int)(std::hypot (x2 - x1, z2 - z1) / step + 0.5)), 200);
+			for (int i = 0; i <= m; i++) {
+				double x = x1 + (x2 - x1) * i / m, z = z1 + (z2 - z1) * i / m;
+				lights.push_back ({ _V(x, GroundY (x, z) + h, z), { c[0], c[1], c[2] }, 1.0f, vklamps::LIGHT });
+				lights.back ().lux = (float)lux;
+			}
+			continue;
+		}
+		// LAMPAREA x z dir[deg] length width lux r g b: ground lit evenly from masts about it (dir: of its length, from x to z)
+		if (tag == "lamparea") {
+			vklamps::GroundArea a{};
+			double lux;
+			float c[3];
+			ss >> a.x >> a.z >> a.dir >> a.halfLen >> a.halfWid >> lux >> c[0] >> c[1] >> c[2];
+			if (!ss) continue;
+			a.dir *= RAD, a.halfLen *= 0.5, a.halfWid *= 0.5, a.edge = 25.0;
+			for (int k = 0; k < 3; k++) a.lux[k] = (float)lux * c[k];
+			areas.push_back (a);
+			int nu = std::max (1, (int)(a.halfLen / 40.0 + 0.5));
+			for (int side = -1; side <= 1; side += 2)
+				for (int i = 0; i < nu; i++) {
+					double u = a.halfLen * ((2.0 * i + 1.0) / nu - 1.0), v = side * a.halfWid;
+					double x = a.x + u * cos (a.dir) - v * sin (a.dir), z = a.z + u * sin (a.dir) + v * cos (a.dir);
+					lights.push_back ({ _V(x, GroundY (x, z) + 14.0, z), { c[0], c[1], c[2] }, 1.3f, vklamps::LIGHT });
+				}
+			continue;
+		}
 		if (tag != "floodlight" && tag != "floodlighth") continue;
 		Flood fl{};
+		fl.kind = vklamps::FLOOD;
 		fl.pos = vec (ss), fl.dir = vec (ss);
 		ss >> fl.range >> fl.col[0] >> fl.col[1] >> fl.col[2] >> fl.umbra >> fl.penumbra;
 		if (!ss) continue;
@@ -4561,8 +5241,199 @@ void VBase::ReadLights ()
 		fl.dir = unit (fl.dir), fl.umbra *= RAD, fl.penumbra *= RAD;
 		floods.push_back (fl);
 	}
-	if (!lights.empty () || !floods.empty ())
-		oapiWriteLogV ("VulkanClient: base %s: %zu lights, %zu floodlights", name, lights.size (), floods.size ());
+}
+
+// the lamps' models seen from the camera (groups: which of the mesh's); false: none
+bool VBase::LampsShown (std::vector<uint8_t> &groups) const
+{
+	if (!lampMesh) return false;
+	VECTOR3 gpos, cam = scene->CameraPos (), p;
+	scene->ObservedPos (hBase, gpos);
+	if (length (gpos - cam) > LAMP_MESH_RANGE) return false;
+	MATRIX3 grot;
+	oapiGetRotationMatrix (hBase, &grot);
+	p = tmul (grot, cam - gpos);
+	groups.resize (lampSeen.size ());
+	for (size_t i = 0; i < lampSeen.size (); i++) groups[i] = lampSeen[i].r <= 0.0 || length (p - lampSeen[i].c) < lampSeen[i].r;
+	return true;
+}
+
+std::map<OBJHANDLE, VBase::Surveyed> VBase::surveyed;
+
+void VBase::MakeLamps ()
+{
+	std::vector<vklamps::Lamp> l;
+	for (const Light &x : lights) {
+		vklamps::Lamp a;
+		a.pos = x.pos, a.kind = (vklamps::Kind)x.kind;
+		memcpy (a.col, x.col, sizeof(a.col));
+		l.push_back (a);
+	}
+	for (const Flood &x : floods) {
+		vklamps::Lamp a;
+		a.pos = x.pos, a.dir = x.dir, a.flood = true, a.kind = (vklamps::Kind)x.kind;
+		memcpy (a.col, x.col, sizeof(a.col));
+		l.push_back (a);
+	}
+	if (l.empty ()) return;
+	std::vector<vklamps::Solid> s;
+	for (auto &m : ground) s.push_back ({ m.get (), nullptr });
+	for (auto &m : structures) s.push_back ({ m.get (), nullptr });
+	for (auto &m : bldMesh) s.push_back ({ m.get (), nullptr });
+	for (auto &t : trStatic) if (trMesh[t.first]) s.push_back ({ trMesh[t.first].get (), &t.second });
+	// (the survey's rays through the base's meshes and its lamps' models: 15 ms
+	// and more, on a thread; until then it has none. Kept for when the base
+	// comes into view again, unless it or its ground was edited)
+	const Surveyed &k = surveyed[hBase];
+	const DWORD tg = oapiGetTerrainEditGeneration (oapiGetBasePlanet (hBase));
+	const bool same = k.name == name && k.revision == revision && k.ground == tg && k.asked.size () == l.size () &&
+		std::equal (l.begin (), l.end (), k.asked.begin (), [](const vklamps::Lamp &a, const vklamps::Lamp &b) {
+			return a.kind == b.kind && a.pos.x == b.pos.x && a.pos.y == b.pos.y && a.pos.z == b.pos.z && !memcmp (a.col, b.col, sizeof(a.col)); });
+	lights.swap (askedLights), floods.swap (askedFloods);
+	lampJob = std::async (std::launch::async, [same, l, s = std::move (s), known = same ? k.lamps : std::vector<vklamps::Lamp> (), plain = Plain (hBase, true), ctx = scene->Client()->Ctx(),
+		sv = Surveyed { name, revision, tg, l, {} }] () mutable {
+		LampJob j;
+		if (same) l = std::move (known);
+		else vklamps::Survey (l, s, [&plain](double x, double z) { return plain.Y (x, z); });
+		sv.lamps = l;
+		std::vector<VkMesh::Part> parts = vklamps::Build (l, j.seen);
+		if (!parts.empty ()) j.mesh = std::make_unique<VkMesh::Upload> (ctx, std::move (parts));
+		j.lamps = std::move (l), j.surveyed = std::move (sv);
+		return j;
+	});
+}
+
+void VBase::TakeLamps (bool wait)
+{
+	if (!lampJob.valid () || !wait && lampJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+	LampJob j = lampJob.get ();
+	const std::vector<vklamps::Lamp> &l = j.lamps;
+	surveyed[hBase] = std::move (j.surveyed);
+	lampSeen = std::move (j.seen);
+	lights.swap (askedLights), floods.swap (askedFloods);
+	const size_t nl = lights.size (), nf = floods.size ();
+	std::vector<Light> li;
+	std::vector<Flood> fl;
+	for (size_t i = 0; i < nl; i++) if (!l[i].drop) li.push_back (lights[i]), li.back ().pos = l[i].pos, li.back ().pull = (float)l[i].pull,
+		li.back ().low = vklamps::Enabled () && l[i].pos.y - l[i].top < 1.5 ? (float)std::max (l[i].pos.y - l[i].top, 0.05) : 0.0f;
+	for (size_t i = 0; i < nf; i++) if (!l[nl + i].drop) fl.push_back (floods[i]), fl.back ().pos = l[nl + i].pos;
+	lights.swap (li), floods.swap (fl);
+	if (j.mesh) lampMesh = std::make_unique<VkMesh> (scene->Client()->Ctx(), scene->Client()->TexMgr(), std::move (*j.mesh));
+	vklamps::Log (name, l);
+}
+
+void VBase::RoadLamps ()
+{
+	if (!vklamps::MapEnabled ()) return;
+	const float WARM[3] = { 1.0f, 0.88f, 0.7f };
+	constexpr double STEP = 45.0, HEIGHT = 8.0, BESIDE = 25.0;
+	constexpr size_t MOST = 300;
+	// (a lamp there already: one that lights the ground, not a warning light)
+	auto lampAt = [&](double x, double z) {
+		for (const Light &l : lights)
+			if (l.kind == vklamps::LIGHT && l.col[2] > 0.35f * l.col[0] && std::hypot (l.pos.x - x, l.pos.z - z) < BESIDE) return true;
+		return false;
+	};
+	size_t made = 0;
+	for (const MarkGpu &m : marks) {
+		const float *v = m.v; // (centre x, z; cos, sin; half length, half width; type)
+		if ((int)v[6] != GROUNDMARK_ROAD) { // the ground about its pieces
+			areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), v[4], v[5], { 4.0f * WARM[0], 4.0f * WARM[1], 4.0f * WARM[2] }, 15.0 });
+			continue;
+		}
+		int n = std::max (1, (int)(2.0 * v[4] / STEP + 0.5));
+		for (int i = 0; i < n && made < MOST; i++) {
+			double u = v[4] * ((2.0 * i + 1.0) / n - 1.0), s = (i & 1 ? -1.0 : 1.0) * (v[5] + 1.0);
+			double x = v[0] + u * v[2] - s * v[3], z = v[1] + u * v[3] + s * v[2];
+			if (lampAt (x, z)) continue;
+			lights.push_back ({ _V(x, GroundY (x, z) + HEIGHT, z), { WARM[0], WARM[1], WARM[2] }, 1.0f, vklamps::LIGHT });
+			lights.back ().lux = 13.0f;
+			made++;
+		}
+	}
+	for (const PadGpu &p : pads) {
+		const float *v = p.v;
+		double h = 40.0 * fabs (v[4]);
+		areas.push_back ({ v[0], v[1], atan2 (v[3], v[2]), h, h, { 12.0f, 11.4f, 10.2f }, 20.0 });
+	}
+}
+
+void VBase::MakeLampMap ()
+{
+	if (lampJob.valid ()) return;
+	// (the walls the floodlights meet: once their meshes can be asked, threads prepare them)
+	if (!floods.empty ())
+		for (auto *v : { &ground, &structures, &bldMesh })
+			for (auto &m : *v) if (!m->HitsReady ()) return;
+	lampMapMade = true;
+	std::vector<vklamps::GroundLamp> gl;
+	for (const Light &l : lights) {
+		if (l.kind != vklamps::LIGHT && l.kind != vklamps::BUILDING) continue;
+		float hi = std::max (l.col[0], std::max (l.col[1], l.col[2])), lo = std::min (l.col[0], std::min (l.col[1], l.col[2]));
+		if (lo < 0.35f * hi) continue; // (warning and marker lights)
+		double h = l.pos.y - GroundY (l.pos.x, l.pos.z);
+		if (h < 1.0 || h > 16.0) continue; // (on a roof, a mast)
+		// (its glow's 2000 cd, thrown wide: 1200 downwards)
+		float lux = l.lux > 0.0f ? l.lux : (float)std::min (1200.0 * l.size / (h * h), 16.0);
+		gl.push_back ({ l.pos.x, l.pos.z, h, { lux * l.col[0], lux * l.col[1], lux * l.col[2] } });
+	}
+	// what the floodlit walls throw back: where each flood's beam meets one
+	std::vector<vklamps::GroundWall> gw;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	scene->ObservedPos (hBase, gp);
+	oapiGetRotationMatrix (hBase, &gr);
+	for (const Flood &f : floods) {
+		VECTOR3 n;
+		double t, reach = f.range / 5.0;
+		if (!RayHit (gp + mul (gr, f.pos + f.dir * 1.5), mul (gr, f.dir), 2.0 * reach, t, n)) continue;
+		n = tmul (gr, n);
+		if (dotp (n, f.dir) > 0.0) n = -n;
+		if (n.y > 0.7) continue; // (a floor)
+		VECTOR3 p = f.pos + f.dir * (t + 1.5);
+		double lux = 1.27e5 * FLOOD_IRRADIANCE * f.col[1] * std::min (1.0, reach * reach / (t * t)), r = std::min (t * tan (0.35 * f.penumbra), 60.0);
+		gw.push_back ({ p, n, 0.5 * lux * PI * r * r, std::max (p.y - GroundY (p.x, p.z), 3.0) });
+	}
+	// (some 1000 x 1000 texels, on a thread)
+	lampMapJob = std::async (std::launch::async, [gl = std::move (gl), gw = std::move (gw), areas = areas, plain = Plain (hBase, true)] {
+		const auto t0 = std::chrono::steady_clock::now ();
+		LampMapJob j;
+		vklamps::MakeGroundMap (gl, areas, gw, [&plain](double x, double z) { return plain.Y (x, z); }, j.map);
+		if (j.map.n) vklamps::Groups (gl, areas, gw, j.at, j.flux);
+		j.lamps = gl.size (), j.walls = gw.size ();
+		j.ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
+		return j;
+	});
+}
+
+void VBase::TakeLampMap (bool wait)
+{
+	if (!lampMapJob.valid () || !wait && lampMapJob.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return;
+	LampMapJob j = lampMapJob.get ();
+	const vklamps::GroundMap &m = j.map;
+	if (!m.n) return;
+	lampTex = scene->Client()->TexMgr()->CreateRGBAHalf (m.n, m.n, m.px.data ());
+	lampRef = { lampTex, hBase, m.x, m.z, m.size, 0.0f };
+	std::copy (j.at, j.at + 4, lampRef.at), std::copy (j.flux, j.flux + 4, lampRef.flux);
+	oapiWriteLogV ("VulkanClient: base %s: the ground lit by %zu lamps, %zu areas and %zu floodlit walls (%u texels, %.0f m; %.0f ms)", name.c_str (), j.lamps, areas.size (), j.walls, m.n, m.size, j.ms);
+}
+
+void VBase::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	if (!vklamps::MapEnabled ()) return;
+	float night = NightFactor ();
+	if (night <= 0.0f) return;
+	VECTOR3 gpos;
+	scene->ObservedPos (hBase, gpos);
+	double d = length (gpos - scene->CameraPos ());
+	if (d > 60e3 || d >= nearest) return;
+	const bool now = scene->MakeNow ();
+	TakeLamps (now);
+	if (!lampMapMade) MakeLampMap ();
+	TakeLampMap (now);
+	if (!lampTex) return;
+	nearest = d;
+	ref = lampRef, ref.night = night;
 }
 
 bool VBase::Night () const
@@ -4615,8 +5486,10 @@ void VBase::Render (RenderPass pass)
 	oapiGetRotationMatrix (hBase, &grot);
 	Mat4 mv = scene->ModelView (gpos, grot);
 	scene->Sunlight (gpos);
+	scene->SetObjectFill (scene->GroundFill (gpos));
 	Mat4 pulled = Mat4::Scale (1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL, 1.0 - GROUND_DEPTH_PULL) * mv;
 	scene->SetObjectNight (NightFactor ()); // (night maps: windows lit as it gets dark)
+	scene->SetBaseObject (true);
 	scene->SetBaseGround (true, rwFirst, rwCount, padFirst, padCount, markFirst, markCount); // (runways, pads, roads, patches: the pavement's grain below their texels; their markings)
 	for (auto &m : ground) scene->DrawMesh (m.get(), pulled, pass);
 	scene->SetBaseGround (false);
@@ -4628,6 +5501,10 @@ void VBase::Render (RenderPass pass)
 		for (auto &c : cars) if (trMesh[c.mesh]) scene->DrawMesh (trMesh[c.mesh].get(), mv * c.model, pass);
 	}
 	scene->SetObjectNight (1.0f);
+	// (its lamps' posts and masts: thinner than a pixel far off)
+	std::vector<uint8_t> lampVis;
+	if (LampsShown (lampVis)) scene->DrawMesh (lampMesh.get(), mv, pass, nullptr, &lampVis);
+	scene->SetBaseObject (false);
 	// the generic buildings (drawn by the client)
 	if (!bldBatches.empty () && pass != RenderPass::Transparent) {
 		vkcity::Kit *kit = scene->BaseKit ();
@@ -4642,17 +5519,22 @@ void VBase::Render (RenderPass pass)
 	// lights at night: glows (floodlights larger, and brighter towards their beam)
 	if (pass == RenderPass::Transparent && (!lights.empty () || !floods.empty ()) && Night ()) {
 		std::vector<PVtx> v;
-		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright) {
+		auto glow = [&](const VECTOR3 &bp, const float *c, double size, float bright, double pull = 0.0, double low = 0.0) {
 			VECTOR3 vp = scene->ViewPos (gpos + mul (grot, bp));
+			if (pull > 0.0) vp = vp * (1.0 - std::min (pull / std::max (length (vp), 1e-3), 0.5));
 			if (vp.z <= 0.0) return;
 			// (a few pixels at least; near, at most a few more: a glare, not a
 			// ball of fog metres across in front of the lamp; the same on the
 			// image at any zoom)
 			double fy = std::max (std::fabs (scene->ProjY ()), 1e-3);
 			float h = (float)std::clamp (size, vp.z * LIGHT_GLOW_MIN_NDC / fy, vp.z * LIGHT_GLOW_MAX_NDC / fy);
+			// (a lamp low over the ground: its glare a little higher, a few pixels:
+			// the ground before it cut its lower half off)
+			if (low > 0.0 && 0.9 * h > low) vp += scene->ViewPos (gpos + mul (grot, bp + _V(0, 0.9 * h - low, 0))) - scene->ViewPos (gpos + mul (grot, bp));
 			float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 			// (bright is the lamp's intensity [cd], the glow its point spread)
 			bright = Scene::PointGlow (bright, h);
+			bright *= scene->Held (bright, Scene::HELD_LAMP);
 			float r = c[0] * bright, g = c[1] * bright, b = c[2] * bright;
 			PVtx q[4] = {
 				{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
@@ -4662,17 +5544,33 @@ void VBase::Render (RenderPass pass)
 		// (runway and approach lights about 2000 cd; headlamps
 		// towards the viewer about 1000 cd, tail lamps 10; floods 2000 cd
 		// side on, 2e5 cd in the beam)
-		for (const Light &l : lights) glow (l.pos, l.col, l.size, 2000.0f);
+		// (the lamps low over the ground raised a little with the distance, a
+		// thousandth of it: under the far terrain's coarser tiles they were lost)
+		const VECTOR3 camB = tmul (grot, scene->CameraPos () - gpos);
+		// (not in the surroundings a ship reflects: a lamp's few cm as large as the
+		// probe's glows are, and seen from the ship alone - the runway about a
+		// glider was green all over, from the threshold's lamps beside it)
+		const bool small = !scene->InProbe () || scene->InView ();
+		for (const Light &l : lights) {
+			if (!small) break;
+			VECTOR3 p = l.pos;
+			if (l.low > 0.0f)
+				p.y += std::clamp ((length (p - camB) - 400.0) * 1e-3, 0.0, 5.6);
+			glow (p, l.col, l.size, 2000.0f, l.pull, l.low);
+		}
 		const float carWhite[3] = { 1.0f, 0.95f, 0.85f }, carRed[3] = { 1.0f, 0.1f, 0.06f };
 		for (auto &c : cars) { // (the cars' head and tail lamps)
+			if (!small) break;
 			glow (c.model.TransformPoint (_V(0, c.lampY, c.lampZ)), carWhite, 0.5, 1000.0f);
 			glow (c.model.TransformPoint (_V(0, c.lampY, -c.lampZ)), carRed, 0.4, 10.0f);
 		}
 		VECTOR3 cam = scene->CameraPos ();
 		for (const Flood &fl : floods) {
 			VECTOR3 toCam = unit (cam - (gpos + mul (grot, fl.pos)));
-			double facing = std::max (0.0, dotp (toCam, mul (grot, fl.dir)));
-			glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 + 2e5 * facing * facing));
+			double f = dotp (toCam, mul (grot, fl.dir)), facing = std::max (0.0, f);
+			// (nothing through its housing, from behind)
+			double side = vklamps::Enabled () ? std::clamp ((f + 0.15) / 0.3, 0.0, 1.0) : 1.0;
+			if (side > 0.0) glow (fl.pos, fl.col, 3.0 + 6.0 * facing, (float)(2000.0 * side + 2e5 * facing * facing), vklamps::Enabled () ? 0.1 : 0.0);
 		}
 		scene->DrawBillboards (scene->GlowTex (), true, v.data (), v.size ());
 	}
@@ -4707,6 +5605,8 @@ void VBase::RenderShadow (ShadowMap &sm)
 	Mat4 model = Mat4::FromRotTrans (grot, gpos - sm.Centre());
 	for (auto &m : structures) sm.DrawMesh (m.get(), model);
 	for (auto &m : bldMesh) sm.DrawMesh (m.get(), model);
+	std::vector<uint8_t> lampVis;
+	if (LampsShown (lampVis)) sm.DrawMesh (lampMesh.get(), model, nullptr, &lampVis);
 	if (!trains.empty ()) {
 		for (auto &st : trStatic) if (trMesh[st.first]) sm.DrawMesh (trMesh[st.first].get(), model * st.second);
 		std::vector<TrainCar> cars;
@@ -4736,6 +5636,7 @@ void VPlanet::UpdateBases ()
 	DWORD gen = oapiGetBaseGeneration (hObj);
 	if (gen != baseGen) {
 		baseGen = gen;
+		coming.reset (); // (begun: from the start again)
 		for (auto it = bases.begin (); it != bases.end (); ) {
 			OBJHANDLE hb = (*it)->Handle ();
 			bool live = false;
@@ -4759,21 +5660,23 @@ void VPlanet::UpdateBases ()
 		double d = length (bp - scene->CameraPos());
 		auto it = std::find_if (bases.begin(), bases.end(), [hb](const auto &b) { return b->Handle() == hb; });
 		bool have = it != bases.end();
-		if (!have && d < BASE_VIS_RANGE) {
-			bases.push_back (std::make_unique<VBase> (hb, scene));
-			if (!rebuiltBases.empty ()) { // [basebuilder]
-				char name[256];
-				oapiGetObjectName (hb, name, 256);
-				auto r = std::find (rebuiltBases.begin (), rebuiltBases.end (), std::string (name));
-				if (r != rebuiltBases.end ()) {
-					oapiWriteLogV ("VulkanClient: VBase rebuilt %s", name);
-					rebuiltBases.erase (r);
-				}
+		if (!have && d < BASE_VIS_RANGE && (coming ? coming->Handle () == hb && (!scene->madeOne || scene->MakeNow ()) : scene->MayMake ())) {
+			// (over a few frames, one base after another; an edited one, whose
+			// visual before has gone, at once)
+			if (!coming) coming = std::make_unique<VBase> (hb, scene);
+			auto r = std::find (rebuiltBases.begin (), rebuiltBases.end (), coming->Name ()); // [basebuilder]
+			if (!coming->Make (scene->MakeNow () || r != rebuiltBases.end ())) continue;
+			bases.push_back (std::move (coming));
+			if (r != rebuiltBases.end ()) {
+				oapiWriteLogV ("VulkanClient: VBase rebuilt %s", bases.back ()->Name ().c_str ());
+				rebuiltBases.erase (r);
 			}
 		}
+		else if (coming && coming->Handle () == hb && d >= BASE_VIS_RANGE) coming.reset (); // (left again)
 		else if (have && d > BASE_VIS_RANGE * 1.2)
 			bases.erase (it);
 	}
+	for (auto &b : bases) b->TakeLamps (scene->MakeNow ());
 }
 
 void VPlanet::Update ()
@@ -4795,6 +5698,7 @@ void VPlanet::Update ()
 void VPlanet::RenderSky (int parts)
 {
 	if (!atmosphere) return;
+	if ((parts & SKY_UPDATE) && surface) atmosphere->SetPolarColour (surface->PolarColour ());
 	if (parts & SKY_UPDATE) atmosphere->Update ();
 	if (parts & SKY_DRAW) atmosphere->RenderSky ();
 }
@@ -4865,9 +5769,29 @@ void VPlanet::CollectLights (std::vector<LightSource> &lights)
 	for (auto &b : bases) b->CollectLights (lights);
 }
 
+void VPlanet::CollectLampMap (LampMapRef &ref, double &nearest)
+{
+	for (auto &b : bases) b->CollectLampMap (ref, nearest);
+}
+
 void VPlanet::CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks)
 {
 	for (auto &b : bases) b->CollectGroundMarks (rws, pads, marks);
+}
+
+// (a ship as near as the camera has to be for the ground scatter; looked for every second or so)
+bool VPlanet::ShipNear ()
+{
+	if (shipLook-- > 0) return shipNear;
+	shipLook = 60;
+	shipNear = false;
+	VECTOR3 pp, p;
+	oapiGetGlobalPos (hObj, &pp);
+	for (DWORD i = 0; i < oapiGetVesselCount () && !shipNear; i++) {
+		oapiGetGlobalPos (oapiGetVesselByIndex (i), &p);
+		shipNear = length (p - pp) < size + 20e3;
+	}
+	return shipNear;
 }
 
 void VPlanet::PrepareFrame ()
@@ -4877,16 +5801,19 @@ void VPlanet::PrepareFrame ()
 	auto part = [&](int i) { if (c->cpuTiming) { double n = c->CpuClock (); scene->prepMs[i] += n - t; t = n; } };
 	if (surface) surface->Prepare ();
 	part (0);
-	// the ground scatter: made when the camera comes near the surface
-	if (surface && !fieldInit && camDist < size + 20e3) {
+	// the ground scatter: made when the camera comes near the surface, or
+	// ahead when a ship is there (the pilot may switch to it), over some
+	// frames: the core reads it on a thread, the client grows its plants on others
+	const bool now = scene->MakeNow ();
+	if (surface && !fieldInit && (camDist < size + 20e3 || !now && ShipNear ()) && (now || oapiScatterReady (hObj))) {
 		fieldInit = true;
 		field = std::make_unique<vkscatter::Field> (scene, hObj);
-		if (!field->Active ()) field.reset ();
 	}
+	if (field && field->Make (now) && !field->Active ()) field.reset ();
 	if (field) field->Prepare ();
 	part (1);
 	// the cities: likewise
-	if (surface && !citiesInit && camDist < size + 30e3) {
+	if (surface && !citiesInit && camDist < size + 30e3 && (now || oapiScatterReady (hObj) && scene->BaseKitReady ())) { // (the core reads its cities on the scatter's thread)
 		citiesInit = true;
 		cities = std::make_unique<vkcity::Field> (scene, hObj);
 		if (!cities->Active ()) cities.reset ();
@@ -4952,7 +5879,8 @@ void VPlanet::Render (RenderPass pass)
 		// they fade in from afar, fading out over them (drawn after them: at
 		// full opacity it hid their fade, and vanished at once where it ended))
 		float deckOp = hasDecks && scene->CloudsActive () && oapiCameraProxyGbody () == hObj ? scene->VClouds ()->DeckOpacity () : 0.0f;
-		if (clouds && deckOp < 1.0f) {
+		if (layerDrawn) layerDrawn = false; // (behind the volumetric clouds)
+		else if (clouds && deckOp < 1.0f) {
 			clouds->layerAlpha = 1.0f - deckOp;
 			// (seen through another planet's sky: that air between the camera
 			// and the layer, in place of its own. Drawn before the sky's veil
@@ -5042,6 +5970,16 @@ void VPlanet::Render (RenderPass pass)
 bool VPlanet::RingsBehindDecks () const
 {
 	return hasDecks && ringNIdx && scene->CloudsActive () && oapiCameraProxyGbody () == hObj;
+}
+
+// The far cloud layer under the volumetric clouds near the camera, before
+// they are composited (drawn after them, it covered a near cloud's outline)
+void VPlanet::RenderLayerBehindClouds ()
+{
+	if (!clouds || hasDecks || oapiCameraProxyGbody () != hObj) return;
+	clouds->layerAlpha = 1.0f;
+	clouds->Render (atmosphere.get ());
+	layerDrawn = true;
 }
 
 void VPlanet::RenderRingBehindDecks ()

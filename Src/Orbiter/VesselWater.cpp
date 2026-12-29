@@ -8,6 +8,8 @@
 // the water's mean surface under the body.
 // =======================================================================
 
+#include "CoreStats.h"
+#include "Parallel.h"
 #include "Vesselbase.h"
 #include "Vessel.h"
 #include "Audio/AudioSystem.h"
@@ -68,13 +70,15 @@ void VesselBase::HydroStep (double h)
 	// second: its impact on the water is found along its path, SurfaceImpact)
 	if ((p1 - p0).length() > OBSTACLE_REACH) { water.wet = false; return; }
 	double size0 = CollisionRadius() > 0.0 ? CollisionRadius() : Size();
-	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0) { water.wet = false; return; } // (well above the sea's surface; no lookups)
+	if (std::min (r0, r1) - R > size0 + sw.CrestMax() + travel + 500.0 && (std::min (r0, r1) - R > 5e3 || !sea->Inland (lat, lng))) { water.wet = false; return; } // (well above the sea's surface; no lookups)
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) { water.wet = false; return; }
+	if (sea->GetShelter() && !sw.Calm()) sea->GetShelter()->Prefetch (lat, lng); // (its some tens of ms ahead, on its own thread)
 	// (made on the way down, a while before it is needed; then left alone until
 	// the water is near: a ship flying low moves its surfaces all the time, and
 	// each new pose would make it anew, some 80 ms)
 	if (water.ready && std::min (r0, r1) - R - sp.datum > size0 + 5.0 + sw.CrestMax() + travel) { water.wet = false; return; }
+	if (!water.ready && std::min (r0, r1) - R - sp.datum > size0 + 5.0 + sw.CrestMax() + travel && WaterModelAhead ()) { water.ready = true, water.wet = false; return; }
 	m = WaterModel();
 	water.ready = true;
 	if (!m || m->Empty()) return;
@@ -123,7 +127,7 @@ void VesselBase::HydroStep (double h)
 		double t = sea::Sea::SwellTime (td.MJD1);
 		Vector e (L.m11, L.m12, L.m13), nn (L.m31, L.m32, L.m33); // (east, north: planet frame)
 		// (the grid's Samples, as plane waves over it)
-		sw.SampleGrid (O, e, nn, srf.x0, srf.z0, ds, n, t, srf.h.data(), srf.vel.data());
+		sw.SampleGrid (O, e, nn, srf.x0, srf.z0, ds, n, t, srf.h.data(), srf.vel.data(), sea->ShelterQAt (lat, lng));
 		double wp = Pi2 / std::max (sw.Tp(), 0.1);
 		srf.kp = wp * wp / srf.g;
 	}
@@ -159,7 +163,10 @@ void VesselBase::HydroStep (double h)
 	static double dbgT = getenv ("ORBITER_WATER_DEBUG_T") ? atof (getenv ("ORBITER_WATER_DEBUG_T")) : -1.0;
 	hydro::debugPanels = (dbgT >= 0.0 && water.wet && td.SimT1 - water.tWet < dbgT) ? 6 : 0;
 	Vector w0dbg (b.w);
+	corestats::Clock clk;
 	hydro::Step (*m, srf, b, aExt, alphaExt, h, WaterParts(), r);
+	clk.End (corestats::WATER);
+	corestats::count[corestats::WATER_STEPS] += r.substeps;
 	if (dbgT >= 0.0 && (aExt.length() > 200.0 || alphaExt.length() > 20.0 || b.w.length() > 10.0))
 		fprintf (stderr, "hydro step %s t %.2f mass %.0f pmi (%.2f %.2f %.2f) cg (%.2f %.2f %.2f) aExt %.1f alphaExt %.1f (%.1f %.1f %.1f) F/m %.1f w %.2f -> %.2f n %d\n",
 			Name(), td.SimT1, mass, pmi.x, pmi.y, pmi.z, cg.x, cg.y, cg.z, aExt.length(), alphaExt.length(), alphaExt.x, alphaExt.y, alphaExt.z, r.F.length() / mass, w0dbg.length(), b.w.length(), r.substeps);
@@ -254,7 +261,7 @@ double VesselBase::WaterDepth (const Vector &p) const
 	double lng = atan2 (pp.z, pp.x), lat = asin (std::clamp (pp.y / r, -1.0, 1.0));
 	sea::Point sp = sea->At (lat, lng, false);
 	if (!sp.water) return -1e10;
-	return sp.datum + sea->GetSwell().Height (pp / r, sea::Sea::SwellTime (td.MJD0)) - (r - proxyplanet->Size());
+	return sp.datum + sea->GetSwell().Height (pp / r, sea::Sea::SwellTime (td.MJD0), sea->ShelterQAt (lat, lng)) - (r - proxyplanet->Size());
 }
 
 // =======================================================================
@@ -404,26 +411,15 @@ uint64_t Vessel::WaterPose (std::vector<std::pair<Matrix,Vector>> *hullXf) const
 	return pose;
 }
 
-const hydro::Model *Vessel::WaterModel () const
+std::vector<convex::Polytope> Vessel::WaterHulls (int &moved) const
 {
+	// its hulls as posed, without the parts lost
 	const std::vector<collision::Hull> &hl = Hulls();
-	DWORD dv = DamageVersion();
-	uint64_t pose = WaterPose (nullptr);
-	// (made again for new hulls, damage, or another pose: once it has held for
-	// WATER_POSE_HOLD [s], or every WATER_POSE_DT while it is changing, as the
-	// gear goes up or the control surfaces work)
-	if (pose != water_pose_seen) water_pose_seen = pose, water_pose_t = td.SimT1;
-	bool steady = td.SimT1 - water_pose_t >= WATER_POSE_HOLD;
-	if (water_model && water_model_gen == hull_gen && water_model_dmg == dv &&
-		(water_model_pose == pose || (!steady && td.SimT1 - water_model_t < WATER_POSE_DT))) return water_model.get();
-	// (resting afloat: its equilibrium again, after the step)
-	if (water_model && water.afloat) const_cast<Vessel*>(this)->floatRedo = true;
-	auto t0 = std::chrono::steady_clock::now();
 	std::vector<std::pair<Matrix,Vector>> xf;
 	WaterPose (&xf);
 	const structure::Model &sm = Structure();
 	std::vector<convex::Polytope> hs;
-	int moved = 0;
+	moved = 0;
 	for (size_t i = 0; i < hl.size(); i++) {
 		if (!part_lost.empty() && PartLost (sm.PartOfHull ((int)i))) continue;
 		const Matrix &R = xf[i].first;
@@ -435,8 +431,92 @@ const hydro::Model *Vessel::WaterModel () const
 		convex::Polytope P;
 		if (convex::Build (pts, P)) hs.push_back (std::move (P)), moved++;
 	}
-	water_model = std::make_unique<hydro::Model> (hs.empty() ? hydro::Sphere (Vector (0, 0, 0), 0.5 * size) :
-		hydro::Build (hs, [&sm](const Vector &p) { return sm.PartAt (p); }));
+	return hs;
+}
+
+void Vessel::StartWaterAhead (std::vector<convex::Polytope> &&hs) const
+{
+	water_ahead_old.erase (std::remove_if (water_ahead_old.begin(), water_ahead_old.end(), [] (const std::unique_ptr<WaterAhead> &w) {
+		return w->done.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }), water_ahead_old.end());
+	if (water_ahead) water_ahead_old.push_back (std::move (water_ahead));
+	if (hs.empty() || water_ahead_old.size() > 2) return;
+	water_ahead = std::make_unique<WaterAhead> ();
+	WaterAhead *w = water_ahead.get();
+	w->parts = Structure().Map ();
+	w->hulls = std::move (hs);
+	w->done = std::async (std::launch::async, [w] {
+		parallel::Team t (6);
+		w->model = std::make_unique<hydro::Model> (hydro::Build (w->hulls, [w] (const Vector &p) { return w->parts->PartAt (p); }));
+	});
+}
+
+bool Vessel::WaterModelAhead ()
+{
+	if (water_model || water_first) return true;
+	int moved;
+	Hulls ();
+	StartWaterAhead (WaterHulls (moved));
+	if (!water_ahead) return false;
+	water_first = true;
+	LOGOUT ("Water model of %s: %d hulls (%d posed), made beside the steps", Name(), (int)water_ahead->hulls.size(), moved);
+	water_model_gen = hull_gen, water_model_dmg = DamageVersion();
+	water_model_pose = water_pose_seen = WaterPose (nullptr);
+	water_model_t = water_pose_t = td.SimT1;
+	return true;
+}
+
+const hydro::Model *Vessel::WaterModel () const
+{
+	if (water_first) {
+		water_first = false;
+		if (water_ahead) {
+			water_ahead->done.wait ();
+			water_model = std::move (water_ahead->model);
+			water_ahead.reset ();
+		}
+	}
+	Hulls ();
+	DWORD dv = DamageVersion();
+	uint64_t pose = WaterPose (nullptr);
+	// (made again for new hulls, damage, or another pose: once it has held for
+	// WATER_POSE_HOLD [s], or every WATER_POSE_DT while it is changing, as the
+	// gear goes up or the control surfaces work)
+	if (pose != water_pose_seen) water_pose_seen = pose, water_pose_t = td.SimT1;
+	bool steady = td.SimT1 - water_pose_t >= WATER_POSE_HOLD;
+	if (water_model && water_model_gen == hull_gen && water_model_dmg == dv &&
+		(water_model_pose == pose || (!steady && td.SimT1 - water_model_t < WATER_POSE_DT))) {
+		// (a pose that seems to hold: its model will be needed soon)
+		if (water_model_pose != pose && water_ahead_pose != pose && td.SimT1 - water_pose_t >= 0.3 * WATER_POSE_HOLD) {
+			int moved;
+			water_ahead_pose = pose;
+			StartWaterAhead (WaterHulls (moved));
+		}
+		return water_model.get();
+	}
+	// (resting afloat: its equilibrium again, after the step)
+	if (water_model && water.afloat) const_cast<Vessel*>(this)->floatRedo = true;
+	auto t0 = std::chrono::steady_clock::now();
+	const structure::Model &sm = Structure();
+	int moved = 0;
+	std::vector<convex::Polytope> hs (WaterHulls (moved));
+	auto same = [] (const std::vector<convex::Polytope> &a, const std::vector<convex::Polytope> &b) {
+		if (a.size() != b.size()) return false;
+		for (size_t i = 0; i < a.size(); i++) {
+			if (a[i].v.size() != b[i].v.size()) return false;
+			for (size_t k = 0; k < a[i].v.size(); k++)
+				if (a[i].v[k].x != b[i].v[k].x || a[i].v[k].y != b[i].v[k].y || a[i].v[k].z != b[i].v[k].z) return false;
+		}
+		return true;
+	};
+	const bool ahead = water_ahead && water_model_gen == hull_gen && same (hs, water_ahead->hulls);
+	if (ahead) {
+		water_ahead->done.wait ();
+		water_model = std::move (water_ahead->model);
+		water_ahead.reset ();
+	} else
+		water_model = std::make_unique<hydro::Model> (hs.empty() ? hydro::Sphere (Vector (0, 0, 0), 0.5 * size) :
+			hydro::Build (hs, [&sm](const Vector &p) { return sm.PartAt (p); }));
+	water_ahead_pose = 0;
 	water_model_gen = hull_gen;
 	water_model_dmg = dv;
 	water_model_pose = pose;
@@ -454,9 +534,9 @@ const hydro::Model *Vessel::WaterModel () const
 			fclose (f);
 		}
 	}
-	LOGOUT ("Water model of %s: %d hulls (%d posed), %.2f m3 in %d cells of %.3f m, %d panels %.1f m2%s, %.0f ms",
+	LOGOUT ("Water model of %s: %d hulls (%d posed), %.2f m3 in %d cells of %.3f m, %d panels %.1f m2%s, %.0f ms%s",
 		Name(), (int)hs.size(), moved, water_model->volume, (int)water_model->cells.size(), water_model->h,
-		(int)water_model->panels.size(), water_model->area, water_model->symmetric ? ", symmetric" : "", ms);
+		(int)water_model->panels.size(), water_model->area, water_model->symmetric ? ", symmetric" : "", ms, ahead ? " (made ahead)" : "");
 	return water_model.get();
 }
 
@@ -567,7 +647,8 @@ void Vessel::FollowSwell ()
 	Vector up (sp.ploc.unit());
 	Vector e (-sp.slng, 0, sp.clng), n (-sp.slat * sp.clng, sp.clat, -sp.slat * sp.slng); // (east, north: planet frame)
 	double R = proxyplanet->Size();
-	auto H = [&](double de, double dn) { return sw.Height ((up * R + e * de + n * dn).unit(), t); };
+	const double Q = sea->ShelterQAt (sp.lat, sp.lng);
+	auto H = [&](double de, double dn) { return sw.Height ((up * R + e * de + n * dn).unit(), t, Q); };
 	double hc = H (0, 0), he = H (a, 0), hw = H (-a, 0), hn = H (0, a), hs = H (0, -a);
 	double heave = (2.0 * hc + he + hw + hn + hs) / 6.0;
 	double sx = (he - hw) / (2.0 * a), sz = (hn - hs) / (2.0 * a);

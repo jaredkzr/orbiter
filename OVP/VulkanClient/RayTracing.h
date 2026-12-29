@@ -45,6 +45,8 @@ public:
 		bool alphaTest = false; // texture alpha decides where it is solid (foliage)
 		bool shadowOnly = false; // a stand-in that only blocks light (not seen in reflections; instance mask 0x04)
 		uint32_t owner = 0;   // VObject::Id (0: terrain)
+		bool sea = false;     // terrain that is the flat sea alone (instance mask 0x10: rays that go up from it leave it out)
+		bool cabin = false;   // a cabin's inside (instance mask 0x08 besides its owner's)
 		float vel[3] = { 0, 0, 0 }; // velocity of the object (global frame) [m/s] (sparks bounce off it)
 		bool ground = false;  // at rest on the ground of the object (a planet's bases, cities, scatter): its velocity is the ground's there, not vel
 	};
@@ -106,6 +108,9 @@ public:
 	/// a texture is destroyed
 	void ForgetTexture (VkTexture *tex);
 
+	/// bottom-level structures kept, instances and geometries of this frame, texture slots taken
+	void Counts (size_t &nBlas, size_t &inst, size_t &rec, size_t &tex) const { nBlas = blas.size (), inst = nInst, rec = nRec, tex = texSlots.size (); }
+
 	bool enabled = true;
 
 private:
@@ -119,6 +124,11 @@ private:
 	};
 	void Add (uint64_t key, const Part *parts, const float (*offsets)[3], uint32_t nParts, const Mat4 &modelView, bool fastBuild = false);
 	uint64_t frameCount = 0;
+	uint32_t newTris = 0;       // (triangles of the frame's new structures)
+	static constexpr uint32_t NEW_TRIS_MAX = 2000000;
+public:
+	bool spread = true;         ///< new structures over a few frames (not in the loading, nor at a fixed frame time)
+private:
 	uint32_t TextureSlot (VkTexture *tex);
 	void DestroyBlas (Blas &b);
 
@@ -136,7 +146,7 @@ private:
 	std::vector<BlasBuild> builds; // new this frame
 	// top level, per frame in flight
 	struct Frame {
-		vkc::Buffer instances, records, transforms, tlasBuf, scratch;
+		vkc::Buffer instances, records, transforms, tlasBuf, scratch, blasScratch;
 		VkAccelerationStructureKHR tlas = VK_NULL_HANDLE;
 		VkDescriptorSet set = VK_NULL_HANDLE;
 	} frames[vkc::FRAMES_IN_FLIGHT];

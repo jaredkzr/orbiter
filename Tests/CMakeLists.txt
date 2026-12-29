@@ -131,6 +131,14 @@ set_target_properties(Bases.Text PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Bases.Text COMMAND $<TARGET_FILE:Bases.Text>)
 set_tests_properties(Bases.Text PROPERTIES TIMEOUT 30)
 
+# the terrain and its texture about a pole (PolarElevation.h, PolarAlbedo.h)
+add_executable(Terrain.Poles Terrain.Poles.cpp)
+target_include_directories(Terrain.Poles PRIVATE ${CMAKE_SOURCE_DIR}/Orbitersdk/include ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+target_link_libraries(Terrain.Poles Catch2::Catch2WithMain)
+set_target_properties(Terrain.Poles PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Terrain.Poles COMMAND $<TARGET_FILE:Terrain.Poles>)
+set_tests_properties(Terrain.Poles PROPERTIES TIMEOUT 30)
+
 # [basebuilder] the base-kit piece catalogue (Src/Orbiter/BaseKit.h)
 add_executable(Bases.Kit Bases.Kit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseKit.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/BaseText.cpp)
 target_include_directories(Bases.Kit PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -158,7 +166,8 @@ add_test(NAME Builder.Model COMMAND $<TARGET_FILE:Builder.Model>)
 set_tests_properties(Builder.Model PROPERTIES TIMEOUT 60)
 
 # [basebuilder] Worlds on disk (Src/Orbiter/WorldStore.h)
-add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp)
+add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStore.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStart.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShipList.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Worlds.Store Catch2::Catch2WithMain)
 set_target_properties(Worlds.Store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
@@ -203,6 +212,27 @@ set_target_properties(Camera.Rig PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_
 add_test(NAME Camera.Rig COMMAND $<TARGET_FILE:Camera.Rig>)
 set_tests_properties(Camera.Rig PROPERTIES TIMEOUT 60)
 
+# A vessel's tremble in the air
+add_executable(Vessel.Rumble Vessel.Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Vessel.Rumble PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Vessel.Rumble Catch2::Catch2WithMain)
+set_target_properties(Vessel.Rumble PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Vessel.Rumble COMMAND $<TARGET_FILE:Vessel.Rumble>)
+set_tests_properties(Vessel.Rumble PROPERTIES TIMEOUT 60)
+
+# The pilot's head on its spring (3D cockpit)
+add_executable(Head.Spring Head.Spring.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/HeadSpring.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Rumble.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Head.Spring PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Head.Spring Catch2::Catch2WithMain)
+set_target_properties(Head.Spring PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Head.Spring COMMAND $<TARGET_FILE:Head.Spring>)
+set_tests_properties(Head.Spring PROPERTIES TIMEOUT 60)
+
 # Gravity-assist routes (patched conics, optimiser; the Cassini1 benchmark)
 add_executable(Transfer.Routes Transfer.Routes.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Routes.cpp
@@ -225,9 +255,19 @@ set_target_properties(Relativity.Kinematics PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_test(NAME Relativity.Kinematics COMMAND $<TARGET_FILE:Relativity.Kinematics>)
 set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 
+# The cities' maps load, their pavements are drawn whole (CityKerbs.h)
+add_executable(Cities.Kerbs Cities.Kerbs.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/CityOsm.cpp)
+target_include_directories(Cities.Kerbs PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+target_compile_definitions(Cities.Kerbs PRIVATE CITY_MAPS="${CMAKE_SOURCE_DIR}/Config/Cities/OpenStreetMap")
+target_link_libraries(Cities.Kerbs Catch2::Catch2WithMain zlib)
+set_target_properties(Cities.Kerbs PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Cities.Kerbs COMMAND $<TARGET_FILE:Cities.Kerbs>)
+set_tests_properties(Cities.Kerbs PROPERTIES TIMEOUT 120)
+
 # The sea's swell (shared by the physics and the client)
 add_executable(Water.Swell Water.Swell.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/SeaSwell.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/SeaShelter.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Swell PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Water.Swell Catch2::Catch2WithMain)
@@ -238,6 +278,7 @@ set_tests_properties(Water.Swell PROPERTIES TIMEOUT 60)
 # What a body shows the water: the union of its hulls, its panels
 add_executable(Water.Volume Water.Volume.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/HullWater.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Parallel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Volume PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -250,6 +291,7 @@ set_tests_properties(Water.Volume PROPERTIES TIMEOUT 60)
 add_executable(Water.Hydro Water.Hydro.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Hydro.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/HullWater.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Parallel.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/ConvexGeometry.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
 target_include_directories(Water.Hydro PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -604,11 +646,19 @@ if (ORBITER_TEST_EXE)
 	# (the slope test needs the slope of the elevation data, without procedural
 	# detail, and no boulders in the way)
 	set_tests_properties(Scenario.ContactSlopeTest PROPERTIES ENVIRONMENT "ORBITER_NO_TERRAIN_DETAIL=1;ORBITER_NO_SCATTER=1")
+	# (the hovering ship drifts off the runway and sets down among the Cape's trees)
+	set_tests_properties(Scenario.DGVHoverTest PROPERTIES ENVIRONMENT "ORBITER_NO_SCATTER=1")
 	# (every pad of every base: and the bases' collision hulls are made anew
 	# where their files changed, which is minutes on the first run)
 	set_tests_properties(Scenario.BasePadsTest PROPERTIES TIMEOUT 600)
 	# [basebuilder] a base keeps its text; the planet removes a base (and its VOR)
 	set_tests_properties(Scenario.BaseTextTest PROPERTIES ENVIRONMENT "ORBITER_TEST_REMOVE_BASE=Moon/Brighton Beach")
+	# (a city's map is given up a few seconds after it was left, not 45)
+	set_tests_properties(Scenario.CityMapTest PROPERTIES ENVIRONMENT "ORBITER_CITYMAP_KEEP=3" TIMEOUT 180)
+	set_tests_properties(Scenario.CityBaseTest PROPERTIES TIMEOUT 120)
+	set_tests_properties(Scenario.CityWaterTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
+	# (every bridge of seven cities)
+	set_tests_properties(Scenario.CityDecksTest PROPERTIES TIMEOUT 600)
 	# transfer planning: searches and targeting, flights to the Moon and to Mars
 	set_tests_properties(Scenario.TransferPlanTest Scenario.TransferFlightTest PROPERTIES TIMEOUT 180)
 	set_tests_properties(Scenario.TransferMarsFlightTest PROPERTIES TIMEOUT 400)
@@ -684,6 +734,16 @@ if (ORBITER_TEST_EXE)
 	# saving and loading damage: the save test writes the scenario the load
 	# test runs (in the build tree)
 	set_tests_properties(Scenario.DamageSaveTest PROPERTIES FIXTURES_SETUP DamageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1")
+	# old wreckage taken away when there is a lot of it, far and out of view: five
+	# crashes, some minutes of flight; the wreckage saved is there again
+	set_tests_properties(Scenario.WreckageTest PROPERTIES TIMEOUT 300 FIXTURES_SETUP WreckageRoundtrip
+		ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_REPLAY_FRAMES=500;ORBITER_NO_SCATTER=1")
+	add_test(
+		NAME "Scenario.WreckageLoadTest"
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/WreckageRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.WreckageLoadTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED WreckageRoundtrip ENVIRONMENT "ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1")
 	# ([basebuilder] M6: the last ship destroyed in a crash)
 	set_tests_properties(Scenario.LaunchLastShipTest PROPERTIES ENVIRONMENT "ORBITER_DAMAGE=1")
 	add_test(
@@ -1525,7 +1585,18 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Launchpad.Worlds PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "WorldsTest: passed" FAIL_REGULAR_EXPRESSION "WorldsTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_VESSEL_PATH=TestVessels;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=6;ORBITER_WORLDS_DIR=TestWorlds2;ORBITER_VESSEL_PATH=TestVessels;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Worlds.input")
+
+		# [start] the program as a player starts it: their world, on its map (Src/Platform/posix/WorldShell.h)
+		add_test(
+			NAME "Launchpad.Player"
+			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DTEMPLATES=${CMAKE_CURRENT_SOURCE_DIR}/Worlds/Templates" -P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/PlayerTest.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Launchpad.Player PROPERTIES TIMEOUT 300
+			PASS_REGULAR_EXPRESSION "PlayerTest: passed" FAIL_REGULAR_EXPRESSION "PlayerTest: failed"
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds3;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Kerbal;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Player.input")
 
 		# FSR 4 as the upscaler (the default: OVP/VulkanClient/Fsr4.h): a session runs and
 		# ends with it - or, where FSR 4 is not built in or the graphics card is
@@ -1566,6 +1637,19 @@ if (ORBITER_TEST_EXE)
 		set_tests_properties(Vulkan.SkyJumpView PROPERTIES TIMEOUT 150
 			PASS_REGULAR_EXPRESSION "SkyJumpView: passed"
 			FAIL_REGULAR_EXPRESSION "SkyJumpView: failed")
+		# a start on the Moon, then a switch to the Cape: the far city's tiles made and drawn, away
+		# and the session's end while they are being made (a crash once: their buffers not mapped)
+		add_test(
+			NAME "Vulkan.FarCityView"
+			COMMAND ${CMAKE_COMMAND}
+				"-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
+				"-DSCN=${CMAKE_SOURCE_DIR}/Scenarios/Tests/Vulkan/FarCityView.scn"
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/FarCityView.cmake
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Vulkan.FarCityView PROPERTIES TIMEOUT 120
+			PASS_REGULAR_EXPRESSION "FarCityView: passed"
+			FAIL_REGULAR_EXPRESSION "FarCityView: failed")
 		# [basebuilder] M5: the builder mode in the Vulkan client (ghosts, gizmo, edit frames under 50 ms)
 		add_test(
 			NAME "Vulkan.BuilderView"
@@ -1621,6 +1705,68 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Vulkan.KitArtView PROPERTIES TIMEOUT 430
 				PASS_REGULAR_EXPRESSION "KitArtView: passed"
 				FAIL_REGULAR_EXPRESSION "KitArtView: failed")
+			# a vessel's outside camera leaves nothing behind in the main view: the
+			# cockpit's page the same from frame to frame
+			add_test(
+				NAME "Vulkan.ViewerFrames"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/ViewerFrames.py ${CMAKE_CURRENT_BINARY_DIR}/ViewerFrames
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.ViewerFrames PROPERTIES TIMEOUT 300
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "ViewerFrames: passed"
+				FAIL_REGULAR_EXPRESSION "ViewerFrames: failed")
+			# the exposure in a cockpit at night: one level for a page, whatever was
+			# looked at before
+			add_test(
+				NAME "Vulkan.CockpitLevel"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/CockpitLevel.py ${CMAKE_CURRENT_BINARY_DIR}/CockpitLevel
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.CockpitLevel PROPERTIES TIMEOUT 300
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "CockpitLevel: passed"
+				FAIL_REGULAR_EXPRESSION "CockpitLevel: failed")
+			# a reentry's glowing gas past the windows of a ship's own cockpit, and none in orbit
+			add_test(
+				NAME "Vulkan.PlasmaCockpit"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/PlasmaCockpit.py ${CMAKE_CURRENT_BINARY_DIR}/PlasmaCockpit
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.PlasmaCockpit PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "PlasmaCockpit: passed"
+				FAIL_REGULAR_EXPRESSION "PlasmaCockpit: failed")
+			# the pilot's head on its spring: in the 3D cockpit only, the switches clicked where they are drawn
+			add_test(
+				NAME "Vulkan.HeadView"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/HeadView.py ${CMAKE_CURRENT_BINARY_DIR}/HeadView
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.HeadView PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "HeadView: passed"
+				FAIL_REGULAR_EXPRESSION "HeadView: failed")
+			# the long trail a reentry leaves: its length, at rest in the air, gone when the ship is put elsewhere
+			add_test(
+				NAME "Vulkan.ReentryTrail"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/ReentryTrail.py ${CMAKE_CURRENT_BINARY_DIR}/ReentryTrail
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.ReentryTrail PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "ReentryTrail: passed"
+				FAIL_REGULAR_EXPRESSION "ReentryTrail: failed")
+			# from Shackleton into the night: ship, ground and stars readable all the way, no jump
+			add_test(
+				NAME "Vulkan.NightCross"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/NightCross.py ${CMAKE_CURRENT_BINARY_DIR}/NightCross
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.NightCross PROPERTIES TIMEOUT 400
+				ENVIRONMENT "ORBITER_VK_SKY=1;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
+				PASS_REGULAR_EXPRESSION "NightCross: passed"
+				FAIL_REGULAR_EXPRESSION "NightCross: failed")
 		endif()
 		# [basebuilder] ground cleared by a base's pieces: only the client's cells near the change refreshed
 		add_test(
@@ -1663,7 +1809,7 @@ if (ORBITER_TEST_EXE)
 				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 			)
 			set_tests_properties(${sub_name} PROPERTIES TIMEOUT 120
-				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Panels/Subpanels.input${sub_env}")
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Panels/Subpanels.input${sub_env}")
 		endforeach()
 
 		# Scripted mouse and keyboard input (Tests/Input/*.input, see
@@ -1681,9 +1827,15 @@ if (ORBITER_TEST_EXE)
 				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${InputScene}" "--fixedstep=0.02"
 				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 			)
+			# (the others were written with the Orbiter layout)
+			set(InputKeys Orbiter)
+			if (test_name MATCHES "^(Keys|GroundSteer)$")
+				set(InputKeys Kerbal)
+			endif()
 			set_tests_properties(Input.${test_name} PROPERTIES TIMEOUT 120
-				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${InputTest}")
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=${InputKeys};ORBITER_VK_TEST_INPUT=${InputTest}")
 		endforeach()
+		set_tests_properties(Input.DGVMascot PROPERTIES TIMEOUT 300) # (four minutes of flight)
 
 		# [basebuilder] M6 the last ship lost in a world: the launch dialog opens by itself
 		# (the test world WLaunchUi, Tests/Worlds/Templates)
@@ -1693,7 +1845,7 @@ if (ORBITER_TEST_EXE)
 			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 		)
 		set_tests_properties(Input.LaunchLost PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED WorldFixture
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
 
 		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
 		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake
@@ -1708,7 +1860,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Hangar PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorEdit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Hangar.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorEdit;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Hangar.input")
 		# [m0] the hangar on a ship whose CG comes from an "inertia": "auto"
 		# part: the marks sit on the live ship's elements; part frames, rotate
 		add_test(
@@ -1720,7 +1872,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.HangarAuto PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorAuto;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/HangarAuto.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_CREATOR_HANGAR=CreatorAuto;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/HangarAuto.input")
 		# [stages] the Stages workbench on a two-stage ship (Tests/Creator/CreatorStages) in the
 		# orbit hangar: two groups, the sequence written from the stack, a member's definition
 		# edited, the sequence run (two vessels), Save writes both, reopened: the same tree; the pad
@@ -1733,7 +1885,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.StagesHangar PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=CreatorStages:orbit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StagesHangar.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=CreatorStages:orbit;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StagesHangar.input")
 		add_test(
 			NAME "Creator.NewShip"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
@@ -1742,7 +1894,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.NewShip PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewShip.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewShip.input")
 		# [build] the Build workbench (Src/Orbiter/Creator/Build.h): a new ship from parts on the
 		# pad, three clicks build pod, tank and engine, ] makes the tank bigger, x4 legs on its
 		# hull, undo and redo, Save (the attach tree), flown from the pad by the throttle keys
@@ -1754,7 +1906,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Build PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Build.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Build.input")
 		# [impl16] staging through the UI: x4 side decouplers, x4 boosters in one click, the steps written
 		# at once (a drop card in Stages), the pod's Delete asks first
 		add_test(
@@ -1765,7 +1917,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Staging PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Staging.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Staging.input")
 		# [impl17] the third acceptance playtest's two crashes on the tester's ship (Tests/Creator/Kestrel):
 		# Checks' Fix it "Write the steps from the decouplers", then a step dragged on the Stages page;
 		# MALLOC_PERTURB_: a panel reading what its own edit freed fails at once
@@ -1777,7 +1929,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Crashes PROPERTIES TIMEOUT 300 RESOURCE_LOCK CreatorKestrel
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Crashes.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Crashes.input")
 		# [impl17] autosave: the game killed mid-edit (SIGKILL) and opened again, three times
 		# (Tests/Creator/AutosaveTest.cmake): the saved def untouched by each kill, the draft offered
 		# back, Restore + Save, then Discard
@@ -1801,7 +1953,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Placement PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement.input")
 		# [shape-edit] shape editing (Src/Orbiter/Creator/ShapeEdit.h): a fuselage placed, opened in shape
 		# editing, a section split in, its width handle dragged: mass and hulls change; undo
 		add_test(
@@ -1812,7 +1964,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapeEdit PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit.input")
 		# [panes19] design 19, 7.1: Shape mode's four flat panes - drawn, wheel zoom with the shared scale (Section's
 		# own zoom, joined by its link), F fits, a handle dragged in the Section pane, undo, Esc back to Assemble
 		add_test(
@@ -1823,7 +1975,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapePanes19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapePanes.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapePanes.input")
 		# [shapeops19] design 19, 7.2: a fuselage turned into points on entering Shape mode (one undo step), a silhouette
 		# dragged in Side, a point in Section, undo, F ignored while held, Esc, undo past its making leaves Shape mode
 		add_test(
@@ -1834,7 +1986,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapeEdit19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeEdit19.input")
 		# [shapeops19] fix1: the Assemble | Shape switch at 1280x720; E and the inspector's Edit shape too
 		add_test(
 			NAME "Creator.ShapeSwitch19S"
@@ -1844,7 +1996,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapeSwitch19S PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeSwitch19S.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeSwitch19S.input")
 		# [4.3 fix1] a vertical fin's planform handles and control grips in Side (where it is face-on)
 		add_test(
 			NAME "Creator.ShapeFin19"
@@ -1854,7 +2006,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapeFin19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=ShapeFin19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VESSEL_PATH=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeFin19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=ShapeFin19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VESSEL_PATH=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeFin19.input")
 		# [4.3 fix1] a fairing on a tank's free ring, its tip dragged in Side
 		add_test(
 			NAME "Creator.ShapeKinds19"
@@ -1864,7 +2016,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.ShapeKinds19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeKinds19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/ShapeKinds19.input")
 		# [refimg19] Shape mode's reference images: loaded under Side, a bad path refused, scaled by two points, copied
 		# into the ship's folder on Save (the test drawing copied into the build's TestData/)
 		configure_file (${CMAKE_CURRENT_SOURCE_DIR}/Creator/ref_dg_side.png ${ORBITER_BINARY_ROOT_DIR}/TestData/ref_dg_side.png COPYONLY)
@@ -1876,7 +2028,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.RefImage19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RefImage19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RefImage19.input")
 		# [camera19] design 19, 6.2: the camera never loses the ship - after a delete, an undo and an axes
 		# switch the ship is in the view; 40 wheel notches in stop with the eye outside the hull
 		add_test(
@@ -1887,7 +2039,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Camera19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Camera19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Camera19.input")
 		# [r19] design 19, 6.3: placing - a click holds, a drag from the bin places on release, every fitting
 		# free node drawn, a 64 px snap, the fallback's ghost and a click (never silent)
 		add_test(
@@ -1898,7 +2050,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Placement19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement19.input")
 		# [r19] design 19, 6.3 (task 5.2): surface attach for shaped parts - the DG wing dragged onto the DG body with
 		# Mirror makes a pair, its root buried; a nacelle sticks on the side
 		add_test(
@@ -1909,7 +2061,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Surface19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Surface19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Surface19.input")
 		# [r19] design 19, 7.6 (task 8.1): New ship asks Spaceplane or Rocket and the tech level; a spaceplane opens in
 		# Build on the Airframe group, the runway its start, the spaceplane guide (fuselage, wings) and its one line in Shape mode
 		add_test(
@@ -1920,7 +2072,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.NewPlane19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewPlane19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/NewPlane19.input")
 		# [accfixD] design 19 acceptance, group D: the tester's DG placements replayed - the nose gear clicked on the belly's edge in
 		# the side view snaps onto the centre plane and hangs plumb, the main pair too; a plain click types into a number field; the
 		# bin's search holds what was typed; the bin keeps its scroll per group
@@ -1932,7 +2084,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.AccPlace19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlace19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlace19.input")
 		# [accfixD] the tester's Shuttle-like stack placements replayed: the single fin upright on the centre plane, the side
 		# decoupler under the orbiter square to it, the tank on it parallel, Mirror boosters on the mirrored decoupler, the tank's
 		# typed length resizing it about its attach node with its set kept
@@ -1944,7 +2096,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.AccPlaceShuttle19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlaceShuttle19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccPlaceShuttle19.input")
 		# [r19] task 6.4: a stack flies upright from the hangar pad. The Shuttle-like stack (Kit.BakeCalib's baked
 		# TestVessels/CalibShuttleStack, its classes renamed: StackPad19, StackPad19/ET, StackPad19/SRB - never the
 		# calibration ship's own folder, which Scenario.ShuttleToSpace flies) opened in the hangar and flown from the pad;
@@ -1958,7 +2110,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.StackPad19 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED CalibShips
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=StackPad19;ORBITER_CREATOR_FLIGHT_SCRIPT=Tests/StackPad19Pilot;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StackPad19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=1;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=StackPad19;ORBITER_CREATOR_FLIGHT_SCRIPT=Tests/StackPad19Pilot;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/StackPad19.input")
 		# [r19] task 6.6: a stack stands upright in the hangar wherever it is shown (Ground, Pad; Orbit has nothing to
 		# stand on), and the marks the hangar draws sit on the parts drawn (the stack, and CalibDG: every ship). Own
 		# classes (Stack66, MarksDG66): the fixtures' folders (Kit.BakeCalib's) are never touched
@@ -1971,7 +2123,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Stack66 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED CalibShips
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=Stack66;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Stack66.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=Stack66;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Stack66.input")
 		add_test(
 			NAME "Creator.MarksDG66"
 			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
@@ -1981,7 +2133,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.MarksDG66 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED CalibShips
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=MarksDG66;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MarksDG66.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=MarksDG66;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MarksDG66.input")
 		# [accfixE] design 19 acceptance, group E (M3): the tester's DG lookalike (Kit.BakeAccDGHome's TestVessels/AccDGHome
 		# under its own class, AccMfdE) opened from the launchpad (over its backdrop session) and flown from the runway three
 		# times, back to the hangar between: in each flight its Orbit MFD is on Earth (the tester's was on Europa: the MFDs'
@@ -1995,7 +2147,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.MfdRef19 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED AccDGHome
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MfdRef19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MfdRef19.input")
 		# [accfixA] design 19 acceptance, group A: a stack a player builds in the hangar (one ship, its stages on decouplers:
 		# Tests/Creator/AccStack19, the tester's AccShuttle without the hand rotation of its root, under its own class)
 		# stands on its tail, nose up, on the Ground and the Pad, starts upright on the launch stand from Fly, and keeps the
@@ -2009,7 +2161,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.AccStack19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStack19;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStack19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStack19;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStack19.input")
 		# [accfixB] design 19 acceptance, group B (B2): the tester's stack built the Shuttle way (Tests/Creator/AccStackB19:
 		# three SSMEs on the "Shuttle orbiter" template's engine nodes; written by Creator.Kit "[accfixB]"): Checks offers
 		# "Point the main engines through the centre of gravity" and applies it only when clicked; Shape mode's Nodes tab
@@ -2023,7 +2175,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.AccStackB19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStackB19;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStackB19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=AccStackB19;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/AccStackB19.input")
 		# [gizmo19] one Select tool with a move/rotate gizmo (design 19, 6.3): the nudge keys, the gizmo's arrow, a
 		# surface part dragged by its body, Ctrl+D, H and Alt+H, X-ray
 		add_test(
@@ -2034,7 +2186,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Gizmo19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Gizmo19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Gizmo19.input")
 		# [B1] a saved kit ship opened again from the launchpad (pad, ground, orbit) is made from its definition
 		add_test(
 			NAME "Creator.Reopen19"
@@ -2044,7 +2196,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Reopen19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Reopen19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Reopen19.input")
 		# [B1] a staged ship's definitions saved together or not at all (an error in a member: none written)
 		add_test(
 			NAME "Creator.SaveStack19"
@@ -2055,7 +2207,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.SaveStack19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=CreatorStages:orbit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/SaveStack19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=CreatorStages:orbit;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/SaveStack19.input")
 		# [refimg19] 4.4 fix1: a staged ship's reference images copied into its folder on Save (its own copy of the
 		# two-stage test ship, class RefStages19)
 		add_test(
@@ -2067,7 +2219,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.RefStages19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=RefStages19:orbit;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RefStages19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_CREATOR_HANGAR=RefStages19:orbit;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RefStages19.input")
 		# [r19] symmetry (design 19, 6.4): a wing shape Mirror by itself off the centre plane, Make independent
 		add_test(
 			NAME "Creator.Symmetry19"
@@ -2077,7 +2229,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Symmetry19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19.input")
 		# [r19] a set inferred by where its copies hang (Tests/Creator/Boosters19: KitBoosters under its own class -
 		# the test removes its folder after, and TestVessels/KitBoosters is the Kit scenarios'): Delete asks, one or all
 		add_test(
@@ -2088,7 +2240,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Symmetry19B PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Boosters19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19B.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Boosters19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Symmetry19B.input")
 		# [merge] the tech level in Build's ship card; a mass typed at the Full level on a Real ship pinned
 		add_test(
 			NAME "Creator.MassPin19"
@@ -2098,7 +2250,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.MassPin19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MassPin19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/MassPin19.input")
 		# [r19] (task 5.3 fix 1) a crew cabin's fittings in the Build inspector: calculated, typed and pinned, back to calculated
 		add_test(
 			NAME "Creator.Fittings19"
@@ -2108,7 +2260,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Fittings19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Fittings19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VESSEL_PATH=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Fittings19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Fittings19;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VESSEL_PATH=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Fittings19.input")
 		# [r19] the fallback on the Kestrel (no free node of the tank's ring size)
 		add_test(
 			NAME "Creator.Placement19Kestrel"
@@ -2118,7 +2270,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Placement19Kestrel PROPERTIES TIMEOUT 300 RESOURCE_LOCK CreatorKestrel
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement19K.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=Kestrel;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Placement19K.input")
 		# [layout19] design 19, 6.1: Build's panels fold (Tab, the strip's button), the view cube snaps the camera,
 		# the guide is a one-line strip
 		add_test(
@@ -2129,7 +2281,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Layout19 PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19.input")
 		# [layout19] the same at 1280x720 (ORBITER_WINDOW for the run: Orbiter.cfg is not touched): the view keeps
 		# 40 % of the width, the slim bar's figures clear of its controls
 		add_test(
@@ -2140,7 +2292,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Layout19Small PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19Small.input")
+			ENVIRONMENT "MALLOC_PERTURB_=165;ORBITER_CREATOR_STRICT=1;ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_LAUNCHPAD_BACKDROP=1;ORBITER_LAUNCHPAD_TAB=5;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Layout19Small.input")
 		# [flights] the Flights workbench (Src/Orbiter/Creator/FlightsUI.cpp, design 5 M8): two canned flights
 		# of the pilot ship (an older and the current version) shown, compared (changed on the ship, both
 		# curves, the controls strip, the verdict), the ship put back as in flight 1, a goal added
@@ -2157,7 +2309,7 @@ if (ORBITER_TEST_EXE)
 			)
 			set_tests_properties(Creator.Flights PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED FlightsDemo
 				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Flights.input")
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Flights.input")
 			# [impl13] eight hangar <-> flight round trips: no crash (the post-processing descriptor pool
 			# made fresh with each session), the Flights list shows each flight on return
 			add_test(
@@ -2168,7 +2320,7 @@ if (ORBITER_TEST_EXE)
 			)
 			set_tests_properties(Creator.RoundTrips PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED FlightsDemo
 				PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RoundTrips.input")
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=FlightsDemo;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/RoundTrips.input")
 		endif()
 		# [cockpit] the Cockpit workbench (Src/Orbiter/Creator/CockpitUI.cpp, design 5 M10): a panel added,
 		# a dial dragged on and bound to a tank, a switch to the gear; Try it; Save; flown: F8 shows it reading
@@ -2180,7 +2332,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Cockpit PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=CockpitShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Cockpit.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=CockpitShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Cockpit.input")
 		# [guided] the Guided level (Src/Orbiter/Creator/GuideUI.cpp, design 5 M11): the guide card at the
 		# next step, a check's Fix it doing it, a step skipped, Go to, the guide folded, hidden, shown again
 		add_test(
@@ -2191,7 +2343,7 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Creator.Guided PROPERTIES TIMEOUT 300
 			PASS_REGULAR_EXPRESSION "CreatorTest: passed" FAIL_REGULAR_EXPRESSION "CreatorTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=GuidedShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Guided.input")
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_DAMAGE=0;ORBITER_NO_SCATTER=1;ORBITER_CREATOR_HANGAR=GuidedShip;ORBITER_CREATOR_DIR=TestVessels;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Creator/Guided.input")
 		# [impl17] the creator's UI tests catch a panel reading what its own edit freed (MALLOC_PERTURB_:
 		# freed memory overwritten) and a write into a definition replaced earlier in the frame (strict)
 		foreach(_t Creator.Hangar Creator.HangarAuto Creator.StagesHangar Creator.NewShip Creator.Build Creator.Staging
@@ -2229,7 +2381,7 @@ if (ORBITER_TEST_EXE)
 				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 			)
 			set_tests_properties(Audio.Replay PROPERTIES TIMEOUT 120 FIXTURES_SETUP AudioReplay
-				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Audio/Replay.input;ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.Replay.wav;ORBITER_AUDIO_AMBIENCE=0;ORBITER_AUDIO_RADIO=0;ORBITER_AUDIO_CALLOUTS=0")
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Audio/Replay.input;ORBITER_AUDIO_RENDER=${ORBITER_BINARY_ROOT_DIR}/Audio.Replay.wav;ORBITER_AUDIO_AMBIENCE=0;ORBITER_AUDIO_RADIO=0;ORBITER_AUDIO_CALLOUTS=0")
 			add_test(
 				NAME "Audio.ReplayCheck"
 				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/Tests/Audio/analyze.py "${ORBITER_BINARY_ROOT_DIR}/Audio.Replay.wav"

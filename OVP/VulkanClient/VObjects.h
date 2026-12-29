@@ -12,13 +12,21 @@
 #include "Scene.h"
 #include "Clouds.h"
 #include "Particles.h"
+#include "Fracture.h"
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <mutex>
 #include "WaterSpray.h"
 #include <memory>
 #include <vector>
 
 #include "VkMesh.h" // (VDebris::built: VkMesh::Part)
+#include "LampMap.h"
+#include "BaseLamps.h" // (VBase::lampSeen)
 #include "Contrail.h"
 namespace vkscatter { class Gallery; class Field; }
+class TornMap;
 namespace vkcity { class Field; }
 class VESSEL;
 class ShadowMap;
@@ -40,6 +48,8 @@ public:
 	virtual void PrepareFrame () {}
 	virtual void RenderShadow (ShadowMap &sm) {}
 	virtual void CollectLights (std::vector<LightSource> &lights) {}
+	/// the ground light of the lamps of its base nearest to the camera, at night (nearest: the least distance yet)
+	virtual void CollectLampMap (LampMapRef &ref, double &nearest) {}
 	/// runways and landing pads with markings of its bases near the camera (frame runways[], pads[])
 	virtual void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) {}
 	/// engine plumes of this frame (before the prepass)
@@ -92,11 +102,19 @@ protected:
 
 class VVessel : public VObject {
 public:
-	VVessel (OBJHANDLE hObj, Scene *scene);
+	/// later: without its meshes (MakeMeshes)
+	VVessel (OBJHANDLE hObj, Scene *scene, bool later = false);
 	~VVessel ();
+	/// aerodynamic heating now (Sutton-Graves): false while too weak to glow
+	bool Sheath (struct SheathState &s) const;
+	/// Its meshes, some: about 2 ms of them a call, the next with the next
+	/// one; true once all are there, as the vessel has them then
+	bool MakeMeshes (bool some);
 
 	void Update () override;
 	void Render (RenderPass pass) override;
+	/// how much of the star's disc the hills leave to it (at its place now)
+	double SunOverHills (const VECTOR3 &gp) { return scene->TerrainSunVisibility (gp, hills); }
 	void RenderShadow (ShadowMap &sm) override;
 	void CollectLights (std::vector<LightSource> &lights) override;
 	void CollectPlumes (PlumeRenderer &pr) override;
@@ -106,6 +124,19 @@ public:
 	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
 	bool HidesFromCockpit (const VECTOR3 &o, const VECTOR3 &d) const;
+	/// what is known of its skin for a break-up (null: damage off)
+	std::shared_ptr<TornMap> Torn () const { return torn; }
+	/// Parts broken off: what that changes on it is made on threads beside the
+	/// frames, like the pieces; until it and they are ready it is shown as
+	/// before, then all change together. Breaks meanwhile are made in one, the
+	/// next. FollowBreak: once a frame, after the core's step; returns the
+	/// number (BreaksShown, once it is) of the change its pieces new now go with
+	uint32_t FollowBreak ();
+	/// ... whether that is shown
+	bool Shows (uint32_t change) const { return change <= breaksShown || (!breakJob && damageVersion == oapiGetVesselDamageVersion (hObj)); }
+	uint32_t BreaksShown () const { return breaksShown; }
+	bool BreakReady () const { return breakJob && breakJob->done; } ///< BreaksShown () + 1 can be shown (ShowBreak)
+	void ShowBreak ();
 	int VisEvent (DWORD msg, DWORD_PTR context) override;
 	MESHHANDLE GetMesh (UINT idx) override;
 
@@ -122,35 +153,104 @@ private:
 		std::vector<Mat4> grpTransform; // animation transforms per group
 		std::vector<Mat4> prevGrpTransform; // ... in the last frame (motion vectors)
 		std::vector<uint8_t> grpVisible;
-		std::unique_ptr<VkMesh> walls;  // along the cuts where parts broke off (Fracture.h)
-		std::vector<uint32_t> wallGroup; // the group each of its parts is cut in
+		/// a mesh made at a break, each part moving with a group
+		struct Shell { std::unique_ptr<VkMesh> mesh; std::vector<uint32_t> group; };
+		Shell walls;                    // along the cuts where parts broke off (Fracture.h)
+		Shell torn;                     // the pieces of the triangles cut, the inside of the skin near the gaps
 		std::vector<Mat4> wallPose;      // (the group transforms they were made for)
 		std::vector<uint8_t> wallWatch;  // (groups at the gaps: made again when they move)
-		std::vector<std::vector<BYTE>> hidden; // per group: oapiGetVesselHiddenTriangles (empty: none)
-		// triangles cut along the torn surface between the parts (Fracture.h),
-		// per group: those drawn by their pieces instead (1), and the pieces
-		// on the vessel and broken off (the group's frame)
-		std::vector<std::vector<uint8_t>> cutState;
-		std::vector<std::vector<NTVERTEX>> cutKeep, cutLose;
 	};
 	void ReadMeshTransform (UINT idx); // [parts]
-	void CutGroups ();
-	void BuildWalls ();
-	bool wallsDirty = false;
+	/// Its skin without the parts broken off
+	struct CutSkin {
+		struct Grp {
+			std::vector<BYTE> hidden;     // oapiGetVesselHiddenTriangles, and those cut (empty: none)
+			// triangles cut along the torn surface between the parts
+			// (Fracture.h): those drawn by their pieces instead (1), and the
+			// pieces on the vessel and broken off (the group's frame)
+			std::vector<uint8_t> state;
+			std::vector<NTVERTEX> keep, lose;
+		};
+		std::vector<std::vector<Grp>> mesh; // (by mesh, group)
+	};
+	std::shared_ptr<const CutSkin> cut; // (as shown)
+	/// The walls, made from the triangles at the tear, on a thread: there a few
+	/// frames later (for a new pose the old ones stay until then)
+	struct WallJob {
+		struct Src {                      // a group of a mesh, as it was
+			size_t m; uint32_t g;
+			const MESHGROUP *mg;
+			Mat4 xf, pose, back;          // (its mesh in the vessel, its group's pose; the vessel's frame -> the group's, unposed)
+			size_t first;                 // (its triangles in torn; SIZE_MAX: not known, all)
+		};
+		std::vector<Src> srcs;
+		std::shared_ptr<const CutSkin> cut;
+		std::shared_ptr<TornMap> torn;                   // (for the triangles at the tear, the rays; null: among all triangles)
+		double size; uint32_t seed;
+		vkc::Context *ctx;
+		struct Made { std::unique_ptr<VkMesh::Upload> up; std::vector<uint32_t> group; };
+		std::vector<Made> made;                          // (by mesh)
+		std::atomic<bool> done{ false }, drop{ false };
+		std::mutex running;
+		std::weak_ptr<WallJob> self;
+		void Start ();                                   // (not run if dropped before)
+		void Run ();
+	};
+	std::shared_ptr<WallJob> MakeWalls (std::shared_ptr<const CutSkin> of);
+	void WatchWalls (size_t m);
+	/// What a break changes: the triangles cut, the torn skin; then the walls
+	struct BreakJob {
+		DWORD version = 0;            // (oapiGetVesselDamageVersion)
+		struct Mesh {
+			MESHHANDLE hm = nullptr;  // (null: not seen from outside)
+			Mat4 xf;
+			bool mirrored = false;
+			std::vector<Mat4> pose;
+			std::vector<uint8_t> solid; // (by group: whether it has an inside to show)
+			std::vector<uint32_t> ntri;
+		};
+		std::vector<Mesh> mesh;
+		std::vector<uint8_t> gone;    // the parts not shown
+		std::shared_ptr<CutSkin> cut;
+		std::shared_ptr<TornMap> torn;
+		std::unique_ptr<fracture::Field> own; // (without torn)
+		std::shared_ptr<WallJob> walls;
+		bool any = false;             // (something of it is hidden)
+		struct Made { std::unique_ptr<VkMesh::Upload> up; std::vector<uint32_t> group; std::vector<uint8_t> own; }; // (own: a part with its group's look)
+		std::vector<Made> made;       // the torn skin, by mesh
+		double size; vkc::Context *ctx;
+		std::atomic<bool> done{ false }, drop{ false };
+		std::mutex running;
+		void Run ();
+		void Cut ();
+		void Skin ();
+	};
+	std::shared_ptr<BreakJob> breakJob;
+	uint32_t breaksShown = 0;
+	bool cutMeshes = false;       // (shown before with these meshes)
+	bool BesideFrames () const { return torn && fracture::CutTriangles (); }
+	void MakeBreak (DWORD version);
+	std::shared_ptr<WallJob> wallJob;
+	std::vector<std::shared_ptr<WallJob>> wallJobs;      // (it, and those dropped that may still run: they read the meshes)
+	void StopWalls ();
+	void FinishWalls (WallJob &job);
+	std::shared_ptr<TornMap> torn; // its skin's parts, found ahead (TornMap.h)
+	std::vector<uint8_t> tornSeen; // (by mesh: whether torn has it)
+	void PrepareTorn ();
+	bool wallsDirty = false;       // (to be made again)
 	double wallsBuilt = -1e30;
 	std::vector<Mat4> wallTf, wallPrevTf; // (the walls' group transforms, while drawing)
 	std::vector<uint8_t> wallVis;
-	void WallTransforms (const MeshRec &rec);
+	void WallTransforms (const MeshRec &rec, const std::vector<uint32_t> &group);
 	void LoadMeshes ();
 	void InsertMesh (UINT idx);
+	std::vector<std::pair<MESHHANDLE, std::string>> madeOf; // (MakeMeshes: what each mesh was made of)
 	void UpdateAnimations ();
 	void UpdateDamage ();
 	DWORD damageVersion = 0; // (the parts broken off shown so far: oapiGetVesselDamageVersion)
 	void UpdateTracks ();
 	void RenderExhaust ();
 	void SetHeating ();
-	/// aerodynamic heating now (Sutton-Graves): false while too weak to glow
-	bool Sheath (struct SheathState &s) const;
 	/// the class keeps its add-on reentry streams (no sheath): -1 not known yet
 	int reentryLegacy = -1;
 
@@ -162,7 +262,12 @@ private:
 	double LightExit (const LightEmitter *le);
 	// default (unanimated) positions of animated vertex lists, keyed by the list pointer
 	std::map<VECTOR3*, std::vector<VECTOR3>> vtxListDefaults;
-	float glassGlow[3] = { 0, 0, 0 }; // emission of transparent groups from interior lights
+	Scene::HillSight hills; // (whether the sun is on it: what the camera exposes for)
+	// emission of transparent groups from interior lights: in the main view, and in a vessel camera's picture, which is
+	// drawn between that view's lights and the view itself (the cockpit's displays had a grey veil in every other frame)
+	float glassGlow[2][3] = {};
+	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
+	std::vector<JetState> jets;
 	std::vector<uint8_t> plumeExhaust; // exhausts drawn as plume volumes this frame
 	/// engine smoke: a ring of particles per exhaust
 	struct SmokeRing : ParticleRing { // (sys, first, capacity, head, lastEmit, life: ParticleRing)
@@ -185,9 +290,8 @@ private:
 	/// edge behind the vessel (near), and its afterglow along the path (far)
 	struct WakeRing : ParticleRing { double accum = 0.0; bool havePrev = false; VECTOR3 prev{}; };
 	WakeRing wake, flecks;
-	uint32_t trailId = 0; // its afterglow (PlasmaTrails)
 	void EmitWake (double dt);
-	/// flakes shed by the hull reentering, drifting back past it (EmitWake)
+	/// sparks shed by the hull reentering, torn back past it (EmitWake)
 	void EmitFlecks (const struct SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt);
 	/// the strongest of the vessel's legacy reentry streams (their amin/amax
 	/// over the friction power; scales the wake), -1: none
@@ -218,6 +322,16 @@ public:
 	~VDebris ();
 	void Build ();
 	void Finish ();
+	/// Build on a thread beside the frames: only if all it needs was found by
+	/// WarmSource (Free); Ready: done; Finish waits for it
+	bool Free () const { return warm && free; }
+	void Start ();
+	bool Started () const { return job.valid (); }
+	bool Ready () const { return job.valid () && job.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }
+	bool Pending () const { return !finished; }
+	/// The change of its vessel it is shown with (VVessel::FollowBreak)
+	uint32_t with = 0;
+	OBJHANDLE Source () const { return source; } ///< the vessel it broke off as it was found then (null: none)
 	/// (before Builds in parallel, on the main thread: its vessel's structure
 	/// brought up to date, its meshes found - loaded if need be - here)
 	void WarmSource ();
@@ -235,10 +349,33 @@ private:
 	DWORD serial;
 	bool hidden = false;
 	std::unique_ptr<VkMesh> mesh;
-	std::vector<VkMesh::Part> built; // (Build's, for Finish)
+	std::unique_ptr<VkMesh::Upload> built; // (Build's, for Finish)
+	/// the walls along its cut edges, made on a thread (a few frames later)
+	struct WallJob {
+		std::vector<fracture::Tri> tris;
+		std::shared_ptr<TornMap> torn; // (for the rays; null: among tris)
+		VECTOR3 ofs{};
+		std::vector<uint8_t> group;    // (torn's triangles for the rays: of the mesh groups it was cut from, also those not in it - inward may lead out at the tear)
+		double depth = 0.0; DWORD seed = 0;
+		vkc::Context *ctx = nullptr;
+		std::unique_ptr<VkMesh::Upload> made;
+		std::atomic<bool> done{ false };
+		void Run ();
+	};
+	std::shared_ptr<WallJob> wallJob;
+	std::unique_ptr<VkMesh> walls;
 	struct SrcMesh { MESHHANDLE hm; VECTOR3 ofs; Mat4 xf; bool mirrored; };
 	std::vector<SrcMesh> srcMeshes;  // (WarmSource's: the source vessel's meshes, for CutPiece)
-	bool warm = false;
+	/// (WarmSource's: a group of it as the core has it, its texture and material)
+	struct PieceGroup { DEBRISGROUP dg; bool byTri, window; VkMesh::Part base; };
+	std::vector<PieceGroup> groups;
+	DEBRISINFO made{};               // (as it was when found)
+	DEBRISHOLDHANDLE hold = nullptr; // (what groups point to)
+	OBJHANDLE source = nullptr;
+	DWORD sourceParts = 0;
+	double sourceSize = 0.0;
+	std::future<void> job;
+	bool warm = false, free = false, finished = false;
 	DEBRISINFO info{};
 	/// effects: the fireball when it broke off (propellant burning), the
 	/// fire and smoke while it burns, sparks where it slides on the ground,
@@ -259,6 +396,7 @@ private:
 	uint32_t trailId = 0; // its afterglow (PlasmaTrails)
 	float sheathLevel = 0.0f;
 	double sheathFlux = 0.0;
+	float sheathGlow = 0.0f;
 	VECTOR3 sheathDir{};
 	double sheathSpeed = 0.0; // [m/s] its airspeed
 	void EmitReentry (double dt, double rho, double D, const VECTOR3 &vel, const VECTOR3 &airVel);
@@ -322,6 +460,7 @@ private:
 	double fbConf = 1.0, fbCloudW = 0.0, fbThin = 1.0, fbCloudR = 0.0, fbCloudGround = -1e9;
 	double fbAirRho = 1.0;     // the air's density where it formed, as sea level's (its heat shimmer)
 	VECTOR3 fbCloudPos{}, fbCloudVel{};
+	double SootEndU () const; // (u) until when the marched fireball's smoke is seen
 	void Fireball (double dt, double airDrag, const VECTOR3 &up, const VECTOR3 &airVel, bool onWater); // (airDrag: 1 at sea level - VObjects.cpp Air::Drag)
 	void VacuumFlash (double dt, double R, const VECTOR3 &vel);
 	// a burning wreck at rest on the ground: a rising column of smoke, and
@@ -341,6 +480,7 @@ private:
 	bool sunk = false;       // under the water (no flames or smoke from it)
 	bool quenched = false;   // its quench burst (a burning or hot piece going under)
 	Ring quench;
+	double elev = 0.0, elevT = -1e30; // the ground below it: how high, when that was looked up
 	double flameF = 0.0;     // its flames now (0..1)
 	double dustT = -1e30, dustImpact = 0.0; // the last puff of dust: when, its impact [m/s]
 	void Effects ();
@@ -350,8 +490,12 @@ private:
 	/// its groups cut along the torn surface between the vessel's parts
 	/// (Fracture.h), where they are only partly in it: its pieces of their
 	/// triangles, and the others' (its frame)
-	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; };
+	/// (whole, gone: the triangles all in it, all out of it, by their numbers in the group)
+	struct PieceCut { bool on = false; std::vector<NTVERTEX> keep, lose; std::vector<DWORD> whole, gone; };
 	void CutPiece (const VESSEL *src, const DEBRISINFO &info, std::vector<PieceCut> &cuts);
+	std::shared_ptr<TornMap> torn;   // (WarmSource's: the source vessel's, null if it has none)
+	VECTOR3 tornOfs{};               // (its frame -> the vessel's, for torn: CutPiece)
+	uint64_t mine = 0;               // (its parts: CutPiece)
 	void SourceMeshes (const VESSEL *src);
 	double FireballRadius () const;
 };
@@ -366,6 +510,9 @@ class VBase {
 public:
 	VBase (OBJHANDLE hBase, Scene *scene);
 	~VBase ();
+	/// Its parts made, for some 3 ms at a time (all: now); true: it is
+	/// complete. Nothing else is to be called before
+	bool Make (bool all);
 	OBJHANDLE Handle () const { return hBase; }
 	/// [basebuilder] the base object's revision it was made from (an edited base is a new one)
 	DWORD Revision () const { return revision; }
@@ -375,6 +522,10 @@ public:
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n);
 	/// floodlights of the base, at night
 	void CollectLights (std::vector<LightSource> &lights);
+	/// what its lamps light of the ground (LampMap.h), if it is nearer than the nearest yet
+	void CollectLampMap (LampMapRef &ref, double &nearest);
+	/// its lamps, once the thread has placed them (wait: now)
+	void TakeLamps (bool wait);
 	/// its runways and landing pads with markings (from the core:
 	/// oapiGetBaseRunways, oapiGetBasePadSpec), their place in the frame's
 	/// lists kept for Render
@@ -383,11 +534,29 @@ public:
 private:
 	/// lights of the base (base frame): runway edge lights and beacon arrays
 	/// from the base's configuration, floodlights from Config/VK/Bases
-	struct Light { VECTOR3 pos; float col[3]; float size; };
-	struct Flood { VECTOR3 pos, dir; float col[3]; double range, umbra, penumbra; };
+	struct Light { VECTOR3 pos; float col[3]; float size; int kind = 0; /* vklamps::Kind */ float pull = 0.0f; /* [m] its glow before its glass */ float low = 0.0f; /* [m] over the ground (0: not a low one) */ float lux = 0.0f; /* what it gives the ground below it (0: by its glow) */ };
+	struct Flood { VECTOR3 pos, dir; float col[3]; double range, umbra, penumbra; int kind = 0; };
 	std::vector<Light> lights;
 	std::vector<Flood> floods;
-	void ReadLights ();
+	void ReadLights (const std::string &src, const std::string *own); // (its thread: writes lights, floods and areas only)
+	/// what holds each of them (BaseLamps.h)
+	std::unique_ptr<VkMesh> lampMesh;
+	std::vector<vklamps::Extent> lampSeen; // (of each group)
+	bool LampsShown (std::vector<uint8_t> &groups) const;
+	void MakeLamps ();
+	struct Surveyed { std::string name; DWORD revision = 0, ground = 0; std::vector<vklamps::Lamp> asked, lamps; };
+	static std::map<OBJHANDLE, Surveyed> surveyed;
+	std::vector<Light> askedLights; // (until the lamps are taken)
+	std::vector<Flood> askedFloods;
+	/// lamps along its roads that have none (its file's: LAMPROW), and the ground its masts light evenly
+	void RoadLamps ();
+	std::vector<vklamps::GroundArea> areas;
+	/// their light on the ground, summed (made when first near at night)
+	void MakeLampMap ();
+	void TakeLampMap (bool wait);
+	bool lampMapMade = false; // (begun)
+	class VkTexture *lampTex = nullptr;
+	LampMapRef lampRef;
 	bool Night () const;
 	/// how dark it is at the base (0 day .. 1 night: the sun below the horizon)
 	float NightFactor () const;
@@ -419,6 +588,14 @@ private:
 	void ReadTrains ();
 	/// the ground's height in the base frame at (x, z) (its elevation there and the curvature)
 	double GroundY (double x, double z) const;
+	/// the same with elevation tiles of its own (thread)
+	struct Plain {
+		Plain (OBJHANDLE hBase, bool thread);
+		double Y (double x, double z) const;
+		OBJHANDLE hp;
+		double R, lng0, lat0;
+		std::shared_ptr<std::vector<ElevationTile>> tiles;
+	};
 	void TrainCars (double t, std::vector<TrainCar> &cars) const;
 	void ReadBuildings ();
 	float BaseHour () const;
@@ -428,6 +605,19 @@ private:
 	std::vector<MarkGpu> marks;     // [basebuilder] M8: its roads and pieces' ground patches
 	int markFirst = 0, markCount = 0;
 	void ReadMarks ();
+	void ReadRunways ();
+	// (Make: how far it is)
+	std::vector<std::pair<MESHHANDLE, bool>> toMake; // (its meshes; true: a structure)
+	bool listed = false;
+	size_t nMade = 0;
+	int stage = 0;
+	std::unique_ptr<Plain> heights; // (while it is made)
+	// (last: their threads read the meshes, waited for before those go)
+	std::future<void> readJob;
+	struct LampJob { std::vector<vklamps::Lamp> lamps; std::vector<vklamps::Extent> seen; std::unique_ptr<VkMesh::Upload> mesh; Surveyed surveyed; };
+	std::future<LampJob> lampJob;
+	struct LampMapJob { vklamps::GroundMap map; VECTOR3 at[4]{}; double flux[4]{}; size_t lamps = 0, walls = 0; double ms = 0.0; };
+	std::future<LampMapJob> lampMapJob;
 };
 
 namespace vksurf { class TileProbe; }
@@ -457,6 +647,7 @@ public:
 	bool WarmUp (bool report = false);
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
 	void CollectLights (std::vector<LightSource> &lights) override;
+	void CollectLampMap (LampMapRef &ref, double &nearest) override;
 	void CollectGroundMarks (std::vector<RunwayGpu> &rws, std::vector<PadGpu> &pads, std::vector<MarkGpu> &marks) override;
 	Atmosphere *GetAtmosphere () override { return atmosphere.get(); }
 	/// sunlight scattered by its rings onto a point (global frame): the
@@ -471,6 +662,7 @@ public:
 	/// its rings, when the camera is within its decks (drawn before their
 	/// composite: beyond them)
 	void RenderRingBehindDecks ();
+	void RenderLayerBehindClouds ();
 	double CloudAlt () const;
 	/// reader of the ground's water mask (made on first use), or null: the body has none
 	vksurf::TileProbe *MaskProbe ();
@@ -489,6 +681,7 @@ private:
 	std::unique_ptr<PlanetSurface> clouds;  // tiled cloud layer, if available
 	Atmosphere *veilAir = nullptr;          // (the air its cloud layer is seen through this frame: SetVeilAir)
 	std::vector<std::unique_ptr<VBase>> bases; // bases near the camera
+	std::unique_ptr<VBase> coming;             // (one more, made over some frames)
 	DWORD baseGen = 0;                         // [basebuilder] (the planet's base generation they were checked at)
 	std::vector<std::string> rebuiltBases;     // [basebuilder] (dropped after an edit: logged when made again)
 	DWORD terrainGen = 0;                      // [basebuilder] (the planet's terrain edits taken: surface remeshed there)
@@ -509,6 +702,7 @@ private:
 	class VkTexture *ringTex = nullptr;
 	class VkTexture *cloudTex = nullptr;    // legacy cloud layer
 	double cloudAlt = 0.0;
+	bool layerDrawn = false; // (the 2D cloud layer, this frame: RenderLayerBehindClouds)
 	vkc::Buffer ringVtx, ringIdx;
 	uint32_t ringNIdx = 0;
 	float ringPrm[4] = {}, ringLegacy[4] = {}; // (Scene::DrawRing)
@@ -517,6 +711,9 @@ private:
 	void BuildRing (double irad, double orad);
 	void RenderRing ();
 	void UpdateBases ();
+	bool ShipNear ();
+	int shipLook = 0;
+	bool shipNear = false;
 	void RenderGlow ();
 	double terrainTop = -1.0;               // [m] above size no terrain reaches (RayHit's quick reject; -1: not yet known)
 };

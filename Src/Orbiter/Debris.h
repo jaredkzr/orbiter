@@ -17,10 +17,12 @@
 #define __DEBRIS_H
 
 #include "Vesselbase.h"
+#include "HullWater.h"
 #include "TimeData.h"
 #include <string>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 class Mesh;
@@ -43,6 +45,43 @@ public:
 		Matrix lin = Matrix (1,0,0, 0,1,0, 0,0,1); ///< [parts] the mesh's rotation times scale (p = lin p_mesh + ofs)
 		bool xf = false;           ///< [parts] lin is not the identity
 		int meshIdx = -1;          ///< [parts] the mesh's index in the vessel it came from (-1: not known)
+		Vector vofs;               ///< (Geometry: the mesh's offset in the vessel's frame, before cg was taken off)
+	};
+	/// its surface in panels for the aerodynamic forces (a part of its
+	/// triangles each: centre, normal, area; its frame)
+	struct Panel { Vector c, n; double a; };
+	/// What a piece is made of, all that follows from its triangles: made
+	/// ahead of the break on a thread (PiecePrep), the same whenever it is
+	/// made; shared with those who read it (the graphics client's threads)
+	class Geometry {
+	public:
+		/// groups: the triangles, still in the vessel's frame; parts: the
+		/// vertices of each structural part (vessel frame), for its hulls;
+		/// cg: its centre of gravity (vessel frame). refill: its vertices are
+		/// not kept, but read again from the meshes when asked for (Groups;
+		/// for global meshes: those stay loaded)
+		Geometry (std::vector<Group> &&groups, const std::vector<std::vector<Vector>> &parts, const Vector &cg, bool refill);
+		/// the groups with their vertices (any thread)
+		const std::vector<Group> &Groups () const;
+		/// the groups, their vertices only if they were kept
+		const std::vector<Group> &Bare () const { return groups; }
+		/// the water model of its hulls (its structure's volume not yet
+		/// scaled to its mass), made on the first call (any thread)
+		const hydro::Model &Water () const;
+		std::vector<collision::Hull> hulls;
+		std::vector<Panel> panels;
+		double hullBound = 0.0;    // bounding radius of the hulls
+		double size = 0.1;
+		double area = 0.0;         // [m^2] surface area of its triangles
+		Vector pmi;                // about its centre of gravity (a thin shell)
+		double S0[3] = {0,0,0}, area0 = 0.0; // second moments about the vessel's origin, area (Vessel::BreakPart)
+	private:
+		void MakePanels ();
+		mutable std::vector<Group> groups;
+		Vector cg;
+		bool refill;
+		mutable std::once_flag filled, wet;
+		mutable std::unique_ptr<hydro::Model> water;
 	};
 	/// [parts] A mesh vertex placed by its group's transform (position and
 	/// normal; the offset added)
@@ -53,22 +92,28 @@ public:
 	static double Det (const Matrix &m) { return m.m11*(m.m22*m.m33 - m.m23*m.m32) - m.m12*(m.m21*m.m33 - m.m23*m.m31) + m.m13*(m.m21*m.m32 - m.m22*m.m31); }
 
 	/// A piece of mass m, centre of gravity at cg in the vessel's frame,
-	/// given the vessel's state s (global frame). groups: the triangles,
-	/// still in the vessel's frame; parts: the vertices of each structural
-	/// part in it (vessel frame), for its hulls.
+	/// given the vessel's state s (global frame), made of geom.
 	Debris (const std::string &name, const std::string &source, double m, const Vector &cg,
-		const StateVectors &s, std::vector<Group> &&groups, const std::vector<std::vector<Vector>> &parts);
+		const StateVectors &s, std::shared_ptr<const Geometry> geom);
 	~Debris ();
 
 	int Type () const override { return OBJTP_DEBRIS; }
 	/// (in a black hole's strong field: its spacetime, RelFlight.cpp)
 	bool Relativistic () const override { return Swallowed () || InStrongField (); }
 	const std::string &Source () const { return source; } ///< name of the vessel it broke off
-	const std::vector<Group> &Groups () const { return groups; }
+	/// (its triangles: read from the meshes on the first call, any thread)
+	const std::vector<Group> &Groups () const { return geom->Groups (); }
+	size_t nGroup () const { return geom->Bare ().size (); }
+	const std::shared_ptr<const Geometry> &Geom () const { return geom; }
 	const std::vector<collision::Hull> &Hulls () const { return hulls; }
 	bool AtRest () const { return fstatus == FLIGHTSTATUS_LANDED; }
 	bool Diverged () const { return diverged; } ///< its state went non-finite: to be removed
 	double CreatedT () const { return created_t; } ///< [s] simulation time it broke off
+	/// Old wreckage out of sight (PlanetarySystem::ClearWrecks): since when
+	/// (< 0: not), on its clock and in simulation time
+	double farSince = -1.0, farSimT = 0.0;
+	bool bare = false;                             ///< (long enough: its graphics not needed)
+	size_t Triangles () const { size_t n = 0; for (const Group &g : geom->Bare ()) n += g.tris.size (); return n; }
 	DWORD Serial () const { return serial; }        ///< (unique: handles may be reused)
 
 	/// Propellant burning in it [kg] (released when its vessel broke up),
@@ -133,16 +178,12 @@ protected:
 private:
 	void SetRestState ();      // the state of a piece at rest on the turning ground
 	std::string source;
-	std::vector<Group> groups;
-	std::vector<collision::Hull> hulls;
+	std::shared_ptr<const Geometry> geom;
+	const std::vector<collision::Hull> &hulls; // (geom's)
 	double hullBound = 0.0;    // bounding radius of the hulls
 	double area = 0.0;         // [m^2] surface area of its triangles
 	Vector Fdrag, Mdrag;       // aerodynamic force (global) and torque (body frame) of the step
-	/// its surface in panels for the aerodynamic forces (a part of its
-	/// triangles each: centre, normal, area; its frame)
-	struct Panel { Vector c, n; double a; };
-	std::vector<Panel> panels;
-	void MakePanels ();
+	const std::vector<Panel> &panels; // (geom's)
 	mutable bool touching = false;
 	bool wake = false;
 	double restTime = 0.0;     // [s] how long it has been still on the ground
@@ -156,7 +197,7 @@ private:
 	bool hidden = false;
 	uint64_t parts = 0;
 	mutable std::shared_ptr<hydro::Model> water_model; // (flooded: its structure's volume)
-	mutable std::future<std::shared_ptr<hydro::Model>> water_job; // (StartWaterModel's)
+	mutable std::future<void> water_job; // (StartWaterModel's)
 	double hit = 0.0, hitT = -1e10;
 	Vector hitPos;
 };

@@ -3,6 +3,7 @@
 
 #include "Sea.h"
 #include "Planet.h"
+#include "Cities.h"
 #include "Astro.h"
 #include "elevmgr.h"
 #include "GroundScatter.h"
@@ -24,6 +25,7 @@ namespace {
 
 	const double DATUM_TOL = 0.5;    // [m] terrain within this of the datum: the sea's surface (the data's)
 	const size_t CACHE_MAX = 200000;
+	const double RIVER_SHARE = 0.05; // of the open sea's waves, on a river or a lake of a city's map: some cm (SeaShelter.h: the long ones are none)
 
 	void Trim (std::string &t)
 	{
@@ -86,6 +88,11 @@ Sea::Sea (const Planet *p): planet (p)
 		cfg.seed = s;
 	}
 	if (!p->ProcSurface()) cover = std::make_unique<scatter::Cover> (p);
+	const char *she = getenv ("ORBITER_SEA_SHELTER"); // (0: the open sea's waves everywhere, for comparisons)
+	if (cover && !(she && *she && !atoi (she))) {
+		scatter::Cover *cv = cover.get();
+		shelter = std::make_unique<Shelter> (p->Size(), [cv](int lvl, int ilat, int ilng, uint8_t *land) { return cv->Land (lvl, ilat, ilng, Shelter::N, land); });
+	}
 	SwellParams sp;
 	Wind (sp.wind, sp.bearing);
 	double R = p->Size();
@@ -99,6 +106,34 @@ Sea::Sea (const Planet *p): planet (p)
 }
 
 Sea::~Sea () {}
+
+const cities::CityMap *Sea::Inland (double lat, double lng) const
+{
+	if (!planet->TerrainDetailOn ()) return nullptr; // (the ground is not at the waters' levels)
+	const cities::CityMap *cm = planet->Cities ();
+	return cm && cm->OverMap (lat, lng) ? cm : nullptr;
+}
+
+bool Sea::OnRiver (double lat, double lng) const
+{
+	const cities::CityMap *cm = Inland (lat, lng);
+	double level, bed;
+	return cm && cm->MapWater (lat, lng, level, bed) && level > 0.0;
+}
+
+double Sea::ShelterAt (double lat, double lng)
+{
+	if (OnRiver (lat, lng)) return RIVER_SHARE;
+	return shelter ? shelter->At (lat, lng) : 1.0;
+}
+
+double Sea::ShelterQAt (double lat, double lng)
+{
+	if (swell.Calm()) return 0.0;
+	const bool river = OnRiver (lat, lng);
+	if (!shelter && !river) return 0.0;
+	return ShelterQ (river ? RIVER_SHARE : shelter->At (lat, lng), Pi2 / std::max (swell.Tp(), 0.1), swell.Prm().g);
+}
 
 void Sea::Wind (double &speed, double &bearing) const
 {
@@ -146,6 +181,25 @@ double Sea::ShoreDistance (double lat, double lng, double maxDist)
 	}
 }
 
+namespace {
+	const double CELL = 1.5e-6; // [rad] ~10 m on Earth
+	uint64_t CellKey (double lat, double lng)
+	{
+		return ((uint64_t)(uint32_t)(int32_t)floor (lat / CELL) << 32) | (uint32_t)(int32_t)floor (lng / CELL);
+	}
+}
+
+bool Sea::KnownDry (double lat, double lng) const
+{
+	if (Inland (lat, lng)) return false;
+	const uint64_t key = CellKey (lat, lng);
+	if (key == dryKey) return true;
+	auto it = cache.find (key);
+	if (it == cache.end() || it->second.water) return false;
+	dryKey = key;
+	return true;
+}
+
 Point Sea::At (double lat, double lng, bool wantSeabed)
 {
 	Point pt;
@@ -154,15 +208,22 @@ Point Sea::At (double lat, double lng, bool wantSeabed)
 	ElevationManager *emgr = planet->ElevMgr();
 	// (a deck over the water is ground; so is a base's landing pad on a coast)
 	if (emgr && (emgr->DeckElevation (lat, lng) > -1e9 || emgr->DryLand (lat, lng))) return pt;
-	const double q = 1.5e-6; // [rad] ~10 m on Earth
-	uint64_t key = ((uint64_t)(uint32_t)(int32_t)floor (lat / q) << 32) | (uint32_t)(int32_t)floor (lng / q);
+	// (the rivers and lakes of the cities' maps, to the metre: not by cells)
+	const cities::CityMap *cm = Inland (lat, lng);
+	double bed = 0.0;
+	const bool mapped = cm && cm->MapWater (lat, lng, pt.datum, bed);
+	if (mapped && pt.datum > 0.0) { pt.water = true, pt.seabed = bed; return pt; }
+	// (at the sea's level it is the planet's sea; the map's where the mask, coarser, has land in a harbour)
+	auto harbour = [&]() { if (!pt.water && mapped) pt.water = true, pt.datum = 0.0, pt.seabed = bed; };
+	uint64_t key = CellKey (lat, lng);
 	auto it = cache.find (key);
 	if (it != cache.end() && (!wantSeabed || it->second.hasSeabed || !it->second.water)) {
 		stats.cacheHits++;
 		pt.water = it->second.water, pt.datum = it->second.datum, pt.seabed = it->second.seabed;
+		harbour ();
 		return pt;
 	}
-	if (cache.size() > CACHE_MAX) cache.clear();
+	if (cache.size() > CACHE_MAX) cache.clear(), dryKey = NO_KEY;
 	Cached c { false, false, 0.0, 0.0 };
 	if (const ProcTerrain *proc = planet->ProcSurface()) {
 		double slat = sin (lat), clat = cos (lat);
@@ -196,6 +257,7 @@ Point Sea::At (double lat, double lng, bool wantSeabed)
 	}
 	cache[key] = c;
 	pt.water = c.water, pt.datum = c.datum, pt.seabed = c.seabed;
+	harbour ();
 	return pt;
 }
 

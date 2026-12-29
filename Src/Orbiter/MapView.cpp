@@ -122,9 +122,12 @@ void MapView::SetOn (bool o)
 	} else {
 		on = false;
 		if (g_camera->Target() == mapRef && saved.target) {
-			g_pOrbiter->SetView (saved.target, saved.external ? 1 : 0);
-			if (saved.external) {
-				g_camera->SetTrackMode (saved.extmode);
+			// (the outside mode put back for a cockpit too: the map's own
+			// was what the next outside view opened in)
+			g_pOrbiter->SetView (saved.target, 1);
+			g_camera->StartExtView (saved.extmode);
+			if (!saved.external) g_pOrbiter->SetView (saved.target, 0);
+			else if (saved.extmode != CAMERA_GROUNDOBSERVER) {
 				g_camera->SetExtView (saved.dist, saved.phi, saved.theta);
 				g_camera->CancelBlend ();
 			}
@@ -797,7 +800,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		}
 		uianchor::SetItem ("map.panel.centre");
 		if (!pred) ImGui::TextDisabled ("Predicting...");
-		ImGui::TextDisabled ("Click the trajectory to add a node. M: close the map");
+		ImGui::TextDisabled ("Click the trajectory to add a node");
 	}
 	ImGui::End ();
 
@@ -877,10 +880,13 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		const auto &nn = g_focusobj->ManeuverNodes();
 		for (size_t i = 0; i < nn.size(); i++) if (nn[i].mjd == n.mjd) selNode = (int)i;
 	}
-	if (selNode >= 0 && ImGui::IsKeyPressed (ImGuiKey_Delete) && !io.WantTextInput) {
-		g_focusobj->DelManeuverNode ((DWORD)selNode);
-		selNode = -1;
-	}
+}
+
+void MapView::DeleteNode ()
+{
+	if (!on || selNode < 0) return;
+	g_focusobj->DelManeuverNode ((DWORD)selNode);
+	selNode = -1;
 }
 
 // =======================================================================

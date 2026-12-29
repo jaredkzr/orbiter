@@ -26,6 +26,8 @@
 class Base;
 
 const double CLEAR_MARGIN = 10.0; ///< nothing within this of a footprint [m]
+const double CLEAR_GAP = 40.0;    ///< the ground between two pieces no farther apart than this is cleared too [m]
+const double CLEAR_STREET = 4.0;  ///< streets end this far from a footprint (their pavement's edge) [m]
 const double CLEAR_FADE = 10.0;   ///< scatter back to its full density over this beyond the margin [m]
 
 class GroundClearing {
@@ -37,6 +39,11 @@ public:
 	/// distance [m] from a point of the surface (planet frame unit vector) to
 	/// the nearest footprint: 0 inside, very large with none near (any thread)
 	double Distance (const Vector &dir) const;
+	/// as Distance, and 0 on the ground between pieces that stand close together (CLEAR_GAP):
+	/// what a base built in a city clears of streets, houses and trees
+	double Cleared (const Vector &dir) const;
+	/// is there anything to clear?
+	bool Any () const { auto s = Get (); return s && !s->empty (); }
 	/// a base's footprints' extent: centre (unit vector) and radius [m]; false: none
 	bool Bounds (const Base *b, Vector &dir, double &radius) const;
 
@@ -46,6 +53,7 @@ private:
 		Vector dir, north, east; // (its origin; its frame's axes in the planet frame)
 		double radius;           // (its footprints reach [m])
 		std::vector<basekit::Rect> rects;
+		std::vector<std::pair<double, double>> turn; // (their cosines and sines)
 	};
 	typedef std::vector<Entry> Snapshot;
 	std::shared_ptr<const Snapshot> Get () const { return std::atomic_load (&snap); }

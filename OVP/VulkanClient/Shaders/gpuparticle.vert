@@ -27,13 +27,14 @@ layout(set = 1, binding = 22, std430) readonly buffer RingInfo { uint ringInfo[]
 layout(push_constant) uniform Draw {
 	uint count;   // the sorted list's size (entries beyond: not sorted, not drawn)
 	uint flags;   // 8: volumetric particles drawn otherwise (smoke volume, screen-space smoke), 16: only volumetric particles,
-	              // unregistered rings too (screen-space smoke), 32: sprites fogged by the smoke volume
+	              // unregistered rings too (screen-space smoke), 32: sprites fogged by the smoke volume, 256: the camera is in a cockpit
 	float alpha;  // opacity factor
 	float pad;
 	vec4 bodyPos; // the planet nearby (camera-relative), w: present
 	vec4 bodyVel; // its velocity (global frame)
 	vec4 omega;   // its angular velocity (global frame)
 	vec4 camVel;  // the camera's velocity (global frame): sparks' streaks (motion blur)
+	vec4 extent[4]; // by quadrant of the smoke texture: the part of the square a puff takes, eroded to a thickness of 0, 0.12, 0.24, 0.36
 } pc;
 
 layout(location = 0) out vec2 vUV;
@@ -64,6 +65,8 @@ void main ()
 	vInfo = info;
 	vFlags = pt.flags;
 	vec4 posAge = pt.posAge, velLife = pt.velLife, shape = pt.shape;
+	// (the camera in a cockpit: no chip or spark in there with it)
+	if ((pc.flags & 256u) != 0u && (ParticleClass (pt.flags) == PC_FRAGMENT || ParticleClass (pt.flags) == PC_SPARK) && dot (posAge.xyz, posAge.xyz) < 2.5 * 2.5) { gl_Position = vec4 (0.0, 0.0, -2.0, 1.0); return; }
 	float age = posAge.w, life = velLife.w;
 	float tl = life > 0.0 ? age / life : 1.0;
 	float a = life > 0.0 ? pc.alpha * min (ParticleAlpha (pt), 1.0) : 0.0; // (a narrow jet's smoke: over 1)
@@ -112,6 +115,14 @@ void main ()
 	uint hs = Hash (slot * 2654435761u);
 	float ang = float (hs & 0xffffu) / 65536.0 * 6.2831853 + age * (float ((hs >> 16) & 0xffu) / 255.0 - 0.5) * (trail ? 0.02 : 0.6);
 	vec2 c = vec2 (float (gl_VertexIndex & 1), float (gl_VertexIndex >> 1)) * 2.0 - 1.0;
+	// (lit puffs: only as much of the square as the eroded puff takes, not
+	// to shade its empty rim: a half to a quarter of it)
+	if ((info & 0x200u) != 0u && ParticleClass (flags) != PC_SPRAY) { // (spray: a shape of its own, gpuparticle.frag)
+		uint pc_ = ParticleClass (flags);
+		bool band = pc_ == PC_TRAIL || pc_ == PC_WRECK_SMOKE || pc_ == PC_CONTRAIL;
+		float thr = -0.06 + 0.5 * (band ? min (tl, 0.2) : pc_ == PC_DUST ? min (tl, 0.45) : tl);
+		c *= pc.extent[flags & 3u][clamp (int (floor (thr / 0.12)), 0, 3)];
+	}
 	vec2 cs = vec2 (cos (ang), sin (ang));
 	vec2 r = vec2 (cs.x * c.x - cs.y * c.y, cs.y * c.x + cs.x * c.y) * h;
 	vMisc = vec4 (cs, float (hs >> 24) / 255.0, tl);
@@ -123,6 +134,7 @@ void main ()
 	// frame's time); sparks, plasma wakes (by class or the emission) along
 	// their motion through the air
 	float streak = ParticleStreak (flags);
+	bool past = false; // (a spark torn past at km/s)
 	bool ballistic = (flags & PF_BALLISTIC) != 0u;
 	if ((ballistic || streak > 0.0) && pc.bodyPos.w > 0.5) {
 		// (sparks: blurred by their motion relative to the camera - a camera
@@ -156,9 +168,14 @@ void main ()
 			// with its light over the whole path, a reentry spark falling back
 			// at hundreds of m/s was a thousandth as bright: gone)
 			if (blur) lMax = lPath;
-			float l = min (min (lPath, lMax), max (h, 0.125 * dist / abs (frame.proj[1][1])));
+			float view = dist / abs (frame.proj[1][1]), cap = max (h, 0.125 * view);
+			float l = min (min (lPath, lMax), cap);
+			float lit = h / l;
+			// (torn past at km/s, at reentry: a line across a window, as
+			// bright as one of the length above)
+			if (blur && len > 300.0) past = true, l = min (lPath, max (h, mix (0.125, 0.6, smoothstep (300.0, 700.0, len)) * view));
 			a *= smoothstep (1.0, 3.0, dist); // (and gone within a few metres of the camera)
-			a *= flame ? max (h / lPath, 0.5) : blur ? h / l : h / lPath;
+			a *= flame ? max (h / lPath, 0.5) : blur ? lit : h / lPath;
 			pos = vp + ax * (c.x * l) + ay * (c.y * h);
 			vMisc.xy = vec2 (1.0, 0.0);
 		}
@@ -169,6 +186,8 @@ void main ()
 			a *= 1.0 - smoothstep (0.02, 0.05, h * abs (frame.proj[1][1]) / max (length (vp), 1e-3));
 	}
 	gl_Position = frame.proj * vec4 (RelApparent (pos), 1.0);
+	// (seen from a cockpit: behind all of the ship, only through its windows)
+	if (past && (pc.flags & 256u) != 0u) gl_Position.z *= 0.02;
 	vPosView = pos;
 
 	vec3 albedo = ParticleAlbedo (pt);
@@ -186,6 +205,12 @@ void main ()
 	vec3 light = UnpackRGB9E5 (pt.light);
 	vSun = light * (0.75 + 0.5 * phase) * 0.9;
 	float ambScale = 1.0;
+	// (a sheet of grains thrown with no air: never brighter than the sunlit
+	// ground they are from)
+	if ((flags & (PF_SOFT | PF_BALLISTIC)) == (PF_SOFT | PF_BALLISTIC)) {
+		vec3 upV = transpose (mat3 (frame.viewToGlobal)) * normalize (posAge.xyz - pc.bodyPos.xyz);
+		vSun = light * (0.85 * clamp (dot (frame.sunDir.xyz, upV), 0.04, 1.0));
+	}
 	if ((flags & (PF_SPECK | PF_EMISSIVE)) == PF_SPECK) {
 		// a tumbling fragment: its lit face and its dark side turning
 		// towards the camera in turn (seen against any background), and
@@ -210,6 +235,7 @@ void main ()
 	float ext2 = h * h / 3.0;
 	for (int k = 0; k < nl; k++) {
 		LocalLight l = frame.lights[k];
+		if (l.dir.w > 2.5 && l.spot.w < -0.5) continue; // (outside a cabin's windows)
 		if (l.dir.w > 2.5) { amb += l.col.rgb * 0.8; continue; } // (a star: from afar)
 		float la = LightReach (l, pos, ext2);
 		if (la <= 0.0) continue;

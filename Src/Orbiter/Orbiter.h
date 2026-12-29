@@ -7,7 +7,8 @@
 #include "Config.h"
 #include "Input.h"
 #include "Select.h"
-#include "Keymap.h"
+#include "ControlsHost.h"
+#include <functional>
 #include <stdio.h>
 #ifdef _WIN32
 #include <commctrl.h>
@@ -140,6 +141,18 @@ public:
 	// Select a new user-controlled vessel
 	// Return value is old focus object, or 0 if focus hasn't changed
 
+	/// The player's switch to a ship: in the city of a map not read yet, once a thread has read it (up to
+	/// some 1.3 s; the flight goes on meanwhile). A script's SetFocusObject waits in its frame
+	void SwitchTo (Vessel *vessel);
+	/// The camera to a body from outside, the same way
+	void LookAt (Body *body);
+	const Vessel *SwitchingTo () const { return groundWait.f ? groundWait.ship : nullptr; } ///< (only to compare)
+	/// f called now, or between frames as soon as the ground at a place [rad] is there (Planet::GroundAhead);
+	/// the next call or DropGroundWait drops it. Without a graphics client or with fixed steps: always now
+	void WhenGround (const Planet *planet, double lng, double lat, std::function<void ()> f);
+	void WhenGroundOf (const Vessel *vessel, std::function<void (Vessel*)> f); ///< (at the ship's place; it may be gone by then: f not called)
+	void DropGroundWait () { groundWait = GroundWait (); }
+
 	void SetView (Body *body, int mode);
 	// Change camera tracking or cockpit target
 	// mode: 0=internal, 1=external, 2=don't change
@@ -246,6 +259,12 @@ public:
 	void SetPredictTarget (const Body *target) { predictTarget = target; }
 	class MapView *GetMapView () const { return mapView; }
 	class BuilderView *Builder () const { return builderView; } // [basebuilder]
+	/// [start] The one developer switch (--developer, Developer = TRUE in Orbiter.cfg, or a test's
+	/// ORBITER_LAUNCHPAD_* / ORBITER_CREATOR_* variable): the old launcher and ship building are shown
+	bool Developer () const;
+	/// [start] The player's worlds (PlayerRun.cpp): the sessions of a program
+	/// started without a scenario, unless Developer ()
+	bool PlayerMode () const { return playerMode; }
 	/// [basebuilder] M6: the focus vessel deleted or destroyed with no other (intact,
 	/// focusable) vessel to fly: the world's last ship lost (the session goes on)
 	bool LastShipLost () const;
@@ -284,8 +303,18 @@ public:
 
 	SURFHANDLE RegisterExhaustTexture (char *name);
 
-	Keymap keymap;
-	// keyboard mapper
+	// Controls (ControlsHost.cpp)
+	ControlsHost &Controls () { return *m_controls; }
+	/// Do a function (Config/Controls/Functions.cfg) as if its key were pressed: the
+	/// focus ship's if it has one, else the game's. always: also while paused
+	bool DoFunction (const std::string &id, bool always = false);
+	/// Turning and moving by keys at the same time (a layout without an RCS mode)
+	bool TurnAndMove () const;
+	/// Esc: close what is open, else the flight menu
+	void FlightMenu ();
+	/// The save quick load opens (the world's newest good quicksave, else its newest good save; "": none)
+	std::string SaveToLoad () const;
+	double QuickLoadHeld () const;              // how far its key has been held, 0..1
 
 	bool ActivateRoughType();   // suppress font smoothing
 	bool DeactivateRoughType(); // re-enable font smoothing
@@ -353,6 +382,10 @@ public:
 	// Load a mesh from file, and store it persistently in the mesh manager
 	const Mesh *LoadMeshGlobal (const char *fname);
 	const Mesh *LoadMeshGlobal (const char *fname, LoadMeshClbkFunc fClbk);
+	/// The meshes and textures of ship classes a player is about to choose from, loaded in the
+	/// background: of those whose configuration asks for it (ReadAhead = <folder of Meshes and
+	/// Textures>, ReadAheadHull = <its mesh with the hull>)
+	void ReadShipsAhead (const std::vector<std::string> &classes);
 
 	// graphics client shortcuts
 	inline SURFHANDLE LoadTexture (const char *fname, DWORD flags = 0)
@@ -424,15 +457,31 @@ public:
 	std::string LatestQuicksave () const;
 	/// End the session and the application (not back to the launchpad)
 	void RequestExit () { bExitRequested = bPlatformClose = true; }
+	class WorldShell *Shell () const { return worldShell; } ///< the world's map (null: not in a world of the player's)
+	/// The mission's end: back to the player's world
+	void RequestWorld () { toWorld = bPlatformClose = true; }
+	/// The next session opens on its map (not in the ship)
+	void OpenMapNext () { mapNext = true; }
+	/// The world of the session deleted: once it has ended, without a save
+	void RequestWorldDelete () { dropWorld = toWorld = bPlatformClose = true; }
+	bool RenameWorld (const std::string &to, std::string &err);
+	/// The session goes on in a new world that starts from this moment
+	bool SaveWorldAs (const std::string &to, std::string &err);
 	bool PlatformMouseCaptured () const { return bKeepFocus; }
 	bool IsBackdrop () const { return bBackdrop; }
 
 private:
 	void GamepadInput ();
-	void SendLogicalKey (int lfunc);            // as if the key mapped to lfunc was pressed
 	bool RunLaunchpad (std::string &scenario);  // false: exit the application
 	bool RunBackdrop (std::string &scenario);   // the launchpad over a live scene; false: exit
 	void RunSession (const std::string &scenario);
+	void RunPlayer ();                          // [start] the player's worlds and missions, until the program ends (PlayerRun.cpp)
+	bool RunScreen (ImGuiDialog &dlg, const std::function<bool ()> &done); // [start] a dialog without a session; false: the window was closed
+	void MakeWorldShell ();                     // [start] as a world's session starts
+	bool toWorld = false, mapNext = false, dropWorld = false; // [start]
+	class WorldShell *worldShell = nullptr;     // [start]
+	struct GroundWait { std::function<void ()> f; const Planet *planet = nullptr; double lng = 0, lat = 0; const Vessel *ship = nullptr; } groundWait;
+	void GroundStep (); // (WhenGround)
 	void RunCreator ();                         // [creator] the hangar and the flights started from it (Creator/HangarSession.cpp)
 	bool RunHangar ();                          // [creator] the hangar's session; true: a flight asked for
 	void ApplyVideoSettings ();                 // the window's size and mode from the configuration
@@ -446,10 +495,14 @@ private:
 
 protected:
 	HRESULT UserInput ();
-	void KbdInputImmediate_System    (char *kstate);
-	void KbdInputImmediate_OnRunning (char *buffer);
-	void KbdInputBuffered_System     (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n);
-	void KbdInputBuffered_OnRunning  (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n);
+	// Keys (ControlsHost.cpp)
+	void KeysHeld    (char *real, char *simulated, bool running);
+	void KeysPressed (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n, bool simulated);
+	void ControlsToShip ();                     // ctrlTotal to the focus vessel
+	void CameraKeys (const std::function<bool (const char*)> &held);
+	void QuickLoad (bool held);
+	std::unique_ptr<ControlsHost> m_controls;
+	class ImGuiDialog *keysOverlay = nullptr;   // this ship's keys (ControlsUI.h; with a graphics client)
 	void UserJoyInput_System (DIJOYSTATE2 *js);
 	void UserJoyInput_OnRunning (DIJOYSTATE2 *js);
 	bool MouseEvent (UINT event, DWORD state, DWORD x, DWORD y);
@@ -501,6 +554,9 @@ private:
 	mutable basekit::Catalogue kit; // [basebuilder] Config/BaseKit/Catalogue.cfg
 	mutable std::once_flag kitOnce;
 	WorldSession world;    // [basebuilder] the world of the session (none: an ordinary scenario)
+	bool playerMode = false;   // [start]
+	bool ExitSave () const;    // [start]
+	bool MayAutosave () const; // [start]
 	std::string lastLaunchError; // [basebuilder] why the last launch did not start a session ("" it did)
 	std::unique_ptr<audio::System> m_audio; // sound (Src/Orbiter/Audio)
 	const Body     *predictTarget = nullptr;

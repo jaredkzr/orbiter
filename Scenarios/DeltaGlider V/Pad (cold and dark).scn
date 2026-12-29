@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>DeltaGlider V: Pad (cold and dark)</h1>
-<p>The DeltaGlider V on the Shuttle Landing Facility, cold and dark: every switch off. Bring it to life from the Systems MFD: battery, bus ties, avionics and instruments, life support, reactor pump, then the reactors (four minutes to start); valves and hydraulics once they are on. Or press Alt+Q (or QS on the MFD) for a quick start.</p>
+<p>The DeltaGlider V on the Shuttle Landing Facility, cold and dark: every switch off. Bring it to life from the Systems MFD: battery, bus ties, avionics and instruments, life support, reactor pump, then the reactors (four minutes to start); valves and hydraulics once they are on. Or press {quick_start} (or QS on the MFD) for a quick start.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

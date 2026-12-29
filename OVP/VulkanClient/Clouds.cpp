@@ -14,6 +14,7 @@
 #include "cloudmap.vert.h"
 #include "cloudmap.frag.h"
 #include "clouds.comp.h"
+#include "cloudweather.comp.h"
 #include "ggclouds.comp.h"
 #include <cstring>
 #include <string>
@@ -23,12 +24,13 @@
 #include "post.vert.h"
 
 namespace {
-	constexpr uint32_t SHAPE_SIZE = 128, DETAIL_SIZE = 32, MAP_SIZE = 2048;
+	constexpr uint32_t SHAPE_SIZE = 128, DETAIL_SIZE = 32, MAP_SIZE = 1024; // (the maps around the camera: 195 m a texel)
 	const VkFormat OUT_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 	struct MarchParams {
 		float shell[4], mapCentre[4], mapEast[4], mapNorth[4], ambient[4], proj[4], noise[4], hist[4];
 	};
+	struct WeatherParams { float shell[4], centre[4], east[4], north[4], noise[4], sun[4], reliefX[4], reliefY[4]; };
 	// clouds.comp's last camera, in the gas giants' parameter slot of the
 	// frame (the two are never drawn in the same frame)
 	struct EarthHistCam { float rot[3][4], cam[4]; };
@@ -222,12 +224,18 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 		vkDestroyDescriptorSetLayout (ctx->device, l, nullptr);
 	}
 
-	// coverage map (rests in shader-read layout)
+	// coverage, weather, skip and shadow map (rest in shader-read layout)
 	coverage = CreateImage (VK_IMAGE_TYPE_2D, VK_FORMAT_R8_UNORM, { MAP_SIZE, MAP_SIZE, 1 }, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
-	VkImage cov = coverage.image;
-	ctx->ImmediateSubmit ([cov](VkCommandBuffer cmd) {
-		vkc::ImageBarrier (cmd, cov, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+	const VkImageUsageFlags mu = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	weather = CreateImage (VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, { MAP_SIZE, MAP_SIZE, 1 }, mu);
+	skip = CreateImage (VK_IMAGE_TYPE_2D, VK_FORMAT_R8_UNORM, { MAP_SIZE / 8, MAP_SIZE / 8, 1 }, mu);
+	shadow = CreateImage (VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8_UNORM, { MAP_SIZE, MAP_SIZE, 1 }, mu);
+	relief = CreateImage (VK_IMAGE_TYPE_2D, VK_FORMAT_R16_SFLOAT, { RELIEF_SIZE, RELIEF_SIZE, 1 }, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+	VkImage maps[5] = { coverage.image, weather.image, skip.image, shadow.image, relief.image };
+	ctx->ImmediateSubmit ([&maps](VkCommandBuffer cmd) {
+		for (VkImage im : maps)
+			vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+				VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	});
 
 	auto graphicsPipe = [this](const unsigned char *vsc, size_t vss, const unsigned char *fsc, size_t fss, VkPipelineLayout layout,
@@ -295,8 +303,45 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 	coveragePipe = graphicsPipe (spv_cloudmap_vert, spv_cloudmap_vert_size, spv_cloudmap_frag, spv_cloudmap_frag_size,
 		coverageLayout, VK_FORMAT_R8_UNORM, true, false);
 
-	// ray-march: coverage, noise, prepass, output; the planet's atmosphere
-	VkDescriptorSetLayoutBinding mb[10];
+	// the weather, skip and shadow map
+	{
+		VkDescriptorSetLayoutBinding b[8];
+		for (uint32_t i = 0; i < 8; i++) b[i] = { i, i < 4 || i == 7 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+		VkDescriptorSetLayoutCreateInfo wl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+		wl.bindingCount = 8, wl.pBindings = b;
+		VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &wl, nullptr, &weatherSetLayout));
+		VkPushConstantRange r{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(WeatherParams) };
+		VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+		pl.setLayoutCount = 1, pl.pSetLayouts = &weatherSetLayout;
+		pl.pushConstantRangeCount = 1, pl.pPushConstantRanges = &r;
+		VK_CHECK(vkCreatePipelineLayout (ctx->device, &pl, nullptr, &weatherLayout));
+		VkShaderModule m = ctx->CreateShaderModule (spv_cloudweather_comp, spv_cloudweather_comp_size);
+		VkComputePipelineCreateInfo c{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+		c.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main" };
+		c.layout = weatherLayout;
+		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &c, nullptr, &weatherPipe));
+		vkDestroyShaderModule (ctx->device, m, nullptr);
+		VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 } };
+		VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+		pci.maxSets = 1, pci.poolSizeCount = 2, pci.pPoolSizes = ps;
+		VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &weatherPool));
+		VkDescriptorSetAllocateInfo dai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+		dai.descriptorPool = weatherPool, dai.descriptorSetCount = 1, dai.pSetLayouts = &weatherSetLayout;
+		VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &weatherSet));
+		const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GE = VK_IMAGE_LAYOUT_GENERAL;
+		VkDescriptorImageInfo ii[8] = { { clampSampler, coverage.view, RO }, { mipSampler, shapeMipView, RO }, { mipSampler, detailMipView, RO },
+			{ clampSampler, weather.view, GE }, { VK_NULL_HANDLE, weather.view, GE }, { VK_NULL_HANDLE, skip.view, GE }, { VK_NULL_HANDLE, shadow.view, GE }, { clampSampler, relief.view, RO } };
+		VkWriteDescriptorSet wr[8]{};
+		for (uint32_t i = 0; i < 8; i++) {
+			wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			wr[i].dstSet = weatherSet, wr[i].dstBinding = i, wr[i].descriptorCount = 1;
+			wr[i].descriptorType = b[i].descriptorType, wr[i].pImageInfo = &ii[i];
+		}
+		vkUpdateDescriptorSets (ctx->device, 8, wr, 0, nullptr);
+	}
+
+	// ray-march: weather, noise, prepass, output; the planet's atmosphere
+	VkDescriptorSetLayoutBinding mb[11];
 	for (uint32_t i = 0; i < 4; i++) mb[i] = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[4] = { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[5] = { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // (gas giant decks)
@@ -305,8 +350,9 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 	mb[7] = { 7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[8] = { 8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
 	mb[9] = { 9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+	mb[10] = { 10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }; // (the skip map)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 10, lci.pBindings = mb;
+	lci.bindingCount = 11, lci.pBindings = mb;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &marchSetLayout));
 	VkDescriptorSetLayout ml[2] = { marchSetLayout, atmLayout };
 	VkPushConstantRange mpcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MarchParams) };
@@ -331,13 +377,13 @@ bool VolumetricClouds::Init (vkc::Context *c, TextureManager *tm, VkDescriptorSe
 	lci.bindingCount = 1, lci.pBindings = &cbnd;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &compSetLayout));
 	plci.setLayoutCount = 1, plci.pSetLayouts = &compSetLayout;
-	VkPushConstantRange ccpr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) }; // (the camera's pre-exposure, M3)
+	VkPushConstantRange ccpr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20 * sizeof(float) };
 	plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &ccpr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &compLayout));
 	compPipe = graphicsPipe (spv_post_vert, spv_post_vert_size, spv_cloudcomp_frag, spv_cloudcomp_frag_size,
 		compLayout, ctx->sceneFormat, false, true);
 
-	VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 },
+	VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 },
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = 2, pci.poolSizeCount = 3, pci.pPoolSizes = ps;
@@ -349,13 +395,16 @@ void VolumetricClouds::Shutdown ()
 {
 	if (!ctx) return;
 	ctx->WaitIdle ();
-	VkPipeline pipes[] = { marchPipe, compPipe, coveragePipe, ggPipe };
+	DropRelief ();
+	VkPipeline pipes[] = { marchPipe, compPipe, coveragePipe, ggPipe, weatherPipe };
 	ctx->DestroyBuffer (ggBuf);
 	for (int k = 0; k < 2; k++) ctx->DestroyImage (ggHist[k]), ctx->DestroyImage (ggDepth[k]);
 	for (auto p : pipes) vkDestroyPipeline (ctx->device, p, nullptr);
-	VkPipelineLayout pls[] = { marchLayout, compLayout, coverageLayout };
+	VkPipelineLayout pls[] = { marchLayout, compLayout, coverageLayout, weatherLayout };
 	for (auto p : pls) vkDestroyPipelineLayout (ctx->device, p, nullptr);
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
+	vkDestroyDescriptorPool (ctx->device, weatherPool, nullptr);
+	vkDestroyDescriptorSetLayout (ctx->device, weatherSetLayout, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, marchSetLayout, nullptr);
 	vkDestroyDescriptorSetLayout (ctx->device, compSetLayout, nullptr);
 	vkDestroySampler (ctx->device, repeatSampler, nullptr);
@@ -365,7 +414,7 @@ void VolumetricClouds::Shutdown ()
 	vkDestroyImageView (ctx->device, detailMipView, nullptr);
 	ctx->DestroyImage (shapeNoise);
 	ctx->DestroyImage (detailNoise);
-	ctx->DestroyImage (coverage);
+	for (vkc::Image *im : { &coverage, &weather, &skip, &shadow, &relief }) ctx->DestroyImage (*im);
 	ctx->DestroyImage (output);
 	ctx = nullptr;
 }
@@ -402,23 +451,24 @@ void VolumetricClouds::CreateOutput (VkImageView prepass)
 	VkDescriptorSet s[2];
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, s));
 	marchSet = s[0], compSet = s[1];
-	VkDescriptorImageInfo ii[6] = {
-		{ clampSampler, coverage.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+	VkDescriptorImageInfo ii[7] = {
+		{ clampSampler, weather.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 		{ mipSampler, shapeMipView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 		{ mipSampler, detailMipView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 		{ clampSampler, prepass, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
 		{ VK_NULL_HANDLE, output.view, VK_IMAGE_LAYOUT_GENERAL },
-		{ clampSampler, output.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
-	VkWriteDescriptorSet wr[6]{};
-	for (uint32_t i = 0; i < 6; i++) {
+		{ clampSampler, output.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+		{ clampSampler, skip.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+	VkWriteDescriptorSet wr[7]{};
+	for (uint32_t i = 0; i < 7; i++) {
 		wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		wr[i].dstSet = i < 5 ? marchSet : compSet;
-		wr[i].dstBinding = i < 5 ? i : 0;
+		wr[i].dstSet = i != 5 ? marchSet : compSet;
+		wr[i].dstBinding = i < 5 ? i : i == 5 ? 0 : 10;
 		wr[i].descriptorCount = 1;
 		wr[i].descriptorType = i == 4 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		wr[i].pImageInfo = &ii[i];
 	}
-	vkUpdateDescriptorSets (ctx->device, 6, wr, 0, nullptr);
+	vkUpdateDescriptorSets (ctx->device, 7, wr, 0, nullptr);
 	VkDescriptorBufferInfo gbi{ ggBuf.buffer, 0, VK_WHOLE_SIZE };
 	VkWriteDescriptorSet gw{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 	gw.dstSet = marchSet, gw.dstBinding = 5, gw.descriptorCount = 1;
@@ -446,24 +496,123 @@ void VolumetricClouds::CreateOutput (VkImageView prepass)
 	generation = ctx->SwapchainGeneration ();
 }
 
-void VolumetricClouds::Render (const Frame &f)
+// The maps around the camera, made anew when it has moved by two texels or
+// so, every few frames (the wind), and in a time warp every frame
+void VolumetricClouds::DropRelief ()
 {
-	if (!active) earthHistValid = false; // (not drawn last frame: no history)
-	ggHistValid = false; // (the history images are shared)
-	active = false;
-	if (!enabled || !f.clouds) return;
-	if (generation != ctx->SwapchainGeneration () || outPrepass != f.prepass) CreateOutput (f.prepass);
+	if (reliefJob.valid ()) reliefJob.get ();
+	if (reliefTiles) ReleaseTileCache (reliefTiles), reliefTiles = nullptr;
+	reliefPlanet = reliefJobPlanet = nullptr, reliefWeight = 0.0;
+}
 
-	// shell around the 2D layer's altitude
-	double R = f.planetRadius;
-	double base = R + std::max (f.cloudAlt - 1500.0, 300.0), top = R + f.cloudAlt + 1500.0;
+bool VolumetricClouds::UpdateRelief (const Frame &f)
+{
+	const VECTOR3 up = unit (f.camPlanet);
+	const bool wait = vkc::FrameDt (-1.0) >= 0.0; // (a fixed frame time: the same pictures each time)
+	bool changed = false;
+	if (reliefPlanet && reliefPlanet != f.hPlanet) reliefPlanet = nullptr, reliefWeight = 0.0, changed = true;
+	if (f.base > 10e3) return changed; // (high decks: Venus, Titan)
+	const double R = f.planetRadius;
+	if (!reliefJob.valid () && (!reliefPlanet || length (up - reliefC) * R > RELIEF_MOVE)) {
+		if (reliefTiles && reliefJobPlanet != f.hPlanet) ReleaseTileCache (reliefTiles), reliefTiles = nullptr;
+		if (!reliefTiles) reliefTiles = InitTileCache (32);
+		reliefJobPlanet = f.hPlanet;
+		reliefJob = std::async (std::launch::async, [hp = f.hPlanet, up, R, tiles = reliefTiles] {
+			Relief r;
+			const VECTOR3 ref = fabs (up.y) < 0.999 ? _V(0, 1, 0) : _V(1, 0, 0);
+			r.c = up, r.e = unit (crossp (ref, up)), r.n = crossp (up, r.e);
+			// the ground every 440 m, the higher of each 2x2
+			const int S = RELIEF_SIZE, M = 2 * S;
+			const double d = 2.0 * RELIEF_RANGE / M / R;
+			const int lvl = 7 + std::clamp ((int)std::log2 (PI * R / (200.0 * 256.0)), 1, 12); // (samples some 200 to 400 m apart; the core's levels count from 7)
+			std::vector<float> h (S * S, -1e4f), g (S * S);
+			for (int bj = 0; bj < M; bj += 64) for (int bi = 0; bi < M; bi += 64) // (by blocks: few tiles at a time)
+				for (int j = bj; j < bj + 64; j++) for (int i = bi; i < bi + 64; i++) {
+					VECTOR3 u = unit (up + r.e * ((i + 0.5 - S) * d) + r.n * ((j + 0.5 - S) * d));
+					float e = (float)oapiSurfaceElevationEx (hp, atan2 (u.z, u.x), asin (std::clamp (u.y, -1.0, 1.0)), lvl, tiles);
+					float &t = h[(j / 2) * S + i / 2];
+					t = std::max (t, e);
+				}
+			// the envelope: a cap over each summit, 120 m lower 1.5 km from it, 470 m at 3 km; smoothed
+			const int W = 6;
+			const double cell = 2.0 * RELIEF_RANGE / S;
+			auto pass = [&](int dx, int dy, auto op) {
+				for (int j = 0; j < S; j++) for (int i = 0; i < S; i++) {
+					auto at = [&](int k) { return h[std::clamp (j + k * dy, 0, S - 1) * S + std::clamp (i + k * dx, 0, S - 1)]; };
+					g[j * S + i] = op (at);
+				}
+				h.swap (g);
+			};
+			auto cap = [&](auto at) {
+				float m = at (0);
+				for (int k = -W; k <= W; k++) m = std::max (m, (float)(at (k) - 470.0 * (k * cell / 3000.0) * (k * cell / 3000.0)));
+				return m;
+			};
+			auto blur = [](auto at) { return 0.25f * (at (-1) + at (1)) + 0.5f * at (0); };
+			pass (1, 0, cap), pass (0, 1, cap);
+			pass (1, 0, blur), pass (0, 1, blur);
+			r.h = std::move (h);
+			return r;
+		});
+	}
+	if (reliefJob.valid () && (wait || reliefJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) {
+		Relief r = reliefJob.get ();
+		if (reliefJobPlanet == f.hPlanet) {
+			const int n = RELIEF_SIZE * RELIEF_SIZE;
+			vkc::Buffer st = ctx->CreateBuffer (n * sizeof(uint16_t), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+			uint16_t *p = (uint16_t*)st.mapped;
+			for (int i = 0; i < n; i++) {
+				// (a half float: 0 and up; lower ground is of no account)
+				float v = std::max (r.h[i], 0.0f);
+				int ex; float m = std::frexp (v, &ex); // (v = m 2^ex, m 0.5..1)
+				p[i] = v < 1.0f ? 0 : (uint16_t)(((ex + 14) << 10) + std::min ((int)((2.0f * m - 1.0f) * 1024.0f), 1023));
+			}
+			VkImage im = relief.image;
+			VkBuffer sb = st.buffer;
+			ctx->Upload ([im, sb](VkCommandBuffer cmd) {
+				vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+				VkBufferImageCopy c{};
+				c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+				c.imageExtent = { RELIEF_SIZE, RELIEF_SIZE, 1 };
+				vkCmdCopyBufferToImage (cmd, sb, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+				vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+					VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+			}, st, n * sizeof(uint16_t));
+			// (the first one about a planet: eased in, unless waited for)
+			if (!reliefPlanet) reliefWeight = wait ? 1.0 : 0.0;
+			reliefPlanet = f.hPlanet, reliefC = r.c, reliefE = r.e, reliefN = r.n;
+			changed = true;
+		}
+	}
+	if (reliefPlanet && reliefWeight < 1.0) {
+		reliefWeight = std::min (1.0, reliefWeight + vkc::FrameDt (oapiGetSysStep ()) / 1.5);
+		if (reliefWeight >= 1.0) changed = true;
+	}
+	return changed;
+}
 
-	// coverage map: square of +-RANGE around the point below the camera,
-	// in the local horizontal frame (planet frame axes: y towards the pole)
+void VolumetricClouds::UpdateMaps (const Frame &f, double base, double top)
+{
+	const bool newRelief = UpdateRelief (f);
 	VECTOR3 up = unit (f.camPlanet);
+	const double texel = 2.0 * RANGE / MAP_SIZE;
+	double drift = 0.0;
+	for (int k = 0; k < 3; k++) drift = std::max (drift, (double)fabsf (f.windOffset[k] - mapWind[k]));
+	if (earthHistValid && !newRelief && mapAge < 8 && length (up * length (mapC) - mapC) < 2.0 * texel && drift < 0.25 * texel &&
+		fabs (base - mapBase) < 1.0 && dotp (f.sunDir, mapSun) > cos (0.1 * RAD)) {
+		mapAge++;
+		return;
+	}
+	mapAge = 0, mapBase = base, mapSun = f.sunDir;
+	for (int k = 0; k < 3; k++) mapWind[k] = f.windOffset[k];
+
+	// a square of +-RANGE around the point below the camera, in the local
+	// horizontal frame (planet frame axes: y towards the pole)
 	VECTOR3 ref = fabs (up.y) < 0.999 ? _V(0, 1, 0) : _V(1, 0, 0);
-	VECTOR3 east = unit (crossp (ref, up)), north = crossp (up, east);
-	VECTOR3 C = up * (R + f.cloudAlt);
+	VECTOR3 east = unit (crossp (ref, up)), north = crossp (up, east), C = up * base;
+	mapC = C, mapE = east, mapN = north;
+	// the planet's cloud tiles into the coverage map
 	double H = RANGE;
 	Mat4 toMap = Mat4::Identity ();
 	toMap.m[0] = east.x / H, toMap.m[4] = east.y / H, toMap.m[8] = east.z / H, toMap.m[12] = -dotp (C, east) / H;
@@ -481,18 +630,83 @@ void VolumetricClouds::Render (const Frame &f)
 	f.clouds->RenderCoverage (toMap, coverageLayout, C, H * 1.5);
 	ctx->EndTarget ();
 
-	// ray-march
+	// the weather and the skip map, then the shadows
 	cmd = ctx->Cmd ();
+	const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GE = VK_IMAGE_LAYOUT_GENERAL;
+	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	for (VkImage im : { weather.image, skip.image, shadow.image })
+		vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, RO, GE, ALL, VK_ACCESS_2_SHADER_READ_BIT, CS, VK_ACCESS_2_SHADER_WRITE_BIT);
+	WeatherParams w{};
+	w.shell[0] = (float)base, w.shell[1] = (float)top, w.shell[2] = extinction;
+	for (int k = 0; k < 3; k++) {
+		w.centre[k] = (float)C.data[k], w.east[k] = (float)east.data[k], w.north[k] = (float)north.data[k];
+		w.noise[k] = f.windOffset[k], w.sun[k] = (float)f.sunDir.data[k];
+	}
+	w.centre[3] = (float)H, w.east[3] = (float)MAP_SIZE;
+	w.north[3] = (float)f.base;
+	if (reliefPlanet) {
+		const double s = 1.0 / (2.0 * RELIEF_RANGE), o = f.planetRadius + f.base;
+		w.reliefX[0] = (float)(dotp (east, reliefE) * s), w.reliefX[1] = (float)(dotp (north, reliefE) * s), w.reliefX[2] = (float)(dotp (up, reliefE) * o * s + 0.5);
+		w.reliefY[0] = (float)(dotp (east, reliefN) * s), w.reliefY[1] = (float)(dotp (north, reliefN) * s), w.reliefY[2] = (float)(dotp (up, reliefN) * o * s + 0.5);
+		w.reliefX[3] = (float)reliefWeight;
+		// (the clouds go against the noise's drift: Scene::RenderVolumetricClouds)
+		VECTOR3 wind = _V(-8.0, 0.0, -5.0);
+		double wx = dotp (wind, east), wy = dotp (wind, north), wl = std::max (std::hypot (wx, wy), 1e-3);
+		w.noise[3] = (float)(wx / wl), w.sun[3] = (float)(wy / wl);
+	}
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, weatherPipe);
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, weatherLayout, 0, 1, &weatherSet, 0, nullptr);
+	for (int pass = 0; pass < 2; pass++) {
+		w.shell[3] = (float)pass;
+		vkCmdPushConstants (cmd, weatherLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(w), &w);
+		vkCmdDispatch (cmd, MAP_SIZE / 8, MAP_SIZE / 8, 1);
+		// (the shadows read the weather: its layout stays, the set has it as a storage image too)
+		if (!pass) vkc::ImageBarrier (cmd, weather.image, VK_IMAGE_ASPECT_COLOR_BIT, GE, GE, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS, VK_ACCESS_2_SHADER_READ_BIT);
+	}
+	for (VkImage im : { weather.image, skip.image, shadow.image })
+		vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, GE, RO, CS, VK_ACCESS_2_SHADER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_READ_BIT);
+}
+
+void VolumetricClouds::Shell (double cloudAlt, double ground, double camAlt, double &base, double &top, double &layer, double &range)
+{
+	// the low clouds of a planet like the Earth: from 1.2 km above the ground
+	// to towers of 6 km, whatever the altitude its 2D layer is drawn at from
+	// space; high decks (Venus, Titan) about their layer
+	if (cloudAlt < 10e3) base = ground + 1200.0, top = base + 4800.0;
+	else base = cloudAlt - 1500.0, top = cloudAlt + 1500.0;
+	// the 2D layer continues them: near their middle, up to its own altitude
+	// from space
+	double s = std::clamp ((camAlt - MAX_CAM_ALT) / 110e3, 0.0, 1.0);
+	layer = cloudAlt < 10e3 ? base + 1500.0 + (cloudAlt - base - 1500.0) * s * s * (3.0 - 2.0 * s) : cloudAlt;
+	// (from high up a shorter reach: the 2D layer has taken over below the
+	// camera before they end)
+	double u = std::clamp ((camAlt - 0.5 * MAX_CAM_ALT) / (0.5 * MAX_CAM_ALT), 0.0, 1.0);
+	range = RANGE + (0.85 * MAX_CAM_ALT - RANGE) * u;
+}
+
+void VolumetricClouds::Render (const Frame &f)
+{
+	if (!active) earthHistValid = false; // (not drawn last frame: no history)
+	ggHistValid = false; // (the history images are shared)
+	active = false;
+	if (!enabled || !f.clouds) return;
+	if (generation != ctx->SwapchainGeneration () || outPrepass != f.prepass) CreateOutput (f.prepass);
+
+	double R = f.planetRadius;
+	double base = R + f.base, top = R + f.top;
+	UpdateMaps (f, base, top);
+
+	// ray-march
+	VkCommandBuffer cmd = ctx->Cmd ();
 	vkc::ImageBarrier (cmd, output.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
 	MarchParams p{};
-	p.shell[0] = (float)base, p.shell[1] = (float)top, p.shell[2] = (float)RANGE, p.shell[3] = 3.14159265f; // (the sunlight as it is: exposure plan M2)
-	p.mapCentre[0] = (float)C.x, p.mapCentre[1] = (float)C.y, p.mapCentre[2] = (float)C.z, p.mapCentre[3] = (float)H;
-	p.mapEast[0] = (float)east.x, p.mapEast[1] = (float)east.y, p.mapEast[2] = (float)east.z, p.mapEast[3] = 1.0f;
-	p.mapNorth[0] = (float)north.x, p.mapNorth[1] = (float)north.y, p.mapNorth[2] = (float)north.z, p.mapNorth[3] = extinction;
+	p.shell[0] = (float)base, p.shell[1] = (float)top, p.shell[2] = f.range, p.shell[3] = 3.14159265f; // (the sunlight as it is: exposure plan M2)
+	for (int k = 0; k < 3; k++) p.mapCentre[k] = (float)mapC.data[k], p.mapEast[k] = (float)mapE.data[k], p.mapNorth[k] = (float)mapN.data[k];
+	p.mapCentre[3] = (float)RANGE, p.mapNorth[3] = extinction;
 	p.ambient[0] = f.ambient[0], p.ambient[1] = f.ambient[1], p.ambient[2] = f.ambient[2], p.ambient[3] = (float)(frameNo++ % 64);
 	p.proj[0] = f.fx, p.proj[1] = f.fy, p.proj[2] = (float)outExtent.width, p.proj[3] = (float)outExtent.height;
-	p.noise[0] = f.windOffset[0], p.noise[1] = f.windOffset[1], p.noise[2] = f.windOffset[2], p.noise[3] = 1.0f / 6000.0f;
+	p.noise[0] = f.windOffset[0], p.noise[1] = f.windOffset[1], p.noise[2] = f.windOffset[2];
 	// temporal accumulation (clouds.comp): the last frame's camera; none
 	// after a jump
 	if (earthHistValid && length (f.camPlanet - ggPrevCam) > 5e3) earthHistValid = false;
@@ -539,20 +753,20 @@ void VolumetricClouds::Render (const Frame &f)
 		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
 	memcpy (shadowMap, p.mapCentre, sizeof(shadowMap));
 	memcpy (shadowNoise, p.noise, sizeof(shadowNoise));
-	shadowShell[0] = p.shell[0], shadowShell[1] = p.shell[1], shadowShell[2] = extinction, shadowShell[3] = p.mapEast[3];
+	shadowShell[0] = p.shell[0], shadowShell[1] = p.shell[1], shadowShell[2] = extinction, shadowShell[3] = (float)(R + f.layerAlt);
 	ggPrevCam = f.camPlanet, ggPrevRot = f.viewToPlanet;
 	earthHistValid = true;
 	ggParity ^= 1;
 	active = true;
 }
 
-void VolumetricClouds::Composite (float preExp)
+void VolumetricClouds::Composite (const float prm[20])
 {
 	if (!active) return;
 	VkCommandBuffer cmd = ctx->Cmd ();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compLayout, 0, 1, &compSet, 0, nullptr);
-	vkCmdPushConstants (cmd, compLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(preExp), &preExp);
+	vkCmdPushConstants (cmd, compLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20 * sizeof(float), prm);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
 

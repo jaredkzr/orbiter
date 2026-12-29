@@ -4,7 +4,7 @@ The standard Orbiter distribution contains level 9 coverage for the Gulf of Mexi
 you must download and install the additional Earth super-hires texture pack.
 The new Earth textures also contain a new land-sea mask with improved inland water surface data.
 
-To see more hi-res Earth views, open the Camera dialog (Ctrl-F1) and select from the Preset list.
+To see more hi-res Earth views, open the Camera dialog ({camera_window}) and select from the Preset list.
 END_DESC
 
 BEGIN_ENVIRONMENT

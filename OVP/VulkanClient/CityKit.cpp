@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <future>
+#include <unordered_map>
 
 namespace vkcity {
 
@@ -432,7 +433,8 @@ namespace {
 	// ===================================================================
 	// Looks by region
 
-	enum Region { R_GENERIC, R_NAMERICA, R_LATIN, R_EUROPE, R_SOVIET, R_EASTASIA, R_JAPAN, R_SOUTHASIA, R_MIDEAST, R_AFRICA, R_OCEANIA };
+	enum Region { R_GENERIC, R_NAMERICA, R_LATIN, R_EUROPE, R_SOVIET, R_EASTASIA, R_JAPAN, R_SOUTHASIA, R_MIDEAST, R_AFRICA, R_OCEANIA, R_HAUSSMANN,
+		R_NEWYORK, R_BROWNSTONE, R_SANFRAN, R_LONDON, R_STUCCO, R_FLORIDA };
 	// window styles (building.frag)
 	enum Win { W_HOUSE_US, W_HOUSE, W_APART, W_CLASSIC, W_PANEL, W_BANDS, W_CURTAIN, W_GRID, W_INDUSTRIAL, W_SMALL, W_ASIA, W_SHOP,
 		W_HANGAR, W_PORTHOLE, W_NONE, W_STRIP }; // (the last four: bases')
@@ -454,6 +456,10 @@ namespace {
 	const Col SPANDREL[] = { { 0.30f, 0.33f, 0.38f }, { 0.22f, 0.24f, 0.26f }, { 0.55f, 0.57f, 0.60f }, { 0.35f, 0.40f, 0.38f } };
 	const Col NEUTRAL[] = { { 1.0f, 1.0f, 1.0f }, { 0.92f, 0.92f, 0.92f }, { 1.05f, 1.02f, 0.97f }, { 0.86f, 0.86f, 0.85f } };
 
+	const Col BAY[] = { { 1.02f, 1.0f, 0.96f }, { 0.98f, 0.92f, 0.78f }, { 0.86f, 0.90f, 0.94f }, { 0.96f, 0.86f, 0.78f }, { 0.82f, 0.88f, 0.80f }, { 0.94f, 0.90f, 0.86f }, { 0.70f, 0.76f, 0.80f }, { 0.98f, 0.94f, 0.70f } };
+	const Col SUN[] = { { 1.02f, 0.99f, 0.93f }, { 1.0f, 0.93f, 0.80f }, { 0.96f, 0.86f, 0.72f }, { 0.94f, 0.90f, 0.84f }, { 1.0f, 0.88f, 0.76f }, { 0.86f, 0.90f, 0.92f } };
+	const Col TILES[] = { { 1.0f, 1.0f, 0.98f }, { 0.92f, 0.91f, 0.89f }, { 0.80f, 0.80f, 0.80f }, { 0.93f, 0.87f, 0.77f }, { 0.72f, 0.62f, 0.54f }, { 0.62f, 0.62f, 0.64f }, { 0.97f, 0.94f, 0.88f } };
+
 	template<size_t N> Col PickCol (Rnd &r, const Col (&c)[N]) { return c[std::min ((size_t)(r () * N), N - 1)]; }
 
 	uint32_t Pack565 (Col c, float f)
@@ -474,11 +480,37 @@ namespace {
 	Look Choose (int region, int kind, int storeys, double h, Rnd &r)
 	{
 		Look L;
+		const bool concrete = region == R_NAMERICA || region == R_NEWYORK || region == R_BROWNSTONE || region == R_SANFRAN || region == R_FLORIDA || region == R_JAPAN;
 		auto pick = [&](std::initializer_list<float> w) { return r.Pick (w.begin(), (int)w.size()); };
 		switch (kind) {
 		case CITY_HOUSE:
 			L.door = true, L.win = W_HOUSE, L.shape = r () < 0.5f ? S_GABLE : S_HIP;
 			switch (region) {
+			case R_NEWYORK: case R_BROWNSTONE: { // (Queens, New Jersey: siding and brick, steep gables to the street)
+				int k = pick ({ 0.62f, 0.33f, 0.05f });
+				L.wall = k == 0 ? M_SIDING : k == 1 ? M_BRICK : M_PLASTER;
+				L.tint = k == 0 ? PickCol (r, SIDING) : PickCol (r, NEUTRAL);
+				L.win = W_HOUSE_US, L.pitch = 0.75f, L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.5f ? RC_NONE : r () < 0.5f ? RC_BROWN : RC_BLACK;
+				if (r () < 0.75f) L.shape = S_GABLE;
+				break; }
+			case R_SANFRAN: { // (stucco in light colours, low roofs)
+				L.wall = r () < 0.75f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, BAY), L.win = W_HOUSE_US, L.pitch = 0.36f;
+				if (r () < 0.3f) L.shape = S_FLAT;
+				else if (r () < 0.35f) L.roof = M_ROOF_TILE;
+				else L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.6f ? RC_NONE : RC_BROWN;
+				break; }
+			case R_FLORIDA: { // (stucco, hipped roofs, light shingle, some tile)
+				L.wall = r () < 0.86f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, SUN), L.win = W_HOUSE_US, L.pitch = 0.42f;
+				L.shape = r () < 0.72f ? S_HIP : S_GABLE;
+				if (r () < 0.14f) L.roof = M_ROOF_TILE, L.roofCol = r () < 0.35f ? RC_NONE : r () < 0.5f ? RC_BROWN : RC_SAND;
+				else if (r () < 0.08f) L.roof = M_ROOF_METAL, L.roofCol = RC_LIGHTGREY;
+				else L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.45f ? RC_NONE : r () < 0.6f ? RC_LIGHTGREY : RC_BROWN;
+				break; }
+			case R_LONDON: case R_STUCCO: { // (between the wars: brick below, render above, brown tiles)
+				int k = pick ({ 0.45f, 0.35f, 0.20f });
+				L.wall = k == 0 ? M_BRICK : k == 1 ? M_PLASTER : M_BRICK_BUFF, L.tint = k == 1 ? Col{ 0.84f, 0.80f, 0.72f } : PickCol (r, NEUTRAL);
+				L.roof = r () < 0.3f ? M_ROOF_SLATE : M_ROOF_TILE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.6f ? RC_GREY : RC_MAUVE, L.pitch = 0.85f, L.shape = r () < 0.65f ? S_HIP : S_GABLE;
+				break; }
 			case R_NAMERICA: case R_OCEANIA: {
 				int k = pick ({ 0.6f, 0.3f, 0.1f });
 				L.wall = k == 0 ? M_SIDING : k == 1 ? M_BRICK : M_PLASTER;
@@ -487,7 +519,7 @@ namespace {
 				if (region == R_OCEANIA && r () < 0.4f) L.roof = M_ROOF_METAL, L.roofCol = pick ({ 1, 1, 1, 1 }) ? RC_DARKRED : RC_GREY;
 				else L.roof = M_ROOF_SHINGLE, L.roofCol = r () < 0.5f ? RC_NONE : r () < 0.5f ? RC_BROWN : RC_BLACK;
 				break; }
-			case R_EUROPE: case R_GENERIC: {
+			case R_EUROPE: case R_GENERIC: case R_HAUSSMANN: {
 				int k = pick ({ 0.5f, 0.4f, 0.1f });
 				L.wall = k == 0 ? M_PLASTER : k == 1 ? (r () < 0.7f ? M_BRICK : M_BRICK_BUFF) : M_STONE;
 				L.tint = k == 0 ? PickCol (r, PASTEL) : PickCol (r, NEUTRAL);
@@ -502,7 +534,14 @@ namespace {
 				L.roof = M_ROOF_METAL, L.roofCol = pick ({ 1, 1, 1, 1 }) == 0 ? RC_DARKGREEN : r () < 0.5f ? RC_GREY : RC_DARKRED;
 				L.pitch = 0.6f, L.shape = S_GABLE;
 				break;
-			case R_EASTASIA: case R_JAPAN:
+			case R_JAPAN: { // (siding and render in white, cream, grey, tan; low roofs of slate, some flat)
+				static const Col HOMES[] = { { 0.92f, 0.91f, 0.88f }, { 0.80f, 0.77f, 0.70f }, { 0.66f, 0.65f, 0.63f }, { 0.74f, 0.66f, 0.55f }, { 0.56f, 0.48f, 0.41f }, { 0.84f, 0.83f, 0.80f }, { 0.44f, 0.44f, 0.46f }, { 0.88f, 0.82f, 0.71f } };
+				static const int TOPS[] = { RC_BLUEGREY, RC_GREY, RC_MIDGREY, RC_BROWN, RC_GREY, RC_BLACK };
+				L.wall = r () < 0.55f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, HOMES), L.win = W_ASIA, L.pitch = 0.42f;
+				L.roof = M_ROOF_SLATE, L.roofCol = TOPS[std::min (5, (int)(r () * 6.0f))];
+				if (r () < 0.16f) L.shape = S_FLAT, L.roof = M_ROOF_FLAT, L.roofCol = RC_NONE;
+				break; }
+			case R_EASTASIA:
 				L.wall = r () < 0.6f ? M_PLASTER : M_SIDING;
 				L.tint = PickCol (r, NEUTRAL);
 				L.roof = M_ROOF_SLATE, L.roofCol = r () < 0.5f ? RC_BLUEGREY : RC_BLACK;
@@ -527,11 +566,60 @@ namespace {
 			L.shop = r () < (mid ? 0.6f : 0.5f);
 			L.win = W_APART;
 			switch (region) {
+			case R_NEWYORK: { // (red, tan and grey brick, limestone fronts; water tanks on the taller ones)
+				int k = pick ({ 0.50f, 0.27f, 0.15f, 0.08f });
+				L.wall = k == 0 ? M_BRICK : k == 1 ? M_BRICK_BUFF : k == 2 ? M_STONE : M_PLASTER;
+				float w = 0.72f + 0.33f * r ();
+				L.tint = k == 0 ? Col{ w, 0.93f * w, 0.90f * w } : k == 2 ? Col{ 0.95f * w, 0.93f * w, 0.90f * w } : Col{ w, w, w };
+				L.win = storeys > 7 && r () < 0.3f ? W_APART : W_CLASSIC;
+				L.shape = storeys >= 6 && r () < 0.45f ? S_TANK : S_ROW;
+				if (!mid) L.shop = r () < 0.12f;
+				break; }
+			case R_BROWNSTONE: { // (one stone along a row)
+				int k = pick ({ 0.52f, 0.34f, 0.14f });
+				L.wall = k == 0 ? M_STONE : k == 1 ? M_BRICK : M_STONE;
+				float w = 0.9f + 0.15f * r ();
+				L.tint = k == 0 ? Col{ 0.47f * w, 0.35f * w, 0.29f * w } : k == 1 ? Col{ 0.82f * w, 0.78f * w, 0.76f * w } : Col{ 0.82f * w, 0.80f * w, 0.76f * w };
+				L.win = W_CLASSIC, L.shape = S_ROW, L.shop = mid && L.shop, L.door = !mid;
+				break; }
+			case R_SANFRAN: {
+				L.wall = r () < 0.55f ? M_PLASTER : M_SIDING, L.tint = PickCol (r, BAY), L.win = storeys > 4 ? W_CLASSIC : W_HOUSE_US;
+				if (storeys > 4 && r () < 0.5f) L.wall = M_BRICK, L.tint = PickCol (r, NEUTRAL);
+				L.shape = r () < 0.82f && storeys < 9 ? S_BAYS : S_ROW, L.door = !mid, L.shop = mid && L.shop;
+				break; }
+			case R_LONDON: { // (yellow stock brick gone grey, red brick; slates or tiles)
+				int k = storeys > 4 ? pick ({ 0.34f, 0.26f, 0.06f, 0.34f }) : pick ({ 0.58f, 0.34f, 0.08f, 0.0f }); // (Portland stone in the centre)
+				float w = 0.78f + 0.18f * r ();
+				L.wall = k == 0 ? M_BRICK_BUFF : k == 1 ? M_BRICK : k == 2 ? M_PLASTER : M_STONE;
+				L.tint = k == 0 ? Col{ 0.92f * w, 0.90f * w, 0.88f * w } : k == 1 ? Col{ w, 0.95f * w, 0.92f * w } : k == 2 ? Col{ 0.86f, 0.83f, 0.76f } : Col{ 0.80f * w, 0.81f * w, 0.82f * w };
+				L.win = W_CLASSIC, L.door = !mid, L.shop = mid && L.shop;
+				if (storeys <= 5) L.shape = S_TERRACE, L.roof = r () < 0.80f ? M_ROOF_SLATE : M_ROOF_TILE, L.roofCol = L.roof == M_ROOF_TILE ? RC_GREY : RC_NONE, L.pitch = 0.62f;
+				else L.shape = r () < 0.5f ? S_PLANT : S_FLAT, L.win = r () < 0.5f ? W_APART : W_CLASSIC, L.roofCol = RC_GREY;
+				break; }
+			case R_STUCCO: { // (Belgravia, Kensington: white stucco, a few in brick)
+				if (r () < 0.8f) L.wall = M_PLASTER, L.tint = { 0.80f, 0.77f, 0.69f }; else L.wall = M_BRICK, L.tint = { 0.92f, 0.86f, 0.83f };
+				L.win = W_CLASSIC, L.door = !mid, L.shop = mid && r () < 0.4f;
+				L.shape = r () < 0.3f ? S_ROW : S_TERRACE, L.roof = M_ROOF_SLATE, L.pitch = 0.5f;
+				if (L.shape == S_ROW) L.roofCol = RC_MIDGREY;
+				break; }
+			case R_FLORIDA:
+				L.wall = r () < 0.8f ? M_PLASTER : M_CONCRETE, L.tint = PickCol (r, SUN);
+				if (mid && r () < 0.3f) L.win = W_GRID;
+				if (!mid && r () < 0.35f) L.shape = S_HIP, L.pitch = 0.4f, L.roof = r () < 0.25f ? M_ROOF_TILE : M_ROOF_SHINGLE, L.roofCol = L.roof == M_ROOF_TILE ? RC_BROWN : RC_LIGHTGREY;
+				break;
 			case R_NAMERICA: case R_OCEANIA: {
 				int k = pick ({ 0.5f, 0.3f, 0.2f });
 				L.wall = k == 0 ? (r () < 0.75f ? M_BRICK : M_BRICK_BUFF) : k == 1 ? M_CONCRETE : M_PLASTER;
 				L.tint = k == 2 ? PickCol (r, PASTEL) : PickCol (r, NEUTRAL);
 				if (mid && r () < 0.3f) L.win = W_GRID;
+				break; }
+			case R_HAUSSMANN: { // (one stone, one roof: zinc or slate over a mansard)
+				L.wall = r () < 0.8f ? M_STONE : M_PLASTER;
+				float w = 0.93f + 0.1f * r ();
+				L.tint = { 1.02f * w, 0.95f * w, 0.82f * w };
+				L.win = W_CLASSIC;
+				if (storeys >= 3 && r () < 0.93f) L.shape = S_MANSARD, L.roof = r () < 0.75f ? M_ROOF_METAL : M_ROOF_SLATE, L.roofCol = L.roof == M_ROOF_SLATE ? RC_NONE : r () < 0.65f ? RC_MIDGREY : RC_BLUEGREY; // (weathered zinc)
+				else L.shape = r () < 0.6f ? S_GABLE : S_FLAT, L.roof = L.shape == S_GABLE ? M_ROOF_METAL : M_ROOF_FLAT, L.roofCol = L.shape == S_GABLE ? RC_MIDGREY : RC_NONE, L.pitch = 0.4f;
 				break; }
 			case R_EUROPE: case R_GENERIC: {
 				int k = pick ({ 0.5f, 0.25f, 0.25f });
@@ -548,7 +636,13 @@ namespace {
 				else L.wall = r () < 0.5f ? M_BRICK_BUFF : M_PLASTER, L.tint = PickCol (r, PASTEL);
 				L.shape = S_FLAT;
 				break;
-			case R_EASTASIA: case R_JAPAN:
+			case R_JAPAN: { // (tiles in white, grey, beige and brown, strips of balconies)
+				int k = pick ({ 0.46f, 0.46f, 0.08f });
+				L.wall = k == 0 ? M_CONCRETE : k == 1 ? M_PLASTER : M_BRICK_BUFF;
+				L.tint = PickCol (r, TILES), L.win = k == 2 ? W_APART : W_ASIA;
+				L.shape = mid ? S_PLANT : r () < 0.5f ? S_ROW : S_FLAT;
+				break; }
+			case R_EASTASIA:
 				L.wall = r () < 0.5f ? M_CONCRETE : M_PLASTER;
 				L.tint = PickCol (r, NEUTRAL), L.win = W_ASIA;
 				break;
@@ -563,7 +657,8 @@ namespace {
 			}
 			if (storeys >= 10) { // apartment towers
 				L.shape = S_PLANT, L.shop = false;
-				if (region != R_SOVIET) L.win = region == R_EASTASIA || region == R_JAPAN ? W_ASIA : W_APART;
+				if (region == R_NEWYORK) L.shape = r () < 0.6f ? S_TANK : S_PLANT;
+				else if (region != R_SOVIET) L.win = region == R_EASTASIA || region == R_JAPAN ? W_ASIA : W_APART;
 			}
 			break; }
 		case CITY_TOWER: {
@@ -573,10 +668,22 @@ namespace {
 			else if (k == 1) L.wall = r () < 0.6f ? M_CONCRETE : M_STONE, L.tint = PickCol (r, NEUTRAL);
 			else L.wall = M_METAL, L.tint = PickCol (r, METALC);
 			float s = r ();
-			L.shape = s < 0.4f ? S_PLANT : s < 0.65f ? S_SETBACK : s < 0.8f && h > 120.0 ? S_SETBACK2 : s < 0.9f ? S_PYRAMID : S_PLANT;
+			L.shape = s < 0.4f ? S_PLANT : s < 0.65f ? S_SETBACK : s < 0.8f && h > 120.0 ? S_SETBACK2 : s < 0.9f && region != R_JAPAN ? S_PYRAMID : S_PLANT;
 			if (L.shape == S_PYRAMID) L.roof = M_ROOF_METAL, L.roofCol = r () < 0.5f ? RC_PATINA : RC_MIDGREY;
 			L.shop = r () < 0.5f;
 			break; }
+		case CITY_DECK:
+			L.wall = concrete ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_DECK, L.deco = 5;
+			if (region == R_LONDON || region == R_STUCCO) { // (granite; the railways on viaducts of sooty stock brick)
+				if ((storeys & 15) >= 12) L.wall = M_BRICK_BUFF, L.tint = { 0.50f, 0.47f, 0.44f };
+				else L.tint = { 0.70f, 0.71f, 0.72f };
+			}
+			break;
+		case CITY_BRIDGE:
+			L.wall = concrete ? M_CONCRETE : M_STONE, L.win = W_NONE, L.shape = S_BOX, L.deco = 5;
+			L.tint = { 0.86f, 0.82f, 0.74f };
+			if (region == R_LONDON || region == R_STUCCO) L.tint = { 0.62f, 0.61f, 0.60f };
+			break;
 		case CITY_INDUSTRIAL:
 		default:
 			L.wall = M_METAL, L.tint = PickCol (r, METALC), L.win = W_INDUSTRIAL;
@@ -593,12 +700,32 @@ namespace {
 
 Kit::Kit (vkc::Context *c, TextureManager *t): ctx (c), tm (t)
 {
-	MakeShapes ();
-	MakeTextures ();
+	job = std::async (std::launch::async, [this]() {
+		MakeShapes ();
+		MakeTextures ();
+	});
+}
+
+Kit::Kit (const Kit &k): ctx (k.ctx), tm (k.tm), vb (k.vb), ib (k.ib), cv (k.cv), cidx (k.cidx), tex (k.tex), mean (k.mean), shared (true)
+{
+	std::copy (std::begin (k.range), std::end (k.range), range);
+}
+
+bool Kit::Ready (bool wait)
+{
+	if (!job.valid ()) return true;
+	if (!wait && job.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return false;
+	job.get ();
+	tex = tm->CreateArrayStaged (TN, TN, 2 * NMAT, texels);
+	texels = vkc::Buffer ();
+	return true;
 }
 
 Kit::~Kit ()
 {
+	if (shared) return;
+	if (job.valid ()) job.get ();
+	if (texels.buffer) ctx->DestroyBuffer (texels);
 	vkc::Buffer b0 = vb, b1 = ib;
 	vkc::Context *cx = ctx;
 	ctx->DeferDestroy ([cx, b0, b1]() mutable { cx->DestroyBuffer (b0); cx->DestroyBuffer (b1); });
@@ -614,24 +741,108 @@ VkDescriptorSet Kit::Set () const { return tex ? tex->set : VK_NULL_HANDLE; }
 int Kit::Far (int shape)
 {
 	switch (shape) {
-	case S_FLAT: case S_PLANT: return S_BOX;
+	case S_FLAT: case S_PLANT: case S_ROW: case S_TANK: case S_BAYS: return S_BOX;
+	case S_TERRACE: return S_TERRACE;
 	default: return shape;
 	}
+}
+
+void Kit::RoofColour (int shape, const BInst &bi, float rgb[3]) const
+{
+	// (building.frag's: ROOF_TINT, the flat roofs' tints by the seed)
+	static const float TINT[16][3] = {
+		{ 1.0f, 1.0f, 1.0f }, { 0.75f, 0.42f, 0.32f }, { 0.42f, 0.43f, 0.46f }, { 0.45f, 0.68f, 0.58f },
+		{ 0.82f, 0.84f, 0.86f }, { 0.85f, 0.55f, 0.40f }, { 0.25f, 0.25f, 0.27f }, { 0.80f, 0.80f, 0.80f },
+		{ 0.90f, 0.82f, 0.66f }, { 0.55f, 0.25f, 0.22f }, { 0.35f, 0.55f, 0.60f }, { 0.55f, 0.45f, 0.35f },
+		{ 0.65f, 0.65f, 0.62f }, { 0.30f, 0.38f, 0.30f }, { 0.95f, 0.95f, 0.92f }, { 0.62f, 0.52f, 0.48f } };
+	bool pitched = shape == S_GABLE || shape == S_HIP || shape == S_MANSARD || shape == S_SHED || shape == S_PYRAMID || shape == S_TERRACE;
+	if (shape == S_DECK || shape == S_RAMP) { // (its asphalt)
+		rgb[0] = rgb[1] = rgb[2] = 0.075f;
+		return;
+	}
+	const float *t = TINT[(bi.bits[0] >> 20) & 15u];
+	int m = (bi.bits[0] >> 12) & 15u;
+	float flat[3];
+	if (!pitched) {
+		auto h = [](uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; };
+		float r = (float)(h (h (h ((bi.bits[1] >> 16) ^ 71u)))) * (1.0f / 4294967296.0f);
+		flat[0] = r < 0.35f ? 0.42f : r < 0.75f ? 0.72f : 1.05f;
+		flat[1] = r < 0.35f ? 0.42f : r < 0.75f ? 0.70f : 1.05f;
+		flat[2] = r < 0.35f ? 0.43f : r < 0.75f ? 0.66f : 1.05f;
+		t = flat, m = M_ROOF_FLAT;
+	}
+	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * t[c]);
+}
+
+void Kit::RedTower (int shape, const BInst &bi, const VECTOR3 &pos, std::vector<Tower> &towers)
+{
+	const double RED_MIN = 60.0, h = bi.dim[2] + bi.dim[3];
+	if (h - bi.prm[1] < RED_MIN) return;
+	Tower t;
+	t.pos = pos, t.h = h, t.seed = (bi.bits[1] >> 16) & 0xffffu;
+	const bool one = shape == S_PYRAMID || shape == S_SETBACK || shape == S_SETBACK2;
+	const double f = one ? 0.0 : 0.46;
+	t.n = one ? 1 : 2;
+	for (int k = 0; k < t.n; k++) {
+		const double q[3] = { (k ? f : -f) * bi.dim[0], h + 1.5, (k ? f : -f) * bi.dim[1] };
+		for (int i = 0; i < 3; i++) t.at[k].data[i] = pos.data[i] + bi.row[i*4] * q[0] + bi.row[i*4+1] * q[1] + bi.row[i*4+2] * q[2];
+	}
+	towers.push_back (t);
+}
+
+void Kit::RedLights (std::vector<Tower> &t, std::vector<RedLamp> &out)
+{
+	const double STANDS = 250.0, TALL = 250.0, BEACON = 700.0, BEACON_MIN = 90.0, PAIR = 150.0; // [m] highest within; lit in any case; highest within: it blinks, from this height up; two lights from here
+	std::sort (t.begin (), t.end (), [](const Tower &a, const Tower &b) { return a.h != b.h ? a.h > b.h : a.seed != b.seed ? a.seed < b.seed : a.pos.x < b.pos.x; });
+	// (the higher ones before it, by squares as wide as the longer reach)
+	std::unordered_map<uint64_t, std::vector<uint32_t>> at;
+	auto cell = [&](const VECTOR3 &p, int k) { return (int64_t)floor (p.data[k] / BEACON) + (1 << 20); };
+	for (size_t i = 0; i < t.size (); i++) {
+		const Tower &w = t[i];
+		const int64_t cx = cell (w.pos, 0), cy = cell (w.pos, 1), cz = cell (w.pos, 2);
+		double near = 1e30;
+		for (int64_t x = cx - 1; x <= cx + 1; x++) for (int64_t y = cy - 1; y <= cy + 1; y++) for (int64_t z = cz - 1; z <= cz + 1; z++) {
+			auto it = at.find ((uint64_t)((x << 42) ^ (y << 21) ^ z));
+			if (it != at.end ()) for (uint32_t k : it->second) near = std::min (near, length (t[k].pos - w.pos));
+		}
+		at[(uint64_t)((cx << 42) ^ (cy << 21) ^ cz)].push_back ((uint32_t)i);
+		if (near < STANDS && w.h < TALL) continue;
+		const bool beacon = near >= BEACON && w.h >= BEACON_MIN;
+		for (int k = 0; k < (w.h < PAIR ? 1 : w.n); k++) out.push_back ({ w.at[k], beacon && !k ? 3.0f + (float)(w.seed % 997u) / 1000.0f : 2.0f });
+	}
+}
+
+void Kit::WallColour (const BInst &bi, float rgb[3]) const
+{
+	// (building.frag's WS_W x WS_H: the windows' share)
+	static const float GLASS[16] = { 0.15f, 0.16f, 0.21f, 0.25f, 0.21f, 0.46f, 0.75f, 0.33f, 0.14f, 0.12f, 0.28f, 0.21f, 0.10f, 0.04f, 0.0f, 0.29f };
+	const float g = GLASS[(bi.bits[0] >> 16) & 15u];
+	const uint32_t t = bi.bits[1] & 0xffffu;
+	const float tint[3] = { ((t >> 11) & 31u) / 31.0f, ((t >> 5) & 63u) / 63.0f, (t & 31u) / 31.0f }, pane[3] = { 0.10f, 0.125f, 0.17f }; // (the sky in it)
+	const int m = (bi.bits[0] >> 8) & 15u;
+	for (int c = 0; c < 3; c++) rgb[c] = std::min (1.0f, mean[m*3+c] * tint[c]) * (1.0f - g) + pane[c] * g;
 }
 
 void Kit::RTBoxes (int shape, const BInst &bi, std::vector<float> &rows)
 {
 	float H = bi.dim[2];
+	// (a facade's mean colour, its windows counted in: what a reflection shows of it)
+	static const Col MEAN[] = { { 0.60f, 0.58f, 0.54f }, { 0.31f, 0.14f, 0.10f }, { 0.50f, 0.42f, 0.30f }, { 0.42f, 0.41f, 0.39f }, { 0.50f, 0.47f, 0.42f }, { 0.60f, 0.60f, 0.58f }, { 0.50f, 0.51f, 0.52f } }; // (by Mat)
+	const uint32_t wall = (bi.bits[0] >> 8) & 15u, c = bi.bits[1];
+	const bool glass = ((bi.bits[0] >> 16) & 15u) == W_CURTAIN || (bi.bits[0] & 1u << 26);
+	const Col m = MEAN[wall < std::size (MEAN) ? wall : 0];
+	const float col[3] = { glass ? 0.12f : 0.03f + 0.65f * m.r * ((c >> 11) & 31u) / 31.0f, glass ? 0.16f : 0.03f + 0.65f * m.g * ((c >> 5) & 63u) / 63.0f, glass ? 0.19f : 0.03f + 0.65f * m.b * (c & 31u) / 31.0f };
 	auto box = [&](float y0, float y1, float f) { // shares of the walls' height, footprint share
 		float sc[3] = { bi.dim[0] * f, y1 - y0, bi.dim[1] * f };
 		for (int i = 0; i < 3; i++) {
 			for (int j = 0; j < 3; j++) rows.push_back (bi.row[i*4+j] * sc[j]);
 			rows.push_back (bi.row[i*4+3] + bi.row[i*4+1] * y0);
 		}
+		rows.insert (rows.end (), col, col + 3);
 	};
 	const float flat = 0.85f; // (flat roofs 0.8 m below the top)
 	switch (shape) {
-	case S_FLAT: case S_PLANT: box (0, H - flat, 1); break;
+	case S_FLAT: case S_PLANT: case S_ROW: case S_TANK: box (0, H - flat, 1); break;
 	case S_SETBACK: box (0, 0.72f * H - 0.05f, 1); box (0, H - flat, 0.76f); break;
 	case S_SETBACK2: box (0, 0.55f * H - 0.05f, 1); box (0, 0.8f * H - 0.05f, 0.8f); box (0, H - flat, 0.56f); break;
 	default: box (0, H - 0.05f, 1); break;
@@ -689,6 +900,64 @@ void Kit::MakeShapes ()
 				B.Poly ({ eave (side, -1), eave (side, 1), brk (side, 1), brk (side, -1) }, P_ROOF, 1, (float)side, 0.4f, 0, false);
 			}
 			B.Poly ({ brk (-1, -1), brk (1, -1), brk (1, 1), brk (-1, 1) }, P_ROOF, 1, 0, 1, 0);
+			break; }
+		case S_ROW: case S_TANK: case S_BAYS: {
+			const float in = s == S_BAYS ? 0.85f : 0.0f; // [m] (the front behind the bay)
+			auto w = [&](float sx, float y, float sz) { return Pt (0.5f * sx, y, 0.5f * sz, 0, 0, sz < 0.0f ? in : 0.0f); };
+			B.Poly ({ w (1, 0, -1), w (1, 0, 1), w (1, 1, 1), w (1, 1, -1) }, P_FACADE, 1, 1, 0, 0);
+			B.Poly ({ w (-1, 0, -1), w (-1, 0, 1), w (-1, 1, 1), w (-1, 1, -1) }, P_FACADE, 1, -1, 0, 0);
+			B.Poly ({ w (-1, 0, 1), w (1, 0, 1), w (1, 1, 1), w (-1, 1, 1) }, P_FACADE, 1, 0, 0, 1);
+			B.Poly ({ w (-1, 0, -1), w (1, 0, -1), w (1, 1, -1), w (-1, 1, -1) }, P_FACADE, 1, 0, 0, -1);
+			if (in > 0.0f) { // (the bay: its front straight, its sides slanted)
+				auto b = [&](float sx, float y, bool out) { return Pt (sx * (out ? 0.19f : 0.31f), y, -0.5f, 0, 0, out ? 0.0f : in); };
+				B.Poly ({ b (-1, 0, true), b (1, 0, true), b (1, 0.97f, true), b (-1, 0.97f, true) }, P_FACADE, 0.38f, 0, 0, -1);
+				for (int k = -1; k <= 1; k += 2) B.Poly ({ b ((float)k, 0, true), b ((float)k, 0, false), b ((float)k, 0.97f, false), b ((float)k, 0.97f, true) }, P_WALL, 1, (float)k, 0, -0.8f);
+				B.Poly ({ b (-1, 0.97f, true), b (1, 0.97f, true), b (1, 0.97f, false), b (-1, 0.97f, false) }, P_TRIM, 1, 0, 1, 0);
+			}
+			// the roof behind its rim, the cornice over the street
+			const float t = 0.25f, dn = -0.7f;
+			auto r = [&](float sx, float my, float sz, bool inner) { return Pt (0.5f * sx, 1, 0.5f * sz, inner ? -sx * t : 0.0f, my, (sz < 0.0f ? in : 0.0f) + (inner ? -sz * t : 0.0f)); };
+			for (int k = 0; k < 4; k++) {
+				const float X[4] = { -1, 1, 1, -1 }, Z[4] = { -1, -1, 1, 1 }, nx[4] = { 0, -1, 0, 1 }, nz[4] = { 1, 0, -1, 0 };
+				const int q = (k + 1) & 3;
+				B.Poly ({ r (X[k], 0, Z[k], false), r (X[q], 0, Z[q], false), r (X[q], 0, Z[q], true), r (X[k], 0, Z[k], true) }, P_TRIM, 1, 0, 1, 0);
+				B.Poly ({ r (X[k], dn, Z[k], true), r (X[q], dn, Z[q], true), r (X[q], 0, Z[q], true), r (X[k], 0, Z[k], true) }, P_WALL, 1, nx[k], 0, nz[k]);
+			}
+			B.Poly ({ r (-1, dn, -1, true), r (1, dn, -1, true), r (1, dn, 1, true), r (-1, dn, 1, true) }, P_ROOF_FLAT, 1, 0, 1, 0);
+			auto c = [&](float sx, float my, float o) { return Pt (0.5f * sx, 1, -0.5f, 0, my, in - o); };
+			B.Poly ({ c (-1, -0.75f, 0.12f), c (1, -0.75f, 0.12f), c (1, 0.10f, 0.55f), c (-1, 0.10f, 0.55f) }, P_TRIM, 1, 0, -0.4f, -1);
+			B.Poly ({ c (-1, 0.10f, 0.55f), c (1, 0.10f, 0.55f), c (1, 0.10f, 0.0f), c (-1, 0.10f, 0.0f) }, P_TRIM, 1, 0, 1, 0);
+			// the head of the stairs; a tank on its legs
+			auto box = [&](float ux, float uz, float x0, float x1, float z0, float z1, float y0, float y1, int wall, int top) {
+				auto p = [&](float x, float y, float z) { return Pt (ux, 1, uz, x, y, z); };
+				B.Poly ({ p (x1, y0, z0), p (x1, y0, z1), p (x1, y1, z1), p (x1, y1, z0) }, wall, 1, 1, 0, 0);
+				B.Poly ({ p (x0, y0, z0), p (x0, y0, z1), p (x0, y1, z1), p (x0, y1, z0) }, wall, 1, -1, 0, 0);
+				B.Poly ({ p (x0, y0, z1), p (x1, y0, z1), p (x1, y1, z1), p (x0, y1, z1) }, wall, 1, 0, 0, 1);
+				B.Poly ({ p (x0, y0, z0), p (x1, y0, z0), p (x1, y1, z0), p (x0, y1, z0) }, wall, 1, 0, 0, -1);
+				B.Poly ({ p (x0, y1, z0), p (x1, y1, z0), p (x1, y1, z1), p (x0, y1, z1) }, top, 1, 0, 1, 0);
+			};
+			box (0.12f, 0.12f, -1.1f, 1.1f, -1.6f, 1.6f, dn, 2.0f, P_WALL, P_ROOF_FLAT);
+			if (s == S_TANK) {
+				for (int k = 0; k < 4; k++) { const float x = k & 1 ? 1.1f : -1.1f, z = k & 2 ? 1.1f : -1.1f; box (-0.18f, -0.05f, x - 0.1f, x + 0.1f, z - 0.1f, z + 0.1f, dn, 3.1f, P_POST, P_POST); }
+				auto ring = [&](int k, float y, float rad) { float a = 6.2831853f * k / 10; return Pt (-0.18f, 1, -0.05f, rad * std::cos (a), y, rad * std::sin (a)); };
+				for (int k = 0; k < 10; k++) {
+					const float a = 6.2831853f * (k + 0.5f) / 10, x = std::cos (a), z = std::sin (a);
+					B.Poly ({ ring (k, 3.1f, 1.75f), ring (k + 1, 3.1f, 1.75f), ring (k + 1, 6.6f, 1.65f), ring (k, 6.6f, 1.65f) }, P_POST, 1, x, 0, z);
+					B.Poly ({ ring (k, 6.6f, 1.85f), ring (k + 1, 6.6f, 1.85f), Pt (-0.18f, 1, -0.05f, 0, 7.8f, 0) }, P_POST, 1, x, 1.4f, z);
+				}
+			}
+			break; }
+		case S_TERRACE: {
+			B.Walls (0, 1, 0.5f);
+			B.Gable (0.25f, 0.0f);
+			// (a stack on the party wall at the ridge, half of it over the neighbour's)
+			auto p = [&](float x, float y, float z) { return Pt (0.5f, 1, 0, x, y, z, 1); };
+			const float x0 = -0.62f, x1 = 0.0f, y0 = -1.4f, y1 = 1.5f, z0 = -0.75f, z1 = 0.75f;
+			B.Poly ({ p (x1, y0, z0), p (x1, y0, z1), p (x1, y1, z1), p (x1, y1, z0) }, P_WALL, 1, 1, 0, 0);
+			B.Poly ({ p (x0, y0, z0), p (x0, y0, z1), p (x0, y1, z1), p (x0, y1, z0) }, P_WALL, 1, -1, 0, 0);
+			B.Poly ({ p (x0, y0, z1), p (x1, y0, z1), p (x1, y1, z1), p (x0, y1, z1) }, P_WALL, 1, 0, 0, 1);
+			B.Poly ({ p (x0, y0, z0), p (x1, y0, z0), p (x1, y1, z0), p (x0, y1, z0) }, P_WALL, 1, 0, 0, -1);
+			B.Poly ({ p (x0, y1, z0), p (x1, y1, z0), p (x1, y1, z1), p (x0, y1, z1) }, P_TRIM, 1, 0, 1, 0);
 			break; }
 		case S_SETBACK:
 			B.Walls (0, 0.72f, 0.5f);
@@ -764,6 +1033,107 @@ void Kit::MakeShapes ()
 					Pt (0.5f * std::cos (a1), 1, 0.5f * std::sin (a1), -0.3f * std::cos (a1), 0.1f, -0.3f * std::sin (a1)) }, P_ROOF_FLAT, 1, 0, 1, 0);
 			}
 			break; }
+		case S_DECK: { // a slab along x, a road on it; parapets 0.95 m high, 0.3 m thick
+			const float t = 0.3f, h = 0.95f;
+			auto c = [&](float sx, float y, float sz, float my, float in) { return Pt (0.5f * sx, y, 0.5f * sz, 0, my, -sz * in); };
+			B.Poly ({ c (-1, 1, -1, 0, t), c (1, 1, -1, 0, t), c (1, 1, 1, 0, t), c (-1, 1, 1, 0, t) }, P_ROAD, 1, 0, 1, 0);
+			B.Poly ({ c (-1, 0, -1, 0, 0), c (1, 0, -1, 0, 0), c (1, 0, 1, 0, 0), c (-1, 0, 1, 0, 0) }, P_WALL, 1, 0, -1, 0);
+			for (int s = -1; s <= 1; s += 2) {
+				float z = (float)s;
+				B.Poly ({ c (-1, 0, z, 0, 0), c (1, 0, z, 0, 0), c (1, 1, z, h, 0), c (-1, 1, z, h, 0) }, P_WALL, 1, 0, 0, z);
+				B.Poly ({ c (-1, 1, z, 0, t), c (1, 1, z, 0, t), c (1, 1, z, h, t), c (-1, 1, z, h, t) }, P_WALL, 1, 0, 0, -z);
+				B.Poly ({ c (-1, 1, z, h, 0), c (1, 1, z, h, 0), c (1, 1, z, h, t), c (-1, 1, z, h, t) }, P_TRIM, 1, 0, 1, 0);
+				B.Poly ({ c (z, 0, -1, 0, 0), c (z, 0, 1, 0, 0), c (z, 1, 1, 0, 0), c (z, 1, -1, 0, 0) }, P_WALL, 1, z, 0, 0);
+			}
+			break; }
+		case S_RAMP: {
+			auto c = [&](float sx, float y, float sz) { return Pt (0.5f * sx, y, 0.5f * sz); };
+			B.Poly ({ c (-1, 1, -1), c (1, 1, -1), c (1, 1, 1), c (-1, 1, 1) }, P_ROAD, 1, 0, 1, 0);
+			for (int s = -1; s <= 1; s += 2) {
+				float z = (float)s;
+				B.Poly ({ c (-1, 0, z), c (1, 0, z), c (1, 1, z), c (-1, 1, z) }, P_WALL, 1, 0, 0, z);
+				B.Poly ({ c (z, 0, -1), c (z, 0, 1), c (z, 1, 1), c (z, 1, -1) }, P_WALL, 1, z, 0, 0);
+			}
+			break; }
+		case S_CAR: { // shares of its length, height, width: the body, bonnet and boot, the cabin
+			auto prism = [&](const float (*q)[2], int n, float z0, float z1, float my, int side, int top) { // (an outline in x, y; z0 at the foot, z1 at the top)
+				float lo = 1.0f, hi = 0.0f;
+				for (int i = 0; i < n; i++) lo = std::min (lo, q[i][1]), hi = std::max (hi, q[i][1]);
+				auto at = [&](int i, float s) { i %= n; float f = (q[i][1] - lo) / (hi - lo); return Pt (q[i][0], q[i][1], s * (z0 + (z1 - z0) * f), 0, my, 0); };
+				for (int s = -1; s <= 1; s += 2)
+					for (int i = 1; i + 1 < n; i++) B.Poly ({ at (0, (float)s), at (i, (float)s), at (i + 1, (float)s) }, side, 1, 0, 0.25f, (float)s);
+				for (int i = 0; i < n; i++) {
+					float dx = q[(i + 1) % n][0] - q[i][0], dy = q[(i + 1) % n][1] - q[i][1];
+					B.Poly ({ at (i, -1), at (i, 1), at (i + 1, 1), at (i + 1, -1) }, fabs (dy) < 0.02f && dy * dy < 0.02f * fabs (dx) ? P_PAINT : top, 1, dy, -dx, 0); // (counterclockwise: out is to the right)
+				}
+			};
+			const float body[8][2] = { { -0.47f, 0.17f }, { 0.47f, 0.17f }, { 0.50f, 0.30f }, { 0.49f, 0.47f }, { 0.27f, 0.60f }, { -0.36f, 0.62f }, { -0.48f, 0.58f }, { -0.50f, 0.32f } };
+			const float cabin[4][2] = { { -0.42f, 0.61f }, { 0.26f, 0.59f }, { 0.07f, 0.99f }, { -0.27f, 1.0f } };
+			prism (body, 8, 0.49f, 0.46f, 0, P_PAINT, P_PAINT);
+			prism (cabin, 4, 0.45f, 0.36f, 0, P_GLASS, P_GLASS);
+			for (int w = 0; w < 4; w++) { // the wheels: discs just out of the body
+				const float x = w & 1 ? 0.31f : -0.31f, s = w & 2 ? 1.0f : -1.0f;
+				P e[8]; // (in the arches)
+				for (int k = 0; k < 8; k++) { float a = 6.2831853f * (k + 0.5f) / 8; e[k] = Pt (x, 0, 0.492f * s, 0.32f * std::cos (a), 0.32f + 0.32f * std::sin (a), 0.0f); }
+				B.Poly ({ e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7] }, P_POST, 1, 0, 0, s);
+			}
+			break; }
+		case S_PLAIN:
+			B.Walls (0, 1, 0.5f, P_PAINT);
+			B.Poly ({ Pt (-0.5f, 1, -0.5f), Pt (0.5f, 1, -0.5f), Pt (0.5f, 1, 0.5f), Pt (-0.5f, 1, 0.5f) }, P_PAINT, 1, 0, 1, 0);
+			break;
+		case S_TRUCK: case S_SIGN: case S_POLE: {
+			auto box = [&](float x0, float x1, float y0, float y1, float z, int part, float mx = 0.0f, float mz = 0.0f) { // (shares; mx, mz: half its size [m] in their place)
+				auto c = [&](int i, int j, int k) { return Pt (mx > 0.0f ? 0.0f : i ? x1 : x0, j ? y1 : y0, mz > 0.0f ? 0.0f : k ? z : -z, i ? mx : -mx, 0, k ? mz : -mz); };
+				B.Poly ({ c (0, 1, 0), c (1, 1, 0), c (1, 1, 1), c (0, 1, 1) }, part, 1, 0, 1, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 0, 1), c (0, 0, 1) }, part, 1, 0, -1, 0);
+				B.Poly ({ c (0, 0, 0), c (0, 1, 0), c (0, 1, 1), c (0, 0, 1) }, part, 1, -1, 0, 0);
+				B.Poly ({ c (1, 0, 0), c (1, 1, 0), c (1, 1, 1), c (1, 0, 1) }, part, 1, 1, 0, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 1, 0), c (0, 1, 0) }, part, 1, 0, 0, -1);
+				B.Poly ({ c (0, 0, 1), c (1, 0, 1), c (1, 1, 1), c (0, 1, 1) }, part, 1, 0, 0, 1);
+			};
+			if (s == S_SIGN) {
+				box (0, 0, 0, 0.7f, 0, P_POST, 0.11f, 0.11f);
+				box (-0.5f, 0.5f, 0.66f, 1.0f, 0.5f, P_PAINT);
+			} else if (s == S_POLE) {
+				box (0, 0, 0, 1.0f, 0, P_PAINT, 0.14f, 0.14f);
+				box (0, 0, 0.930f, 0.942f, 0.5f, P_PAINT, 0.06f);
+				box (0, 0, 0.855f, 0.866f, 0.38f, P_PAINT, 0.06f);
+			} else {
+				box (-0.5f, 0.27f, 0.29f, 1.0f, 0.5f, P_PAINT);   // the trailer
+				box (-0.46f, 0.44f, 0.16f, 0.29f, 0.2f, P_POST);  // the frame
+				box (0.31f, 0.47f, 0.13f, 0.86f, 0.46f, P_PAINT); // the cab
+				box (0.4705f, 0.472f, 0.50f, 0.76f, 0.41f, P_GLASS);
+				box (0.37f, 0.45f, 0.50f, 0.76f, 0.465f, P_GLASS);
+				for (float x : { -0.42f, -0.35f, 0.25f, 0.41f }) for (int k = -1; k <= 1; k += 2) {
+					P e[8];
+					for (int i = 0; i < 8; i++) { float a = 6.2831853f * (i + 0.5f) / 8; e[i] = Pt (x, 0, 0.485f * k, 0.5f * std::cos (a), 0.5f + 0.5f * std::sin (a), 0.0f); }
+					B.Poly ({ e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7] }, P_POST, 1, 0, 0, (float)k);
+				}
+			}
+			break; }
+		case S_LAMP: { // a tapered post of six sides, an arm, the lamp's head
+			auto ring = [&](float y, float my, float r, int k) { float a = 6.2831853f * k / 6; return Pt (0, y, 0, r * std::cos (a), my, r * std::sin (a)); };
+			const float Y[3] = { 0, 0, 1 }, M[3] = { 0, 1.1f, -0.15f }, R0[3] = { 0.13f, 0.12f, 0.045f }; // (a wider foot)
+			for (int i = 0; i < 2; i++)
+				for (int k = 0; k < 6; k++) {
+					float a0 = 6.2831853f * k / 6, a1 = 6.2831853f * (k + 1) / 6, r0 = i ? 0.085f : R0[0];
+					P q[4] = { ring (Y[i], M[i], r0, k), ring (Y[i], M[i], r0, k + 1), ring (Y[i+1], M[i+1], R0[i+1], k + 1), ring (Y[i+1], M[i+1], R0[i+1], k) };
+					float n[4][3] = { { std::cos (a0), 0, std::sin (a0) }, { std::cos (a1), 0, std::sin (a1) }, { std::cos (a1), 0, std::sin (a1) }, { std::cos (a0), 0, std::sin (a0) } };
+					B.QuadN (q, n, P_POST, 1);
+				}
+			auto box = [&](float x, float y0, float y1, float dy, float z0, float z1) { // (dy: higher at z1)
+				auto c = [&](int i, int j, int k) { return Pt (0, 1, 0, i ? x : -x, (j ? y1 : y0) + (k ? dy : 0), k ? z1 : z0); };
+				B.Poly ({ c (0, 1, 0), c (1, 1, 0), c (1, 1, 1), c (0, 1, 1) }, P_POST, 1, 0, 1, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 0, 1), c (0, 0, 1) }, P_POST, 1, 0, -1, 0);
+				B.Poly ({ c (0, 0, 0), c (0, 1, 0), c (0, 1, 1), c (0, 0, 1) }, P_POST, 1, -1, 0, 0);
+				B.Poly ({ c (1, 0, 0), c (1, 1, 0), c (1, 1, 1), c (1, 0, 1) }, P_POST, 1, 1, 0, 0);
+				B.Poly ({ c (0, 0, 0), c (1, 0, 0), c (1, 1, 0), c (0, 1, 0) }, P_POST, 1, 0, 0, -1);
+				B.Poly ({ c (0, 0, 1), c (1, 0, 1), c (1, 1, 1), c (0, 1, 1) }, P_POST, 1, 0, 0, 1);
+			};
+			box (0.035f, 0.13f, 0.20f, -0.32f, -1.2f, 0.0f);
+			box (0.15f, 0.07f, 0.17f, 0.0f, -1.85f, -1.15f);
+			break; }
 		}
 		range[s] = { first, (uint32_t)idx.size() - first };
 	}
@@ -784,10 +1154,14 @@ void Kit::MakeTextures ()
 	for (auto &j : jobs) j.wait ();
 
 	// per material: albedo (a: 1), normal (x along u, y along v) and roughness
-	std::vector<uint8_t> data ((size_t)TN * TN * 4 * 2 * NMAT);
+	const size_t size = (size_t)TN * TN * 4 * 2 * NMAT;
+	std::vector<uint8_t> data (size);
+	mean.assign (NMAT * 3, 0.0f);
 	auto b8 = [](float x) { return (uint8_t)std::clamp ((int)std::lround (x * 255.0f), 0, 255); };
 	for (int k = 0; k < NMAT; k++) {
 		const Layer &L = layers[k];
+		for (size_t i = 0; i < (size_t)TN * TN; i += 7)
+			for (int c = 0; c < 3; c++) mean[k*3+c] += std::pow (std::clamp (L.rgb[i*3+c], 0.0f, 1.0f), 2.2f) * 7.0f / ((float)TN * TN);
 		uint8_t *alb = &data[(size_t)TN * TN * 4 * (2 * k)], *nrm = alb + (size_t)TN * TN * 4;
 		float px = TILE[k] / TN; // [m]
 		for (int y = 0; y < TN; y++)
@@ -800,15 +1174,17 @@ void Kit::MakeTextures ()
 				nrm[i*4] = b8 (-sx / l * 0.5f + 0.5f), nrm[i*4+1] = b8 (-sy / l * 0.5f + 0.5f), nrm[i*4+2] = b8 (L.rough[i]), nrm[i*4+3] = 255;
 			}
 	}
-	tex = tm->CreateArrayLinear (TN, TN, 2 * NMAT, data.data());
+	texels = ctx->CreateBuffer (size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+	memcpy (texels.mapped, data.data(), size);
 }
 
 void Kit::SetStyles (OBJHANDLE hPlanet)
 {
 	static const struct { const char *name; int region; } names[] = {
 		{ "namerica", R_NAMERICA }, { "latin", R_LATIN }, { "europe", R_EUROPE }, { "soviet", R_SOVIET },
-		{ "eastasia", R_EASTASIA }, { "japan", R_JAPAN }, { "southasia", R_SOUTHASIA }, { "mideast", R_MIDEAST },
-		{ "africa", R_AFRICA }, { "oceania", R_OCEANIA } };
+		{ "eastasia", R_EASTASIA }, { "japan", R_JAPAN }, { "tokyo", R_JAPAN }, { "southasia", R_SOUTHASIA }, { "mideast", R_MIDEAST },
+		{ "africa", R_AFRICA }, { "oceania", R_OCEANIA }, { "haussmann", R_HAUSSMANN },
+		{ "newyork", R_NEWYORK }, { "brownstone", R_BROWNSTONE }, { "sanfrancisco", R_SANFRAN }, { "london", R_LONDON }, { "stucco", R_STUCCO }, { "florida", R_FLORIDA } };
 	styles.clear();
 	for (int i = 0; ; i++) {
 		const char *n = oapiCityStyle (hPlanet, i);
@@ -821,10 +1197,13 @@ void Kit::SetStyles (OBJHANDLE hPlanet)
 
 int Kit::Make (const CITYBUILDING &b, BInst &inst, bool far) const
 {
-	Rnd r (b.seed);
 	int region = b.style >= 0 && b.style < (int)styles.size() ? styles[b.style] : R_GENERIC;
-	int storeys = std::max (1, b.storeys);
+	const bool alike = (region == R_BROWNSTONE || region == R_LONDON || region == R_STUCCO) && b.kind <= CITY_LOWRISE; // (a row's houses: the seed's upper half is theirs together)
+	Rnd r (alike ? b.seed >> 16 : b.seed);
+	const bool road = b.kind == CITY_DECK || b.kind == CITY_BRIDGE;
+	int storeys = std::max (1, road ? b.storeys : b.storeys & 0x3fff);
 	Look L = Choose (region, b.kind, storeys, b.height - b.sunk, r);
+	if (!road && b.storeys & 0x4000) L.shop = false;
 	double w = b.width, d = b.depth;
 	double sh = b.storeyHeight;
 	double wallH = b.height, roofH = 0.0;
@@ -842,7 +1221,7 @@ int Kit::Make (const CITYBUILDING &b, BInst &inst, bool far) const
 		frontX = true;
 	}
 	switch (L.shape) {
-	case S_GABLE: case S_HIP:
+	case S_GABLE: case S_HIP: case S_TERRACE:
 		wallH = b.sunk + storeys * sh;
 		roofH = L.pitch * 0.5 * d;
 		break;
@@ -859,18 +1238,54 @@ int Kit::Make (const CITYBUILDING &b, BInst &inst, bool far) const
 		roofH = std::min (0.12 * (b.height - b.sunk), 0.6 * std::min (w, d));
 		break;
 	}
+	if (b.kind == CITY_DECK) { // (its class, one-way, lanes; the asphalt within the pavements)
+		const int cls = b.storeys & 15;
+		if (b.storeys & 512) L.shape = S_RAMP;
+		storeys = b.storeys & 255;
+		sh = std::max (1.2, 0.5 * d - (cls <= 1 || cls == 9 ? 1.0 : cls >= 12 ? 0.6 : std::clamp (0.17 * d, 0.8, 4.0)));
+	}
 	int shape = far ? Far (L.shape) : L.shape;
 	for (int i = 0; i < 3; i++) {
 		for (int j = 0; j < 3; j++) inst.row[i*4+j] = (float)R[i*3+j];
 		inst.row[i*4+3] = 0.0f;
 	}
 	inst.dim[0] = (float)w, inst.dim[1] = (float)d, inst.dim[2] = (float)wallH, inst.dim[3] = (float)roofH;
+	if (L.deco == 5) inst.dim[3] = -8200.0f; // (building.glsl BuildingReach)
 	inst.prm[0] = (float)sh, inst.prm[1] = (float)b.sunk;
 	inst.bits[0] = (uint32_t)std::min (storeys, 255) | ((uint32_t)L.wall << 8) | ((uint32_t)L.roof << 12) | ((uint32_t)L.win << 16)
 		| ((uint32_t)L.roofCol << 20) | (L.shop ? 1u << 24 : 0u) | (L.door ? 1u << 25 : 0u) | (L.coated ? 1u << 26 : 0u)
 		| (frontX ? 1u << 27 : 0u) | ((uint32_t)L.deco << 28);
 	inst.bits[1] = Pack565 (L.tint, r (0.9f, 1.05f)) | ((b.seed & 0xffffu) << 16);
 	return shape;
+}
+
+int Kit::MakeProp (const CITYPROP &p, BInst &inst, float &reach) const
+{
+	static const Col PAINT[] = { { 0.58f, 0.58f, 0.57f }, { 0.36f, 0.37f, 0.375f }, { 0.055f, 0.057f, 0.06f }, { 0.25f, 0.26f, 0.27f }, { 0.55f, 0.555f, 0.55f }, { 0.10f, 0.105f, 0.11f },
+		{ 0.05f, 0.10f, 0.24f }, { 0.35f, 0.03f, 0.03f }, { 0.13f, 0.20f, 0.32f }, { 0.30f, 0.26f, 0.20f }, { 0.04f, 0.11f, 0.07f }, { 0.44f, 0.42f, 0.38f } };
+	Rnd r (p.seed);
+	VECTOR3 up = unit (p.pos), x = unit (p.fwd - up * dotp (p.fwd, up)), z = crossp (x, up);
+	const VECTOR3 *ax[3] = { &x, &up, &z };
+	const bool wheels = p.kind == CITYPROP_CAR || p.kind == CITYPROP_TRUCK, box = p.kind == CITYPROP_CONTAINER;
+	const double sink = wheels || box ? 0.0 : 0.5;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++) inst.row[i*4+j] = (float)ax[j]->data[i];
+		inst.row[i*4+3] = 0.0f;
+	}
+	inst.dim[0] = (float)p.length, inst.dim[1] = (float)(p.kind == CITYPROP_HEDGE ? 0.7 : p.width), inst.dim[2] = (float)(p.height + sink);
+	// how far it is drawn (building.glsl BuildingReach): few of them far
+	float a = r ();
+	reach = p.kind == CITYPROP_CAR ? 320.0f + 1050.0f * a * a : p.kind == CITYPROP_FENCE ? 250.0f + 300.0f * a : 350.0f + 350.0f * a;
+	if (box) reach = 1100.0f + 400.0f * a; else if (p.kind == CITYPROP_TRUCK) reach = 800.0f + 600.0f * a; else if (p.kind >= CITYPROP_SIGN) reach = 500.0f + 400.0f * a;
+	inst.dim[3] = -reach;
+	inst.prm[0] = 3.0f, inst.prm[1] = (float)sink;
+	Col c = p.kind == CITYPROP_CAR ? PAINT[std::min (11, (int)(std::pow (r (), 1.3f) * 12.0f))] : p.kind == CITYPROP_HEDGE ? Col{ 0.045f, 0.075f, 0.022f } : r () < 0.75f ? Col{ 0.27f, 0.20f, 0.14f } : Col{ 0.55f, 0.55f, 0.52f };
+	if (p.kind == CITYPROP_POLE) c = { 0.16f, 0.12f, 0.085f };
+	else if (p.kind == CITYPROP_TRUCK) c = r () < 0.7f ? Col{ 0.62f, 0.62f, 0.60f } : Col{ 0.40f, 0.41f, 0.42f };
+	else if (p.kind == CITYPROP_SIGN) { static const Col SIGN[] = { { 0.45f, 0.04f, 0.03f }, { 0.03f, 0.10f, 0.35f }, { 0.55f, 0.36f, 0.03f }, { 0.03f, 0.20f, 0.09f }, { 0.60f, 0.60f, 0.58f }, { 0.05f, 0.05f, 0.055f } }; c = SIGN[std::min (5, (int)(r () * 6.0f))]; }
+	inst.bits[0] = 1u | ((uint32_t)p.kind << 16) | (6u << 28);
+	inst.bits[1] = Pack565 (c, 1.0f) | ((p.seed & 0xffffu) << 16);
+	return p.kind == CITYPROP_CAR ? S_CAR : p.kind == CITYPROP_TRUCK ? S_TRUCK : p.kind == CITYPROP_SIGN ? S_SIGN : p.kind == CITYPROP_POLE ? S_POLE : S_PLAIN;
 }
 
 // =======================================================================

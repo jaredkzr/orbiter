@@ -10,7 +10,11 @@
 
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
+#include <atomic>
+#include <deque>
 #include <functional>
+#include <future>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -36,22 +40,39 @@ namespace vkc {
 	/// the light not pre-exposed (its range: about 60 stops in a frame)
 	VkFormat HdrFormat ();
 
+	/// a fixed frame time (ORBITER_VK_FRAMETIME: tests, pictures): work is not
+	/// spread over frames by the time it takes, every run is the same
+	bool FixedFrames ();
+
 	constexpr uint32_t FRAMES_IN_FLIGHT = 2;
+
+	/// a count that worker threads add to as well (the cities far off, the ships' walls make buffers there)
+	template<class T> struct Count {
+		std::atomic<T> n{ 0 };
+		Count () = default;
+		Count (const Count &c): n (c.n.load (std::memory_order_relaxed)) {}
+		Count &operator= (const Count &c) { n.store (c.n.load (std::memory_order_relaxed), std::memory_order_relaxed); return *this; }
+		operator T () const { return n.load (std::memory_order_relaxed); }
+		void operator+= (T d) { n.fetch_add (d, std::memory_order_relaxed); }
+		void operator++ (int) { *this += 1; }
+	};
 
 	/// Per-frame workload counters for the frame-time log (ORBITER_VK_FRAMETIMES,
 	/// "@n"): incremented where the work is done, written and cleared once a
-	/// frame (VulkanClient::clbkDisplayFrame). Main thread only.
+	/// frame (VulkanClient::clbkDisplayFrame). Main thread only, but for the Counts.
 	struct FrameStats {
 		uint32_t idleWaits = 0;   // the CPU waited for the GPU to go idle (vkDeviceWaitIdle, ImmediateSubmit, captures)
 		double idleMs = 0.0;      // [ms] time in them (also in the frame's wait)
 		uint32_t immediate = 0;   // ImmediateSubmit calls (each drains the queue)
-		uint32_t bufNew = 0, bufFree = 0, imgNew = 0; // VMA buffers and images made, buffers destroyed
-		uint32_t memNew = 0, memFree = 0; // device memory blocks allocated and freed (VMA)
-		uint64_t memNewBytes = 0;
+		Count<uint32_t> bufNew, bufFree, imgNew; // VMA buffers and images made, buffers destroyed
+		Count<uint32_t> memNew, memFree; // device memory blocks allocated and freed (VMA)
+		Count<uint64_t> memNewBytes;
 		uint32_t deferred = 0;    // deferred destroys run
 		uint32_t texUploads = 0;  // textures made (uploads)
 		uint32_t blas = 0;        // ray tracing bottom-level structures built
 		uint64_t blasTris = 0;    // their triangles
+		uint32_t wallBuilds = 0;  // break walls made for damaged vessels (VVessel::MakeWalls)
+		double wallMs = 0.0;      // [ms] time in them
 		uint32_t tilesDrawn = 0, tilesNew = 0, tilesFreed = 0; // terrain tiles (all planets and cloud layers)
 		uint32_t meshPlain = 0, meshGpu = 0; // terrain meshes made on the CPU, on the GPU
 		uint32_t meshApplied = 0, meshPending = 0; // asynchronous meshes applied this frame, still being made
@@ -105,6 +126,7 @@ namespace vkc {
 		// BeginFrame acquires a swapchain image; it returns false if none
 		// could be acquired (e.g. the window is minimised). EndFrame presents
 		// the image, or just submits the recorded work if no frame was begun.
+		void CopyInFrame (VkBuffer src, VkDeviceSize srcOffset, VkBuffer dst, VkDeviceSize offset, VkDeviceSize size);
 		VkCommandBuffer Rec ();
 		bool BeginFrame ();
 		void EndFrame ();
@@ -186,11 +208,23 @@ namespace vkc {
 
 		// Resource helpers
 		/// (shared: also used on the async compute queue, AsyncCompute)
-		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false);
+		/// pool: device memory of their own for the buffers that come and go in numbers while
+		/// flying. Mixed with everything else, they left the general blocks half empty: flying low
+		/// over the Cape these grew from 4.7 to 8.6 GB in 90 s with 5.8 GB in use
+		/// (each of one kind of memory, that of its first buffer: host-visible ones and others never share one.
+		/// CITYFAR's are made on worker threads)
+		enum Pool { GENERAL, TERRAIN, STRUCTURES, CITYFAR, NPOOL };
+		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
+		/// Memory to upload from that is written and read by the CPU at any place (cached), kept by the caller
+		/// until the frames that copy from it are done
+		Buffer CreateStagingBuffer (VkDeviceSize size);
 		void DestroyBuffer (Buffer &buf);
 		Buffer CreateDeviceBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage, bool shared = false);
+		/// The same, filled by the frame's commands (the queue is not waited
+		/// for): for use by what is recorded after it
+		Buffer CreateFrameBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage);
 		void DestroyImage (Image &img);
 
 		/// Async compute: a queue of another family (or a second one of the
@@ -211,32 +245,47 @@ namespace vkc {
 
 		/// Record and execute a command buffer, waiting for completion (resource uploads)
 		void ImmediateSubmit (const std::function<void(VkCommandBuffer)> &record);
+		/// Record and submit a copy from a staging buffer without waiting for it: done before
+		/// any command submitted later on this queue (record ends with the barrier that makes
+		/// the copy visible). Takes the staging buffer (size: its bytes), destroyed when done.
+		/// (A ship made in flight has 250 textures and meshes: waited for one by one, 0.35 s)
+		void Upload (const std::function<void(VkCommandBuffer)> &record, Buffer staging, VkDeviceSize size);
 		/// vkDeviceWaitIdle, counted as a wait on the GPU (the frame-time log)
 		void WaitIdle ();
 		/// the device memory heaps' use and budget [bytes] (VK_EXT_memory_budget
 		/// where the device has it, else VMA's estimate); heap: the device-local
 		/// one (-1) or an index. False without an allocator
 		bool HeapBudget (uint64_t &usage, uint64_t &budget, int heap = -1) const;
+		/// all heaps' live allocations and memory blocks, and the bytes in blocks
+		void HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes, uint64_t &liveBytes) const;
+		/// destroys waiting for the frames in flight
+		size_t DeferredPending () const { size_t n = dying.size (); for (auto &f : frames) n += f.deferred.size (); return n; }
 		bool MemoryBudgetExt () const { return memoryBudget; }
 		/// the number of frames submitted (EndFrame), and that of the frame
 		/// whose GPU times LastGpuTimes holds
 		uint64_t FrameSerial () const { return frameSerial; }
 		uint64_t LastGpuSerial () const { return lastMarksSerial; }
+		/// ... and the time from the end of the frame before it to its end [ms]:
+		/// what a display would show (the CPU's frames are longer and shorter by turns)
+		double LastGpuPace () const { return lastPace; }
 
 		/// Destroy a resource once the GPU no longer uses it
 		void DeferDestroy (std::function<void()> fn);
 
 		VkShaderModule CreateShaderModule (const unsigned char *code, size_t size);
 
-		/// GPU time profiling (ORBITER_VK_PROFILE=1): records a timestamp in
-		/// the current command buffer; the time since the previous mark is
-		/// attributed to `name` (a string literal) and averages are logged
-		/// periodically
+		/// GPU time profiling (gpuTiming, set before Init; ORBITER_VK_PROFILE=0
+		/// turns it off, =1 also logs averages periodically): records a
+		/// timestamp in the current command buffer; the time since the previous
+		/// mark is attributed to `name` (a string literal)
+		bool gpuTiming = false;
 		void GpuMark (const char *name);
 
 		/// The GPU times [ms] of the last frame whose timestamps were read
 		/// (profiling; a frame or two behind the one recorded), per mark
 		const std::vector<std::pair<const char*, double>> &LastGpuTimes () const { return lastMarks; }
+		/// [ms] of that, waited for the swapchain's next image and at the present call (the display)
+		void TakeDisplayWait (double &acquire, double &present) { acquire = acquireWait, present = presentWait; acquireWait = presentWait = 0.0; }
 		double TakeFenceWait () { double w = fenceWait; fenceWait = 0.0; return w; } // [ms] waited on frames in flight (and the swapchain) since the last call
 
 		/// CPU time per section (the frame-time log, cpuTiming): each
@@ -251,7 +300,10 @@ namespace vkc {
 		void CpuAdd (const char *name, double ms) { if (cpuTiming) cpuMarks.push_back ({ name, ms }); }
 		const std::vector<std::pair<const char*, double>> &CpuTimes () const { return cpuMarks; }
 		void ClearCpuTimes () { cpuMarks.clear (); }
-		double WaitTotal () const { return waitTotal; } // [ms] all waits on the GPU so far
+		double WaitTotal () const; // [ms] all waits on the GPU so far (0 with ORBITER_CPU_CLOCK: they take no CPU time)
+		/// the clock of the CPU's sections [ms]: the wall's, with ORBITER_CPU_CLOCK=1 the thread's own CPU
+		/// time (CoreStats.h: comparable while other programs take the cores)
+		static double SectionMs ();
 		/// [ms] a steady clock less the waits on the GPU: differences are CPU time
 		double CpuClock () const;
 		/// The device for logs: name, driver and its version, as key="value" pairs
@@ -260,7 +312,8 @@ namespace vkc {
 		/// Read back the next presented frame. The callback receives the pixels
 		/// (4 bytes per pixel in colorFormat, rows top to bottom).
 		using CaptureFunc = std::function<void(const uint8_t *pixels, uint32_t w, uint32_t h, VkFormat fmt)>;
-		void RequestCapture (CaptureFunc cb) { captureCb = std::move (cb); }
+		/// later: the callback comes on a thread, once the frame has been drawn (no wait for it)
+		void RequestCapture (CaptureFunc cb, bool later = false) { captureCb = std::move (cb), captureLater = later; }
 
 		VkInstance instance = VK_NULL_HANDLE;
 		VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
@@ -302,7 +355,8 @@ namespace vkc {
 		bool CreateSwapchain ();
 		void DestroySwapchain ();
 		bool RecreateSwapchain ();
-		void FlushDeferred (uint32_t frame);
+		void FlushDeferred (uint32_t frame, double ms = 0.0); // (ms: for so long at most; 0: all)
+		std::deque<std::function<void()>> dying; // (their frames done: FlushDeferred)
 		void SetViewportScissor (VkExtent2D ext);
 		void BindMain (bool scene, bool withDepth);
 
@@ -317,13 +371,17 @@ namespace vkc {
 			VkDeviceSize transientUsed = 0;
 			VkQueryPool queries = VK_NULL_HANDLE; // timestamps (profiling)
 			std::vector<const char*> marks;
+			uint64_t uploads = 0; // (Upload's serial when the last of deferred came)
 			uint64_t serial = 0;  // FrameSerial of the frame submitted in it
 		} frames[FRAMES_IN_FLIGHT];
+		uint64_t lastEnd = 0;  // (its last timestamp)
+		double lastPace = 0.0;
 		uint64_t frameSerial = 0, lastMarksSerial = 0;
 		bool memoryBudget = false; // VK_EXT_memory_budget enabled
 		static constexpr uint32_t MAX_MARKS = 64;
-		bool profiling = false;
+		bool profiling = false, profileLog = false;
 		double fenceWait = 0.0; // [ms]
+		double acquireWait = 0.0, presentWait = 0.0; // [ms] (parts of fenceWait)
 		double waitTotal = 0.0; // [ms] all waits on the GPU (CpuMark)
 		double cpuLast = 0.0, cpuLastWait = 0.0; // [ms] the last CPU mark: steady clock, waitTotal
 		std::vector<std::pair<const char*, double>> cpuMarks; // [ms]
@@ -368,11 +426,26 @@ namespace vkc {
 		float renderScale = 1.0f;
 		struct { Target color, depth; bool active = false, cleared = false; } redirect;
 		VkCommandPool uploadPool = VK_NULL_HANDLE;
+		VmaPool pools[NPOOL] = {};
+		std::mutex poolMtx;                      // (they are made by whichever thread needs one first)
+		static constexpr VkDeviceSize POOL_BLOCK = 64ull << 20;
+		struct PendingUpload { VkCommandBuffer cmd = VK_NULL_HANDLE; VkFence done = VK_NULL_HANDLE; std::vector<Buffer> staging; VkDeviceSize size = 0; uint64_t first = 0, serial = 0; };
+		PendingUpload batch;                     // being recorded (cmd: some are)
+		void SendUploads ();                     // submits it
+		std::deque<PendingUpload> uploads;       // submitted, oldest first
+		std::vector<PendingUpload> freeUploads;  // (command buffers and fences to use again)
+		VkDeviceSize uploadBytes = 0;            // staging memory in uploads
+		uint64_t uploadSerial = 0;
+		static constexpr VkDeviceSize UPLOADS_MAX = 256ull << 20;
+		// give back what the GPU is done with; wait for the oldest while more than keep bytes are in flight, and for those up to upTo
+		void FinishUploads (VkDeviceSize keep, uint64_t upTo = 0);
 		uint32_t frameIndex = 0;
 		uint32_t imageIndex = 0;
 		bool inFrame = false;
 		bool swapchainDirty = false;
 		CaptureFunc captureCb;
+		bool captureLater = false;
+		std::vector<std::future<void>> captures; // (the callbacks running on threads)
 	};
 
 } // namespace vkc

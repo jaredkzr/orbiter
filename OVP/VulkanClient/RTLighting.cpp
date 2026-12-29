@@ -6,6 +6,8 @@
 #include "OrbiterAPI.h"
 #include <cstdlib>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "rtlight_trace.comp.h"
@@ -17,6 +19,9 @@ namespace {
 		float focal[2], size[2], jitter[2];
 		float frame, reset, aoRadius, aoMaxDist, sunRadius, nLights;
 		float shadowCut; // (a light's displayed light below which its shadow ray is left out; 0: none)
+		float share;     // (1: the signals share a ray)
+		float nMoving, glow;
+		float moving[4][4];
 	};
 	constexpr VkAccessFlags2 RW = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
 
@@ -40,6 +45,7 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	if (!vkc::Gfx ().rtLighting) return false; // (ORBITER_VK_RT_LIGHTING=0: off)
 	ctx = c;
 	if (const char *e = getenv ("ORBITER_VK_AO_RADIUS")) aoRadius = (float)atof (e);
+	if (const char *e = getenv ("ORBITER_VK_CABIN_RAYS")) share = atoi (e) != 0;
 	if (const char *e = getenv ("ORBITER_VK_FLAME_REACH")) shadowCut = (float)atof (e);
 
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -74,19 +80,27 @@ bool RTLighting::Init (vkc::Context *c, VkDescriptorSetLayout frame, VkDescripto
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	// (tests: another seed of the rays' noise, for the floor of image comparisons)
 	if (const char *e = getenv ("ORBITER_VK_RTL_SEED")) frameNo = (uint32_t)atoi (e);
-	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l) {
+	auto compute = [this](const unsigned char *code, size_t size, VkPipelineLayout l, int shared, bool lamps = true) {
 		VkShaderModule cs = ctx->CreateShaderModule (code, size);
 		VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 		cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
 		cpi.layout = l;
+		static const bool follow = !getenv ("ORBITER_VK_SHADOW_FOLLOW") || atoi (getenv ("ORBITER_VK_SHADOW_FOLLOW"));
+		const VkBool32 spec[4] = { shared > 0, shared > 1, lamps, follow }; // (rtlight_trace.comp SHARE, OUTSIDE; rtlight.glsl LAMPS, FOLLOW)
+		VkSpecializationMapEntry sme[4] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) }, { 2, 2 * sizeof(VkBool32), sizeof(VkBool32) }, { 3, 3 * sizeof(VkBool32), sizeof(VkBool32) } };
+		VkSpecializationInfo si{ 4, sme, sizeof(spec), spec };
+		if (shared || !lamps || !follow) cpi.stage.pSpecializationInfo = &si;
 		VkPipeline pipe = VK_NULL_HANDLE;
 		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipe));
 		vkDestroyShaderModule (ctx->device, cs, nullptr);
 		return pipe;
 	};
-	tracePipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout);
-	temporalPipe = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout);
-	filterPipe = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout);
+	tracePipe = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 0);
+	for (int i = 0; i < 2; i++) sharedPipe[i] = compute (spv_rtlight_trace_comp, spv_rtlight_trace_comp_size, traceLayout, 1 + i);
+	for (int i = 0; i < 2; i++) {
+		temporalPipe[i] = compute (spv_rtlight_temporal_comp, spv_rtlight_temporal_comp_size, layout, 0, i > 0);
+		filterPipe[i] = compute (spv_rtlight_filter_comp, spv_rtlight_filter_comp_size, layout, 0, i > 0);
+	}
 	oapiWriteLog ("VulkanClient: ray traced shadows, ambient occlusion and planet light");
 	return true;
 }
@@ -95,7 +109,7 @@ void RTLighting::Shutdown ()
 {
 	if (!ctx) return;
 	DestroyImages ();
-	for (VkPipeline p : { tracePipe, temporalPipe, filterPipe }) vkDestroyPipeline (ctx->device, p, nullptr);
+	for (VkPipeline p : { tracePipe, sharedPipe[0], sharedPipe[1], temporalPipe[0], temporalPipe[1], filterPipe[0], filterPipe[1] }) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, traceLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, layout, nullptr);
 	vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -133,18 +147,18 @@ void RTLighting::CreateImages (VkImageView prepass, VkImageView velocity, VkImag
 	extent = ctx->RenderExtent();
 	rawA = CreateImage (VIS_FORMAT);
 	rawL = CreateImage (LIGHT_FORMAT);
-	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT), accN[i] = CreateImage (VK_FORMAT_R8_UNORM);
+	for (int i = 0; i < 2; i++) accA[i] = CreateImage (VIS_FORMAT), accL[i] = CreateImage (LIGHT_FORMAT), accN[i] = CreateImage (VK_FORMAT_R32G32_UINT);
 	outA = CreateImage (VIS_FORMAT);
 	outL = CreateImage (LIGHT_FORMAT);
 	// all in general layout; the results start fully visible
 	std::vector<VkImage> all = { rawA.image, rawL.image, accA[0].image, accA[1].image, accL[0].image, accL[1].image, accN[0].image, accN[1].image, outA.image, outL.image };
-	ctx->ImmediateSubmit ([&all](VkCommandBuffer cmd) {
-		VkClearColorValue one{{ 1.0f, 1.0f, 1.0f, 1.0f }};
+	ctx->ImmediateSubmit ([&all, this](VkCommandBuffer cmd) {
+		VkClearColorValue one{{ 1.0f, 1.0f, 1.0f, 1.0f }}, none{};
 		VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 		for (VkImage im : all) {
 			vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
 				VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-			vkCmdClearColorImage (cmd, im, VK_IMAGE_LAYOUT_GENERAL, &one, 1, &r);
+			vkCmdClearColorImage (cmd, im, VK_IMAGE_LAYOUT_GENERAL, im == accN[0].image || im == accN[1].image ? &none : &one, 1, &r);
 			vkc::ImageBarrier (cmd, im, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
 				VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, RW);
 		}
@@ -199,6 +213,35 @@ void RTLighting::DestroyImages ()
 	generation = ~0u;
 }
 
+void RTLighting::AddMoving (const double c[3], double r)
+{
+	float s[5][4];
+	int n = nMoving;
+	memcpy (s, moving, sizeof(moving));
+	for (int k = 0; k < 3; k++) s[n][k] = (float)c[k];
+	s[n++][3] = (float)r;
+	if (n > 4) { // the two whose common sphere is the smallest
+		int bi = 0, bj = 1;
+		float best = 1e30f, m[4]{};
+		for (int i = 0; i < n; i++)
+			for (int j = i + 1; j < n; j++) {
+				const float *a = s[i], *b = s[j];
+				float d = std::sqrt ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+				float R = std::max ({ a[3], b[3], 0.5f * (d + a[3] + b[3]) });
+				if (R >= best) continue;
+				best = R, bi = i, bj = j;
+				float t = d > 1e-6f ? std::clamp ((R - a[3]) / d, 0.0f, 1.0f) : 0.0f;
+				for (int k = 0; k < 3; k++) m[k] = a[k] + (b[k] - a[k]) * t;
+				m[3] = R;
+			}
+		memcpy (s[bi], m, sizeof(m));
+		memmove (s[bj], s[bj + 1], (n - 1 - bj) * sizeof(s[0]));
+		n--;
+	}
+	memcpy (moving, s, sizeof(moving));
+	nMoving = n;
+}
+
 bool RTLighting::EnsureSize (VkImageView prepass, VkImageView velocity, VkImageView material)
 {
 	if (!ctx || generation == ctx->SwapchainGeneration()) return false;
@@ -214,9 +257,13 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	ctx->EndTarget ();
 	VkCommandBuffer cmd = ctx->Cmd();
 	cur = 1 - cur;
+	const float cut = shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f;
+	const bool lamps = lightPeak > 0.0f && lightPeak >= cut;
 	Params p{ { fx, fy }, { (float)extent.width, (float)extent.height }, { jitter[0], jitter[1] },
-		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, (float)SHADOWED_LIGHTS,
-		shadowCut > 0.0f ? shadowCut / std::max (exposure, 1e-12f) : 0.0f };
+		(float)(frameNo++ & 0xffff), (reset || !historyValid) ? 1.0f : 0.0f, inCabin ? std::min (aoRadius, CABIN_AO) : aoRadius, aoMaxDist, sunRadius, lamps ? (float)SHADOWED_LIGHTS : 0.0f,
+		cut, inCabin && share ? 1.0f : 0.0f, inCabin ? (float)nMoving : 0.0f, inCabin ? (float)glow : 0.0f, {} };
+	memcpy (p.moving, moving, sizeof(p.moving));
+	nMoving = 0;
 	historyValid = true;
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 	// the previous frame's passes and scene shaders are done with the images
@@ -226,12 +273,14 @@ void RTLighting::Compute (VkDescriptorSet frameSet, VkDescriptorSet rtSet, VkDes
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, traceLayout, 0, 1, &sets[cur], 0, nullptr);
 	VkDescriptorSet s123[3] = { frameSet, rtSet, texSet };
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, traceLayout, 1, 3, s123, 0, nullptr);
-	for (VkPipeline pipe : { tracePipe, temporalPipe, filterPipe }) {
-		VkPipelineLayout l = pipe == tracePipe ? traceLayout : layout;
+	const VkPipeline trace = inCabin && share ? sharedPipe[outside] : tracePipe;
+	const VkPipeline temporal = temporalPipe[lamps], filter = filterPipe[lamps];
+	for (VkPipeline pipe : { trace, temporal, filter }) {
+		VkPipelineLayout l = pipe == trace ? traceLayout : layout;
 		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
 		vkCmdPushConstants (cmd, l, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
 		vkCmdDispatch (cmd, gx, gy, 1);
 		MemoryBarrier (cmd, CS, VK_ACCESS_2_SHADER_WRITE_BIT, CS | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-		ctx->GpuMark (pipe == tracePipe ? "rtl trace" : pipe == temporalPipe ? "rtl temporal" : "rtl filter");
+		ctx->GpuMark (pipe == trace ? "rtl trace" : pipe == temporal ? "rtl temporal" : "rtl filter");
 	}
 }

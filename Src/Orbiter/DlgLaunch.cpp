@@ -3,6 +3,8 @@
 
 #include "DlgLaunch.h"
 #include "LaunchSpawn.h"
+#include "DlgMgr.h"
+#include "ShipList.h"
 #include "Orbiter.h"
 #include "Config.h"
 #include "Psys.h"
@@ -89,6 +91,15 @@ void DlgLaunch::OnDraw ()
 		std::replace (cfg.begin (), cfg.end (), '\\', '/');
 		if (!cfg.empty () && cfg.back () == '/') cfg.pop_back ();
 		classes = vesselclasses::List (cfg);
+		if (!g_pOrbiter->Developer ()) { // [start] (players: the prebuilt ships and add-ons', by their names)
+			std::vector<vesselclasses::Class> l;
+			for (const shiplist::Ship &s : shiplist::Load (cfg)) {
+				vesselclasses::Class c;
+				c.name = s.cls, c.label = s.title, c.description = s.line;
+				l.push_back (c);
+			}
+			classes.swap (l);
+		}
 		classesRead = true;
 		// (the focus vessel's class first chosen, else the delta-glider's)
 		std::string want = g_focusobj && g_focusobj->ClassName () ? g_focusobj->ClassName () : "DeltaGlider";
@@ -123,7 +134,13 @@ void DlgLaunch::OnDraw ()
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	bool ready = !cls.empty () && (mode == 1 || (!base.empty () && site >= 0));
 	ImGui::BeginDisabled (!ready);
-	if (ui::PrimaryButton (ICON_LC_ROCKET "  Launch", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.25f))) Launch ();
+	if (ui::PrimaryButton (ICON_LC_ROCKET "  Launch", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.25f))) {
+		const Planet *pl = mode == 0 ? BodyOf (body) : nullptr;
+		const Base *b = pl && !base.empty () ? pl->GetBase (base.c_str ()) : nullptr;
+		double lng = 0, lat = 0;
+		if (b) b->EquPos (lng, lat);
+		g_pOrbiter->WhenGround (b ? pl : nullptr, lng, lat, [] { if (DlgLaunch *d = g_pOrbiter->DlgMgr ()->EntryExists<DlgLaunch> (); d && d->IsActive ()) d->Launch (); }); // (its city's map read first)
+	}
 	ImGui::EndDisabled ();
 	if (ImGui::IsItemVisible ()) uianchor::SetItem ("launch.go"); // (scrolled away: none)
 	if (!ready && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))

@@ -4,7 +4,7 @@
 // Reentry plasma sheath (Plasma.cpp): the glowing shock layer ahead of the
 // windward hull. Brightest where the flow meets the hull head-on (the nose,
 // leading edges), the colour by the local heating (dull red, orange,
-// pinkish white), its outer edge violet-blue (ionised nitrogen and oxygen),
+// yellow-white), its outer edge red-pink (as the volume's, plasma_vol.frag),
 // seen through more of the layer towards its rim; streaks drifting along
 // the flow. Additive, with the reactive mask
 
@@ -12,6 +12,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "frame.glsl"
+#include "gashue.glsl"
 
 layout(push_constant) uniform Draw {
 	mat4 modelView;
@@ -46,7 +47,7 @@ vec3 Ramp (float t)
 {
 	// (as SheathState::Colour)
 	t = clamp (t, 0.0, 1.0);
-	vec3 c0 = vec3 (0.55, 0.06, 0.02), c1 = vec3 (1.0, 0.30, 0.06), c2 = vec3 (1.0, 0.52, 0.22), c3 = vec3 (1.0, 0.66, 0.62), c4 = vec3 (1.0, 0.86, 0.92);
+	vec3 c0 = vec3 (0.55, 0.06, 0.02), c1 = vec3 (1.0, 0.30, 0.06), c2 = vec3 (1.0, 0.52, 0.22), c3 = vec3 (1.0, 0.62, 0.34), c4 = vec3 (1.0, 0.82, 0.52);
 	if (t < 0.25) return mix (c0, c1, t * 4.0);
 	if (t < 0.50) return mix (c1, c2, t * 4.0 - 1.0);
 	if (t < 0.75) return mix (c2, c3, t * 4.0 - 2.0);
@@ -84,11 +85,12 @@ void main ()
 	// (the colour by the local heating: the downstream parts, the edges
 	// of the windward side, are redder)
 	vec3 col = Ramp (tl);
-	// the outer edge: violet-blue, seen where the view grazes the layer
+	// the outer edge: red-pink, seen where the view grazes the layer
 	float rim = pow (1.0 - nv, 2.0) * smoothstep (0.1, 0.5, level);
-	col = mix (col, vec3 (0.42, 0.32, 1.0), 0.55 * rim);
-	vec3 c = col * I;
+	col = mix (col, vec3 (1.0, 0.14, 0.30), 0.55 * rim);
+	float display = frame.camera.y * 4.0;
+	vec3 c = GasHue (col * (I * GasHold (display, 1.0)), display);
 	outColor = vec4 (PreExp (c), 0.0); // (the camera: pre-exposed, M3)
-	float lum = dot (c, vec3 (0.2126, 0.7152, 0.0722));
+	float lum = dot (c, vec3 (0.2126, 0.7152, 0.0722)) * max (display, 1.0); // (as shown)
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

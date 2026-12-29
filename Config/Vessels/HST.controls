@@ -1,0 +1,4 @@
+; Hubble Space Telescope: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
+antenna | key Ctrl+1 | state anim 0 | label Antennas
+hatch | key Ctrl+2 | state anim 1 | label Aperture door
+solar_arrays | key Ctrl+3 | state anim 2

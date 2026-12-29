@@ -1,8 +1,8 @@
-# The external camera's modes (Camera.cpp, CamRig.cpp): F2 cycles them
-# (Shift+F2 back); Free and Chase keep the horizon level and stop short of
+# The external camera's modes (Camera.cpp, CamRig.cpp): F2 goes round
+# Auto, Chase and Flyby (Shift+F2 back), the others are in the camera window; Free and Chase keep the horizon level and stop short of
 # straight over the top; Orbital turns with the orbit (up: its normal);
 # Locked goes all the way round without a jump; Flyby watches the vessel
-# pass from a point ahead and is put ahead again. (Tests/Input/Orbit.scn:
+# pass from a point ahead and stays there. (Tests/Input/Orbit.scn:
 # a delta-glider in a 300 km Earth orbit, TRACKMODE TargetRelative.)
 
 lua v = vessel.get_focusinterface (); E = oapi.get_objhandle ("Earth")
@@ -13,37 +13,34 @@ lua function cross (a, b) return {x=a.y*b.z-a.z*b.y, y=a.z*b.x-a.x*b.z, z=a.x*b.
 lua function rpos () return oapi.get_relativepos (v:get_handle (), E) end
 lua function rvel () return oapi.get_relativevel (v:get_handle (), E) end
 lua function mode () local m, n = oapi.get_cameramode (); return n end
-lua function camoff () local c, p = oapi.get_cameraglobalpos (), v:get_globalpos (); return {x=c.x-p.x, y=c.y-p.y, z=c.z-p.z} end
 wait 10
 
 # a classic scenario's TargetRelative: Locked
 lua check ("start_locked", mode () == "locked", mode ())
 
-# F2 cycles: Locked -> Flyby -> Auto -> Free -> Orbital -> Chase -> Locked
-key F2
-wait 3
-lua check ("f2_flyby", mode () == "flyby", mode ())
+# F2 goes round Auto, Chase and Flyby; from another mode it starts at Auto
 key F2
 wait 3
 lua check ("f2_auto", mode () == "auto", mode ())
 key F2
 wait 3
-lua check ("f2_free", mode () == "free", mode ())
-key F2
-wait 3
-lua check ("f2_orbital", mode () == "orbital", mode ())
-key F2
-wait 3
 lua check ("f2_chase", mode () == "chase", mode ())
 key F2
 wait 3
-lua check ("f2_locked", mode () == "locked", mode ())
+lua check ("f2_flyby", mode () == "flyby", mode ())
+key F2
+wait 3
+lua check ("f2_round", mode () == "auto", mode ())
 # Shift+F2: back
 keydown Left Shift
 key F2
 keyup Left Shift
 wait 3
-lua check ("shift_f2", mode () == "chase", mode ())
+lua check ("shift_f2", mode () == "flyby", mode ())
+key F2
+wait 3
+# out of Flyby: behind the vessel again, not where Flyby stood
+lua local d, a, p = oapi.get_cameraview (); check ("after_flyby", mode () == "auto" and math.abs (a) < 1e-3, string.format ("%s, yaw %.4f", mode (), a))
 
 # Free: dragging far up stops short of overhead, the horizon stays level
 # and the right way up, and sideways still turns the same way
@@ -273,133 +270,318 @@ lua local f = col (2); maxstep = math.max (maxstep, math.acos (math.min (1, dot 
 wait 30
 lua check ("locked_loop", maxstep < 0.2 and minx > 0.99 and dot (col (2), f0) > 0.99, string.format ("largest step %.3f rad, x %.4f, back %.4f", maxstep, minx, dot (col (2), f0)))
 
-# Flyby: ahead on the path, passed, then put ahead again (and again: the
-# lead is at most 30 vessel sizes: a pass in a few seconds)
+# Flyby: ahead on the path, passed, and then it stays behind: no second jump, until asked
+# (by the camera's own distance: positions read here can be a frame apart, 130 m in orbit)
 lua oapi.set_cameramode ({mode = "track", trackmode = "flyby", reldist = 4, phi = 0, tht = 0})
-wait 3
+# (the glide there first)
+wait 45
 lua fmin, fmax, jumps, prev = 1e9, -1e9, 0, nil
-lua function sample () local a = dot (camoff (), unit (rvel ())); fmin = math.min (fmin, a); fmax = math.max (fmax, a); if prev and a > prev + 100 then jumps = jumps + 1 end; prev = a end
-wait 3
+lua function sample () local d = oapi.get_cameraview (); local a = -d * dot (col (2), unit (rvel ())); fmin = math.min (fmin, a); fmax = math.max (fmax, a); if prev and a > prev + 50 then jumps = jumps + 1 end; prev = a end
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-wait 3
+wait 5
 lua sample ()
-lua check ("flyby_ahead", mode () == "flyby" and fmax > 100, string.format ("ahead at most %.0f m", fmax))
-lua check ("flyby_passed", fmin < 0, string.format ("ahead at least %.0f m", fmin))
-lua check ("flyby_again", jumps >= 1, string.format ("put ahead again %d times", jumps))
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+wait 5
+lua sample ()
+lua check ("flyby_ahead", mode () == "flyby" and fmax > 60, string.format ("ahead at most %.0f m", fmax))
+lua check ("flyby_passed", fmin < -100, string.format ("ahead at least %.0f m", fmin))
+lua check ("flyby_once", jumps == 0, string.format ("jumped %d times", jumps))
+key Home
+wait 60
+lua sample ()
+lua check ("flyby_again", jumps == 1, string.format ("asked: %.0f m ahead", prev))
 exit

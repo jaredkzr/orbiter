@@ -37,32 +37,75 @@ vec3 Environment (vec3 d)
 	return col;
 }
 
-// the highlights of a cabin's lamps on its inside (V: towards the eye; F0, rough: the surface's): a lamp is a panel or
-// a strip, not a point, so its highlight is as wide as it looks from there
-vec3 CabinHighlights (vec3 posView, vec3 N, vec3 V, vec3 F0, float rough, vec4 vis)
+// A cabin's inside in the light of its lamps, all in one pass over them.
+struct CabinLight {
+	vec3 direct; // on the surface (N; vis: the first four lamps' shadows)
+	vec3 bounce; // thrown about by the walls: from all sides, into the shadows too (no cosine, no rays, no cone; as at CLOSE from a lamp that is nearer)
+	vec3 facing; // on a surface facing R, without shadows: the walls a reflection meets
+	vec3 shine;  // the lamps' highlights (V: towards the eye; F0, rough: the surface's): a lamp is a panel or a strip,
+	             // not a point, so its highlight is as wide as it looks from there
+};
+
+CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float rough, vec4 vis)
 {
 	const float SIZE = 0.12; // [m] a lamp's half width
-	vec3 sum = vec3 (0.0);
+	const float CLOSE = 0.8, SHARE = 0.27; // [m], of the lamps' light
+	CabinLight c = CabinLight (vec3 (0.0), vec3 (0.0), vec3 (0.0), vec3 (0.0));
 	int n = int (frame.lightCount.x);
+	uvec2 mask = n > 0 ? LightMask (posView.z) : uvec2 (0u);
 	for (int i = 0; i < n; i++) {
+		if ((mask[i >> 5] & (1u << (i & 31))) == 0u) continue;
 		LocalLight l = frame.lights[i];
-		if (l.dir.w > 2.5 || l.spot.w > -0.5) continue;
+		float v = i < 4 ? vis[i] : 1.0;
+		if (l.dir.w > 2.5) { // a star (LocalLighting's)
+			if (l.spot.w < -0.5) { // (the glow outside the windows: its cosine is in the rays. Less what the history, in 8 bits, never loses)
+				c.direct += l.col.rgb * max (v - 0.035, 0.0);
+				continue;
+			}
+			c.direct += l.col.rgb * v * max (dot (N, l.dir.xyz), 0.0);
+			c.facing += l.col.rgb * max (dot (R, l.dir.xyz), 0.0);
+			continue;
+		}
+		if (l.spot.w > -0.5) continue;
 		vec3 L = l.pos.xyz - posView;
 		float d = length (L);
 		if (d > l.pos.w || d < 1e-4) continue;
 		L /= d;
-		if (dot (N, L) <= 0.0) continue;
-		float x = 1.0 - pow (d / l.pos.w, 4.0);
+		float x = d / l.pos.w;
+		x = clamp (1.0 - x * x * x * x, 0.0, 1.0);
 		float a = min (1.0 / max (l.att.x + l.att.y * d + l.att.z * d * d, 1e-4), 1.0) * x * x;
+		if (d >= CLOSE) c.bounce += l.col.rgb * a;
+		else {
+			float xc = CLOSE / l.pos.w;
+			xc = clamp (1.0 - xc * xc * xc * xc, 0.0, 1.0);
+			c.bounce += l.col.rgb * (min (1.0 / max (l.att.x + l.att.y * CLOSE + l.att.z * CLOSE * CLOSE, 1e-4), 1.0) * xc * xc);
+		}
 		if (l.dir.w > 1.5) a *= smoothstep (l.spot.x, l.att.w, dot (-L, l.dir.xyz));
-		if (i < 4) a *= vis[i];
-		if (a > 0.0) sum += l.col.rgb * a * SpecularBRDF (N, V, L, F0, sqrt (min (rough * rough + 0.5 * SIZE / max (d, SIZE), 1.0)));
+		if (a <= 0.0) continue;
+		float s = l.dir.w < 1.5 ? l.att.w / d : 0.0;
+		c.facing += l.col.rgb * a * SphereLightCos (dot (R, L), s);
+		a *= v;
+		if (a <= 0.0) continue;
+		c.direct += l.col.rgb * a * SphereLightCos (dot (N, L), s);
+		if (dot (N, L) > 0.0) c.shine += l.col.rgb * a * SpecularBRDF (N, V, L, F0, sqrt (min (rough * rough + 0.5 * SIZE / max (d, SIZE), 1.0)));
 	}
-	return sum * PI;
+	c.bounce *= SHARE;
+	c.shine *= PI;
+	return c;
 }
 
-// share of the ambient light (buildings on the night side: the terrain's)
+// share of the skylight (what stands on the ground, on the night side: the terrain's)
 float ambientShare = 1.0;
+vec3 duskSky = vec3(0.0); // (... and the light of dusk that it has seen from the air: frame.glsl TwilightSky)
+float NightShare (vec3 up)
+{
+	float mu = dot(up, frame.sunDir.xyz);
+	if (int(atm.detail.x + 0.5) == 3 && atm.radii.x > 0.0) duskSky = TwilightSky(mu, atm.waterFx.w) * DuskAir(length(atm.camPos.xyz) - atm.radii.x, atm.waterFx.z); // (DETAIL_EARTH)
+	return mix(0.15, 1.0, smoothstep(-0.25, 0.0, mu)) * TwilightShare(mu, 0.0);
+} // (tile_main.glsl ambNight)
+bool onGround = false; // a base's: starlight and moonlight as the terrain takes them
+
+float floorShare = 1.0; // (of the floor of light: none on clear glass, a grey film over the night)
 
 // Light reflected by a surface of albedo base at vPosView: sun (shadows,
 // eclipses, extinction), local lights, ambient, planet light, environment
@@ -105,7 +148,7 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	float ao = draw.maps.y > 0.5 ? 1.0 : AmbientOcclusion();
 	float aoDirect = mix(1.0, ao, frame.aoParams.z); // contact darkening in direct light too
 	// under an overcast: the sky-shaped ambient (C3), dimmer towards the ground below
-	vec3 amb = frame.ambient.rgb + SkyAmbient(N); // (the stars' and the Milky Way's light: deep space, night)
+	vec3 amb = frame.ambient.rgb;
 	if (hasAtm && frame.overcast.w > 0.0 && AtmOvercast()) {
 		vec3 nP = normalize(pPlanet);
 		vec3 upV = normalize(transpose(mat3(atm.viewToPlanet)) * nP);
@@ -119,29 +162,41 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	}
 	// the sun's specular: a large source, GGX alpha widened by about half its tangent
 	float roughS = frame.overcast.w > 0.0 ? sqrt(min(rough * rough + 0.5 * frame.overcast.w, 1.0)) : rough;
-	amb *= outside;
-	vec3 col = diffuse * (amb * ao * ambientShare + (sun * NoL + LocalLighting(vPosView, N, lv, cabin)) * aoDirect);
-	const vec3 bounce = cabin ? CabinBounce(vPosView) : vec3(0.0);
-	if (cabin) col += diffuse * bounce * ao + CabinHighlights(vPosView, N, V, F0, rough, lv) * reflTint * aoDirect;
-	col += diffuse * PlanetLight(N) * (rv.z * outside); // sunlight reflected by the planet nearby
+	// (the stars' and the Milky Way's light: deep space, night)
+	amb = (onGround ? amb * ambientShare + SkyAmbient(N) * frame.skyBodyDir.w : (amb + SkyAmbient(N)) * ambientShare) * outside;
+	amb += duskSky * outside;
+	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare * (onGround && frame.down.w > 1.5 ? 2.0 * FloorInAir(dot(-frame.down.xyz, frame.sunDir.xyz)) : 1.0));
+	vec3 R = reflect(-V, N);
+	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
+	// (an old cockpit's panes: lit by its lamp they were a white film over the night)
+	float lampShare = (uint(draw.maps.x + 0.5) & MAP_OLDCABIN) != 0u && draw.maps.y > 0.5 ? 0.1 : 1.0;
+	CabinLight cl;
+	if (cabin) cl = CabinLighting(vPosView, N, V, R, F0, rough, lv);
+	vec3 col = diffuse * (amb * ao + (sun * NoL + (cabin ? cl.direct : LocalLighting(vPosView, N, lv, false) * lampShare)) * aoDirect);
+	if (cabin) col += diffuse * cl.bounce * ao + cl.shine * reflTint * aoDirect;
+	vec3 pl = PlanetLight(N); // sunlight reflected by the planet nearby
+	if (onGround) { // (the moon's apart: it does not reach round, or a runway under a low moon was brighter than the grass)
+		float all = dot(frame.planetLight.rgb, vec3(1.0)), moon = dot(frame.skyBodyLight.rgb, vec3(1.0));
+		pl = pl * clamp(1.0 - moon / max(all, 1e-20), 0.0, 1.0) + frame.skyBodyLight.rgb * max(dot(N, frame.skyBodyDir.xyz), 0.0);
+	}
+	col += diffuse * pl * (rv.z * outside);
 	// the picture style's fill light (Cinematic): a share of the sunlight
 	// reaching the vessel (none in a planet's shadow), from the camera's
 	// side - standing in for the light its sunlit parts throw on the rest,
-	// which is not traced; what is in its own shadow keeps its shape
+	// which is not traced; what is in its own shadow keeps its shape. (Under
+	// a sun at the horizon less of it: Scene::SetObjectFill)
 	if (frame.camera.w > 0.0)
-		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * ao * mix(0.35, 1.0, NoV));
-	col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
+		col += diffuse * SunColorAt(vPosView) * draw.light.rgb * sunAtm * (outside * frame.camera.w * (1.0 + min(draw.emissive.a, 0.0)) * ao * mix(0.35, 1.0, NoV));
+	if (sun.r + sun.g + sun.b > 0.0) col += sun * SpecularBRDF(N, V, L, F0, roughS) * PI;
 	if (reflectivity > 0.0) {
-		vec3 R = reflect(-V, N);
-		R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
-		vec3 env = frame.probe.x > 0.5
-			? textureLod(envProbe, mat3(frame.viewToGlobal) * R, (cabin ? max (rough, 0.6) : rough) * frame.probe.y).rgb // (a cabin: blurred, or lamps outside showed in its glass through the walls)
-			: Environment(normalize(mat3(atm.viewToPlanet) * R));
+		float ps = ProbeShare(vPosView);
+		vec3 env = ps < 1.0 ? Environment(normalize(mat3(atm.viewToPlanet) * R)) * (1.0 - ps) : vec3(0.0);
+		if (ps > 0.0) env += textureLod(envProbe, mat3(frame.viewToGlobal) * R, (cabin ? max (rough, 0.6) : rough) * frame.probe.y).rgb * ps; // (a cabin: blurred, or lamps outside showed in its glass through the walls)
 		env *= ao;
 		// a cabin mirrors little of the outside, but its own walls: grey, lit
 		// by its lamps as a surface facing the reflection's way; the rougher the
 		// surface, the more of its wide reflection is walls, not windows
-		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * (LocalLighting(vPosView, R, vec4(1.0), true) + bounce); // (away from the lamps: walls lit by walls)
+		if (cabin) env = env * (CABIN_MIRROR * (1.0 - rough) * (1.0 - rough)) + CABIN_WALL * (cl.facing + cl.bounce); // (away from the lamps: walls lit by walls)
 		// screen-space reflections where they found the reflected surface
 		// (prepass geometry only)
 		if (draw.maps.y < 0.5 && !cabin) {

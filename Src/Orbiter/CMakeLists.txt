@@ -17,6 +17,9 @@ set(common_src
 	Astro.cpp
 	Camera.cpp
 	CamRig.cpp
+	HeadSpring.cpp
+	Rumble.cpp
+	VesselRumble.cpp
 	cmdline.cpp
 	Config.cpp
 	console_ng.cpp
@@ -25,6 +28,8 @@ set(common_src
 	Help.cpp
 	Input.cpp
 	Keymap.cpp
+	ControlsHost.cpp
+	ControlsUI.cpp
 	LightEmitter.cpp
 	Mesh.cpp
 	Nav.cpp
@@ -57,7 +62,6 @@ set(common_src
 	DlgHelp.cpp
 	DlgInfo.cpp
 	DlgMap.cpp
-	DlgMenuCfg.cpp
 	DlgMgr.cpp
 	DlgFlightMenu.cpp
 	DlgKeyHelp.cpp
@@ -96,12 +100,18 @@ set(common_src
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
+	WorldStart.cpp
+	ShipList.cpp
+	ShipListLoad.cpp
 	ShipDefs.cpp
 	WorldSession.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp
 	Debris.cpp
+	PiecePrep.cpp
+	GroundCull.cpp
+	Parallel.cpp
 	Maneuver.cpp
 	Trajectory.cpp
 	Transfer.cpp
@@ -122,9 +132,11 @@ set(common_src
 	ProcTerrain.cpp
 	GroundScatter.cpp
 	Cities.cpp
+	CityOsm.cpp
 	GroundFilter.cpp
 	Sea.cpp
 	SeaSwell.cpp
+	SeaShelter.cpp
 	HullWater.cpp
 	Hydro.cpp
 	Replay.cpp
@@ -279,6 +291,7 @@ set(Orbiter_includes
 )
 
 set(Orbiter_common_libs
+	OrbiterControls
 	Winmm.dll
 	comctl32.lib
 	UxTheme.lib
@@ -339,7 +352,7 @@ string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they) include the vendored JSON parser
-set_source_files_properties(VesselDef.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
+set_source_files_properties(VesselDef.cpp ControlsHost.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp VesselDefStack.cpp VesselStack.cpp
 	VesselDefCockpit.cpp GenericPanel.cpp # [panels]
 	PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/Extern/nlohmann_json)

@@ -63,10 +63,12 @@ void DInput::DestroyDevices ()
 {
 }
 
-void DInput::OptionChanged (DWORD cat, DWORD)
+void DInput::OptionChanged (DWORD cat, DWORD item)
 {
-	if (cat == OPTCAT_JOYSTICK)
-		SetJoystickProperties ();
+	if (cat != OPTCAT_JOYSTICK) return;
+	if (item == OPTITEM_JOYSTICK_DEVICE)
+		joyOff = !orbiter->Cfg()->CfgJoystickPrm.Joy_idx;
+	SetJoystickProperties ();
 }
 
 // =======================================================================
@@ -104,6 +106,11 @@ void DInput::SetControllerState (int idx, const OAPI_CONTROLLERSTATE *state)
 const OAPI_CONTROLLERSTATE *DInput::Selected () const
 {
 	DWORD idx = orbiter->Cfg()->CfgJoystickPrm.Joy_idx;
+	if (!idx && !joyOff) { // none chosen: the first gamepad works as soon as it is connected (its layout is known;
+	                       // another joystick's is not: a throttle lever would start the engines)
+		for (size_t i = 0; i < states.size(); i++)
+			if (stateValid[i] && states[i].gamepad) return &states[i];
+	}
 	if (idx < 1 || idx > states.size() || !stateValid[idx-1]) return NULL;
 	return &states[idx-1];
 }

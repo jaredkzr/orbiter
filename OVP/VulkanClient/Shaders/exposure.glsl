@@ -30,11 +30,32 @@ layout(push_constant) uniform Params {
 	float veilX, veilY, veilZ; // the camera: the Sun's direction (view space) for the lens's stray light (veil.glsl)
 	float veilK;               // its strength (0: none)
 	float invProjX, invProjY;  // 1 / the projection's x and y factors
-	float pad2, pad3;
+	float sunU, sunV;          // the Sun on the screen (texture coordinates; sunU < -1: not in front of the camera)
+	float litWhite;            // lit surfaces in a dark picture are shown at most at this share of white (log2)
+	float litNight;            // how far that rule holds: outside, by night, near the ground (0: not at all)
+	float litSun;              // ... and outside in the sunlight, where most of the picture is dark
+	float litLamps;            // the brightest share of the picture taken for lamps, windows and glints, not surfaces
+	float litPart;             // the share of all that lamps light below which a surface counts less
+	float sunCap;              // the Sun in the view: the exposure (log2) it is held to (maxLogExp: none), as far as
+	float sunShut;             // it may close it: by this many stops below what the picture asks for
+	float sunOpen;             // ... but at most this many stops over sunCap (0: held to sunCap itself)
+	float cabinExp;            // in a cockpit: the exposure its displays and lamps were drawn for (PostFX::cabinExp; 0: none)
+	float cabinLit;            // and what the light falling on the ship can make of its inside (luminance, scene units)
+	float balance;             // the balanced picture (PostFX::Look), how far it holds (0: not)
+	float openRate;            // the exposure opens by so many stops a second at most (0: no limit)
+	float brightPull;          // a bright place more than BRIGHT stops over mid-grey takes the exposure down by this share of the stops over
+	float litOver;             // lit surfaces by night this many stops over litWhite (in the sunlight 1.5 with the balanced picture)
+	float lifted;              // 1: faint flames are drawn brighter than they are (histogram.comp)
 } pc;
 
 struct ExposureState {
 	float logExposure; // adapted exposure (log2)
 	float avgLogLum;   // metered scene luminance (log2), for diagnostics
-	float pad0, pad1;
+	float sunSeen;     // how much of the Sun's light the picture shows where it stands (0: something in front of it, 1: free, or off the screen)
+	float sunPeak;     // the brightest pixel there (scene units), for the lens's ghosts
+	float slow;        // the balanced picture: the exposure asked for, without what lasts less than a moment (log2)
+	float since;       // for how long it has been asked for anything else [s]
+	float count;       // frames metered (mod 65536)
+	float opening;     // the exposure opens by so many stops a second
+	float darkLift;    // a lit surface in a dark picture sets the exposure: the print keeps the dark readable (0..1, tonemap.frag)
 };

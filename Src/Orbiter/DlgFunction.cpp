@@ -51,7 +51,7 @@ void DlgFunction::OnDraw() {
 		ImGui::TextUnformatted (t);
 		ImGui::PushTextWrapPos (ImGui::GetCursorPosX () + w);
 		ui::TextDim ("Plugins add their functions here (a scenario editor, a flight data monitor, ...) "
-			"when they are enabled on the launchpad.");
+			"when they are installed.");
 		ImGui::PopTextWrapPos ();
 		return;
 	}

@@ -10,37 +10,158 @@
 
 #include "rtlight.glsl"
 
+// Shadows that move over what they fall on (a ship's on the runway: a metre a
+// frame): the history goes with the ground, and ten frames of them trailed
+// behind the ship. Around a pixel, this frame's samples are held against the
+// history they would go into (the same pixels, so that a shadow's edge is in
+// both): at rest the two differ by the samples' chance only. Where they differ
+// by more, the history is that of the same place on the screen, if the samples
+// agree with that (the camera goes along with the ship: its shadow stands
+// still), else the mean of the samples. Where the samples are plainly nearer to
+// the screen's than to the ground's, it is the screen's too, though chance might
+// explain the ground's: an edge's rest, a fifth of a shadow, was a line that
+// trailed behind.
+const int REACH = 2;            // [pixels]
+const uint RESTART = 4u;        // what such a mean counts for [samples]
+
+// more than chance: the means of k samples (0 or 1; or between) and of their history
+vec4 Differs (vec4 raw, vec4 hist, vec4 k)
+{
+	k = max (k, vec4 (1.0));
+	hist = clamp (hist, 0.0, 1.0);
+	return step (3.0 * sqrt (hist * (1.0 - hist) / k) + 1.5 / k, abs (raw - hist));
+}
+
+// the samples (their mean, the mean of their squares, their number) nearer to the screen's history than to the ground's, by more than their own scatter
+vec4 Nearer (vec4 raw, vec4 sqr, vec4 k, vec4 ground, vec4 screen)
+{
+	return step (sqrt (max (sqr - raw * raw, 0.0) / max (k, vec4 (1.0))) + 0.01, abs (raw - ground) - abs (raw - screen));
+}
+
+// whether a pixel's samples may contradict its history: not where it is all lit or all dark, and so are they
+bool Settled (vec4 h, vec4 s, bvec4 has)
+{
+	return all (lessThan (abs (mix (h, s, has) - h), vec4 (0.004)));
+}
+
+void Follow (ivec2 p, ivec2 q, float z, vec4 a, vec4 l, inout vec4 ha, inout vec4 hl, inout uint had)
+{
+	// (most of a picture: nothing to look for. A pixel without a sample asks the four beside it, which have)
+	bool rest = Settled (vec4 (ha.xyz, 0.0), vec4 (a.xyz, 0.0), bvec4 (notEqual (a.xyz, vec3 (NO_SAMPLE)), false))
+		&& (!LAMPS || Settled (hl, l, greaterThan (abs (l - NO_SAMPLE_L), vec4 (0.1))));
+	if (rest && a.x == NO_SAMPLE && ha.x <= 1.0)
+		for (int i = 0; i < 4 && rest; i++) {
+			vec4 b = imageLoad (rawA, p + ivec2 ((i & 1) * 2 - 1, 0).xy * (1 - (i >> 1)) + ivec2 (0, (i & 1) * 2 - 1) * (i >> 1));
+			if (b.x != NO_SAMPLE && abs (b.w - z) < 0.03 * z + 0.02) rest = abs (b.x - ha.x) < 0.004;
+		}
+	if (rest) return;
+	ivec2 sz = ivec2 (pc.size);
+	vec4 kA = vec4 (0.0), rA = vec4 (0.0), mA = vec4 (0.0), kS = vec4 (0.0), rS = vec4 (0.0), mS = vec4 (0.0), sS = vec4 (0.0); // (samples, their sum, their history's; the same for the history of the place on the screen)
+	vec4 kL = vec4 (0.0), rL = vec4 (0.0), mL = vec4 (0.0), kT = vec4 (0.0), rT = vec4 (0.0), mT = vec4 (0.0), sT = vec4 (0.0);
+	for (int y = -REACH; y <= REACH; y++)
+		for (int x = -REACH; x <= REACH; x++) {
+			ivec2 e = ivec2 (x, y), pe = p + e;
+			if (any (lessThan (min (pe, q + e), ivec2 (0))) || any (greaterThanEqual (max (pe, q + e), sz))) continue;
+			vec4 r = imageLoad (rawA, pe);
+			if (!(abs (r.w - z) <= 0.03 * z + 0.02) || any (isnan (r)) || any (isinf (r))) continue; // (NaN: a trace gone wrong)
+			vec4 has = vec4 (vec3 (notEqual (r.xyz, vec3 (NO_SAMPLE))), 0.0);
+			vec4 rl = vec4 (1.0), hasL = vec4 (0.0);
+			if (LAMPS) rl = imageLoad (rawL, pe), hasL = vec4 (greaterThan (abs (rl - NO_SAMPLE_L), vec4 (0.1)));
+			vec4 h = texelFetch (histA, q + e, 0), s = texelFetch (histA, pe, 0);
+			if (abs (h.w - r.w) < 0.04 * r.w + 0.05) {
+				vec4 w = has * step (h, vec4 (1.5));
+				kA += w, rA += w * r, mA += w * h;
+				if (LAMPS) kL += hasL, rL += hasL * rl, mL += hasL * texelFetch (histL, q + e, 0);
+			}
+			if (abs (s.w - r.w) < 0.04 * r.w + 0.05) {
+				vec4 w = has * step (s, vec4 (1.5));
+				kS += w, rS += w * r, mS += w * s, sS += w * r * r;
+				if (LAMPS) kT += hasL, rT += hasL * rl, sT += hasL * rl * rl, mT += hasL * texelFetch (histL, pe, 0);
+			}
+		}
+	const vec4 ONE = vec4 (1.0), keepA = ha, keepL = hl;
+	uint there = texelFetch (histN, p, 0).x;
+	vec4 sA = texelFetch (histA, p, 0);
+	vec4 moved = Differs (rA / max (kA, ONE), mA / max (kA, ONE), kA) * step (4.0, kA), along = (1.0 - Differs (rS / max (kS, ONE), mS / max (kS, ONE), kS)) * step (4.0, kS);
+	vec4 nearer = Nearer (rS / max (kS, ONE), sS / max (kS, ONE), kS, mA / max (kA, ONE), mS / max (kS, ONE)) * step (4.0, min (kA, kS)) * along;
+	moved = max (moved, nearer);
+	for (int c = 0; c < 3; c++) {
+		if (moved[c] < 0.5) continue;
+		uint n = (there >> (4 * c)) & 15u;
+		bool with = along[c] > 0.5 && n > 0u && sA[c] < 1.5 && abs (sA.w - z) < 0.04 * z + 0.05;
+		ha[c] = with ? sA[c] : rA[c] / kA[c];
+		if (!with && nearer[c] > 0.5) { ha[c] = keepA[c]; continue; } // (no such history there)
+		had = (had & ~(15u << (4 * c))) | ((with ? n : RESTART) << (4 * c));
+	}
+	if (!LAMPS) return;
+	vec4 sL = texelFetch (histL, p, 0);
+	moved = Differs (rL / max (kL, ONE), mL / max (kL, ONE), kL) * step (4.0, kL), along = (1.0 - Differs (rT / max (kT, ONE), mT / max (kT, ONE), kT)) * step (4.0, kT);
+	nearer = Nearer (rT / max (kT, ONE), sT / max (kT, ONE), kT, mL / max (kL, ONE), mT / max (kT, ONE)) * step (4.0, min (kL, kT)) * along;
+	moved = max (moved, nearer);
+	for (int c = 0; c < 4; c++) {
+		if (moved[c] < 0.5) continue;
+		uint n = (there >> (4 * c + 12)) & 15u;
+		bool with = along[c] > 0.5 && n > 0u && abs (sA.w - z) < 0.04 * z + 0.05;
+		hl[c] = with ? sL[c] : rL[c] / kL[c];
+		if (!with && nearer[c] > 0.5) { hl[c] = keepL[c]; continue; }
+		had = (had & ~(15u << (4 * c + 12))) | ((with ? n : RESTART) << (4 * c + 12));
+	}
+}
+
 void main ()
 {
 	ivec2 p = ivec2 (gl_GlobalInvocationID.xy);
 	ivec2 sz = ivec2 (pc.size);
 	if (p.x >= sz.x || p.y >= sz.y) return;
-	float z = texelFetch (prepass, p, 0).w;
+	vec4 d = texelFetch (prepass, p, 0);
+	float z = d.w;
 	vec4 a = imageLoad (rawA, p);
-	vec4 l = imageLoad (rawL, p);
+	vec4 l = LAMPS ? imageLoad (rawL, p) : vec4 (1.0);
 	// (a trace gone wrong: lit, unoccluded; NaN would stay in the history)
 	if (any (isnan (a)) || any (isinf (a))) a = vec4 (1.0);
 	if (any (isnan (l)) || any (isinf (l))) l = vec4 (1.0);
 	if (isnan (z) || isinf (z)) z = 0.0;
-	float w = 1.0, n = 1.0;
+	// (a signal without a sample in this frame keeps its history)
+	bvec3 sa = notEqual (a.xyz, vec3 (NO_SAMPLE));
+	bvec4 sl = greaterThan (abs (l - NO_SAMPLE_L), vec4 (0.1));
+	uint counts = 0u, had = 0u;
+	vec4 ha = vec4 (1.0), hl = vec4 (1.0);
 	if (pc.reset < 0.5 && z > 0.0) {
-		vec2 uv = (vec2 (p) + 0.5) / pc.size - texelFetch (velocity, p, 0).xy;
-		ivec2 q = ivec2 (floor (uv * pc.size));
-		if (all (greaterThanEqual (q, ivec2 (0))) && all (lessThan (q, sz))) {
-			vec4 ha = texelFetch (histA, q, 0);
-			vec4 hl = texelFetch (histL, q, 0);
-			// (the history's depth is that of the previous frame: a tolerance for motion)
-			if (abs (ha.w - z) < 0.04 * z + 0.05 && !any (isnan (ha)) && !any (isnan (hl))) {
-				// (a young history is the mean of its frames: the first, all noise,
-				// had kept a share of it for some twenty)
-				n = min (floor (texelFetch (histN, q, 0).r * 255.0 + 0.5) + 1.0, 255.0);
-				w = max (1.0 / n, 0.1);
-				a.xyz = mix (ha.xyz, a.xyz, w);
-				l = mix (hl, l, w);
-			}
+		ivec2 q;
+		if (LastPixel (velocity, histA, histN, p, z, d.xyz, q)) {
+			ha = texelFetch (histA, q, 0);
+			if (LAMPS) hl = texelFetch (histL, q, 0);
+			if (!any (isnan (ha)) && !any (isnan (hl))) had = texelFetch (histN, q, 0).r;
+			if (had == 0u) ha = vec4 (1.0), hl = vec4 (1.0); // (NaN times 0 is NaN)
+			else if (FOLLOW && pc.share < 0.5) Follow (p, q, z, a, l, ha, hl, had);
 		}
 	}
+	// (a young history is the mean of its samples: the first, all noise, had
+	// kept a share of it for some twenty)
+	// (shared rays: each has its samples seldom. Fewer of the sun's are kept,
+	// whose patches wander as the ship turns, and of the lamps' near a thing
+	// that moves, or its shadow would trail behind it; the lamps themselves
+	// are fixed to the cabin: elsewhere more)
+	bool sharing = pc.share > 0.5;
+	// (outside, ambient occlusion has its samples in every second frame: more
+	// of each, or it would stay behind a ship that moves)
+	// (and more still where the ground runs across the picture: its few samples
+	// cannot tell a wheel's dark that stayed behind from chance (Follow))
+	float leastAmb = sharing ? 0.1 : 0.16;
+	if (FOLLOW && !sharing) leastAmb = mix (leastAmb, 0.5, smoothstep (3.0, 15.0, length (texelFetch (velocity, p, 0).xy * pc.size))); // [pixels]
+	float leastSun = sharing ? 0.2 : 0.1, leastLamp = !sharing ? 0.1 : z > 0.0 && NearMoving (ViewPos (vec2 (p) + 0.5, z)) ? 0.2 : 1.0 / 15.0;
+	if (!LAMPS) counts = 0x0FFFF000u; // (lit, as if long so)
+	for (int c = 0; c < (LAMPS ? 7 : 3); c++) {
+		uint n = (had >> (4 * c)) & 15u;
+		bool s = c < 3 ? sa[c] : sl[c - 3];
+		if (s) n = min (n + 1u, 15u);
+		float w = s ? max (1.0 / float (n), c == 0 ? leastSun : c > 2 ? leastLamp : leastAmb) : 0.0;
+		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
+		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
+		counts |= n << (4 * c);
+	}
+	if (!sharing && z > 0.0 && (counts & 15u) == 0u) a.x = NO_SUN;
 	imageStore (accA, p, vec4 (a.xyz, z));
 	imageStore (accL, p, l);
-	imageStore (accN, p, vec4 (n / 255.0));
+	imageStore (accN, p, uvec4 (counts, z > 0.0 ? PackNormal (d.xyz) : 0u, 0u, 0u));
 }

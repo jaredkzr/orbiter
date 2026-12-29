@@ -490,6 +490,15 @@ public:
 	DWORD GetPartCount () const;
 
 	/**
+	 * \brief Lets the vessel's structural parts be made on a thread, as the
+	 *   vessel is now, before they are first asked for (e.g. in clbkPostCreation:
+	 *   a detailed ship's take 50 ms and more).
+	 * \return true if none of its parts is lost; false if some are, or if they
+	 *   cannot be made ahead: ask with GetPartInfo then
+	 */
+	bool PrepareParts () const;
+
+	/**
 	 * \brief Returns a description of a structural part.
 	 * \param idx part index (>= 0, < GetPartCount())
 	 * \param info the part's description (see \ref PARTINFO)
@@ -2598,6 +2607,20 @@ public:
 	bool GetForceVector (VECTOR3 &F) const;
 
 	/**
+	 * \brief Returns the acceleration felt aboard, at the centre of mass: the
+	 *   vessel's change of velocity in the last step, whatever made it (thrust,
+	 *   the air, the ground, brakes, collisions, docking), less gravity.
+	 * \param a felt acceleration [<b>m/s<sup>2</sup></b>], vessel frame. At rest
+	 *   on the ground: gravity's, upwards; in free fall: 0
+	 * \param aa if not NULL: the angular acceleration in that step
+	 *   [<b>rad/s<sup>2</sup></b>], as GetAngularAcc, but with the ground's part
+	 * \note GetForceVector does not contain the push of the ground or of other
+	 *   vessels: with the brakes held against the engines it shows their thrust.
+	 * \sa GetForceVector, GetWeightVector, GetAngularAcc
+	 */
+	void GetFeltAcceleration (VECTOR3 &a, VECTOR3 *aa = 0) const;
+
+	/**
 	 * \brief Returns the total torque vector acting on the vessel in
 	 *   local vessel coordinates.
 	 * \param[out] M total torque vector [<b>Nm</b>]
@@ -3953,6 +3976,15 @@ public:
 	 *   for the appropriate cockpit modes in VESSEL2::clbkLoadPanel() and VESSEL2::clbkLoadVC().
 	 */
 	void SetCameraCatchAngle (double cangle) const;
+
+	/**
+	 * \brief In a 3D cockpit: whether the pilot sits strapped in.
+	 * \param strapped true (the default): the head moves on a spring under what the
+	 *   ship does (high g, touchdown, buffeting), a few centimetres at most;
+	 *   false: the view stays where the camera offset puts it (someone floating
+	 *   about the cabin, a flat page of instruments).
+	 */
+	void SetCameraStrapped (bool strapped) const;
 
 	/**
 	 * \brief Sets the range over which the cockpit camera can be rotated from its default

@@ -28,6 +28,9 @@ const uint PF_TRAIL = 256u;      // a trail's smoke: long-lived, carried by the 
 const uint PF_RAMP = 512u;       // emissive: cools over its life (ParticleRamp: white-yellow, orange, dark red; dimming)
 const uint PF_ERODE = 1024u;     // emissive: eroded by noise as it ages (flames break up into tongues)
 const uint PF_JET = 2048u;       // a jet's smoke: born narrower than its size of reference, shape.y / JET_GROWTH (ParticleAlpha)
+const uint PF_FLOATS = 4096u;    // a speck carried by the air (an ember): no gravity, no bounce
+const uint PF_SOFT = 16384u;     // thrown dust: no edge to a puff (gpuparticle.frag)
+const uint PF_BRIGHT = 8192u;    // an emissive speck at a fire's brightness (gpuparticle.frag)
 const float JET_GROWTH = 0.65;   // (ParticleSystem::Emission::JET_GROWTH)
 uint ParticleClass (uint flags) { return (flags >> 16) & 0xffu; }
 // classes (ParticleSystem::Class)
@@ -55,14 +58,18 @@ float ParticleStreak (uint flags)
 // the colour of a cooling flame at the fraction t of its life (emission,
 // times its brightness: falling as (1 - t)^1.5): white-yellow, orange, dark
 // red. tint: the emission's colour (albedo; white when not tinted): fire
-// is tinted by it throughout, a plasma wake starts at it and cools to violet
-// (0.55, 0.28, 0.95), dimming as the ramp does
+// is tinted by it throughout, a plasma wake starts at it and cools to magenta
+// (0.80, 0.13, 0.38), dimming as the ramp does
+// (FireballRenderer::NightGain, fireball.frag: a fire's light at a display
+// exposure far above the day's)
+float FireNightGain (float display) { return display > 0.65 ? 0.65 * (1.0 + 0.03 * log (display / 0.65)) / display : 1.0; } // (0.5-0.75: the day's exposure during a crash)
+
 vec3 ParticleRamp (float t, uint cls, vec3 tint)
 {
 	const vec3 K0 = vec3 (1.0, 0.93, 0.72), K1 = vec3 (1.0, 0.55, 0.15), K2 = vec3 (0.5, 0.08, 0.02);
 	t = clamp (t, 0.0, 1.0);
 	vec3 c = t < 0.35 ? mix (K0, K1, t / 0.35) : mix (K1, K2, (t - 0.35) / 0.65);
-	c = cls == PC_PLASMA_WAKE ? mix (tint, vec3 (0.55, 0.28, 0.95), smoothstep (0.1, 0.9, t)) : c * tint; // (a plasma cools from its colour to violet, not to a dull red: brown read as smoke)
+	c = cls == PC_PLASMA_WAKE ? mix (tint, vec3 (0.80, 0.13, 0.38), smoothstep (0.1, 0.9, t)) : c * tint; // (a plasma cools from its colour to magenta, not to a dull red: brown read as smoke)
 	return c * pow (1.0 - t, 1.5);
 }
 
@@ -231,6 +238,7 @@ struct Emission { // must match ParticleSystem::GpuEmission
 	uvec4 misc;    // seed, flags (1: emissive, 2: reentry quadrant, 4: tinted (hot smoke), 8: spread along a surface,
 	               //   16: ballistic, 32: cold (tinted, not rising), 64: volumetric, 128: speck, 256: spherical spread,
 	               //   512: trail, 1024: temperature ramp, 2048: eroded), smoke colour (rgb8), class (bits 0-7) and streak (8-15)
+	vec4 fan;      // a sheet of grains: its middle's direction (its length: the cosine of its elevation), w: half its angle [rad] (0: none)
 };
 
 #ifndef PARTICLE_NO_POOL

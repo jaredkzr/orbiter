@@ -58,10 +58,10 @@ def main():
         check("state", st["vessel"]["name"] == "GL-I" and st["vessel"]["class"] == "DeltaGlider" and st["camera"] == "locked",
               f"{st['vessel']['name']} {st['camera']}")
 
-        # keys: F2 cycles the camera (Locked -> Flyby)
-        run("key", "F2")
+        # keys: V cycles the camera (Locked, the last of them -> Auto)
+        run("key", "V")
         run("wait", "3")
-        check("key", js("state")["camera"] == "flyby", js("state")["camera"])
+        check("key", js("state")["camera"] == "auto", js("state")["camera"])
 
         # a screenshot, at the window's size
         shot = run("shot", "test").stdout.strip()
@@ -74,7 +74,7 @@ def main():
         check("screenshot", ok, shot)
 
         # widgets by label: the camera dialog's Free mode
-        run("key", "ctrl+F1")
+        run("key", "alt+C")
         run("wait", "5")
         labels = [w["label"] for w in js("widgets", "camera")]
         check("widgets", "Free" in labels and "Locked" in labels, ", ".join(labels[:12]))

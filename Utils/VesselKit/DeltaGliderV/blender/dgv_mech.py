@@ -1153,6 +1153,25 @@ def floods (col, S, sol):
 			for w in (1, -1): h.bolt (p + n * .009 + u * (q * .0685) + v * (w * .032), n, .0035, .002)
 		S.lamp2 ('Flood' + name, 'flood', p + n * .02, d, 'LampFlood')
 
+def areas (col, S, sol):
+	"""the area lights: flat lamps on the black underside that light the ground round the parked ship. Beside the cabin, under
+	the wing's root and its outer half, and under the engines. Their light starts 10 cm off the skin (its map must begin outside the
+	hull); too small for texels of their own: plain patches of the atlas, which stays as it is"""
+	h = S.r; l = S.ra; s = L.Surf (sol.bm); down = Vector ((0, -1, 0))
+	def side (tilt, at):          # (from straight down, towards at: 0 outward, 90 forward. Chosen together, for an even light under the ship and about it)
+		a, b = math.radians (tilt), math.radians (at); return Vector ((math.sin (a) * math.cos (b), -math.cos (a), math.sin (a) * math.sin (b)))
+	a = math.radians (-68); n = Vector ((math.cos (a), math.sin (a), 0)); aft = (Vector ((S.eng['x'], S.eng['y'], -5.35)) + n * S.eng['r'], n)
+	for name, (p, n), d in (('Cabin', s.ray ((3.2, -2.2, 5.6), (-1, .95, 0)), side (30, 38)), ('Root', s.ray ((3.5, -3, .9), (0, 1, 0)), side (16, -51)),
+	                        ('Wing', s.ray ((5.5, -3, -3.6), (0, 1, 0)), side (17, -58)), ('Engine', aft, side (69, -82))):
+		u, v = L.frame (n, (0, 0, 1)); n0 = len (h.bm.faces)
+		h.plate (S.rrect (.150, .052, .016), p + n * .002, u, v, .008, 'carbon', ch=.002)
+		h.plate (S.rrect (.132, .036, .010), p + n * .0065, u, v, .003, 'titan', ch=.001)
+		for q in (1, -1): h.bolt (p + n * .006 + u * (q * .0695), n, .0032, .0015)
+		h.bm.faces.ensure_lookup_table ()
+		for f in h.bm.faces[n0:]: f[h.thin] = 1
+		l.plate (S.rrect (.122, .026, .007), p + n * .008, u, v, .004, ch=.0015)
+		S.lamp2 ('Area' + name, 'area', p + n * .10, d, 'LampArea')
+
 SCREENS = []
 
 def cabin (col, S, EYE):
@@ -1257,7 +1276,7 @@ class Shop:
 		self.col, self.reg, self.W = col, reg, W
 		self.sol = sol; self.hull = hull          # (Surf of the uncut body)
 		self.k = Kit (); self.r = Kit (); self.lens = Lens ()
-		self.rl, self.rb, self.rf = Kit (), Kit (), Kit ()          # right-hand lenses: wells, bay, floods
+		self.rl, self.rb, self.rf, self.ra = Kit (), Kit (), Kit (), Kit ()          # right-hand lenses: wells, bay, floods, area lights
 		self.twin = []; self.tally = {}; self.like = {}; self.side = -1
 	def count (self, what, before):
 		"""the triangles of a builder's work, for the report (the mirrored halves included)"""
@@ -1314,7 +1333,7 @@ class Shop:
 			me = bpy.data.meshes.new ('t'); m.to_mesh (me); m.free ()
 			into.bm.from_mesh (o.data); into.bm.from_mesh (me)
 			bpy.data.objects.remove (o, do_unlink=True); bpy.data.meshes.remove (me)
-		both (self.r, self.k); both (self.rl, self.lens.kit ('LampWell')); both (self.rb, self.lens.kit ('LampBay')); both (self.rf, self.lens.kit ('LampFlood'))
+		both (self.r, self.k); both (self.rl, self.lens.kit ('LampWell')); both (self.rb, self.lens.kit ('LampBay')); both (self.rf, self.lens.kit ('LampFlood')); both (self.ra, self.lens.kit ('LampArea'))
 		for o in self.twin: self.reg (K.mirror (o, col))
 		out = self.zones (col)
 		for name, kit in self.lens.k.items ():
@@ -1326,13 +1345,13 @@ class Shop:
 		print ('buried:', buried (col), 'under the jackets:', bell_skins ())
 		return out
 
-LENS = {'LampLand': 'lamp_land', 'LampDock': 'lamp_dock', 'LampFlood': 'lamp_flood', 'LampBay': 'lamp_bay', 'LampWell': 'lamp_well', 'LampCabin': 'lamp_cabin'}
+LENS = {'LampLand': 'lamp_land', 'LampDock': 'lamp_dock', 'LampFlood': 'lamp_flood', 'LampArea': 'lamp_area', 'LampBay': 'lamp_bay', 'LampWell': 'lamp_well', 'LampCabin': 'lamp_cabin'}
 
 def build (S, D):
 	"""all the machinery (D: dgv_build). Before the fixed parts are merged; the cabin's after (cabin_parts)"""
 	col = S.col; K.LABELS.clear ()
 	for f, a in ((landing_gear, (S.lens, D.GEAR)), (wells, (D.GEAR, D.HOVER, D.EYE)), (gear_doors, (D.GEAR,)), (hover_doors, (D.HOVER,)), (bay, (D.BAY,)), (radiator, (D.RAD,)),
-	             (dock, (D.NOSEP, D.W, D.YLE)), (brake_faces, (D.SURF, D.HINGE, D.YLE)), (engines, (D.ENG, D.HINGE, D.SURF, D.YLE, D.INFO['rcs'], D.INFO['retro'], D.FIN_DENSE, D.FIN)), (hatch, ()), (floods, (S.sol,))):
+	             (dock, (D.NOSEP, D.W, D.YLE)), (brake_faces, (D.SURF, D.HINGE, D.YLE)), (engines, (D.ENG, D.HINGE, D.SURF, D.YLE, D.INFO['rcs'], D.INFO['retro'], D.FIN_DENSE, D.FIN)), (hatch, ()), (floods, (S.sol,)), (areas, (S.sol,))):
 		n0 = {o.name for o in col.objects}
 		f (col, S, *a)
 		S.count (f.__name__, n0)

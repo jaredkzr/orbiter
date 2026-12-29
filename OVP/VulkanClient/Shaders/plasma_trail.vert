@@ -8,6 +8,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "frame.glsl"
+#include "gashue.glsl"
 
 layout(location = 0) in vec4 inPos;  // the point (view), its half width [m]
 layout(location = 1) in vec4 inTan;  // along the trail (view), the side (-1, 1)
@@ -37,6 +38,7 @@ void main ()
 	k /= max (sl, 0.4);
 	vec3 q = p + s * (inTan.w * hw);
 	vPos = q;
+	k *= GasHold (frame.camera.y * 4.0, 1.0); // (held at night as the gas around the ship)
 	vCol = vec4 (PreExp (inCol.rgb * k), inCol.a); // (the camera: pre-exposed, M3)
 	vSide = vec2 (inTan.w, hw);
 	gl_Position = frame.proj * RelApparent (vec4 (q, 1.0));

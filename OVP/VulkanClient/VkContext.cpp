@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include <chrono>
+#include <ctime>
 #include "VkContext.h"
 #include "GfxSettings.h"
 #include "Fsr4.h"
@@ -24,6 +25,12 @@ namespace vkc {
 
 static VmaAllocator g_allocator = VK_NULL_HANDLE; // (for the report of Check)
 
+bool FixedFrames ()
+{
+	static const bool fixed = getenv ("ORBITER_VK_FRAMETIME") != nullptr;
+	return fixed;
+}
+
 FrameStats &Stats ()
 {
 	static FrameStats s;
@@ -45,13 +52,13 @@ static void VKAPI_PTR OnDeviceFree (VmaAllocator, uint32_t, VkDeviceMemory, VkDe
 namespace memlog {
 	struct Site { void *pc[3] = {}; };
 	struct Tally { size_t count = 0; VkDeviceSize bytes = 0; Site site; };
-	static int enabled = -1;
 	static std::unordered_map<VkBuffer, std::pair<uint64_t, VkDeviceSize>> live; // buffer -> (site key, size)
 	static std::unordered_map<uint64_t, Tally> sites;
+	static std::mutex mtx; // (buffers are made on worker threads too)
 	static bool On ()
 	{
-		if (enabled < 0) { const char *e = getenv ("ORBITER_VK_MEMLOG"); enabled = e && *e && *e != '0'; }
-		return enabled > 0;
+		static const bool on = [] { const char *e = getenv ("ORBITER_VK_MEMLOG"); return e && *e && *e != '0'; } ();
+		return on;
 	}
 	static void Add (VkBuffer b, VkDeviceSize size)
 	{
@@ -63,6 +70,7 @@ namespace memlog {
 		for (int i = 2; i < n && i < 5; i++) s.pc[i - 2] = bt[i];
 #endif
 		uint64_t key = (uint64_t)(uintptr_t)s.pc[0] * 31 + (uint64_t)(uintptr_t)s.pc[1] * 7 + (uint64_t)(uintptr_t)s.pc[2];
+		std::lock_guard<std::mutex> lk (mtx);
 		Tally &t = sites[key];
 		t.site = s, t.count++, t.bytes += size;
 		live[b] = { key, size };
@@ -70,6 +78,7 @@ namespace memlog {
 	static void Remove (VkBuffer b)
 	{
 		if (!On () || !b) return;
+		std::lock_guard<std::mutex> lk (mtx);
 		auto it = live.find (b);
 		if (it == live.end ()) return;
 		Tally &t = sites[it->second.first];
@@ -79,6 +88,7 @@ namespace memlog {
 	static void Log ()
 	{
 		if (!On ()) return;
+		std::lock_guard<std::mutex> lk (mtx);
 		std::multimap<VkDeviceSize, const Tally*, std::greater<VkDeviceSize>> top;
 		for (auto &kv : sites) if (kv.second.count) top.emplace (kv.second.bytes, &kv.second);
 		int k = 0;
@@ -512,7 +522,8 @@ bool Context::Init (SDL_Window *wnd, bool enableValidation, bool offscreenMode)
 		fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 		VK_CHECK(vkCreateFence (device, &fci, nullptr, &f.inFlight));
 	}
-	if (const char *e = getenv ("ORBITER_VK_PROFILE")) profiling = atoi (e) != 0;
+	profiling = gpuTiming;
+	if (const char *e = getenv ("ORBITER_VK_PROFILE")) profiling = profileLog = atoi (e) != 0;
 	if (profiling) {
 		timestampPeriod = deviceProps.limits.timestampPeriod;
 		for (auto &f : frames) {
@@ -523,7 +534,7 @@ bool Context::Init (SDL_Window *wnd, bool enableValidation, bool offscreenMode)
 		}
 	}
 	VkCommandPoolCreateInfo upci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-	upci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+	upci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 	upci.queueFamilyIndex = queueFamily;
 	VK_CHECK(vkCreateCommandPool (device, &upci, nullptr, &uploadPool));
 
@@ -536,14 +547,20 @@ void Context::Drain ()
 	SubmitPending ();
 	WaitIdle ();
 	for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) FlushDeferred (i);
+	captures.clear (); // (waited for)
 }
 
 void Context::Shutdown ()
 {
 	if (!device) return;
+	SendUploads ();
 	vkDeviceWaitIdle (device);
+	FinishUploads (0);
+	for (PendingUpload &u : freeUploads) vkDestroyFence (device, u.done, nullptr);
+	freeUploads.clear ();
 	for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		FlushDeferred (i);
+		captures.clear ();
 		for (auto &b : frames[i].transient) DestroyBuffer (b);
 		frames[i].transient.clear();
 		vkDestroyCommandPool (device, frames[i].pool, nullptr);
@@ -554,6 +571,7 @@ void Context::Shutdown ()
 	vkDestroyCommandPool (device, uploadPool, nullptr);
 	vkDestroySemaphore (device, frameTimeline, nullptr);
 	DestroySwapchain ();
+	for (VmaPool &p : pools) if (p) vmaDestroyPool (allocator, p), p = nullptr;
 	vmaDestroyAllocator (allocator);
 	vkDestroyDevice (device, nullptr);
 	if (surface) vkDestroySurfaceKHR (instance, surface, nullptr);
@@ -801,7 +819,8 @@ VkCommandBuffer Context::Rec ()
 		auto t0 = std::chrono::steady_clock::now ();
 		vkWaitForFences (device, 1, &f.inFlight, VK_TRUE, UINT64_MAX);
 		AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
-		FlushDeferred (frameIndex);
+		FlushDeferred (frameIndex, 1.5);
+		FinishUploads (UPLOADS_MAX);
 		f.transientUsed = 0;
 		f.transientChunk = 0;
 		vkResetCommandBuffer (f.cmd, 0);
@@ -812,6 +831,8 @@ VkCommandBuffer Context::Rec ()
 		if (profiling) {
 			ReadTimestamps (f);
 			vkCmdResetQueryPool (f.cmd, f.queries, 0, MAX_MARKS);
+			vkCmdWriteTimestamp2 (f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, f.queries, 0); // (from here to the frame's first mark: surfaces drawn before it)
+			f.marks.push_back ("recording");
 		}
 		bbState = BB_NONE;
 	}
@@ -834,7 +855,8 @@ bool Context::BeginFrame ()
 	}
 	auto ta = std::chrono::steady_clock::now ();
 	VkResult res = vkAcquireNextImageKHR (device, swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &imageIndex);
-	AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - ta).count ());
+	const double wa = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - ta).count ();
+	AddWait (wa), acquireWait += wa;
 	if (res == VK_ERROR_OUT_OF_DATE_KHR) {
 		swapchainDirty = true;
 		return false;
@@ -848,8 +870,26 @@ bool Context::BeginFrame ()
 	return true;
 }
 
-static double NowMs ()
+static bool CpuTimeClock ()
 {
+	static const bool on = [] { const char *e = getenv ("ORBITER_CPU_CLOCK"); return e && *e == '1'; } ();
+	return on;
+}
+
+double Context::WaitTotal () const
+{
+	return CpuTimeClock () ? 0.0 : waitTotal;
+}
+
+double Context::SectionMs ()
+{
+#ifdef __linux__
+	if (CpuTimeClock ()) {
+		timespec t;
+		clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t);
+		return t.tv_sec * 1e3 + t.tv_nsec * 1e-6;
+	}
+#endif
 	return std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
 }
 
@@ -868,15 +908,15 @@ std::string Context::DeviceStamp () const
 
 void Context::BeginCpuFrame ()
 {
-	cpuLast = NowMs (), cpuLastWait = waitTotal;
+	cpuLast = SectionMs (), cpuLastWait = WaitTotal ();
 }
 
 void Context::CpuMark (const char *name)
 {
 	if (!cpuTiming) return;
-	double t = NowMs ();
-	cpuMarks.push_back ({ name, std::max (0.0, t - cpuLast - (waitTotal - cpuLastWait)) });
-	cpuLast = t, cpuLastWait = waitTotal;
+	double t = SectionMs ();
+	cpuMarks.push_back ({ name, std::max (0.0, t - cpuLast - (WaitTotal () - cpuLastWait)) });
+	cpuLast = t, cpuLastWait = WaitTotal ();
 }
 
 void Context::GpuMark (const char *name)
@@ -898,15 +938,18 @@ void Context::ReadTimestamps (Frame &f)
 		uint64_t t[MAX_MARKS];
 		if (vkGetQueryPoolResults (device, f.queries, 0, n, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
 			lastMarks.clear ();
+			lastPace = lastEnd && t[n-1] > lastEnd ? (double)(t[n-1] - lastEnd) * timestampPeriod * 1e-6 : 0.0;
+			lastEnd = t[n-1];
 			lastMarksSerial = f.serial;
 			for (uint32_t i = 1; i < n; i++) {
 				double ms = (double)(t[i] - t[i-1]) * timestampPeriod * 1e-6;
 				lastMarks.push_back ({ f.marks[i], ms });
+				if (!profileLog) continue;
 				auto it = std::find_if (profSum.begin(), profSum.end(), [&](auto &p) { return !strcmp (p.first, f.marks[i]); });
 				if (it == profSum.end()) profSum.push_back ({ f.marks[i], ms });
 				else it->second += ms;
 			}
-			if (++profFrames == 120) {
+			if (profileLog && ++profFrames == 120) {
 				char line[1024];
 				int len = snprintf (line, sizeof(line), "VulkanClient: GPU time [ms]:");
 				double total = 0.0;
@@ -1341,6 +1384,21 @@ void Context::UpdateBuffer (VkBuffer dst, VkDeviceSize offset, const void *data,
 	if (!size) return;
 	Transient src = AllocTransient (size);
 	memcpy (src.ptr, data, size);
+	CopyInFrame (src.buffer, src.offset, dst, offset, size);
+}
+
+Buffer Context::CreateFrameBuffer (const void *data, VkDeviceSize size, VkBufferUsageFlags usage)
+{
+	Buffer staging = CreateBuffer (size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+	memcpy (staging.mapped, data, size);
+	Buffer buf = CreateBuffer (size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+	CopyInFrame (staging.buffer, 0, buf.buffer, 0, size);
+	DeferDestroy ([this, staging] () mutable { DestroyBuffer (staging); });
+	return buf;
+}
+
+void Context::CopyInFrame (VkBuffer src, VkDeviceSize srcOffset, VkBuffer dst, VkDeviceSize offset, VkDeviceSize size)
+{
 	VkCommandBuffer cmd = Rec ();
 	EndTarget (); // transfers are not allowed inside a rendering scope
 
@@ -1354,8 +1412,8 @@ void Context::UpdateBuffer (VkBuffer dst, VkDeviceSize offset, const void *data,
 	dep.pMemoryBarriers = &mb;
 	vkCmdPipelineBarrier2 (cmd, &dep);
 
-	VkBufferCopy region{ src.offset, offset, size };
-	vkCmdCopyBuffer (cmd, src.buffer, dst, 1, &region);
+	VkBufferCopy region{ srcOffset, offset, size };
+	vkCmdCopyBuffer (cmd, src, dst, 1, &region);
 
 	mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 	mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -1421,13 +1479,26 @@ void Context::EndFrame ()
 	si.pCommandBufferInfos = &cbi;
 	si.signalSemaphoreInfoCount = offscreen ? 1 : 2;
 	si.pSignalSemaphoreInfos = signal;
+	SendUploads ();
 	vkResetFences (device, 1, &f.inFlight);
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, f.inFlight));
 
 	f.serial = ++frameSerial;
 	// (VMA refreshes the driver's heap budgets on a new frame index: every 10 frames)
 	if (frameSerial % 10 == 0) vmaSetCurrentFrameIndex (allocator, (uint32_t)(frameSerial / 10));
-	if (capture.buffer) {
+	if (capture.buffer && captureLater) { // (when this frame's slot comes round again its work is done)
+		CaptureFunc cb = std::move (captureCb);
+		captureCb = nullptr;
+		// (this slot's own list: DeferDestroy takes the frame before for the last one here, and that one is done first)
+		f.deferred.push_back ([this, cb, capture, w = extent.width, h = extent.height, fmt = colorFormat] () {
+			captures.erase (std::remove_if (captures.begin (), captures.end (), [] (std::future<void> &c) { return c.wait_for (std::chrono::seconds (0)) == std::future_status::ready; }), captures.end ());
+			captures.push_back (std::async (std::launch::async, [this, cb, capture, w, h, fmt] () mutable {
+				vmaInvalidateAllocation (allocator, capture.alloc, 0, VK_WHOLE_SIZE);
+				cb ((const uint8_t*)capture.mapped, w, h, fmt);
+				DestroyBuffer (capture);
+			}));
+		});
+	} else if (capture.buffer) {
 		auto tc = std::chrono::steady_clock::now ();
 		vkWaitForFences (device, 1, &f.inFlight, VK_TRUE, UINT64_MAX);
 		AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tc).count ());
@@ -1451,7 +1522,8 @@ void Context::EndFrame ()
 	pi.pImageIndices = &imageIndex;
 	auto tp = std::chrono::steady_clock::now ();
 	VkResult res = vkQueuePresentKHR (queue, &pi);
-	AddWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tp).count ()); // (FIFO: blocks on a full queue)
+	const double wp = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - tp).count (); // (FIFO: blocks on a full queue)
+	AddWait (wp), presentWait += wp;
 	if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR)
 		swapchainDirty = true;
 
@@ -1481,6 +1553,7 @@ void Context::SubmitPending ()
 	si.pCommandBufferInfos = &cbi;
 	si.signalSemaphoreInfoCount = 1;
 	si.pSignalSemaphoreInfos = &signal;
+	SendUploads ();
 	vkResetFences (device, 1, &f.inFlight);
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, f.inFlight));
 	f.serial = frameSerial;
@@ -1508,12 +1581,22 @@ void Context::Share (VkImageCreateInfo &ici) const
 	ici.queueFamilyIndexCount = 2, ici.pQueueFamilyIndices = sharedFamilies;
 }
 
-void Context::FlushDeferred (uint32_t frame)
+void Context::FlushDeferred (uint32_t frame, double ms)
 {
 	auto &list = frames[frame].deferred;
+	if (!list.empty ()) FinishUploads (UPLOADS_MAX, frames[frame].uploads); // (made and dropped between two frames)
 	Stats ().deferred += (uint32_t)list.size ();
-	for (auto &fn : list) fn();
+	// (in the frames only for so long: a ship left behind is some 700 buffers,
+	// 5 to 10 ms; the rest, in its order, in the next ones)
+	for (auto &fn : list) dying.push_back (std::move (fn));
 	list.clear();
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (size_t n = 0; !dying.empty (); n++) {
+		if (ms > 0.0 && dying.size () < 20000 && !(n & 7) && n && std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms) break;
+		auto fn = std::move (dying.front ());
+		dying.pop_front ();
+		fn ();
+	}
 }
 
 void Context::DeferDestroy (std::function<void()> fn)
@@ -1524,12 +1607,13 @@ void Context::DeferDestroy (std::function<void()> fn)
 	// slot is flushed as soon as its recording starts)
 	uint32_t slot = recording ? frameIndex : (frameIndex + FRAMES_IN_FLIGHT - 1) % FRAMES_IN_FLIGHT;
 	frames[slot].deferred.push_back (std::move (fn));
+	frames[slot].uploads = uploadSerial;
 }
 
 // ======================================================================
 // Resource helpers
 
-Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared)
+Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared, Pool pool)
 {
 	Buffer buf;
 	buf.size = size;
@@ -1541,8 +1625,20 @@ Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool 
 	aci.usage = VMA_MEMORY_USAGE_AUTO;
 	if (hostVisible)
 		aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+	if (pool != GENERAL && size <= POOL_BLOCK / 4) { // (a large one: from the general blocks or its own)
+		std::lock_guard<std::mutex> lk (poolMtx);
+		if (!pools[pool]) {
+			VmaPoolCreateInfo pci{};
+			pci.blockSize = POOL_BLOCK;
+			if (vmaFindMemoryTypeIndexForBufferInfo (allocator, &bci, &aci, &pci.memoryTypeIndex) != VK_SUCCESS ||
+				vmaCreatePool (allocator, &pci, &pools[pool]) != VK_SUCCESS) pools[pool] = nullptr;
+		}
+		aci.pool = pools[pool];
+	}
 	VmaAllocationInfo info{};
-	VK_CHECK(vmaCreateBuffer (allocator, &bci, &aci, &buf.buffer, &buf.alloc, &info));
+	VkResult res = vmaCreateBuffer (allocator, &bci, &aci, &buf.buffer, &buf.alloc, &info);
+	if (res != VK_SUCCESS && aci.pool) aci.pool = nullptr, res = vmaCreateBuffer (allocator, &bci, &aci, &buf.buffer, &buf.alloc, &info);
+	VK_CHECK(res);
 	buf.mapped = info.pMappedData;
 	memlog::Add (buf.buffer, size);
 	Stats ().bufNew++;
@@ -1558,6 +1654,22 @@ Buffer Context::CreateReadbackBuffer (VkDeviceSize size)
 	VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 	bci.size = size;
 	bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	VmaAllocationCreateInfo aci{};
+	aci.usage = VMA_MEMORY_USAGE_AUTO;
+	aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+	VmaAllocationInfo info{};
+	VK_CHECK(vmaCreateBuffer (allocator, &bci, &aci, &buf.buffer, &buf.alloc, &info));
+	buf.mapped = info.pMappedData;
+	return buf;
+}
+
+Buffer Context::CreateStagingBuffer (VkDeviceSize size)
+{
+	Buffer buf;
+	buf.size = size;
+	VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	bci.size = size;
+	bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 	VmaAllocationCreateInfo aci{};
 	aci.usage = VMA_MEMORY_USAGE_AUTO;
 	aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -1586,11 +1698,18 @@ Buffer Context::CreateDeviceBuffer (const void *data, VkDeviceSize size, VkBuffe
 	Buffer staging = CreateBuffer (size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
 	memcpy (staging.mapped, data, size);
 	Buffer buf = CreateBuffer (size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, shared);
-	ImmediateSubmit ([&](VkCommandBuffer cmd) {
+	auto copy = [&](VkCommandBuffer cmd) {
 		VkBufferCopy region{ 0, 0, size };
 		vkCmdCopyBuffer (cmd, staging.buffer, buf.buffer, 1, &region);
-	});
-	DestroyBuffer (staging);
+		VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+		mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT, mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+		mb.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, mb.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+		VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+		dep.memoryBarrierCount = 1, dep.pMemoryBarriers = &mb;
+		vkCmdPipelineBarrier2 (cmd, &dep);
+	};
+	if (shared) ImmediateSubmit (copy), DestroyBuffer (staging); // (read on the compute queue too: not ordered after this one)
+	else Upload (copy, staging, size);
 	return buf;
 }
 
@@ -1619,6 +1738,7 @@ void Context::ImmediateSubmit (const std::function<void(VkCommandBuffer)> &recor
 	VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
 	si.commandBufferInfoCount = 1;
 	si.pCommandBufferInfos = &cbi;
+	SendUploads ();
 	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, VK_NULL_HANDLE));
 	auto t0 = std::chrono::steady_clock::now ();
 	vkQueueWaitIdle (queue);
@@ -1627,8 +1747,76 @@ void Context::ImmediateSubmit (const std::function<void(VkCommandBuffer)> &recor
 	vkFreeCommandBuffers (device, uploadPool, 1, &cmd);
 }
 
+void Context::Upload (const std::function<void(VkCommandBuffer)> &record, Buffer staging, VkDeviceSize size)
+{
+	// Many together in one submission, sent before the next one of the queue:
+	// the kernel driver lets a context have a few submissions on their way (32
+	// on amdgpu) and holds the thread that sends one more until the first has
+	// run - the frame before, with a ship's meshes and textures sent singly
+	if (!batch.cmd) {
+		// (what is done given back; the staging memory in flight kept within bounds)
+		FinishUploads (UPLOADS_MAX);
+		if (!freeUploads.empty ()) batch = std::move (freeUploads.back ()), freeUploads.pop_back ();
+		else {
+			VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+			cai.commandPool = uploadPool;
+			cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+			cai.commandBufferCount = 1;
+			VK_CHECK(vkAllocateCommandBuffers (device, &cai, &batch.cmd));
+			VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+			VK_CHECK(vkCreateFence (device, &fci, nullptr, &batch.done));
+		}
+		VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+		bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		VK_CHECK(vkBeginCommandBuffer (batch.cmd, &bi));
+	}
+	record (batch.cmd);
+	batch.staging.push_back (staging), batch.size += size;
+	batch.serial = ++uploadSerial;
+	if (!batch.first) batch.first = batch.serial;
+	if (batch.size > UPLOADS_MAX / 8) SendUploads ();
+}
+
+void Context::SendUploads ()
+{
+	if (!batch.cmd) return;
+	VK_CHECK(vkEndCommandBuffer (batch.cmd));
+	VkCommandBufferSubmitInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO};
+	cbi.commandBuffer = batch.cmd;
+	VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+	si.commandBufferInfoCount = 1;
+	si.pCommandBufferInfos = &cbi;
+	VK_CHECK(vkQueueSubmit2 (queue, 1, &si, batch.done));
+	uploadBytes += batch.size;
+	uploads.push_back (std::move (batch));
+	batch = PendingUpload ();
+}
+
+void Context::FinishUploads (VkDeviceSize keep, uint64_t upTo)
+{
+	if (batch.cmd && (!keep || batch.first <= upTo)) SendUploads ();
+	while (!uploads.empty ()) {
+		PendingUpload &u = uploads.front ();
+		if (vkGetFenceStatus (device, u.done) != VK_SUCCESS) {
+			if (uploadBytes <= keep && u.first > upTo) return;
+			auto t0 = std::chrono::steady_clock::now ();
+			vkWaitForFences (device, 1, &u.done, VK_TRUE, UINT64_MAX);
+			AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
+		}
+		PendingUpload d = std::move (u);
+		uploads.pop_front ();
+		uploadBytes -= d.size;
+		for (Buffer &b : d.staging) DestroyBuffer (b);
+		vkResetFences (device, 1, &d.done);
+		vkResetCommandBuffer (d.cmd, 0);
+		d.staging.clear (), d.size = 0, d.first = 0;
+		freeUploads.push_back (std::move (d));
+	}
+}
+
 void Context::WaitIdle ()
 {
+	SendUploads ();
 	auto t0 = std::chrono::steady_clock::now ();
 	vkDeviceWaitIdle (device);
 	AddIdleWait (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
@@ -1655,9 +1843,21 @@ bool Context::HeapBudget (uint64_t &usage, uint64_t &budget, int heap) const
 	return true;
 }
 
+void Context::HeapCounts (uint32_t &allocations, uint32_t &blocks, uint64_t &blockBytes, uint64_t &liveBytes) const
+{
+	allocations = blocks = 0, blockBytes = liveBytes = 0;
+	if (!allocator) return;
+	VmaBudget b[VK_MAX_MEMORY_HEAPS];
+	vmaGetHeapBudgets (allocator, b);
+	const VkPhysicalDeviceMemoryProperties *mp;
+	vmaGetMemoryProperties (allocator, &mp);
+	for (uint32_t i = 0; i < mp->memoryHeapCount; i++)
+		allocations += b[i].statistics.allocationCount, blocks += b[i].statistics.blockCount, blockBytes += b[i].statistics.blockBytes, liveBytes += b[i].statistics.allocationBytes;
+}
+
 double Context::CpuClock () const
 {
-	return NowMs () - waitTotal;
+	return SectionMs () - WaitTotal ();
 }
 
 VkShaderModule Context::CreateShaderModule (const unsigned char *code, size_t size)

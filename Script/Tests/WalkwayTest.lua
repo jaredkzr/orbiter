@@ -27,10 +27,11 @@ T.run(function()
 	T.check("edge_on", math.abs(edge - 1000) < 0.5, string.format("%.1f m 2.5 m off its line", edge))
 	T.check("side_none", side < 500, string.format("%.1f m 5 m off its line", side))
 
+	-- (a small one: a DeltaGlider on its gear, 7 m wide, does not fit on the 5 m strip)
 	-- a ship dropped 0.3 m onto its middle: carried (no strip: 20 m down in 1.5 s)
 	oapi.base_add_pad(J, "Walk Test", "small", 0, -30, 0)
 	B.settle()
-	local h, lerr = oapi.launch_pad(J, "Walk Test", 1, "DeltaGlider", "WJ-1")
+	local h, lerr = oapi.launch_pad(J, "Walk Test", 1, "ShuttlePB", "WJ-1")
 	T.check("launch", h ~= nil, tostring(lerr))
 	if h then
 		local v = vessel.get_interface(h)

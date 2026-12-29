@@ -236,21 +236,16 @@ struct CFG_JOYSTICKPRM {
 struct CFG_UIPRM {              // user interface options
 	int    MouseFocusMode;	    // 0: focus requires click; 1: focus requires click for child windows only; 2: focus follow mouse
 	int    MenuMode;            // 0=show, 1=hide, 2=auto-hide
-	int    MenuButtonSize;      // Size of buttons in the menubar (in pixels)
-	int    MenuButtonHoverSize; // Size of buttons in the menubar when hovered (in pixels)
-	int    MenuButtonSpacing;   // Size of the padding between buttons in the menubar (in pixels)
-	bool   bMenuLabelAlways;    // display menu labels when buttons are hidden
 	bool   bWarpAlways;         // always display time acceleration != 1
 	int    InfoMode;            // 0=show, 1=hide, 2=auto-hide
 	int    FPS;					// 0=hidden, 1=on the left, 2=on the right
-	int    MenuOpacity;         // menubar opacity (0-10)
 	int    InfoOpacity;         // infobar opacity (0-20)
-	int    MenuScrollspeed;     // menubar scroll speed (1-20)
 	int    SelVesselTab;        // tab to open in vessel selection dialog
  	int    SelVesselRange;      // "nearby" range for vessel selection dialog
 	bool   bSelVesselFlat;      // flat assemblies for vessel selection dialog
 	float  UIScale;             // interface size (1: 100 %), on top of the window's resolution
 	bool   bLaunchpadBackdrop;  // launchpad (posix): a live scene behind it
+	bool   bDeveloper;          // [start] the old launcher and ship building shown (Orbiter::Developer)
 };
 
 struct CFG_DEMOPRM {
@@ -312,6 +307,7 @@ struct CFG_CMDLINEPRM {
 	double MaxSimTime;          // Max session runtime (sim time). 0 = unlimited
 	std::string LaunchScenario; // if not empty, start scenario instantly without opening Launchpad
 	std::list<std::string> LoadPlugins; // list of plugins to load
+	bool   bDeveloper;          // [start] as CFG_UIPRM::bDeveloper, for this run
 };
 
 // =============================================================
@@ -384,6 +380,9 @@ public:
 	char *ConfigPathNoext (const char *name);
 	// Return full path for config file name (no file extension added)
 	char *MeshPath   (const char *name);
+	/// (any thread: MeshPath and ConfigPathNoext use a buffer of the main thread's)
+	std::string MeshFile (const std::string &name) const;
+	std::string ConfigFile (const std::string &name) const;
 	// Return full path for mesh file name
 	char *TexPath    (const char *name, const char *ext = 0);
 	// Return full path for texture file name. default extension is ".dds" - NOT THREADSAFE

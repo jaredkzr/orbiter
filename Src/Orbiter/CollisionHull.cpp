@@ -1,6 +1,7 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
+#include "Parallel.h"
 #include "CollisionHull.h"
 #include "ConvexDecomposition.h"
 #include "Orbiter.h"
@@ -13,7 +14,9 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <sstream>
+#include <thread>
 
 extern Orbiter *g_pOrbiter;
 
@@ -21,6 +24,11 @@ namespace collision {
 
 	namespace {
 		const double MIN_EXTENT = 0.1; // [m] groups smaller than this are left out
+
+		// hulls made ahead (PrepareHulls), by their cache's path, until used
+		std::mutex readyLock;
+		std::map<std::string, std::vector<Hull>> ready;
+		std::map<const Mesh*, std::string> readyMesh; // (their paths by the mesh they are of, until it is known)
 	}
 
 	Hull MakeHull (const std::vector<Vector> &pts)
@@ -74,7 +82,7 @@ namespace collision {
 			uint32_t ver = 0, n = 0;
 			ifs.read ((char*)&ver, 4); ifs.read ((char*)&n, 4);
 			if (!ifs || ver != CACHE_VERSION) return false;
-			std::vector<Hull> out;
+			std::vector<std::vector<Vector>> vv;
 			for (uint32_t i = 0; i < n; i++) {
 				uint32_t nv = 0;
 				ifs.read ((char*)&nv, 4);
@@ -82,9 +90,10 @@ namespace collision {
 				std::vector<Vector> v (nv);
 				for (Vector &x : v) ifs.read ((char*)x.data, 3*sizeof(double));
 				if (!ifs) return false;
-				out.push_back (MakeHull (v));
+				vv.push_back (std::move (v));
 			}
-			hulls = std::move (out);
+			hulls.assign (n, Hull ());
+			parallel::For (n, 4, [&] (size_t i, size_t i1) { for (; i < i1; i++) hulls[i] = MakeHull (vv[i]); });
 			return true;
 		}
 
@@ -92,7 +101,10 @@ namespace collision {
 		{
 			std::error_code ec;
 			std::filesystem::create_directories ("Cache/Collision", ec);
-			std::ofstream ofs (path, std::ios::binary);
+			// (written beside it first: another thread may be reading or writing the same)
+			std::ostringstream tmp;
+			tmp << path << '.' << std::this_thread::get_id ();
+			std::ofstream ofs (tmp.str (), std::ios::binary);
 			if (!ofs) return;
 			uint32_t ver = CACHE_VERSION, n = (uint32_t)hulls.size();
 			ofs.write ((const char*)&ver, 4); ofs.write ((const char*)&n, 4);
@@ -101,6 +113,8 @@ namespace collision {
 				ofs.write ((const char*)&nv, 4);
 				for (const Vector &x : h.v) ofs.write ((const char*)x.data, 3*sizeof(double));
 			}
+			ofs.close ();
+			std::filesystem::rename (tmp.str (), path, ec);
 		}
 	}
 
@@ -120,7 +134,41 @@ namespace collision {
 		auto it = cache.find (key);
 		if (it != cache.end()) return it->second;
 		std::vector<Hull> &hulls = cache[key];
+		{
+			// (made ahead: found by the mesh, its triangles not gone through
+			// for the cache's name - 13 ms for the Delta-glider V's)
+			std::lock_guard<std::mutex> lk (readyLock);
+			auto m = readyMesh.find (&mesh);
+			auto r = m != readyMesh.end() ? ready.find (m->second) : ready.end();
+			if (r != ready.end()) {
+				hulls = std::move (r->second);
+				ready.erase (r), readyMesh.erase (m);
+				LOGOUT ("Collision hulls of mesh %s: %d (made ahead)", key.c_str(), (int)hulls.size());
+				return hulls;
+			}
+		}
 
+		hulls = TriangleHulls (std::string ("mesh ") + key, MeshTriangles (mesh));
+		return hulls;
+	}
+
+	void PrepareHulls (const std::vector<std::vector<convex::Triangle>> &groups, const Mesh *mesh)
+	{
+		std::string path;
+		std::vector<Hull> hulls (TriangleHulls ("", groups, false, nullptr, &path));
+		std::lock_guard<std::mutex> lk (readyLock);
+		ready[path] = std::move (hulls);
+		if (mesh) readyMesh[mesh] = path;
+	}
+
+	void ForgetMeshes ()
+	{
+		std::lock_guard<std::mutex> lk (readyLock);
+		readyMesh.clear ();
+	}
+
+	std::vector<std::vector<convex::Triangle>> MeshTriangles (const Mesh &mesh)
+	{
 		// the groups' triangles (hidden groups, detail and tiny ones left out;
 		// collision proxies alone where the mesh has any: Collides)
 		std::vector<std::vector<convex::Triangle>> groups;
@@ -141,12 +189,11 @@ namespace collision {
 			}
 			groups.push_back (std::move (t));
 		}
-		hulls = TriangleHulls (std::string ("mesh ") + key, groups);
-		return hulls;
+		return groups;
 	}
 
 	std::vector<Hull> TriangleHulls (const std::string &label, const std::vector<std::vector<convex::Triangle>> &groups,
-		bool log, bool *cached)
+		bool log, bool *cached, std::string *cachePath)
 	{
 		std::vector<Hull> hulls;
 		uint64_t h = Hash (1469598103934665603ull, &CACHE_VERSION, sizeof(CACHE_VERSION));
@@ -156,15 +203,30 @@ namespace collision {
 		// decomposed into convex parts (cached on disk)
 		std::string path (CachePath (h));
 		if (cached) *cached = false;
+		if (cachePath) *cachePath = path;
+		{
+			std::lock_guard<std::mutex> lk (readyLock);
+			auto it = ready.find (path);
+			if (it != ready.end()) {
+				hulls = std::move (it->second);
+				ready.erase (it);
+				if (log) LOGOUT ("Collision hulls of %s: %d (made ahead)", label.c_str(), (int)hulls.size());
+				if (cached) *cached = true;
+				return hulls;
+			}
+		}
 		if (LoadParts (path, hulls)) {
 			if (log) LOGOUT ("Collision hulls of %s: %d (cached)", label.c_str(), (int)hulls.size());
 			if (cached) *cached = true;
 			return hulls;
 		}
 		convex::DecomposeParams prm;
-		for (const auto &t : groups)
-			for (convex::Polytope &p : convex::Decompose (t, prm))
-				hulls.push_back (std::move (p));
+		// (the groups each on their own, in parallel, kept in order: the DeltaGlider V's
+		// held the first frame with one for some 10 s)
+		std::vector<std::vector<convex::Polytope>> parts (groups.size());
+		parallel::For (groups.size(), 1, [&] (size_t i, size_t i1) { for (; i < i1; i++) parts[i] = convex::Decompose (groups[i], prm); });
+		for (auto &pp : parts)
+			for (convex::Polytope &p : pp) hulls.push_back (std::move (p));
 		SaveParts (path, hulls);
 		if (log) LOGOUT ("Collision hulls of %s: %d from %d groups", label.c_str(), (int)hulls.size(), (int)groups.size());
 		return hulls;

@@ -485,7 +485,7 @@ void Vessel::RelSwallowed (const CelestialBody *hole)
 	if (this == g_focusobj) {
 		char title[160];
 		snprintf (title, sizeof (title), "%s lost", Name());
-		std::string key = g_pOrbiter->keymap.Label (OAPI_LKEY_DlgSelectVessel);
+		std::string key = g_pOrbiter->Controls ().Key ("ships");
 		flightevent::Post (flightevent::DANGER, title, cbuf, key.c_str(), "Switch to another vessel");
 	}
 }

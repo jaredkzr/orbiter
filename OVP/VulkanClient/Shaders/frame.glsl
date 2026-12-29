@@ -21,7 +21,7 @@ struct LocalLight {
 	vec4 dir;    // view space direction (xyz), type (w: 1 point, 2 spot, 3 a star: directional, towards it)
 	vec4 col;    // colour times intensity
 	vec4 att;    // attenuation coefficients (xyz), cos(umbra/2) (w; a star: its angular radius; a point light: its source's radius [m])
-	vec4 spot;   // cos(penumbra/2) (x), id of the vessel carrying it (y), shadow rays start this far along dir (z)
+	vec4 spot;   // cos(penumbra/2) (x), id of the vessel carrying it (y), shadow rays start this far along dir (z; below 0: a room's lamp, -1 - its map: lights.glsl RoomVis)
 };
 
 layout(set = FRAME_SET, binding = 0) uniform Frame {
@@ -53,24 +53,35 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 	vec4 swellNorth;   // its north (view space)
 	vec4 swellComp[SWELL_MAX];          // a [m], k [1/m], direction of travel east, north
 	vec4 swellPhase[SWELL_MAX / 4];     // phases at the reference [rad]
+	vec4 shelterPrm;   // sheltered water (shelter.glsl): sin, cos of the reference's latitude; 0.625 (wp^2 / g)^2 [1/m^2]; w: 1 on
+	vec4 shelterUV[2]; // the fine and the coarse grid: the reference's texture coordinates, their change per radian of longitude, latitude (southwards)
 	// the dust and smoke between a flaming vessel's flames and what they
 	// light (ParticleSystem: flame_trans.comp; lights.glsl FlameOcc): the
 	// box of its transmittance grid - centre (view space), w: the vessel's
 	// id (its lights' spot.y; -1: none); the box's axes over its size (view
 	// space: dot (p - centre, axis) + 0.5 in [0, 1] inside)
 	vec4 flameOcc[4];
-	// the camera exposure: x unused; y: the pre-exposure P scene light is
+	// the camera exposure: x: how much far towns are held back (FarFlat); y: the pre-exposure P scene light is
 	// written with (1 in the env probe and with ORBITER_VK_SCENE32), z: 1/P
 	vec4 camera;
 	// the light of the bodies in the sky other than the one
 	// nearby - earthshine on the Moon, moonlight on the Earth: direction
 	// (view space); irradiance (rgb) on a plate facing it (the terrain's:
 	// PlanetLight is the nearby planet's and theirs together, for vessels)
+	// w: the share of the stars' light (skyAmb) shown on the ground and on a
+	// base: 1 near the ground, 0 from the air, where the wide dark ground
+	// would count in the camera's metering and open it by stops (the Cape at night)
 	vec4 skyBodyDir;
+	// w: the picture style's floor of light (FloorLight)
 	vec4 skyBodyLight;
 	// the night sky's light - the stars and the Milky Way (SkyAmbient.h) - per
 	// colour: xyz (2/3) of its dipole (view space), w its mean radiance
 	vec4 skyAmb[3];
+	vec4 probePos;     // the environment probe: its place (view space), w: 1/range [1/m]
+	// the ground light of the lamps of the base nearby (LampMap; lights.glsl LampLight): its map's centre
+	// (view space), w: 1/size [1/m] (0: none); its axes x, z (view space), w of the first: how far the lamps are on
+	vec4 lampMap[3];
+	vec4 down;         // to the centre of the body nearby (view space; planetDir is its light's direction), w: 1 = there is one, 2 = one with air
 	LocalLight lights[MAX_LIGHTS];
 	vec4 runways[MAX_RUNWAYS * 4]; // bases' runways with markings (Scene.h RunwayGpu; runway.glsl)
 	vec4 pads[MAX_PADS * 3];       // their landing pads with markings (Scene.h PadGpu; pad.glsl)
@@ -82,8 +93,46 @@ layout(set = FRAME_SET, binding = 0) uniform Frame {
 // light into the scene image or into an image composited into it applies it
 // once; multiplying passes (transmittance) don't
 #include "preexp.glsl"
+// what shines by itself and is lit evenly (a window, a lamp's glass), at a
+// radiance r at its brightest: the share of it that is drawn. What would be
+// shown more than HELD_WINDOW times white counts beyond that by the power
+// HELD_POWER: with the camera open for the night a lit window, 1e4 times
+// white, was a white hole in a wide fog - so its room is seen. One share for all of
+// it: its detail keeps its contrast. (P 1: not the camera's picture. Scene::Held is the same)
+const float HELD_WINDOW = 4.0, HELD_POWER = 0.1;
+float HeldShare (float r)
+{
+	float shown = r * frame.camera.y * 4.0; // (white is P 0.25: Scene::PRE_EXP_WHITE)
+	return frame.camera.y != 1.0 && shown > HELD_WINDOW ? pow (shown / HELD_WINDOW, HELD_POWER - 1.0) : 1.0;
+}
+// Towns far off, seen flat from dark ground with the camera open for the
+// night: all their lamps, lit walls and streets were far over white, a solid
+// band on the horizon. What is far and flat (FarFlat: 1; not a town seen from
+// the air or from orbit) is held to so many times white (FarShare: white is
+// the level a source of radiance r is held at, one share for all of a kind).
+// The meter goes on by the light as it is: what is held back goes into the
+// picture's alpha (over 1), histogram.comp adds it.
+// camera.x: how much of it - all near the ground, whatever the exposure (or a
+// town would change as the camera opens after a fire); higher up only with the
+// camera open (Scene::FarHold: a city from the air stays as it was).
+float FarFlat (float dist, float steep)
+{
+	return frame.camera.x * smoothstep (150.0, 600.0, dist) * (1.0 - smoothstep (60e3, 120e3, dist)) * (1.0 - smoothstep (0.03, 0.10, steep));
+}
+float FarShare (float r, float white, float flat_)
+{
+	float shown = r * frame.camera.y * 4.0;
+	return frame.camera.y != 1.0 && flat_ > 0.0 && shown > white ? pow (shown / white, (HELD_POWER - 1.0) * flat_) : 1.0;
+}
+float FarMeter (vec3 held) { return min (dot (held, vec3 (0.2126, 0.7152, 0.0722)) * frame.camera.y, 3.0e4); }
 vec3 PreExp (vec3 c) { return frame.camera.y != 1.0 ? PreExpCap (c * frame.camera.y) : c; } // (P 1: the probe, ORBITER_VK_SCENE32 - as it is)
 vec4 PreExp (vec4 c) { return vec4 (PreExp (c.rgb), c.a); }
+// share of the environment probe in the reflections at posView: it shows the
+// surroundings of the focus vessel, not those of what is far from it
+float ProbeShare (vec3 posView)
+{
+	return frame.probe.x > 0.5 ? 1.0 - smoothstep (0.25, 1.0, length (posView - frame.probePos.xyz) * frame.probePos.w) : 0.0;
+}
 
 // Relativistic view (the camera faster than 0.001 c): what the camera sees
 // of a point at rest in the Solar System's frame at p (view space, relative
@@ -134,6 +183,8 @@ vec3 RelTrueDir (vec3 d)
 }
 
 // ambient occlusion of opaque geometry (1: unoccluded); fragment shaders only
+// the cities' road map: fine and coarse level (r: asphalt, g: pavement)
+layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[5]; // fine, coarse road map; far built-up map; the ground of a city's map near and wide (CityField)
 #ifdef FRAME_AO
 layout(set = FRAME_SET, binding = 3) uniform sampler2D aoMap;
 // ray traced lighting visibility of prepass geometry (same size): sun,
@@ -149,8 +200,6 @@ float AmbientOcclusion ()
 // screen-space reflections (same size as the occlusion image): reflected
 // radiance (rgb, premultiplied with a) and its confidence (a); ofs: offset [uv]
 layout(set = FRAME_SET, binding = 5) uniform sampler2D ssrMap;
-// the cities' road map: fine and coarse level (r: asphalt, g: pavement)
-layout(set = FRAME_SET, binding = 9) uniform sampler2D cityMap[3]; // fine, coarse road map; far built-up map
 // (in scene units: the reflections are kept pre-exposed with this frame's P, SSR.cpp)
 vec4 ScreenReflection (vec2 ofs) { return frame.probe.z > 0.5 ? texture(ssrMap, gl_FragCoord.xy * frame.aoParams.xy + ofs) * vec4 (vec3 (frame.camera.z), 1.0) : vec4(0.0); }
 bool RTLighting () { return frame.rt.x > 0.5; }
@@ -178,6 +227,59 @@ vec3 SkyAmbient (vec3 N)
 	float s = frame.planetLight.w > 0.5 ? frame.planetDir.w : 0.0;
 	float c = clamp((dot(N, frame.planetDir.xyz) + s) / (1.0 + s), 0.0, 1.0);
 	return max(a, vec3(0.0)) * (1.0 - s * s * c * c);
+}
+// share of the daylight sky's light (frame.ambient) where the sun has set (mu:
+// the sine of its height; dip: how far below the horizon it is still seen
+// from there). The ambient is for the camera's height: from 10 km, with the
+// sun still up there, the ground 3 degrees into the dusk was lit as by day
+float TwilightShare (float mu, float dip)
+{
+	float x = max(-mu - dip - 0.005, 0.0); // (3 stops in the first degree after sunset, then 2.6 a degree)
+	return exp2(-150.0 * x - 3.0 + 3.0 * exp(-100.0 * x));
+}
+// Dusk seen from the air. The ambient is the sky's at the camera: none until
+// the camera itself has climbed into the sun, so that the ground lay black
+// under the haze. TwilightSky: the light of the twilight sky on level ground
+// (a tenth every 3 degrees after sunset, 30 lx at 3), somewhat less than
+// makes it as bright as the haze above it; DuskAir: from which heights of the camera (above sea level [m]) - near
+// the ground and from orbit it stays as it was
+vec3 TwilightSky (float mu)
+{
+	return vec3(0.82, 0.98, 1.36) * (exp2(-7.4 + 67.0 * min(mu, 0.0)) * smoothstep(0.03, -0.02, mu));
+}
+// (q: a richer evening's sky, itself warm: atm.waterFx.w; brighter as the Sun
+// sets, where the ambient goes with its disc: the ground had gone from light
+// to dark within half a degree)
+vec3 TwilightSky (float mu, float q)
+{
+	return TwilightSky(mu) * (1.0 + 2.5 * min(q, 1.0) * smoothstep(-0.045, 0.0, mu)) * (vec3(1.0) + min(q, 2.0) * vec3(0.16, 0.0, -0.17));
+}
+float DuskAir (float alt)
+{
+	return smoothstep(3000.0, 6000.0, alt) * (1.0 - smoothstep(20e3, 60e3, alt));
+}
+// ... with the picture style's sunsets (s: atm.waterFx.z) near the ground too,
+// so that ground and ships stay readable under the glow
+float DuskAir (float alt, float s)
+{
+	return DuskAir(alt) + s * (1.0 - smoothstep(3000.0, 6000.0, alt));
+}
+// the picture style's floor of light, so that the night side and what is in
+// the shade stay readable: from above (up: the zenith) and more from the
+// side of the sun, so that slopes keep their shape
+vec3 FloorLight (vec3 N, vec3 up)
+{
+	if (frame.skyBodyLight.w <= 0.0) return vec3(0.0);
+	vec3 h = frame.sunDir.xyz - up * dot(frame.sunDir.xyz, up);
+	float x = max(dot(N, normalize(up + 0.9 * h)), 0.0);
+	return vec3(0.92, 0.97, 1.07) * (frame.skyBodyLight.w * (0.15 + 0.85 * x * x));
+}
+// ... how much of it the ground takes under a sky (mu: the sine of the sun's
+// height): none by day, and at night less than at dusk, when it lies dark
+// under a sky still bright
+float FloorInAir (float mu)
+{
+	return smoothstep(0.06, -0.03, mu) * mix(0.5, 0.12, smoothstep(-0.08, -0.25, mu));
 }
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)

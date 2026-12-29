@@ -27,6 +27,7 @@
 #include "Platform.h"
 #include "posix/OrbiterInput.h"
 #include "LaunchpadPosix.h"
+#include "WorldShell.h" // [start]
 #include "Creator/Creator.h" // [creator]
 #include "DlgMgr.h"
 #include "Keymap.h"
@@ -65,8 +66,7 @@ HRESULT Orbiter::Create (HINSTANCE hInstance)
 	HRESULT hr;
 	if (FAILED (hr = pDI->Create (hInstance))) return hr;
 
-	// Read key mapping from file (or write default keymap)
-	if (!keymap.Read ("keymap.cfg")) keymap.Write ("keymap.cfg");
+	m_controls = std::make_unique<ControlsHost> (pConfig);
 
 	pState = new State(); TRACENEW
 
@@ -121,6 +121,14 @@ INT Orbiter::Run ()
 	memset (platformKstate, 0, sizeof(platformKstate));
 	bPlatformClose = false;
 
+	// [start] a player's program: their worlds, no launcher
+	if (launchpad && !Developer ()) {
+		RunPlayer ();
+		const char *ns = getenv ("ORBITER_NO_SAVE");
+		if (!(ns && *ns == '1')) pConfig->Write ();
+		return 0;
+	}
+
 	// (the launchpad over a live scene, unless switched off; ORBITER_LAUNCHPAD_BACKDROP=0 for tests)
 	auto backdrop = [this]() {
 		const char *e = getenv ("ORBITER_LAUNCHPAD_BACKDROP");
@@ -156,8 +164,14 @@ INT Orbiter::Run ()
 void Orbiter::RunSession (const std::string &scenario)
 {
 	Launch (scenario.c_str());
+	if (playerMode && bSession && world.Active ()) MakeWorldShell (); // [start]
 
 	while (bSession) {
+		if (worldShell) { // [start]
+			worldShell->Step ();
+			if (bRunning && !worldShell->IsOn ()) world.SetChanged ();
+			if (worldShell->IsOn () && builderView && builderView->IsOn ()) world.SetChanged ();
+		}
 		if (bAllowInput) bActive = true, bAllowInput = false;
 		if (BeginTimeStep (bRunning)) {
 			UpdateWorld();
@@ -170,7 +184,8 @@ void Orbiter::RunSession (const std::string &scenario)
 				// [catalogue] no render window: the keys a script simulated (a test's pilot holding a key) still act
 				memcpy (simkstate, simkPending, 256);
 				memset (simkPending, 0, 256);
-				if (!BroadcastImmediateKeyboardEvent (simkstate)) KbdInputImmediate_OnRunning (simkstate);
+				char none[256] = {};
+				if (!BroadcastImmediateKeyboardEvent (simkstate)) KeysHeld (none, simkstate, true);
 				memset (simkstate, 0, 256);
 			}
 			if (bRunning && bCapture) {
@@ -378,6 +393,38 @@ HRESULT Orbiter::UserInput ()
 	DWORD i;
 	bool skipkbd = false;
 
+	if (m_controls->Listening ()) { // (a key is being chosen in the settings)
+		for (const DIDEVICEOBJECTDATA &k : platformKbuf) m_controls->Hear (k.dwOfs, (k.dwData & 0x80) != 0, platformKstate);
+		platformKbuf.clear ();
+		memset (simkstate, 0, 256);
+		for (i = 0; i < 15; i++) ctrlKeyboard[i] = ctrlJoystick[i] = ctrlTotal[i] = 0;
+		ControlsToShip ();
+		return S_OK;
+	}
+
+	if (worldShell && worldShell->TakesInput ()) { // [start] (the map has the keys; the ship under it holds still)
+		controls::Table::Context at;
+		at.place = controls::MAP;
+		const bool typing = ImGui::GetIO ().WantTextInput;
+		for (const DIDEVICEOBJECTDATA &k : platformKbuf)
+			if ((k.dwData & 0x80) && !typing && k.dwOfs < 256)
+				if (const controls::Function *f = m_controls->player.Pressed ((uint8_t)k.dwOfs, platformKstate, at)) worldShell->Do (f->id);
+		platformKbuf.clear ();
+		const controls::Function *load = m_controls->player.Find ("load");
+		QuickLoad (load && !typing && m_controls->player.Held (*load, platformKstate, at));
+		memset (simkPending, 0, 256);
+		for (i = 0; i < 15; i++) ctrlKeyboard[i] = ctrlJoystick[i] = ctrlTotal[i] = 0;
+		DIJOYSTATE2 js;
+		pDI->PollJoystick (&js);
+		const OAPI_CONTROLLERSTATE *pad = pDI->Gamepad ();
+		const unsigned int now = pad ? pad->buttons[0] : 0, hit = now & ~padButtons;
+		padButtons = now;
+		if (hit & ((1u << OAPI_PAD_A) | (1u << OAPI_PAD_START))) worldShell->PadPrimary ();
+		if (hit & (1u << OAPI_PAD_B)) worldShell->PadBack ();
+		ControlsToShip ();
+		return S_OK;
+	}
+
 	memset(simkstate, 0, 256);
 	for (i = 0; i < 15; i++) ctrlKeyboard[i] = ctrlJoystick[i] = 0; // reset keyboard and joystick attitude requests
 
@@ -389,23 +436,20 @@ HRESULT Orbiter::UserInput ()
 	bool imguiWantsKeyboard = io.WantCaptureKeyboard &&
 		(pConfig->CfgUIPrm.MouseFocusMode == 0 || ImGui::IsWindowHovered (ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive ());
 
-	// immediate key interpretation
-	char buffer[256];
+	// keys held
+	char buffer[256], sim[256], real[256] = {};
 	memcpy (buffer, platformKstate, 256);
-	if (!imguiWantsKeyboard)
-		for (i = 0; i < 256; i++)
-			simkstate[i] |= buffer[i];
+	if (!imguiWantsKeyboard) memcpy (real, buffer, 256);
 	// [catalogue] keys a script simulated during the step (oapiSimulateImmediateKey): this pass's too
-	for (i = 0; i < 256; i++) simkstate[i] |= simkPending[i];
+	memcpy (sim, simkPending, 256);
 	memset (simkPending, 0, 256);
+	for (i = 0; i < 256; i++) simkstate[i] = real[i] | sim[i];
 	// a field of an MFD display is being edited: it takes the keys
 	bool mfdEdit = g_pane && g_pane->MFDEditing ();
-	bool build = builderView && builderView->TakesKeys (); // [basebuilder] (Delete, R, Z: the builder's, not the ship's)
+	bool build = builderView && builderView->TakesKeys (); // [basebuilder] (Delete, E: the builder's, not the ship's)
 	bool consume = mfdEdit || build || BroadcastImmediateKeyboardEvent (simkstate);
-	if (!skipkbd && !consume) {
-		KbdInputImmediate_System (simkstate);
-		if (bRunning) KbdInputImmediate_OnRunning (simkstate);
-	}
+	for (i = 0; i < 256; i++) real[i] &= simkstate[i], sim[i] &= simkstate[i]; // (what an add-on has taken out)
+	if (!skipkbd && !consume) KeysHeld (real, sim, bRunning);
 
 	// buffered key events
 	DWORD nItems = (DWORD)platformKbuf.size();
@@ -413,18 +457,15 @@ HRESULT Orbiter::UserInput ()
 		for (DWORD k = 0; k < nItems; k++)
 			if (platformKbuf[k].dwData & 0x80) g_pane->MFDEditKey (platformKbuf[k].dwOfs);
 	} else if (nItems && build && !io.WantTextInput) { // (also over the builder's own window: only a text field keeps them)
-		for (DWORD k = 0; k < nItems; k++) {
-			if (!(platformKbuf[k].dwData & 0x80)) continue;
-			DWORD key = platformKbuf[k].dwOfs;
-			if (keymap.IsLogicalKey (key, buffer, OAPI_LKEY_Builder)) builderView->Toggle ();
-			else builderView->Key ((int)key, KEYMOD_CONTROL (buffer), KEYMOD_SHIFT (buffer));
-		}
+		KeysPressed (buffer, platformKbuf.data(), nItems, false);
 	} else if (nItems && !imguiWantsKeyboard) {
 		BroadcastBufferedKeyboardEvent (buffer, platformKbuf.data(), nItems);
-		if (!skipkbd) {
-			KbdInputBuffered_System (buffer, platformKbuf.data(), nItems);
-			if (bRunning) KbdInputBuffered_OnRunning (buffer, platformKbuf.data(), nItems);
-		}
+		if (!skipkbd) KeysPressed (buffer, platformKbuf.data(), nItems, false);
+	} else if (nItems && !skipkbd && !io.WantTextInput) { // a window has the keyboard: the function keys open and close windows all the same
+		std::vector<DIDEVICEOBJECTDATA> fkeys;
+		for (const DIDEVICEOBJECTDATA &k : platformKbuf)
+			if ((k.dwOfs >= OAPI_KEY_F1 && k.dwOfs <= OAPI_KEY_F10) || k.dwOfs == OAPI_KEY_F11 || k.dwOfs == OAPI_KEY_F12) fkeys.push_back (k);
+		if (!fkeys.empty ()) KeysPressed (buffer, fkeys.data (), (DWORD)fkeys.size (), false);
 	}
 	platformKbuf.clear();
 
@@ -442,7 +483,7 @@ HRESULT Orbiter::UserInput ()
 	g_camera->UpdateMouse();
 
 	// apply manual attitude control
-	g_focusobj->ApplyUserAttitudeControls (ctrlTotal);
+	ControlsToShip ();
 
 	return S_OK;
 }
@@ -477,35 +518,27 @@ void Orbiter::GamepadInput ()
 		g_focusobj->IncMainRetroLevel (0.5 * th * td.SimDT);
 
 	// buttons: functions on press
-	static const struct { int button, lkey; } map[] = {
-		{ OAPI_PAD_A,          OAPI_LKEY_NMKillrot },
-		{ OAPI_PAD_B,          OAPI_LKEY_RCSMode },
-		{ OAPI_PAD_X,          OAPI_LKEY_HUDMode },
-		{ OAPI_PAD_Y,          OAPI_LKEY_ToggleCamInternal },
-		{ OAPI_PAD_START,      OAPI_LKEY_Pause },
-		{ OAPI_PAD_BACK,       OAPI_LKEY_MainMenu },
-		{ OAPI_PAD_LSTICK,     OAPI_LKEY_NMHLevel },
-		{ OAPI_PAD_RSTICK,     OAPI_LKEY_CockpitResetCam },
-		{ OAPI_PAD_DPAD_UP,    OAPI_LKEY_IncSimSpeed },
-		{ OAPI_PAD_DPAD_DOWN,  OAPI_LKEY_DecSimSpeed },
-		{ OAPI_PAD_DPAD_LEFT,  OAPI_LKEY_NMPrograde },
-		{ OAPI_PAD_DPAD_RIGHT, OAPI_LKEY_NMRetrograde },
+	// (A stops the rotation in the Orbiter layout; in the other one it holds the attitude, as T does)
+	const bool hold = m_controls->HasHold ();
+	const struct { int button; const char *id; } map[] = {
+		{ OAPI_PAD_A,          hold ? "hold_attitude" : "stop_rotation" },
+		{ OAPI_PAD_B,          "rcs_mode" },
+		{ OAPI_PAD_X,          "hud_mode" },
+		{ OAPI_PAD_Y,          "view" },
+		{ OAPI_PAD_START,      "pause" },
+		{ OAPI_PAD_BACK,       "menu_bar" },
+		{ OAPI_PAD_LSTICK,     "level" },
+		{ OAPI_PAD_RSTICK,     "view_reset" },
+		{ OAPI_PAD_DPAD_UP,    "time_faster" },
+		{ OAPI_PAD_DPAD_DOWN,  "time_slower" },
+		{ OAPI_PAD_DPAD_LEFT,  "prograde" },
+		{ OAPI_PAD_DPAD_RIGHT, "retrograde" },
 	};
 	unsigned int pressed = pad->buttons[0] & ~padButtons;
 	padButtons = pad->buttons[0];
 	for (const auto &m : map)
 		if (pressed & (1u << m.button))
-			SendLogicalKey (m.lkey);
-}
-
-void Orbiter::SendLogicalKey (int lfunc)
-{
-	WORD k = keymap.Key (lfunc);
-	DWORD mod[3], nmod = 0;
-	if (k & KMOD_CTRL)  mod[nmod++] = (k & KMOD_LCTRL)  ? OAPI_KEY_LCONTROL : OAPI_KEY_RCONTROL;
-	if (k & KMOD_SHIFT) mod[nmod++] = (k & KMOD_LSHIFT) ? OAPI_KEY_LSHIFT   : OAPI_KEY_RSHIFT;
-	if (k & KMOD_ALT)   mod[nmod++] = (k & KMOD_LALT)   ? OAPI_KEY_LALT     : OAPI_KEY_RALT;
-	SendKbdBuffered (k & 0xFF, mod, nmod, false);
+			if (strcmp (m.id, "hud_mode") || g_camera->IsInternal ()) DoFunction (m.id, true);
 }
 
 // =======================================================================
@@ -529,6 +562,7 @@ void Orbiter::PlatformMouse (UINT event, DWORD state, int x, int y)
 		orbiter::platform::SetMousePos (x, y);
 	ImGuiIO& io = ImGui::GetIO();
 	if (io.WantCaptureMouse && !bKeepFocus) return;
+	if (worldShell && worldShell->TakesInput ()) return; // [start]
 	if (bBackdrop) return; // (the scene behind the launchpad takes no input)
 	MouseEvent (event, state, x, y);
 }

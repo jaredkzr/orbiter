@@ -5,6 +5,7 @@
 set(ENV{ORBITER_VK_OFFSCREEN} 1)
 set(ENV{ORBITER_VK_SKY} 0)
 set(ENV{ORBITER_MFD_WINDOWS} 0)
+set(ENV{ORBITER_KEYS} Orbiter)
 set(ENV{ORBITER_VK_TEST_INPUT} ${INPUT})
 file(REMOVE ${ROOT}/FloatingDeckView-0.png ${ROOT}/FloatingDeckView-1.png ${ROOT}/imgui.ini)
 execute_process(COMMAND ${EXE} -p VulkanClient --scenariox=${SCN} --fixedstep=0.02

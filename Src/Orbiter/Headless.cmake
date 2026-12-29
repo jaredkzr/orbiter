@@ -16,6 +16,9 @@ set(headless_src
 	Astro.cpp
 	Camera.cpp
 	CamRig.cpp
+	HeadSpring.cpp
+	Rumble.cpp
+	VesselRumble.cpp
 	cmdline.cpp
 	Config.cpp
 	console_ng.cpp
@@ -23,6 +26,8 @@ set(headless_src
 	elevmgr.cpp
 	Help.cpp
 	Keymap.cpp
+	ControlsHost.cpp
+	ControlsUI.cpp
 	LightEmitter.cpp
 	Mesh.cpp
 	Nav.cpp
@@ -44,7 +49,6 @@ set(headless_src
 	DlgHelp.cpp
 	DlgInfo.cpp
 	DlgMap.cpp
-	DlgMenuCfg.cpp
 	DlgMgr.cpp
 	DlgFlightMenu.cpp
 	DlgKeyHelp.cpp
@@ -81,12 +85,18 @@ set(headless_src
 	BaseEdit.cpp
 	WorldBases.cpp
 	WorldStore.cpp
+	WorldStart.cpp
+	ShipList.cpp
+	ShipListLoad.cpp
 	ShipDefs.cpp
 	WorldSession.cpp
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp
 	Debris.cpp
+	PiecePrep.cpp
+	GroundCull.cpp
+	Parallel.cpp
 	Maneuver.cpp
 	Trajectory.cpp
 	Transfer.cpp
@@ -107,9 +117,11 @@ set(headless_src
 	ProcTerrain.cpp
 	GroundScatter.cpp
 	Cities.cpp
+	CityOsm.cpp
 	GroundFilter.cpp
 	Sea.cpp
 	SeaSwell.cpp
+	SeaShelter.cpp
 	HullWater.cpp
 	Hydro.cpp
 	Replay.cpp
@@ -233,6 +245,10 @@ set(headless_src
 	${PLATFORM_DIR}/posix/PosixPlatform.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	${PLATFORM_DIR}/posix/WorldsPage.cpp
+	${PLATFORM_DIR}/posix/WorldsWindow.cpp
+	${PLATFORM_DIR}/posix/MissionsWindow.cpp
+	${PLATFORM_DIR}/posix/WorldShell.cpp
+	${PLATFORM_DIR}/posix/PlayerRun.cpp
 )
 
 # [creator] Creator mode (the vessel editor, Creator/; its launchpad page): a list of its own, for merging
@@ -322,6 +338,7 @@ target_compile_definitions(OrbiterCore PRIVATE NOGRAPHICS)
 
 target_link_libraries(OrbiterCore
 	PRIVATE
+	OrbiterControls
 	Orbitersdk
 	lua::lib
 	zlib
@@ -358,7 +375,7 @@ string(TIMESTAMP VERSION "%y%m%d")
 configure_file(about.hpp.in about.hpp @ONLY)
 
 # The vessel definition sources (and only they, and the scenario builder that reads them) include the vendored JSON parser
-set_source_files_properties(VesselDef.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
+set_source_files_properties(VesselDef.cpp ControlsHost.cpp VesselClasses.cpp VesselDefExpr.cpp VesselDefExport.cpp VesselDefAero.cpp GenericVessel.cpp GenericParts.cpp GenericBehaviour.cpp
 	${PLATFORM_DIR}/posix/ScenarioBuilder.cpp
 	VesselDefLogic.cpp GenericVesselLogic.cpp VesselDefFx.cpp VesselFx.cpp VesselDefStack.cpp VesselStack.cpp
 	VesselDefCockpit.cpp GenericPanel.cpp # [panels]

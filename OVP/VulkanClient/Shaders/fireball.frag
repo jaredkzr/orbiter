@@ -26,6 +26,7 @@
 #define FB_BINDING 0
 #include "fireball.glsl"
 #include "fireball_flow.glsl"
+#include "firehue.glsl"
 layout(set = 1, binding = 1) uniform sampler3D gridA;       // density, temperature [kK], soot
 layout(set = 1, binding = 2) uniform sampler3D gridB;       // optical depth towards the sun, the sky
 layout(set = 1, binding = 3) uniform sampler3D gridC;       // the warp of the noise's coordinates
@@ -132,18 +133,23 @@ void main ()
 	// pale sunlit grey for its last frames (a two-frame pale flash at 1.8
 	// t_f, phase 5's sea video): its albedo goes down to the cap's 0.08 with
 	// its extinction instead - phase 6)
-	albSoot *= mix (0.25, 1.0, smoothstep (0.0, 0.5, P.heat.w));
+	if (u < 3.0) albSoot *= mix (0.25, 1.0, smoothstep (0.0, 0.5, P.heat.w));
+	albSoot = mix (albSoot, 0.28, smoothstep (2.5, 9.0, u)); // (mixed with air: greyer)
 	// (in vacuum: a thin vapour shell - pale, lit by the sun, its light the
 	// flash's for a frame; its opacity carries the look, not its emission)
 	bool vac = P.mode.x > 0.5;
 	float flash = vac ? P.mode.w : P.heat.z;
 	// the fire's own light on its soot: looking in from the soot towards
 	// the fire (the grid: luminance), the colour of its hot gas
-	vec3 inCol = FbPlanck (0.9 * P.heat.x);
+	vec3 inCol = FbPlanck (0.76 * P.heat.x); // (deep orange: yellow on near-black soot is olive)
 	inCol /= max (dot (inCol, vec3 (0.2126, 0.7152, 0.0722)), 1e-4);
 	float kIn = 0.7 * P.tune.w;
 
-	vec3 L = vec3 (0.0);
+	{	// (risen on as a cloud of smoke: the night sky's light on it)
+		float display = frame.camera.y * 4.0;
+		amb += FbNightSky (display, clamp (log2 (max (display, 1.0)) / 6.0, 0.0, 1.0)) * smoothstep (1.8, 2.8, u);
+	}
+	vec3 L = vec3 (0.0), LE = vec3 (0.0), LS = vec3 (0.0); // (all of it; its own, emitted; the sky's on its soot)
 	float T = 1.0, tW = 0.0, wSum = 0.0, zIn = 0.0, zOp = 0.0, tLast = t0;
 	for (int i = 0; i < n; i++) {
 		float t = t0 + (float (i) + jit) * dt;
@@ -153,7 +159,7 @@ void main ()
 		vec4 A = textureLod (gridA, gc, 0.0);
 		if (A.x < 0.002) continue;
 		float sig;
-		vec3 S, E;
+		vec3 S, E, Sk = vec3 (0.0);
 		if (vac) {
 			// the free cloud (VACUUM_PLAN.md 3.3): its density the grid's, its
 			// finer streamers one tap (their coordinates in C); its extinction
@@ -171,10 +177,10 @@ void main ()
 			float erfA = tanh (aS * (1.128379 + 0.100886 * aS * aS));
 			float tauS = P.mode.z * P.heat.w * sc * 0.886227 * exp (-b2) * (1.0 - erfA);
 			float sunF = 0.4 + 0.6 * exp (-0.5 * tauS); // (white: light scattered many times fills its shade - at 0.12 its dense core seen from the shade side was a dark, smoke-like blob)
-			S = 0.9 * (sun * phaseV * sunF + amb);
+			S = 0.62 * (sun * phaseV * sunF + amb);
 			// its hot core: a blackbody cooling as it expands (heat.x, the
 			// grid's profile), white as it flashes
-			E = FbPlanck (A.y * 1000.0) * 0.7 * P.tune.w;
+			E = FbPlanck (A.y * 1000.0 * (1.0 + 0.05 * dn)) * 1.4 * P.tune.w;
 			if (flash > 0.0) E = mix (E, vec3 (4.0, 3.7, 3.0), flash);
 		} else {
 			// the noise's coordinates as the grid's (fireball_grid.comp): the
@@ -210,10 +216,9 @@ void main ()
 			float soot = A.z;
 			float sig_ = rho * (FB_SIGMA_FLAME + FB_SIGMA_SOOT * soot) * sig0;
 			float alb = mix (0.05, albSoot, soot); // (the hot gas scatters little: its soot does)
-			// (its temperature varying a little with the detail: brighter and
-			// darker flecks over the billows, not a smooth glow; more read as
-			// streaks of marble)
-			float Tk = A.y * 1000.0 * (1.0 + 0.03 * dn + 0.015 * df);
+			// (its temperature varying with the detail as with the billows
+			// (fireball_grid.comp): the small crests cooler, the creases hot)
+			float Tk = A.y * 1000.0 * (1.0 + 0.055 * dn + 0.035 * df);
 			// the sunlight through it: the first cells towards the sun at full
 			// resolution, the rest from the grid of optical depths beyond them
 			float tauS = 0.0;
@@ -235,17 +240,37 @@ void main ()
 			// from the sun a lighter grey, from the shade side dark with a bright
 			// rim; the thin hot gas forward: with the forward lobe alone the
 			// cap's sunlit side was the darker)
-			vec3 S_ = alb * (sunL * mix (1.0, 0.3 + 0.7 / phase, soot) * sunF + amb * (0.15 + 0.85 * exp (-0.5 * tauU.y)) + inCol * (kIn * tauU.z));
+			vec3 S_ = alb * (sunL * mix (1.0, 0.3 + 0.7 / phase, soot) * sunF + inCol * (kIn * tauU.z));
+			Sk = alb * amb * (0.15 + 0.85 * exp (-0.5 * tauU.y));
+			S_ += Sk;
+			// the light of the fire still burning on the ground under it: its
+			// soot lit orange from below, through what is in between (a few
+			// cells of it)
+			if (P.below.w > 0.0 && soot > 0.1 && T > 0.05) {
+				vec3 lf = P.below.xyz - pb;
+				float d2 = dot (lf, lf), R2 = P.below2.x * P.below2.x;
+				float I = P.below.w * R2 / (R2 + 2.0 * d2);
+				if (I > 0.02) {
+					vec3 df_ = lf * inversesqrt (max (d2, 1e-4));
+					float tf = 0.0;
+					for (int k = 0; k < 2; k++) {
+						vec4 Af = textureLod (gridA, FbGridCoord ((pb + df_ * ((k == 0 ? 1.2 : 3.5) * cell) - P.boxMin.xyz) * isz, slab), 0.0);
+						tf += Af.x * (FB_SIGMA_FLAME + FB_SIGMA_SOOT * Af.z) * (k == 0 ? 2.0 : 3.5) * cell;
+					}
+					S_ += (1.6 * alb * I * (0.85 * exp (-0.6 * tf * sigB) + 0.15 * exp (-0.15 * tf * sigB))) * vec3 (1.0, 0.36, 0.07);
+				}
+			}
 			vec3 E_ = (1.0 - alb) * FbPlanck (Tk) * P.tune.w;
-			// the ignition flash: white-hot (all three channels over the knee
-			// below), handed over to the orange ball within a tenth of a second
-			if (flash > 0.0) E_ = mix (E_, vec3 (4.0, 3.7, 3.0), flash);
+			// the ignition flash: white-hot, handed over to the orange ball
+			// within a tenth of a second; its billows brighter and darker by a
+			// stop or two (one brightness all over was a flat white cut-out)
+			if (flash > 0.0) E_ = mix (E_, vec3 (22.0, 17.0, 9.0) * exp2 (1.6 * dn + 0.6 * df), flash);
 			sig = sig_;
 			S = S_, E = E_;
 		}
 		float a = 1.0 - exp (-sig * dt);
 		float w = T * a;
-		L += w * (S + E);
+		L += w * (S + E), LE += w * E, LS += w * Sk;
 		tW += w * t, wSum += w;
 		T *= 1.0 - a;
 		tLast = t;
@@ -255,18 +280,47 @@ void main ()
 	}
 	float alpha = 1.0 - T;
 	if (alpha < 1e-4) discard;
-	// its light compressed channel by channel as a camera's sensor clips
-	// (red first, then green: an orange brighter than its knee goes
-	// yellow, then white - the fire of photographs), with a knee at a
-	// sunlit white: the display's curve above that mixes towards white
-	// and turned the ball's saturated orange a pale peach. Its body (its
-	// red channel at the knee, its green well under it) stays a saturated
-	// orange, its hottest cores a yellow-white
+	// its light compressed as a camera exposed for the scene shows a fire: the
+	// brightness by the brightest channel on a logarithmic scale (the gas is
+	// up to some fifty times a sunlit white, and its billows' hot and cooler
+	// parts are to be told apart), the colour the fire's own - a red-orange
+	// where it cools - paling to a yellow-white only in the hottest. (Channel
+	// by channel with a knee, red and green both ended at it long before
+	// blue: the whole ball a flat lemon)
 	{
-		float knee = 1.0 * P.tune.w;
+		float knee = 1.0 * P.tune.w, night = FbNightGain (frame.camera.y * 4.0);
 		vec3 c = L / alpha;
-		vec3 lin = min (c, 0.6 * knee);
-		c = lin + 0.4 * knee * (1.0 - exp (-max (c - 0.6 * knee, 0.0) / (0.4 * knee)));
+		float m = max (c.r, max (c.g, c.b)), v = m / knee;
+		if (!vac) {
+			// (its own light only: the light on its soot is added as it is -
+			// through one curve the soot's rim was darker than both sides of it,
+			// an outline round every patch)
+			vec3 cE = LE / alpha, cS = max (L - LE, vec3 (0.0)) / alpha;
+			m = max (max (cE.r, max (cE.g, cE.b)), 1e-5), v = m / knee;
+			// (steeper than the logarithm alone: 0.12 at 3 times a sunlit white,
+			// 0.5 at 12, 1.4 at 40 - the hot parts far over the cooler ones)
+			float x = log2 (1.0 + 2.0 * v) / 7.0;
+			float peak = min (1.9 * pow (x, 3.3), 2.4);
+			vec3 hue = FireHue (cE * (peak * knee * night / m), frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
+			float ms = max (cS.r, max (cS.g, cS.b));
+			cS *= ms > 0.35 ? (0.35 + 0.5 * (1.0 - exp (-(ms - 0.35) / 0.5))) / ms : 1.0;
+			c = hue + cS * night;
+			// (the fire's light on its soot with it: orange over the gold, the
+			// sum came out peach)
+			float own = max (hue.r, hue.g), all = own + min (ms, 0.85) * night;
+			c = mix (c, FireHue (c, frame.camera.y * 4.0), smoothstep (0.3, 0.7, own / max (all, 1e-6)));
+			// (the flash: a warm white, not the lemon of a clipped yellow)
+			c = mix (c, max (c.r, max (c.g, c.b)) * vec3 (1.0, 0.93, 0.76), min (1.5 * flash, 1.0));
+			// (the sky's light on its smoke is not the fire's: not held down at
+			// night - it was a black cut-out against the sky)
+			c += LS / alpha * ((1.0 - night) * smoothstep (1.8, 2.8, u));
+		} else if (vac) {
+			// (its colours kept as it nears white: by the brightest channel)
+			float k = m <= 0.6 * knee ? 1.0 : (0.6 + 1.2 * (1.0 - exp (-(v - 0.6) / 2.4))) / v;
+			// (and towards a warm white: a clipped orange came out pink)
+			c = mix (c, m * vec3 (1.0, 0.9, 0.72), 0.85 * smoothstep (0.8, 2.6, v));
+			c *= k * mix (1.0, night, smoothstep (0.6, 1.5, v));
+		}
 		L = c * alpha;
 	}
 	// aerial perspective: the air in front dims it; where it hides the

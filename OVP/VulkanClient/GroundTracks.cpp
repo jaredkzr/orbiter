@@ -56,6 +56,74 @@ void GroundTracks::Contact (OBJHANDLE vessel, int idx, OBJHANDLE body, const VEC
 	p.last = lp;
 }
 
+void GroundTracks::Skid (OBJHANDLE vessel, int idx, OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double halfWidth, double dark)
+{
+	VECTOR3 bp;
+	MATRIX3 R;
+	oapiGetGlobalPos (body, &bp);
+	oapiGetRotationMatrix (body, &R);
+	VECTOR3 lp = tmul (R, gpos - bp), ln = unit (tmul (R, gnormal));
+	Point &p = points[{ vessel, idx }];
+	if (!p.contact || p.body != body) { p.body = body, p.last = lp, p.contact = true; return; }
+	double d = length (lp - p.last);
+	if (d < 1.2) return;
+	if (d < JUMP) Add ({ body, p.last, lp, ln, halfWidth, dark, 4 });
+	p.last = lp;
+}
+
+void GroundTracks::ForPaved ()
+{
+	const uint32_t MAX_SEGS = 384, RUN = 24, MAX_HEADS = MAX_SEGS / RUN;
+	GpuSeg *g = (GpuSeg*)buf[frame].mapped;
+	if (!g) return;
+	g[0] = GpuSeg {};
+	used = 1;
+	if (segs.empty ()) return;
+	OBJHANDLE body = nullptr;
+	VECTOR3 pp{};
+	MATRIX3 pr{};
+	uint32_t n = 0, heads = 0;
+	VECTOR3 lo{}, hi{};
+	double hw = 0.0;
+	const uint32_t first = 1 + MAX_HEADS;
+	uint32_t runStart = 0;
+	auto close = [&]() {
+		if (n == runStart) return;
+		GpuSeg &h = g[1 + heads++];
+		VECTOR3 c = (lo + hi) * 0.5;
+		h = GpuSeg {};
+		h.a[0] = (float)c.x, h.a[1] = (float)c.y, h.a[2] = (float)c.z, h.a[3] = (float)(length (hi - c) + 2.0 * hw + 1.0);
+		h.b[0] = (float)(first + runStart), h.b[1] = (float)(n - runStart);
+		runStart = n;
+	};
+	for (size_t i = segs.size (); i-- > 0 && n < MAX_SEGS; ) { // (the latest first)
+		const Seg &s = segs[i];
+		if (s.kind != 4 && s.kind != 2) continue;
+		if (s.body != body) {
+			if (body) break; // (one body's)
+			body = s.body;
+			oapiGetGlobalPos (body, &pp);
+			oapiGetRotationMatrix (body, &pr);
+		}
+		VECTOR3 a = tmul (camRot, pp + mul (pr, s.a) - camPos), b = tmul (camRot, pp + mul (pr, s.b) - camPos), u = tmul (camRot, mul (pr, s.n));
+		if (length (a) > 1500.0) continue;
+		if (n - runStart >= RUN) close ();
+		if (heads >= MAX_HEADS) break;
+		if (n == runStart) lo = _V(1e30, 1e30, 1e30), hi = _V(-1e30, -1e30, -1e30), hw = 0.0;
+		GpuSeg &e = g[first + n++];
+		e.a[0] = (float)a.x, e.a[1] = (float)a.y, e.a[2] = (float)a.z, e.a[3] = (float)s.hw;
+		e.b[0] = (float)b.x, e.b[1] = (float)b.y, e.b[2] = (float)b.z, e.b[3] = (float)s.depth;
+		e.up[0] = (float)u.x, e.up[1] = (float)u.y, e.up[2] = (float)u.z, e.up[3] = (float)s.kind;
+		for (int m = 0; m < 3; m++)
+			lo.data[m] = std::min (lo.data[m], std::min (a.data[m], b.data[m])), hi.data[m] = std::max (hi.data[m], std::max (a.data[m], b.data[m]));
+		hw = std::max (hw, s.hw);
+	}
+	if (heads < MAX_HEADS) close ();
+	if (!n) return;
+	g[0].b[0] = 1.0f, g[0].b[1] = (float)heads;
+	used = first + n;
+}
+
 void GroundTracks::Scorch (OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double radius, double depth)
 {
 	VECTOR3 bp;
@@ -88,6 +156,7 @@ void GroundTracks::BeginFrame (uint32_t f, const VECTOR3 &cp, const MATRIX3 &cr)
 	camPos = cp, camRot = cr;
 	candBody = nullptr;
 	tiles.clear ();
+	ForPaved ();
 }
 
 void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &prot, const VECTOR3 &centreDir, double angRadius, float out[2])
@@ -105,7 +174,7 @@ void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &
 		double R = oapiGetSize (body);
 		for (uint32_t i = 0; i < segs.size(); i++) {
 			const Seg &s = segs[i];
-			if (s.body == body && length (s.a - cl) < RANGE) {
+			if (s.kind != 4 && s.body == body && length (s.a - cl) < RANGE) {
 				// (as wide as the shading reaches: scorch marks are wide)
 				double e = std::min ((2.0 + 1.8 * s.hw) / R, PI);
 				cand.push_back ({ i, unit (s.a), unit (s.b), e, cos (e), sin (e) });
@@ -141,12 +210,21 @@ void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &
 	auto key = std::make_tuple (centreDir.x, centreDir.y, centreDir.z, angRadius);
 	auto it = tiles.find (key);
 	if (it != tiles.end()) { out[0] = (float)it->second.first, out[1] = (float)it->second.second; return; }
+	// the entries: a head for each run that reaches the tile (the sphere its
+	// segments' shading lies in, their first entry and number: a pixel
+	// outside passes over the run), then the segments
 	GpuSeg *g = (GpuSeg*)buf[frame].mapped;
-	uint32_t n = 0;
+	uint32_t nh = 0, heads = 0;
+	for (const Cap &gr : groups) if (reaches (gr)) nh++;
+	if (used + nh >= MAX_GPU) { tiles[key] = { used, 0 }; return; }
+	uint32_t n = nh;
 	bool full = false;
 	for (const Cap &gr : groups) {
 		if (full) break;
 		if (!reaches (gr)) continue;
+		const uint32_t first = used + n;
+		VECTOR3 lo = _V(1e30, 1e30, 1e30), hi = _V(-1e30, -1e30, -1e30);
+		double hw = 0.0;
 		for (uint32_t k = gr.begin; k < gr.end; k++) {
 			const Cand &cd = cand[k];
 			const Seg &s = segs[cd.i];
@@ -162,9 +240,20 @@ void GroundTracks::ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &
 			e.a[0] = (float)a.x, e.a[1] = (float)a.y, e.a[2] = (float)a.z, e.a[3] = (float)s.hw;
 			e.b[0] = (float)b.x, e.b[1] = (float)b.y, e.b[2] = (float)b.z, e.b[3] = (float)s.depth;
 			e.up[0] = (float)u.x, e.up[1] = (float)u.y, e.up[2] = (float)u.z, e.up[3] = (float)s.kind;
+			for (int m = 0; m < 3; m++)
+				lo.data[m] = std::min (lo.data[m], std::min (a.data[m], b.data[m])), hi.data[m] = std::max (hi.data[m], std::max (a.data[m], b.data[m]));
+			hw = std::max (hw, s.hw);
 		}
+		if (used + n == first) continue;
+		// (the shading reaches 1.8 half widths to the side, whatever the
+		// height over the segment: twice that, for ground that falls away)
+		GpuSeg &h = g[used + heads++];
+		VECTOR3 c = (lo + hi) * 0.5;
+		h = GpuSeg {};
+		h.a[0] = (float)c.x, h.a[1] = (float)c.y, h.a[2] = (float)c.z, h.a[3] = (float)(length (hi - c) + 3.6 * hw + 1.0);
+		h.b[0] = (float)first, h.b[1] = (float)(used + n - first);
 	}
-	out[1] = (float)n;
-	tiles[key] = { used, n };
+	out[1] = (float)heads;
+	tiles[key] = { used, heads };
 	used += n;
 }

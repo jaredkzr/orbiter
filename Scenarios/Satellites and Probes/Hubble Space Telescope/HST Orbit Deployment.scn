@@ -2,9 +2,9 @@ BEGIN_HYPERDESC
 <h1>HST orbit deployment (Mission STS-31R)</h1>
 <p>The Hubble Space Telescope is being pulled out of the Shuttle Cargo Bay.
 Complete the deployment operation using the Manipulator Arm control pad
-(Ctrl-Space). After detaching the telescope, switch focus (F3) to the HST
-and unfold the solar arrays (Ctrl-3), deploy the high-gain antennae (Ctrl-1),
-and open the main telescope hatch (Ctrl-2).</p>
+({ship_window}). After detaching the telescope, switch focus ({ships}) to the HST
+and unfold the solar arrays ({solar_arrays}), deploy the high-gain antennae ({antenna}),
+and open the main telescope hatch ({hatch}).</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT

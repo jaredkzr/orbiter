@@ -4,6 +4,7 @@
 #include "LaunchpadPosix.h"
 #include "SettingsUI.h"
 #include "Orbiter.h"
+#include "ControlsHost.h"
 #include "Config.h"
 #include "Input.h"
 #include "imgui.h"
@@ -20,6 +21,8 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+extern Orbiter *g_pOrbiter;
 
 namespace fs = std::filesystem;
 
@@ -318,6 +321,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 		switch (sec) {
 		case ENV:
 			if (key == "System") ls >> inf.system;
+			else if (key == "Playback") { std::getline (ls, inf.playback); inf.playback = Trim (inf.playback); }
 			else if (key == "Date") {
 				std::string kind;
 				double v;
@@ -332,7 +336,7 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 			break;
 		case SHIPS:
 			if (t == "END") flush ();
-			else if (!line.empty() && !isspace ((unsigned char)line[0]) && vessel.empty()) {
+			else if (vessel.empty() && !t.empty() && t[0] != ';') { // (its first line, indented or not)
 				size_t c = t.find (':');
 				vessel = Trim (t.substr (0, c));
 				cls = c == std::string::npos ? vessel : Trim (t.substr (c + 1));
@@ -352,6 +356,9 @@ PosixLaunchpad::ScenarioInfo PosixLaunchpad::ReadInfo (const std::string &path)
 		}
 	}
 	flush ();
+	for (auto &s : ships)
+		if (std::find (inf.classes.begin (), inf.classes.end (), s.cls) == inf.classes.end ()) inf.classes.push_back (s.cls);
+	if (std::none_of (ships.begin (), ships.end (), [&](const Ship &s) { return s.name == focus; })) focus.clear (); // (names none of them: the first)
 	for (auto &s : ships) {
 		if (!focus.empty() && s.name != focus) continue;
 		inf.vessel = s.name;
@@ -424,7 +431,7 @@ std::vector<PosixLaunchpad::TextBlock> PosixLaunchpad::ReadDescription (const st
 		if (!ifs) return {};
 		std::stringstream ss;
 		ss << ifs.rdbuf();
-		std::string txt = ss.str();
+		std::string txt = g_pOrbiter->Controls ().KeysInText (ss.str());
 		// (some descriptions are HTML)
 		return txt.find ('<') != std::string::npos ? ParseHtml (txt) : ParseText (txt);
 	}
@@ -432,12 +439,12 @@ std::vector<PosixLaunchpad::TextBlock> PosixLaunchpad::ReadDescription (const st
 	std::string txt;
 	{
 		std::ifstream ifs (path);
-		if (ifs && ReadSection (ifs, "HYPERDESC", txt)) return ParseHtml (txt);
+		if (ifs && ReadSection (ifs, "HYPERDESC", txt)) return ParseHtml (g_pOrbiter->Controls ().KeysInText (txt));
 	}
 	{
 		std::ifstream ifs (path);
 		txt.clear();
-		if (ifs && ReadSection (ifs, "DESC", txt)) return ParseText (txt);
+		if (ifs && ReadSection (ifs, "DESC", txt)) return ParseText (g_pOrbiter->Controls ().KeysInText (txt));
 	}
 	{
 		std::ifstream ifs (path);
@@ -715,7 +722,7 @@ void PosixLaunchpad::DrawHeader (float x, float y, float w)
 		tx = ImGui::GetItemRectMax().x + gap;
 	}
 	ImGui::SetCursorScreenPos (ImVec2(bx, y));
-	if (ui::IconButton (ICON_LC_POWER, "Quit Orbiter (Ctrl+Q)")) exitRequest = true;
+	if (ui::IconButton (ICON_LC_POWER, "Quit Orbiter")) exitRequest = true;
 }
 
 // ---- scenarios ------------------------------------------------------------
@@ -1145,6 +1152,14 @@ void PosixLaunchpad::DrawAbout (float x, float y, float w, float h)
 			}
 			ImGui::EndTable ();
 		}
+
+		ImGui::Dummy (ImVec2(0, ui::Px (14)));
+		ui::SectionHeader ("Map data"); // (Config/Cities/OpenStreetMap)
+		ImGui::PushTextWrapPos (0.0f);
+		ImGui::TextUnformatted ("Streets, waters and parks of London, Paris, Tokyo, New York, Houston, Orlando and Titusville: \xC2\xA9 OpenStreetMap contributors, "
+			"Open Database License (ODbL) 1.0. The buildings are made up.");
+		ImGui::PopTextWrapPos ();
+		ImGui::TextLinkOpenURL ("openstreetmap.org/copyright", "https://www.openstreetmap.org/copyright");
 	}
 	ui::EndPanel ();
 }

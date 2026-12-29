@@ -17,6 +17,8 @@ its markings, an apron hid the pads on it.)
         the ground meshes from the descriptions and the bases' pads, and
         the lights along their roads and about their aprons (the Vulkan
         client's: Config/VK/Bases/<Name>.cfg, its groundlights block)
+    ground.py lights [Base ...]
+        the lights only
     ground.py check [Base ...]
         ground triangles on pads (and roads within the berms), per base
     ground.py berms [Base ...]
@@ -730,6 +732,50 @@ def vk_path (cfgpath):
 	title = re.search (r'Name\s*=\s*(.+)', t).group (1).strip ()
 	return os.path.join (ROOT, 'Config', 'VK', 'Bases', bk.vk_name (title)), title
 
+def planned (cfgpath, desc):
+	"""the roads as build lays them"""
+	return plan_roads (desc['strips'], pads (cfgpath), buildings (cfgpath))
+
+POST_CLEAR = 1.0    # a lamp's post this far from the roads, runways, pads and buildings [m] (the client makes
+                    # the posts: OVP/VulkanClient/BaseLamps.cpp)
+POST_MOVE = 20.0    # ... and moved at most this far to be so [m]
+
+class Posts:
+	"""where a lamp's post may stand"""
+	def __init__ (self, cfgpath, roads):
+		self.polys = [ccw (o) for o, _, _ in pads (cfgpath)] + [ccw (b[0]) for b in buildings (cfgpath)]
+		self.roads = [(a, b, s['w'] / 2) for pts, s in roads for a, b in zip (pts, pts[1:])]
+	def free (self, x, z, clear=POST_CLEAR):
+		for a, b, hw in self.roads:
+			dx, dz = b[0] - a[0], b[1] - a[1]
+			t = max (0.0, min (1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1e-12)))
+			if math.hypot (x - a[0] - dx * t, z - a[1] - dz * t) < hw + clear: return False
+		return all (dist_in ((x, z), P) < -clear for P in self.polys)
+	def near (self, x, z):
+		"""the nearest free place (None: none within POST_MOVE)"""
+		if self.free (x, z): return x, z
+		for r in range (1, int (POST_MOVE) + 1):
+			for k in range (24):
+				a = 2 * math.pi * k / 24
+				q = x + r * math.cos (a), z + r * math.sin (a)
+				if self.free (*q): return q
+		return None
+
+def stand (text, posts):
+	"""the floodlights of a file (basekit.py's, offworld.py's): their masts moved off what they may not stand on
+	(those straight down stand on a hub's roof), their heights over the ground there"""
+	out = []
+	for line in text.split ('\n'):
+		w = line.split (';')[0].split ()
+		if w and w[0].upper () in ('FLOODLIGHT', 'FLOODLIGHTH') and 10.0 <= float (w[2]) <= 30.0:
+			line = re.sub (r'^\s*FLOODLIGHT\s', 'FLOODLIGHTH ', line)
+			if float (w[5]) < -0.9: out.append (line); continue
+			q = posts.near (float (w[1]), float (w[3]))
+			if q and q != (float (w[1]), float (w[3])):
+				line = re.sub (r'^(\s*\S+\s+)\S+(\s+\S+\s+)\S+', lambda m: '%s%.1f%s%.1f' % (m.group (1), q[0], m.group (2), q[1]), line)
+		out.append (line)
+	return '\n'.join (out)
+
 def write_lights (cfgpath, roads, desc):
 	path, title = vk_path (cfgpath)
 	text = open (path, newline='').read () if os.path.exists (path) else \
@@ -738,11 +784,19 @@ def write_lights (cfgpath, roads, desc):
 	if a >= 0:
 		b = text.find ('\n', text.find (LEND, a)) + 1
 		text = text[:a] + text[b:]
+	posts = Posts (cfgpath, roads)
+	text = stand (text, posts)
 	floods = []
 	for line in text.split ('\n'):
 		w = line.split (';')[0].split ()
 		if w and w[0].upper () in ('FLOODLIGHT', 'FLOODLIGHTH'): floods.append ((float (w[1]), float (w[3])))
-	ls = road_lights (roads) + apron_lights (desc, floods) + work_lights (roads, floods)
+	ls = []
+	for l in road_lights (roads) + apron_lights (desc, floods) + work_lights (roads, floods):
+		if l[2] < 2.0:  # (a light at a road's edge: none across another road, on a pad)
+			if posts.free (l[1], l[3], 0.2): ls.append (l)
+			continue
+		q = posts.near (l[1], l[3])
+		if q: ls.append ((l[0], q[0], l[2], q[1]) + tuple (l[4:]))
 	lines = [LBEGIN, '; (made by Utils/BaseKit/ground.py: lights along the roads (LIGHT x h z  r g b  size),',
 		'; masts about the aprons, work lights along tracks about an off-world base\'s core',
 		'; (FLOODLIGHTH x h z  dx dy dz  range  r g b  umbra penumbra: h above the ground))']
@@ -799,7 +853,7 @@ def check (name, cfgs):
 
 def main ():
 	a = sys.argv[1:]
-	if not a or a[0] not in ('extract', 'build', 'check', 'berms'): print (__doc__); sys.exit (1)
+	if not a or a[0] not in ('extract', 'build', 'lights', 'check', 'berms'): print (__doc__); sys.exit (1)
 	cfgs = base_cfgs ()
 	names = a[1:] or sorted (cfgs)
 	for n in names:
@@ -811,6 +865,10 @@ def main ():
 			d = extract (n)
 			write_desc (n, d)
 			print ('%-16s %3d strips, %4d polygons' % (n, len (d['strips']), len (d['polys'])))
+		elif a[0] == 'lights':
+			desc = json.load (open (os.path.join (DESC_DIR, n + '.json')))
+			nl, nf = write_lights (cfgs[n][0], planned (cfgs[n][0], desc), desc)
+			print ('%-16s %d lights, %d floodlights' % (n, nl, nf))
 		elif a[0] == 'build':
 			dp = os.path.join (DESC_DIR, n + '.json')
 			if not os.path.exists (dp): print ('%s: no description (ground.py extract)' % n); continue

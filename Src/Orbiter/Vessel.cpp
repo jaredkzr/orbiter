@@ -23,6 +23,7 @@
 #include <algorithm>
 #include "Orbiter.h"
 #include "Vessel.h"
+#include "Parallel.h"
 #include "Audio/AudioSystem.h"
 #include "Sea.h"
 #include "Relativity.h"
@@ -47,6 +48,8 @@
 #include "ProcTerrain.h"
 #include "Cities.h"
 #include "Debris.h"
+#include "PiecePrep.h"
+#include "GroundCull.h"
 #include "Replay.h"
 #include "GenericVessel.h"
 #include "VesselFx.h" // (fx lane)
@@ -403,6 +406,7 @@ void Vessel::SetDefaultState ()
 		wbrake[i] = wbrake_permanent[i] = wbrake_override[i] = 0.0;
 	nosesteering        = false;
 	nosewheeldir        = 0.0;
+	nosewheelkey        = 0.0;
 	bGroundProximity    = false;
 	sp.is_in_atm        = false;
 	m_bThrustEngaged    = false;
@@ -1420,11 +1424,26 @@ bool Vessel::GetSideForceVector (Vector &SF) const
 bool Vessel::GetForceVector (Vector &F) const
 {
 	// Obtain total force vector from acceleration vector
-	// This also captures ground contact effects, docking, etc.
+	// (gravity, thrust, the air, the water; without the ground's and other
+	// vessels' push, which ResolveContacts gives to the velocity: FeltAcceleration)
 
 	F.Set (tmul (s0->R, acc) * mass);
-	//F.Set (tmul (s0->R, (s0->vel - prvel) * (mass*td.iSimDT)));
 	return true;
+}
+
+// ==============================================================
+
+void Vessel::FeltAcceleration (Vector &a, Vector &aa) const
+{
+	Vector W;
+	GetWeightVector (W);
+	aa.Set (0,0,0);
+	if (fstatus == FLIGHTSTATUS_LANDED)
+		a.Set (-W / mass);
+	else if (feltDt > 0.0 && (feltDt <= 0.1 || bSurfaceContact))
+		a.Set (tmul (s0->R, feltDv) / feltDt - W / mass), aa.Set (feltDw / feltDt);
+	else // (a long step at time acceleration: the orbit's bend within it is not felt)
+		a.Set (tmul (s0->R, acc) - W / mass), aa.Set (arot);
 }
 
 // ==============================================================
@@ -2171,20 +2190,21 @@ void Vessel::ClearVariableDragElements ()
 
 // ==============================================================
 
-void Vessel::ApplyUserAttitudeControls (DWORD *ctrl)
+void Vessel::ApplyUserAttitudeControls (DWORD *ctrl, bool both)
 {
 	if (bFRplayback) return;
 	// ignore user controls during playback 
 
 	if (attmode) { // RCS thrusters
-		if (attmode == 1) { // rotational mode
+		if (attmode == 1 || both) { // rotational mode
 			IncThrusterGroupOverride (THGROUP_ATT_PITCHUP,   0.001*ctrl[THGROUP_ATT_PITCHUP]);
 			IncThrusterGroupOverride (THGROUP_ATT_PITCHDOWN, 0.001*ctrl[THGROUP_ATT_PITCHDOWN]);
 			IncThrusterGroupOverride (THGROUP_ATT_YAWLEFT,   0.001*ctrl[THGROUP_ATT_YAWLEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_YAWRIGHT,  0.001*ctrl[THGROUP_ATT_YAWRIGHT]);
 			IncThrusterGroupOverride (THGROUP_ATT_BANKLEFT,  0.001*ctrl[THGROUP_ATT_BANKLEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_BANKRIGHT, 0.001*ctrl[THGROUP_ATT_BANKRIGHT]);
-		} else {            // translational mode
+		}
+		if (attmode != 1 || both) { // translational mode
 			IncThrusterGroupOverride (THGROUP_ATT_RIGHT,     0.001*ctrl[THGROUP_ATT_RIGHT]);
 			IncThrusterGroupOverride (THGROUP_ATT_LEFT,      0.001*ctrl[THGROUP_ATT_LEFT]);
 			IncThrusterGroupOverride (THGROUP_ATT_UP,        0.001*ctrl[THGROUP_ATT_UP]);
@@ -2199,6 +2219,8 @@ void Vessel::ApplyUserAttitudeControls (DWORD *ctrl)
 		if (ctrlsurfmode & 2) SetControlSurfaceLevel (AIRCTRL_RUDDER,   0.001*ctrl[THGROUP_ATT_YAWRIGHT]-0.001*ctrl[THGROUP_ATT_YAWLEFT],true);
 		if (ctrlsurfmode & 4) SetControlSurfaceLevel (AIRCTRL_AILERON,  0.001*ctrl[THGROUP_ATT_BANKRIGHT]-0.001*ctrl[THGROUP_ATT_BANKLEFT],true);
 	}
+	// the nose wheel goes with the rudder: with the rudder switched off, by the same keys
+	if (!(ctrlsurfmode & 2)) nosewheelkey = 0.001*ctrl[THGROUP_ATT_YAWRIGHT]-0.001*ctrl[THGROUP_ATT_YAWLEFT];
 }
 
 // ==============================================================
@@ -4062,7 +4084,7 @@ bool Vessel::SetNavMode (int mode, bool fromstream)
 	int i;
 	switch (mode) {
 	case 0: // clear all modes
-		for (i = 0; i < 7; i++)
+		for (i = 0; i < NAVMODE_HOLDATT; i++)
 			if (navmode & (1 << i)) ClrNavMode (i+1);
 		return true;
 	case NAVMODE_KILLROT:   // the "exclusive" nav-modes
@@ -4072,10 +4094,13 @@ bool Vessel::SetNavMode (int mode, bool fromstream)
 	case NAVMODE_RETROGRADE:
 	case NAVMODE_NORMAL:
 	case NAVMODE_ANTINORMAL:
+	case NAVMODE_HOLDATT:
 		if (!(navmode & bitflag)) {
 			navmode |= bitflag;
 			FRecorder_SaveEventInt ("NAVMODE", mode);
-			for (i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) {
+			attHold.Set (mode == NAVMODE_HOLDATT);
+			for (i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++) {
+				if (i == NAVMODE_HOLDALT) continue;
 				if (mode == NAVMODE_KILLROT && i == NAVMODE_HLEVEL) continue;
 				// "special rule": let killrot coexist with hlevel
 				if (i != mode) ClrNavMode (i, false, fromstream);
@@ -4155,57 +4180,13 @@ int Vessel::ConsumeDirectKey (char *buffer)
 
 int Vessel::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
-	int res;
-	const Keymap &keymap = g_pOrbiter->keymap;
+	// (only the module: what the keys do otherwise is in ControlsHost.cpp)
+	return modIntf.v->Version() >= 1 ? ((VESSEL2*)modIntf.v)->clbkConsumeBufferedKey (key, down, kstate) : 0;
+}
 
-	// first offer the key to the module
-	if (modIntf.v->Version() >= 1)
-		if (res = ((VESSEL2*)modIntf.v)->clbkConsumeBufferedKey (key, down, kstate)) return res;
-	// If module processes the key, we skip default handler
-
-	if (!down) return 0; // at the moment, only process keydown events
-
-	// Navigation computer modes
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMHoldAltitude)) TglNavMode (NAVMODE_HOLDALT);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMHLevel))       TglNavMode (NAVMODE_HLEVEL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMPrograde))     TglNavMode (NAVMODE_PROGRADE);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMRetrograde))   TglNavMode (NAVMODE_RETROGRADE);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMNormal))       TglNavMode (NAVMODE_NORMAL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMAntinormal))   TglNavMode (NAVMODE_ANTINORMAL);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_NMKillrot))      TglNavMode (NAVMODE_KILLROT);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_RCSEnable))      SetAttMode (attmode >= 1 ? 0 : 1);
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_RCSMode))        ToggleAttMode ();
-	if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_Undock))         UndockInteractive ();
-
-	// HUD control (internal view only)
-	if (g_camera->IsInternal()) {
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUD))          g_pane->ToggleHUD();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDMode))      g_pane->SwitchHUDMode();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDReference))
-			if (g_pane->GetHUD())                                      g_pane->GetHUD()->SelectReference();
-		if (keymap.IsLogicalKey (key, kstate, OAPI_LKEY_HUDTarget))
-			if (g_pane->GetHUD() && g_pane->GetHUD()->Mode() == HUD_DOCKING)    ((HUD_Docking*)g_pane->GetHUD())->SelectReferenceOld();
-	}
-
-	if (KEYMOD_CONTROL (kstate)) {  // CTRL-Key combinations
-
-		switch (key) {
-		case OAPI_KEY_C:        // landing/takeoff clearance request
-			IssueClearanceRequest ();
-			return 1;
-		}
-
-	} else if (KEYMOD_SHIFT (kstate)) { // virtual instrument
-	} else if (KEYMOD_ALT (kstate)) {   // ALT-Key combinations
-
-		switch (key) {
-		case OAPI_KEY_DIVIDE:   // connect/disconnect user input to aerodynamic control surfaces
-			ToggleADCtrlMode ();
-			return 1;
-		}
-
-	}
-	return 0;
+bool Vessel::ModuleEvent (const char *type, const char *event)
+{
+	return modIntf.v->Version() >= 1 && ((VESSEL2*)modIntf.v)->clbkPlaybackEvent (td.SimT1, td.SimT1, type, event);
 }
 
 // =======================================================================
@@ -4288,6 +4269,11 @@ void Vessel::UpdateBodyForces ()
 
 	if (m_thruster.size()) UpdateThrustForces ();
 	if (CtrlSurfSyncMode) ApplyControlSurfaceLevels ();
+	if (nosewheelkey != nosewheeldir) { // (full over in half a second; let go, or another ship flown: straight again)
+		const double d = 2.0*td.SimDT;
+		nosewheeldir = max (nosewheeldir-d, min (nosewheeldir+d, nosewheelkey));
+	}
+	nosewheelkey = 0.0;
 	if (fstatus != FLIGHTSTATUS_LANDED) {
 		if (sp.is_in_atm) UpdateAerodynamicForces ();
 		if (rpressure) UpdateRadiationForces ();
@@ -4308,6 +4294,29 @@ void Vessel::UpdateBodyForces ()
 	// (parts lost: the moments about the centre of gravity of what is left)
 	if (dmg.cg.x || dmg.cg.y || dmg.cg.z) Amom_add -= crossp (Flin_add, dmg.cg);
 	bForceActive |= (Flin_add.x || Flin_add.y || Flin_add.z || Amom_add.x || Amom_add.y || Amom_add.z);
+}
+
+// =======================================================================
+// Attitude hold (controls::AttitudeHold)
+
+void Vessel::HoldAttitude (const Vector &fullpmi)
+{
+	const double M = supervessel ? supervessel->Mass () : mass;
+	auto accel = [&](int a, double I) { return I > 0 && M > 0 ? std::min (MaxAngularMoment (a), MaxAngularMoment (a+1)) / (I * M) : 0.0; };
+	controls::Vec pilot;
+	if (this == g_focusobj && (attmode == 1 || (attmode && g_pOrbiter->TurnAndMove ()))) {
+		auto lvl = [](THGROUP_TYPE plus, THGROUP_TYPE minus) { return g_pOrbiter->ManCtrlLevel (plus, MANCTRL_ANYDEVICE) - g_pOrbiter->ManCtrlLevel (minus, MANCTRL_ANYDEVICE); };
+		pilot = { lvl (THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN), lvl (THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT), lvl (THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT) };
+	}
+	const Matrix &R = s0->R;
+	const controls::Mat rot = {{{R.m11,R.m12,R.m13},{R.m21,R.m22,R.m23},{R.m31,R.m32,R.m33}}};
+	const controls::Vec l = attHold.Step (rot, { s0->omega.x, s0->omega.y, s0->omega.z }, { accel (0, fullpmi.x), accel (2, fullpmi.y), accel (4, fullpmi.z) }, pilot, td.SimDT);
+	auto fire = [&](double level, double own, THGROUP_TYPE plus, THGROUP_TYPE minus) { // (the pilot's levels are applied already)
+		if (level && !own) IncThrusterGroupOverride (level > 0 ? plus : minus, std::fabs (level));
+	};
+	fire (l.x, pilot.x, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
+	fire (l.y, pilot.y, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);
+	fire (l.z, pilot.z, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
 }
 
 // =======================================================================
@@ -4383,6 +4392,9 @@ void Vessel::UpdateThrustForces ()
 
 			//sprintf (DBG_MSG, "vrot: x=%e, y=%e, z=%e", vrot.x, vrot.y, vrot.z);
 		}
+
+		// "hold attitude": the pilot's keys go first, then it keeps what they left
+		if (navmode & NAVBIT_HOLDATT) HoldAttitude (*fullpmi);
 
 		// "level horizon" navcomp mode
 		if (navmode_core & NAVBIT_HLEVEL) {
@@ -4848,10 +4860,13 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	// rolling direction of the gear (vessel frame)
 	Vector d1 (touchdown_vtx[0].pos - (touchdown_vtx[1].pos+touchdown_vtx[2].pos)*0.5);
 	// [m2a] nose-wheel steering: the first point (the nose wheel) rolls turned by the rudder's level
-	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows
+	// (positive: the nose to the right, +x), up to 20 deg at taxi speeds, less as the speed grows, and no further
+	// than turns the ship with 0.25 g: a key held down is full rudder, and that broke the airframe from 15 m/s on
 	Vector dnose (d1);
 	if (nosesteering) {
-		double nwd = ctrlsurf_level[AIRCTRL_RUDDER].curr * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
+		double nwd = max (-1.0, min (1.0, ctrlsurf_level[AIRCTRL_RUDDER].curr + nosewheeldir)) * 20.0*RAD * min (1.0, 15.0 / max (sp.groundspd, 15.0));
+		double nwmax = atan (2.5 * d1.length() / max (sp.groundspd*sp.groundspd, 1.0));
+		nwd = max (-nwmax, min (nwmax, nwd));
 		if (nwd) {
 			double c = cos (nwd), sn = sin (nwd);
 			dnose = Vector (d1.x*c + d1.z*sn, d1.y, d1.z*c - d1.x*sn);
@@ -4916,33 +4931,24 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	if (!part_lost.empty()) {
 		const std::vector<collision::Hull> &hulls = Hulls();
 		double rmax = proxybody->Size() + sp.elev + margin + 200.0; // (no terrain lookups for points well above the ground)
-		for (size_t i = 0; i < hulls.size(); i++) {
-			if (PartLost (structure_.PartOfHull ((int)i))) continue;
-			for (const Vector &v : hulls[i].v) {
-				Vector pg (s.pos + mul (s.R, v));
-				Vector pl (tmul (P0.R, pg - P0.pos));
-				if (pl.length() > rmax) continue;
-				double lng, lat, rad, elev = 0.0;
-				proxybody->LocalToEquatorial (pl, lng, lat, rad);
-				Vector nh (0,1,0);
-				if (emgr) elev = ((const Planet*)proxybody)->SolidElevation (lat, lng, reslvl, &etile, &nh, std::max (rad - proxybody->Size(), sp.alt0)); // (under water: the seabed; not a deck over the point, nor over where the step began)
-				double slng = sin(lng), clng = cos(lng), slat = sin(lat), clat = cos(lat);
-				Matrix L2H (-slng,0,clng, clat*clng,slat,clat*slng, -slat*clng,clat,-slat*slng);
-				Vector nl (tmul (L2H, nh));
-				double C = (rad - proxybody->Size() - elev) * dotp (nl, pl/rad) - collision::SKIN;
-				if (C > margin) continue;
-				contact::Point p;
-				p.a = body, p.b = -1;
-				p.ra = pg - sb.pos;
-				p.n = mul (P0.R, nl);
-				contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
-				p.vs = P1.vel + mul (P1.R, Vector (-pl.z*wrot, 0, pl.x*wrot));
-				p.C = C;
-				p.k = p.c = 0.0;
-				p.mu1 = p.mu2 = 0.6;
-				p.warm = nullptr;
-				pts.push_back (p);
-			}
+		const GroundCull cull (emgr ? (const Planet*)proxybody : nullptr, P0, s, reslvl, margin);
+		static std::vector<GroundCull::Point> near;
+		near.clear ();
+		for (size_t i = 0; i < hulls.size(); i++)
+			if (!PartLost (structure_.PartOfHull ((int)i))) cull.Add (hulls[i], near);
+		cull.Look (proxybody, rmax, sp.alt0, Name (), near);
+		for (const GroundCull::Point &q : near) {
+			contact::Point p;
+			p.a = body, p.b = -1;
+			p.ra = q.pg - sb.pos;
+			p.n = mul (P0.R, q.n);
+			contact::Tangents (p.n, Vector (1,0,0), p.t1, p.t2);
+			p.vs = P1.vel + mul (P1.R, Vector (-q.pl.z*wrot, 0, q.pl.x*wrot));
+			p.C = q.C;
+			p.k = p.c = 0.0;
+			p.mu1 = p.mu2 = 0.6;
+			p.warm = nullptr;
+			pts.push_back (p);
 		}
 	}
 
@@ -5076,7 +5082,9 @@ const std::vector<collision::Hull> &Vessel::Hulls () const
 		}
 		// (made in the mesh's own frame - cached by the mesh, whatever its
 		// transform - then placed)
-		for (const collision::Hull &h : collision::MeshHulls (key, *mesh)) {
+		const std::vector<collision::Hull> &mh = collision::MeshHulls (key, *mesh);
+		hulls.reserve (hulls.size () + mh.size ());
+		for (const collision::Hull &h : mh) {
 			hulls.push_back (ml->meshxf ? collision::Transform (h, hull_meshlin[i], hull_meshofs[i]) : collision::Offset (h, hull_meshofs[i]));
 			hull_mesh.push_back ((int)i);
 		}
@@ -5102,31 +5110,80 @@ void Vessel::ExternalGroups (std::vector<ExtGroup> &eg) const
 	}
 }
 
+/// What the structure is made from, as it was when it was asked for
+struct Vessel::StructureJob {
+	unsigned gen;                          // (hull_gen)
+	std::vector<collision::Hull> hulls;
+	std::vector<ExtGroup> eg;
+	std::string classname;
+	double emass, M, size;
+	uint64_t seed;
+	std::vector<ThrustSpec> thruster;      // (all, and those of the main, retro and hover groups)
+	std::vector<ThrustSpec> group[3];
+	std::vector<Vector> gear;              // (the first three touchdown points; none: fewer)
+	std::future<structure::Model> model;   // (made on a thread; not valid: to be made at once)
+
+	std::vector<structure::Triangle> Triangles () const;
+	structure::Model Make () const;
+};
+
+std::vector<structure::Triangle> Vessel::StructureJob::Triangles () const
+{
+	// the triangles of the external meshes (vessel frame)
+	std::vector<structure::Triangle> tris;
+	size_t n = 0;
+	for (const ExtGroup &e : eg) n += ((const GroupSpec*)e.grp)->nIdx / 3;
+	tris.reserve (n);
+	for (const ExtGroup &e : eg) {
+		const GroupSpec *grp = (const GroupSpec*)e.grp;
+		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
+			const NTVERTEX *v[3] = { grp->Vtx + grp->Idx[k], grp->Vtx + grp->Idx[k+1], grp->Vtx + grp->Idx[k+2] };
+			tris.push_back ({ e.P (Vector (v[0]->x, v[0]->y, v[0]->z)), e.P (Vector (v[1]->x, v[1]->y, v[1]->z)),
+				e.P (Vector (v[2]->x, v[2]->y, v[2]->z)), (int)e.mesh, (int)e.group });
+		}
+	}
+	return tris;
+}
+
+structure::Model Vessel::StructureJob::Make () const
+{
+	structure::Model m;
+	m.Build (hulls, Triangles (), emass, size, structure::ReadClassConfig (classname.c_str ()), seed);
+	return m;
+}
+
 void Vessel::DesignEngineLoads (bool always) const
+{
+	bool risen = always || structure_thrust.size() != m_thruster.size() || module_force_risen;
+	if (!risen)
+		for (size_t i = 0; i < m_thruster.size(); i++)
+			if (m_thruster[i]->maxth0 > structure_thrust[i] * 1.001 + 1.0) { risen = true; break; }
+	if (!risen || structure_.Parts().size() <= 1) return;
+	std::vector<ThrustSpec> ts;
+	for (const ThrustSpec *t : m_thruster) ts.push_back (*t);
+	DesignEngineLoads (ts, std::max (mass, emass), emass);
+}
+
+void Vessel::DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double M, double Me) const
 {
 	const std::vector<structure::Part> &parts = structure_.Parts();
 	size_t np = parts.size();
 	if (np <= 1) return;
-	bool risen = always || structure_thrust.size() != m_thruster.size() || module_force_risen;
 	const_cast<Vessel*>(this)->module_force_risen = false;
-	if (!risen)
-		for (size_t i = 0; i < m_thruster.size(); i++)
-			if (m_thruster[i]->maxth0 > structure_thrust[i] * 1.001 + 1.0) { risen = true; break; }
-	if (!risen) return;
-	structure_thrust.resize (m_thruster.size());
-	for (size_t i = 0; i < m_thruster.size(); i++)
-		structure_thrust[i] = std::max (structure_thrust[i], m_thruster[i]->maxth0);
+	structure_thrust.resize (thruster.size());
+	for (size_t i = 0; i < thruster.size(); i++)
+		structure_thrust[i] = std::max (structure_thrust[i], thruster[i].maxth0);
 	// (each way along the vessel's axes: every thruster pushing within 45 deg
 	// of it, at the most thrust it has had)
-	double M = std::max (mass, emass), extra = M - emass;
+	double extra = M - Me;
 	for (int k = 0; k < 6; k++) {
 		Vector ax;
 		ax.data[k/2] = k % 2 ? -1.0 : 1.0;
 		std::vector<Vector> F (np);
 		Vector Ft;
 		int n = 0;
-		for (size_t i = 0; i < m_thruster.size(); i++) {
-			const ThrustSpec *ts = m_thruster[i];
+		for (size_t i = 0; i < thruster.size(); i++) {
+			const ThrustSpec *ts = &thruster[i];
 			Vector d (MakeVector (ts->dir));
 			if (dotp (d, ax) < 0.7071 || structure_thrust[i] <= 0.0) continue;
 			int part = structure_.PartAt (MakeVector (ts->ref));
@@ -5141,35 +5198,77 @@ void Vessel::DesignEngineLoads (bool always) const
 	}
 }
 
+bool Vessel::StructureCurrent (double Me, unsigned gen) const
+{
+	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
+	// whose stores are used up changes its empty mass a little every step)
+	return gen == hull_gen && fabs (Me - emass) <= 0.01 * Me;
+}
+
+std::unique_ptr<Vessel::StructureJob> Vessel::NewStructureJob () const
+{
+	auto j = std::make_unique<StructureJob> ();
+	j->hulls = Hulls ();
+	j->gen = hull_gen;
+	ExternalGroups (j->eg);
+	j->classname = classname;
+	j->emass = emass, j->M = std::max (mass, emass), j->size = size;
+	j->seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
+	for (char c : name) j->seed = (j->seed ^ (unsigned char)c) * 1099511628211ull;
+	for (const ThrustSpec *t : m_thruster) j->thruster.push_back (*t);
+	const THGROUP_TYPE type[3] = { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER };
+	for (int g = 0; g < 3; g++)
+		for (const ThrustSpec *t : m_thrusterGroupDef[type[g]].ts) j->group[g].push_back (*t);
+	if (ntouchdown_vtx >= 3)
+		for (int i = 0; i < 3; i++) j->gear.push_back (touchdown_vtx[i].pos);
+	return j;
+}
+
+bool Vessel::PrepareStructure () const
+{
+	if (!part_lost.empty () || structure_explicit) return false;
+	Hulls ();
+	if (StructureCurrent (structure_emass, structure_gen)) return true;
+	if (structure_job && StructureCurrent (structure_job->emass, structure_job->gen)) return true;
+	auto j = NewStructureJob ();
+	for (const ExtGroup &e : j->eg) // (a vessel's own mesh may go, or change, while it is read)
+		if (!e.meshp->GetName () || !e.meshp->GetName ()[0]) return false;
+	structure_job = std::move (j);
+	structure_job->model = std::async (std::launch::async, [p = structure_job.get ()] { return p->Make (); });
+	return true;
+}
+
+bool Vessel::StructureReady () const
+{
+	return !structure_job || structure_job->model.wait_for (std::chrono::seconds (0)) == std::future_status::ready;
+}
+
 const structure::Model &Vessel::Structure () const
 {
 	const std::vector<collision::Hull> &h = Hulls();
-	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
-	// whose stores are used up changes its empty mass a little every step)
-	if (!part_lost.empty() || (structure_gen == hull_gen && fabs (structure_emass - emass) <= 0.01 * structure_emass)) return structure_;
-	structure_gen = hull_gen;
-	structure_emass = emass;
+	if (!part_lost.empty()) return structure_;
+	if (structure_job) FinishStructure (std::move (structure_job)); // (made ahead: waited for)
+	if (StructureCurrent (structure_emass, structure_gen)) return structure_;
+	FinishStructure (NewStructureJob ());
+	return structure_;
+}
 
-	// the triangles of the external meshes (vessel frame)
-	std::vector<structure::Triangle> tris;
-	std::vector<ExtGroup> eg;
-	ExternalGroups (eg);
+void Vessel::FinishStructure (std::unique_ptr<StructureJob> job) const
+{
+	const StructureJob &q = *job;
+	structure_gen = q.gen;
+	structure_serial++;
+	structure_emass = q.emass;
 	group_tri.clear();
-	for (const ExtGroup &e : eg) {
-		const GroupSpec *grp = (const GroupSpec*)e.grp;
-		group_tri[{e.mesh, e.group}] = tris.size();
-		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3) {
-			const NTVERTEX *v[3] = { grp->Vtx + grp->Idx[k], grp->Vtx + grp->Idx[k+1], grp->Vtx + grp->Idx[k+2] };
-			tris.push_back ({ e.P (Vector (v[0]->x, v[0]->y, v[0]->z)), e.P (Vector (v[1]->x, v[1]->y, v[1]->z)),
-				e.P (Vector (v[2]->x, v[2]->y, v[2]->z)), (int)e.mesh, (int)e.group });
-		}
+	size_t nt = 0;
+	for (const ExtGroup &e : q.eg) {
+		group_tri[{e.mesh, e.group}] = nt;
+		nt += ((const GroupSpec*)e.grp)->nIdx / 3;
 	}
-	uint64_t seed = 1469598103934665603ull; // (FNV-1a of the name: the same parts each time)
-	for (char c : name) seed = (seed ^ (unsigned char)c) * 1099511628211ull;
-	if (structure_explicit) // [parts] the definition's parts and joints
-		structure_.BuildExplicit (h, hull_mesh, tris, emass, size, structure::ReadClassConfig (classname), seed, *structure_explicit);
-	else
-		structure_.Build (h, tris, emass, size, structure::ReadClassConfig (classname), seed);
+	if (job->model.valid ()) structure_ = job->model.get ();
+	else if (structure_explicit) // [parts] the definition's parts and joints
+		structure_.BuildExplicit (q.hulls, hull_mesh, q.Triangles (), q.emass, q.size, structure::ReadClassConfig (classname), q.seed, *structure_explicit);
+	else structure_ = q.Make ();
 
 	// design load cases of the vessel's own forces: the joints carry them
 	// at the design load factor (aerodynamic forces along each axis, shared
@@ -5179,7 +5278,7 @@ const structure::Model &Vessel::Structure () const
 	size_t np = parts.size();
 	if (np > 1) {
 		const double LANDING_LF = structure_.LandingLoad();
-		double M = std::max (mass, emass), extra = M - emass;
+		double M = q.M, extra = M - q.emass;
 		double n = structure_.LoadFactor() * structure::G0;
 		Vector A;
 		for (const structure::Part &p : parts) A += p.proj;
@@ -5192,21 +5291,21 @@ const structure::Model &Vessel::Structure () const
 			structure_.DesignCase (F, a, extra);
 		}
 		structure_thrust.clear ();
-		DesignEngineLoads (true);
-		for (THGROUP_TYPE g : { THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER }) {
+		DesignEngineLoads (q.thruster, M, q.emass);
+		for (const std::vector<ThrustSpec> &g : q.group) {
 			std::vector<Vector> F (np);
 			Vector Ft;
-			for (ThrustSpec *ts : m_thrusterGroupDef[g].ts) {
-				Vector f (MakeVector (ts->dir) * ts->maxth0);
-				int part = structure_.PartAt (MakeVector (ts->ref));
+			for (const ThrustSpec &ts : g) {
+				Vector f (MakeVector (ts.dir) * ts.maxth0);
+				int part = structure_.PartAt (MakeVector (ts.ref));
 				if (part < 0) continue;
 				F[part] += f, Ft += f;
 			}
 			if (Ft.length2() > 0.0) structure_.DesignCase (F, Ft / M, extra);
 		}
-		if (ntouchdown_vtx >= 3 && LANDING_LF > 0.0) {
+		if (q.gear.size () == 3 && LANDING_LF > 0.0) {
 			// static reactions of the gear (three points, centre of gravity at the origin)
-			const Vector *t[3] = { &touchdown_vtx[0].pos, &touchdown_vtx[1].pos, &touchdown_vtx[2].pos };
+			const Vector *t[3] = { &q.gear[0], &q.gear[1], &q.gear[2] };
 			double det = t[0]->x*(t[1]->z - t[2]->z) - t[1]->x*(t[0]->z - t[2]->z) + t[2]->x*(t[0]->z - t[1]->z);
 			double f[3] = { 1.0/3.0, 1.0/3.0, 1.0/3.0 };
 			if (fabs (det) > 1e-6) { // (shares: sum 1, no moment about the origin)
@@ -5223,8 +5322,88 @@ const structure::Model &Vessel::Structure () const
 			structure_.DesignCase (F, Vector (0, LANDING_LF * structure::G0, 0), extra);
 		}
 	}
-	LOGOUT ("Structure of %s: %d parts from %d hulls", name.c_str(), (int)structure_.Parts().size(), (int)h.size());
-	return structure_;
+	LOGOUT ("Structure of %s: %d parts from %d hulls", name.c_str(), (int)structure_.Parts().size(), (int)q.hulls.size());
+
+	// the pieces it can break into
+	if (piece_prep) piece_prep->Stop (), piece_prep_old.push_back (std::move (piece_prep));
+	piece_prep_old.erase (std::remove_if (piece_prep_old.begin(), piece_prep_old.end(),
+		[] (const std::unique_ptr<PiecePrep> &p) { return p->Stopped (); }), piece_prep_old.end());
+	std::vector<PiecePrep::Source> src;
+	for (const ExtGroup &e : q.eg) src.push_back ({ e.mesh, e.meshp, e.group, e.ofs, e.lin, e.xf });
+	piece_prep = std::make_unique<PiecePrep> (std::move (src), structure_);
+	if (np > 1 && structure::DamageEnabled ()) PreparePieces ();
+}
+
+std::vector<std::vector<int>> Vessel::WreckPieces () const
+{
+	std::vector<std::vector<int>> ps;
+	std::vector<char> lost (part_lost);
+	lost.resize (structure_.Parts().size(), 0);
+	for (size_t j = lost.size(); j-- > 0; ) {
+		if (lost[j]) continue;
+		ps.push_back (PiecePrep::Beyond (structure_, (int)j, lost));
+		for (int p : ps.back()) lost[p] = 1;
+	}
+	return ps;
+}
+
+void Vessel::PreparePieces () const
+{
+	std::vector<std::vector<int>> ps, w (WreckPieces ());
+	for (size_t j = 1; j < structure_.Parts().size(); j++)
+		if (!PartLost ((int)j)) ps.push_back (PiecePrep::Beyond (structure_, (int)j, part_lost));
+	ps.insert (ps.end(), w.begin(), w.end());
+	// (and those with one of their parts broken off before them, as in the
+	// steps of a crash)
+	for (size_t j = 1; j < structure_.Parts().size(); j++) {
+		if (PartLost ((int)j)) continue;
+		std::vector<char> lost (part_lost);
+		lost.resize (structure_.Parts().size(), 0);
+		const std::vector<int> all (PiecePrep::Beyond (structure_, (int)j, lost));
+		for (size_t i = 1; i < all.size(); i++) {
+			lost[all[i]] = 1;
+			ps.push_back (PiecePrep::Beyond (structure_, (int)j, lost));
+			lost[all[i]] = 0;
+		}
+	}
+	// (low over a sea: what they show the water too)
+	const bool sea = proxyplanet && proxyplanet->GetSea () && sp.alt < 2e4;
+	piece_prep->Want (std::move (ps), sea);
+}
+
+Vessel::SkinLeft Vessel::SkinWithout (const std::vector<char> &gone) const
+{
+	SkinLeft l;
+	const std::vector<int> &tp = structure_.TrianglePart();
+	const std::vector<PiecePrep::Skin> &skins = piece_prep->Skins ();
+	for (size_t t = 0; t < tp.size() && t < skins.size(); t++) {
+		if (tp[t] < 0 || tp[t] >= (int)gone.size() || gone[tp[t]]) continue;
+		const PiecePrep::Skin &k = skins[t];
+		l.A += k[0], l.M += Vector (k[1], k[2], k[3]);
+		for (int j = 0; j < 3; j++) l.S[j] += k[4+j];
+	}
+	return l;
+}
+
+void Vessel::BreaksAhead (const std::vector<int> &order)
+{
+	// (each sum goes over all the triangles: half a millisecond for a detailed
+	// ship, for each of the fifteen parts it breaks into at once)
+	const structure::Model &sm = Structure();
+	std::vector<char> lost (part_lost);
+	lost.resize (sm.Parts().size(), 0);
+	std::vector<std::vector<char>> sets;
+	for (int j : order) {
+		if (j < 0 || j >= (int)lost.size() || lost[j]) continue;
+		for (int p : PiecePrep::Beyond (sm, j, lost)) lost[p] = 1;
+		sets.push_back (lost);
+	}
+	skin_left.clear ();
+	if (sets.size() < 2 || !piece_prep) return;
+	piece_prep->Skins ();
+	std::vector<SkinLeft> left (sets.size());
+	parallel::For (sets.size(), 1, [&] (size_t i, size_t i1) { for (; i < i1; i++) left[i] = SkinWithout (sets[i]); });
+	for (size_t i = 0; i < sets.size(); i++) skin_left[sets[i]] = left[i];
 }
 
 int Vessel::BreakPart (int part, double vsep)
@@ -5236,21 +5415,13 @@ int Vessel::BreakPart (int part, double vsep)
 	if (part_lost[part]) return 0;
 
 	// the piece: the part and the parts beyond it still attached
-	std::vector<int> piece (1, part);
-	for (size_t i = 0; i < piece.size(); i++)
-		for (int c : parts[piece[i]].children)
-			if (!part_lost[c]) piece.push_back (c);
-	std::vector<int> slot (parts.size(), -1);
+	const std::vector<int> piece (PiecePrep::Beyond (sm, part, part_lost));
 	uint64_t pieceMask = 0;
-	for (size_t i = 0; i < piece.size(); i++) {
-		slot[piece[i]] = (int)i;
-		if (piece[i] < 64) pieceMask |= 1ull << piece[i];
-	}
-	double m = 0.0;
+	for (int p : piece) if (p < 64) pieceMask |= 1ull << p;
+	double m;
 	Vector cg;
-	for (int p : piece) m += parts[p].mass, cg += parts[p].cg * parts[p].mass;
+	PiecePrep::MassOf (sm, piece, m, cg);
 	if (m <= 0.0) return 0;
-	cg /= m;
 	if (!silent_break && !breaking_up) // (the sound of it tearing off: a crash is its own)
 		if (audio::System *as = g_pOrbiter->Audio ()) {
 			double hit = 0.0;
@@ -5259,66 +5430,20 @@ int Vessel::BreakPart (int part, double vsep)
 			as->PartBroke (this, audio::V3 (cg.x, cg.y, cg.z), m, hit);
 		}
 
-	// its triangles (in the order the structure was made from them)
-	std::vector<Debris::Group> groups;
-	std::vector<std::vector<Vector>> pts (piece.size());
-	const std::vector<int> &tp = sm.TrianglePart();
-	std::vector<ExtGroup> eg;
-	ExternalGroups (eg);
-	size_t t = 0;
+	// its triangles and what follows from them (made ahead, or now)
+	std::shared_ptr<const Debris::Geometry> geom = piece_prep->Get (piece);
 	// (and the skin left: its area, first and second moments about the
 	// origin, for a floor under the moments of inertia of what is left)
-	double keepA = 0.0, keepS[3] = {0,0,0};
-	Vector keepM;
-	for (const ExtGroup &e : eg) {
-		const GroupSpec *grp = (const GroupSpec*)e.grp;
-		int gi = -1;
-		for (DWORD k = 0; k + 2 < grp->nIdx; k += 3, t++) {
-			if (t >= tp.size()) break;
-			int sl = slot[tp[t]];
-			if (sl < 0) {
-				if (tp[t] >= 0 && tp[t] < (int)part_lost.size() && !part_lost[tp[t]]) {
-					Vector p[3];
-					for (int j = 0; j < 3; j++) {
-						const NTVERTEX &v = grp->Vtx[grp->Idx[k+j]];
-						p[j] = e.P (Vector (v.x, v.y, v.z));
-					}
-					double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
-					Vector sum (p[0] + p[1] + p[2]);
-					keepA += a, keepM += sum * (a / 3.0);
-					for (int j = 0; j < 3; j++)
-						keepS[j] += a / 12.0 * (p[0].data[j]*p[0].data[j] + p[1].data[j]*p[1].data[j] + p[2].data[j]*p[2].data[j] + sum.data[j]*sum.data[j]);
-				}
-				continue;
-			}
-			if (gi < 0) {
-				gi = (int)groups.size(), groups.push_back ({ e.meshp, e.group, {}, {}, e.ofs, {} });
-				groups[gi].lin = e.lin, groups[gi].xf = e.xf, groups[gi].meshIdx = (int)e.mesh; // [parts]
-			}
-			groups[gi].tris.push_back (k / 3);
-			groups[gi].edge.push_back ((sm.TriangleNeighbours (t) & ~pieceMask) ? 1.0f : 0.0f);
-			for (int j = 0; j < 3; j++) {
-				// ([parts] placed as the mesh is: a mirrored one's triangles turned over)
-				NTVERTEX v = Debris::Place (grp->Vtx[grp->Idx[k + Debris::Corner (groups[gi], j)]], groups[gi]);
-				groups[gi].vtx.push_back (v);
-				pts[sl].push_back (Vector (v.x, v.y, v.z));
-			}
-		}
-	}
+	std::vector<char> gone (part_lost);
+	for (int p : piece) gone[p] = 1;
+	auto ahead = skin_left.find (gone);
+	const SkinLeft left (ahead != skin_left.end () ? ahead->second : SkinWithout (gone));
+	const double keepA = left.A, *keepS = left.S;
+	const Vector &keepM = left.M;
 
 	// its moments of inertia about the vessel's origin (a thin shell, as
 	// the structure's mass is shared out by area)
-	double S[3] = {0,0,0}, area = 0.0;
-	for (const Debris::Group &g : groups)
-		for (size_t k = 0; k + 2 < g.vtx.size(); k += 3) {
-			Vector p[3];
-			for (int i = 0; i < 3; i++) p[i] = Vector (g.vtx[k+i].x, g.vtx[k+i].y, g.vtx[k+i].z);
-			double a = 0.5 * crossp (p[1]-p[0], p[2]-p[0]).length();
-			Vector sum (p[0] + p[1] + p[2]);
-			area += a;
-			for (int j = 0; j < 3; j++)
-				S[j] += a / 12.0 * (p[0].data[j]*p[0].data[j] + p[1].data[j]*p[1].data[j] + p[2].data[j]*p[2].data[j] + sum.data[j]*sum.data[j]);
-		}
+	const double *S = geom->S0, area = geom->area0;
 	Vector Ip;
 	if (area > 0.0) Ip.Set (m*(S[1]+S[2])/area, m*(S[0]+S[2])/area, m*(S[0]+S[1])/area);
 
@@ -5330,7 +5455,7 @@ int Vessel::BreakPart (int part, double vsep)
 	std::string dname = name + " " + parts[part].name;
 	Debris *d = nullptr;
 	if (!silent_break) {
-		d = new Debris (dname, name, m, cg, sc, std::move (groups), pts);
+		d = new Debris (dname, name, m, cg, sc, geom);
 		d->SetParts (pieceMask);
 		// (struck: where, how hard)
 		int hp = -1;
@@ -5403,6 +5528,7 @@ int Vessel::BreakPart (int part, double vsep)
 	UpdateMass ();
 	SetOwnPMI (pmi1);
 	UpdateDamageEffects ();
+	if (!breaking_up && !silent_break) PreparePieces ();
 
 	if (silent_break) return (int)piece.size();
 
@@ -5557,6 +5683,14 @@ void Vessel::SoundContacts (const std::vector<contact::Point> &pts, int index, d
 	}
 	if (samples.empty ()) return;
 	as->Contacts (this, samples, ContactSurface (), td.SimT1, h);
+}
+
+bool Vessel::GearPoint (int id) const
+{
+	// (as SoundContacts: one of the first three points, sprung)
+	if (id < 0 || id >= 3 || id >= (int)ntouchdown_vtx) return false;
+	const TOUCHDOWN_VTX &tv = touchdown_vtx[id];
+	return tv.stiffness > 0.0 && std::sqrt (tv.stiffness / std::max (mass / 3.0, 1.0)) / Pi2 < 5.0;
 }
 
 audio::SurfaceKind Vessel::ContactSurface () const
@@ -6024,6 +6158,9 @@ void Vessel::UpdateStructuralLoads ()
 		return;
 	}
 	// the joints that gave break: their parts fly off, pieces of their own
+	const double ms0 = StructMass(), prop = std::max (mass - ms0 - payload_mass, 0.0);
+	std::vector<Debris*> off;
+	BreaksAhead (std::vector<int> (brk.begin(), brk.end()));
 	for (int jb : brk) {
 		size_t j = (size_t)jb;
 		if (PartLost (jb)) continue;
@@ -6046,8 +6183,26 @@ void Vessel::UpdateStructuralLoads ()
 		if (last_debris) {
 			if (j < part_temp.size()) last_debris->SetTemp (part_temp[j]);
 			KeepImpulse (last_debris, Jx);
+			off.push_back (last_debris);
 		}
 	}
+	// a blow that tears off a large part of it at once opens its tanks: some of
+	// its propellant burns with those pieces (seen and heard only: its own mass
+	// stays; what burned so is left out when it is destroyed. A ship breaking
+	// up on the sea lost its parts blow by blow, whole to the last of them, and
+	// never burned)
+	double moff = 0.0;
+	for (Debris *d : off) moff += d->Mass();
+	if (g > 15.0 && moff > 0.25 * ms0 && prop_spilt < 0.5) {
+		double f = 0.6 * prop * (1.0 - prop_spilt);
+		prop_spilt = 1.0 - (1.0 - prop_spilt) * 0.4;
+		for (Debris *d : off) {
+			double fd = f * d->Mass() / moff;
+			if (fd > 1.0) d->Ignite (fd, std::clamp (4.0 + 0.02 * fd, 4.0, 60.0));
+		}
+		if (audio::System *as = g_pOrbiter->Audio ()) as->Explosion (this, f);
+	}
+	skin_left.clear ();
 }
 
 Vector Vessel::BoundKept (const std::vector<int> &ps, const Vector &dv) const
@@ -6210,7 +6365,7 @@ void Vessel::Destroy (const char *reason)
 	LOGOUT ("%s", cbuf);
 	// every part a piece of its own, flying apart; then the core. The
 	// propellant left burns in them (shared out by mass: the fireball)
-	double fuel = mass - StructMass() - payload_mass, mleft = std::max (StructMass(), 1.0);
+	double fuel = (mass - StructMass() - payload_mass) * (1.0 - prop_spilt), mleft = std::max (StructMass(), 1.0);
 	if (audio::System *as = g_pOrbiter->Audio ()) {
 		// (a crash: struck - the ground, a vessel, a building - within the
 		// last moments; its speed then, against what it hit)
@@ -6223,6 +6378,12 @@ void Vessel::Destroy (const char *reason)
 		as->Explosion (this, std::max (fuel, 0.0)); // (the blast)
 	}
 	const double mass0 = mass;   // (its mass whole: the pieces take it)
+	piece_prep->Need (WreckPieces ());
+	{
+		std::vector<int> all;
+		for (size_t j = parts.size(); j-- > 0; ) all.push_back ((int)j);
+		BreaksAhead (all);
+	}
 	breaking_up = true;
 	double mmax = 0.0;
 	const Vector vstart (((g_bStateUpdate && s1 && s1 != s0) ? s1 : s0)->vel);
@@ -6242,6 +6403,7 @@ void Vessel::Destroy (const char *reason)
 		if ((int)j < (int)part_temp.size()) last_debris->SetTemp (part_temp[j]);
 	}
 	breaking_up = false;
+	skin_left.clear ();
 	destroyed_t = td.SimT0;
 	// (broken up in flight - torn apart by tides, overloaded - with nothing
 	// struck: its structure failing at once, heard as a crash of BREAKUP_V
@@ -6272,7 +6434,7 @@ void Vessel::Destroy (const char *reason)
 			const Vessel *v = g_psys->GetVessel (i);
 			if (v != this && !v->Destroyed () && v->GetEnableFocus ()) other = true;
 		}
-		std::string key = g_pOrbiter->keymap.Label (OAPI_LKEY_DlgSelectVessel);
+		std::string key = g_pOrbiter->Controls ().Key ("ships");
 		if (other) flightevent::Post (flightevent::DANGER, title, detail, key.c_str(), "Switch to another vessel");
 		else flightevent::Post (flightevent::DANGER, title, detail, "Esc", "Restart, or load a quicksave"); // (the flight menu, as "flight over")
 	}
@@ -6591,6 +6753,8 @@ void Vessel::Update (bool force)
 			((VESSEL2*)modIntf.v)->clbkAnimate (td.SimT1);
 	}
 
+	StepRumble ();
+
 	Flin.Set (Flin_add);    // store current linear force
 	Amom.Set (Amom_add);    // store current torque
 	Flin_add.Set (0,0,0);   // reset linear force
@@ -6675,6 +6839,13 @@ void Vessel::PostUpdate ()
 		if (!destroyed) UpdateHeating ();
 	}
 	if (destroyed) return;
+	// (parts broke off in the water: what is left needs its water model in the
+	// next step, made while this one's frame is drawn)
+	if (water.near && water_model && water_model_gen == hull_gen && water_model_dmg != DamageVersion () && water_ahead_dmg != DamageVersion ()) {
+		int moved;
+		water_ahead_dmg = DamageVersion ();
+		StartWaterAhead (WaterHulls (moved));
+	}
 
 	DWORD j, k;
 
@@ -6863,6 +7034,7 @@ void Vessel::ModuleSignalADCtrlmode (DWORD mode)
 
 void Vessel::ModuleSignalNavmode (int mode, bool active)
 {
+	if (mode == NAVMODE_HOLDATT) return; // (newer than the modules: they index their buttons by the mode)
 	if (modIntf.v->Version() >= 1)
 		((VESSEL2*)modIntf.v)->clbkNavMode (mode, active);
 }
@@ -7730,6 +7902,7 @@ bool Vessel::GetStateEx (void *status)
 
 void Vessel::EndStateUpdate ()
 {
+	if (td.SimDT > 0.0 && s1) feltDv.Set (s1->vel - s0->vel), feltDw.Set (s1->omega - s0->omega), feltDt = td.SimDT;
 	RigidBody::EndStateUpdate(); // (the state, the clock)
 	for (int i = 0; i < 2; i++) {
 		wbrake[i] = (wbrake_override[i] ? wbrake_override[i] : wbrake_permanent[i]);;
@@ -8146,7 +8319,7 @@ double VESSEL::GetManualControlLevel (THGROUP_TYPE thgt, DWORD mode, DWORD devic
 	double lvl = g_pOrbiter->ManCtrlLevel (thgt, device);
 	int md;
 	switch (mode) {
-	case MANCTRL_ATTMODE: md = vessel->attmode; break;
+	case MANCTRL_ATTMODE: md = vessel->attmode && g_pOrbiter->TurnAndMove () ? 3 : vessel->attmode; break;
 	case MANCTRL_REVMODE: md = revmode[vessel->attmode]; break;
 	case MANCTRL_ROTMODE: md = 1; break;
 	case MANCTRL_LINMODE: md = 2; break;
@@ -8593,6 +8766,14 @@ bool VESSEL::GetForceVector (VECTOR3 &F) const
 	bool bForce = vessel->GetForceVector (FF);
 	CopyVector (FF, F);
 	return bForce;
+}
+
+void VESSEL::GetFeltAcceleration (VECTOR3 &a, VECTOR3 *aa) const
+{
+	Vector l, r;
+	vessel->FeltAcceleration (l, r);
+	CopyVector (l, a);
+	if (aa) CopyVector (r, *aa);
 }
 
 bool VESSEL::GetTorqueVector (VECTOR3 &M) const
@@ -9047,6 +9228,11 @@ void VESSEL::SetCameraCatchAngle (double cangle) const
 	if (vessel == g_focusobj) g_camera->SetCatchAngle (cangle);
 }
 
+void VESSEL::SetCameraStrapped (bool strapped) const
+{
+	vessel->camstrapped = strapped;
+}
+
 void VESSEL::SetCameraShiftRange (const VECTOR3 &forward, const VECTOR3 &left, const VECTOR3 &right) const
 {
 	vessel->SetCameraShiftRange (forward, left, right);
@@ -9356,6 +9542,11 @@ void VESSEL::ResetCollisionHulls () const
 DWORD VESSEL::GetCollisionHullCount () const
 {
 	return (DWORD)vessel->Hulls().size();
+}
+
+bool VESSEL::PrepareParts () const
+{
+	return vessel->PrepareStructure ();
 }
 
 DWORD VESSEL::GetPartCount () const

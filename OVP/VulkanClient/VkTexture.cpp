@@ -276,10 +276,22 @@ VkTexture *TextureManager::CreateRGBADeferred (uint32_t w, uint32_t h, const uin
 	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, rgba, ofs, (size_t)w * h * 4, true, nullptr, true);
 }
 
+VkTexture *TextureManager::CreateRGBAStaged (uint32_t w, uint32_t h, const vkc::Buffer &pixels)
+{
+	std::vector<size_t> ofs = { 0 };
+	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, nullptr, ofs, (size_t)w * h * 4, true, nullptr, true, 1, false, &pixels);
+}
+
 VkTexture *TextureManager::CreateArrayLinear (uint32_t w, uint32_t h, uint32_t layers, const uint8_t *rgba)
 {
 	std::vector<size_t> ofs = { 0 };
 	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, rgba, ofs, (size_t)w * h * 4 * layers, true, nullptr, false, layers);
+}
+
+VkTexture *TextureManager::CreateArrayStaged (uint32_t w, uint32_t h, uint32_t layers, const vkc::Buffer &pixels)
+{
+	std::vector<size_t> ofs = { 0 };
+	return CreateImage (VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, nullptr, ofs, (size_t)w * h * 4 * layers, true, nullptr, false, layers, false, &pixels);
 }
 
 VkTexture *TextureManager::CreateCoverage (uint32_t w, uint32_t h, const uint8_t *data)
@@ -327,7 +339,7 @@ VkTexture *TextureManager::CreateSurface (uint32_t w, uint32_t h)
 	tex->renderTarget = true;
 	live.insert (tex);
 	VkImage image = tex->img.image;
-	ctx->ImmediateSubmit ([image](VkCommandBuffer cmd) {
+	ctx->Upload ([image](VkCommandBuffer cmd) {
 		vkc::ImageBarrier (cmd, image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 			VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -338,7 +350,7 @@ VkTexture *TextureManager::CreateSurface (uint32_t w, uint32_t h)
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT);
-	});
+	}, vkc::Buffer (), 0);
 	tex->set = AllocSet (tex->img.view);
 	return tex;
 }
@@ -392,6 +404,33 @@ VkTexture *TextureManager::LoadDDS (const std::string &path, bool linear, bool q
 		tex = CreateImage (img.fmt, img.w, img.h, img.nMip, img.data, img.ofs, img.size, img.genMips);
 	if (!tex && !quiet) oapiWriteLogV ("VulkanClient: could not load DDS file %s", path.c_str());
 	return tex;
+}
+
+VkTexture *TextureManager::LoadArray (const std::vector<std::string> &names, bool linear)
+{
+	// (per mip level the layers one after another, as CreateImage has them)
+	std::vector<std::vector<uint8_t>> files (names.size ());
+	std::vector<DDSImage> imgs (names.size ());
+	for (size_t i = 0; i < names.size (); i++) {
+		std::string path = "Textures\\" + names[i];
+		DDSImage &m = imgs[i];
+		if (!ReadFile (path, files[i]) || !ParseDDS (files[i].data (), files[i].size (), m, linear) || m.genMips ||
+			m.fmt != imgs[0].fmt || m.w != imgs[0].w || m.h != imgs[0].h || m.ofs.size () != imgs[0].ofs.size () || m.size != imgs[0].size) {
+			oapiWriteLogV ("VulkanClient: could not load %s into its array", path.c_str ());
+			return nullptr;
+		}
+	}
+	if (imgs.empty ()) return nullptr;
+	const DDSImage &f = imgs[0];
+	std::vector<uint8_t> data;
+	std::vector<size_t> ofs;
+	data.reserve (f.size * imgs.size ());
+	for (size_t l = 0; l < f.ofs.size (); l++) {
+		ofs.push_back (data.size ());
+		size_t n = (l + 1 < f.ofs.size () ? f.ofs[l + 1] : f.size) - f.ofs[l];
+		for (const DDSImage &m : imgs) data.insert (data.end (), m.data + m.ofs[l], m.data + m.ofs[l] + n);
+	}
+	return CreateImage (f.fmt, f.w, f.h, f.nMip, data.data (), ofs, data.size (), false, nullptr, false, (uint32_t)imgs.size ());
 }
 
 // ======================================================================
@@ -644,7 +683,7 @@ VkTexture *TextureManager::CreateFromDDS (const uint8_t *file, size_t size, bool
 
 VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, uint32_t nMip,
 	const uint8_t *data, const std::vector<size_t> &mipOffsets, size_t dataSize, bool genMips,
-	const VkComponentMapping *swizzle, bool deferred, uint32_t layers, bool clampEdges)
+	const VkComponentMapping *swizzle, bool deferred, uint32_t layers, bool clampEdges, const vkc::Buffer *ready)
 {
 	if (genMips && nMip == 1) {
 		uint32_t m = std::max (w, h);
@@ -680,7 +719,11 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 	vkc::Context::Transient tr{};
 	VkBuffer stagingBuf;
 	VkDeviceSize stagingOfs = 0;
-	if (deferred) {
+	if (ready) {
+		stagingBuf = ready->buffer;
+		if (!deferred) staging = *ready; // (given back when it is done)
+	}
+	else if (deferred) {
 		tr = ctx->AllocTransient (dataSize);
 		memcpy (tr.ptr, data, dataSize);
 		stagingBuf = tr.buffer;
@@ -691,6 +734,7 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 		stagingBuf = staging.buffer;
 	}
 	uint32_t nUpload = (uint32_t)mipOffsets.size();
+	const VkPipelineStageFlags2 readers = deferred ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; // (ray tracing and compute passes read them too)
 
 	auto record = [&](VkCommandBuffer cmd) {
 		auto barrier = [&](uint32_t mip, uint32_t count, VkImageLayout from, VkImageLayout to,
@@ -734,19 +778,18 @@ VkTexture *TextureManager::CreateImage (VkFormat fmt, uint32_t w, uint32_t h, ui
 			vkCmdBlitImage (cmd, tex->img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				tex->img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
 			barrier (i-1, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-				VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+				VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT);
 		}
 		uint32_t first = (nUpload < nMip ? nMip - 1 : 0);
 		barrier (first, nMip - first, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+			VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers, VK_ACCESS_2_SHADER_READ_BIT);
 	};
 	if (deferred) {
 		VkCommandBuffer cmd = ctx->Rec ();
 		ctx->EndTarget (); // transfers are recorded outside rendering scopes
 		record (cmd);
 	} else {
-		ctx->ImmediateSubmit (record);
-		ctx->DestroyBuffer (staging);
+		ctx->Upload (record, staging, dataSize);
 	}
 
 	VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};

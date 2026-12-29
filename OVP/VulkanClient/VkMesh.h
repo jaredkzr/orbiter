@@ -49,6 +49,7 @@ public:
 	static constexpr DWORD GRP_CABIN    = 0x08000000; // on any group: the mesh is a cabin's inside. Its displays and lamps follow the camera's
 	                                                  // exposure, only cockpit lamps light it, and its vessel's cockpit lamps light nothing else
 	static constexpr DWORD GRP_OUTSIDE  = 0x10000000; // not drawn for the camera in its vessel's own cockpit, nor in shadow maps; seen from outside
+	static constexpr DWORD GRP_HEAT     = 0x20000000; // hot metal, its emission a black body's: shown glowing by day too (Scene::dayShow)
 	/// a cabin's inside (GRP_CABIN on any of its groups)
 	bool IsCabin () const { for (uint32_t g = 0; g < groups.size (); g++) if (groups[g].usrFlag & GRP_CABIN) return true; return false; }
 	static constexpr DWORD GRP_RUNWAY   = MESHGRP_RUNWAY; // a base's runway with markings (runway.glsl)
@@ -75,8 +76,34 @@ public:
 	};
 	/// Mesh from generated geometry (no template mesh)
 	VkMesh (vkc::Context *ctx, TextureManager *texmgr, const std::vector<Part> &parts);
+	/// Such parts in buffers of their own, made on any thread: all that is left for the frame that
+	/// shows them is a copy between buffers (look: the parts without their geometry; to be set until then)
+	struct Upload {
+		Upload (vkc::Context *ctx, std::vector<Part> &&parts);
+		~Upload ();
+		Upload (const Upload &) = delete;
+		Upload &operator= (const Upload &) = delete;
+		std::vector<Part> look;
+	private:
+		friend class VkMesh;
+		vkc::Context *ctx;
+		std::vector<Group> groups;
+		std::vector<NTVERTEX> vtx;
+		std::vector<uint16_t> idx;
+		vkc::Buffer from[2], to[2]; // (vertices, indices)
+		VkDeviceSize bytes[2] = { 0, 0 };
+	};
+	VkMesh (vkc::Context *ctx, TextureManager *texmgr, Upload &&up);
+	/// Mesh of one material from geometry made elsewhere (on a thread): its groups, and buffers that
+	/// hold it already, to copy from in this frame (taken; destroyed when the copies are done)
+	struct Range { uint32_t firstIndex, nIndex; int32_t vertexOffset; };
+	VkMesh (vkc::Context *ctx, TextureManager *texmgr, std::vector<NTVERTEX> &&vtx, std::vector<uint16_t> &&idx,
+		const std::vector<Range> &groups, const MATERIAL &mat, vkc::Buffer vtxUpload, vkc::Buffer idxUpload);
 	~VkMesh ();
 
+	/// CPU copies of the geometry (Group: firstIndex, vertexOffset)
+	const std::vector<NTVERTEX> &Vertices () const { return vtx; }
+	const std::vector<uint16_t> &Indices () const { return idx; }
 	uint32_t nGroup () const { return (uint32_t)groups.size(); }
 	const Group &GetGroup (uint32_t i) const { return groups[i]; }
 	const MATERIAL &Material (uint32_t i) const { return materials[i]; }
@@ -97,19 +124,29 @@ public:
 	/// Nearest intersection of a ray (mesh frame, |d| = 1) with the mesh
 	/// within maxDist: distance t and the triangle's unit normal n
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) const;
+	/// whether RayHit can answer yet (a large mesh's hierarchy is made on a thread, begun here)
+	bool HitsReady () const { return haveBvh || BuildBvh (); }
 	/// the farthest a group's box, placed by xf, reaches from xf's frame's origin (at least its triangles' reach)
 	double GroupReach (uint32_t g, const Mat4 &xf) const;
+	/// the sphere about a group's box (its frame), false if it has no triangles
+	bool GroupSphere (uint32_t g, VECTOR3 &c, double &r) const;
+	/// whether none of a group is in a view (mv: group -> view space, z ahead; fx, fy: the projection's factors)
+	bool GroupOutOfView (uint32_t g, const Mat4 &mv, double fx, double fy) const;
 	/// whether a ray (the group's frame, any length of d) meets one group's triangles ahead of o
 	bool GroupBlocks (uint32_t g, const VECTOR3 &o, const VECTOR3 &d) const;
 	/// add user flags (add) to the groups with any of those in has (e.g. hide a base's flagged groups)
 	void AddUserFlagWhere (DWORD has, DWORD add)
 	{
 		for (auto &g : groups) if (g.usrFlag & has) g.usrFlag |= add;
-		haveBvh = false;
+		haveBvh = false, bvhJob.reset ();
 	}
 	/// groups that were ever drawn with an animation transform (separate
 	/// ray tracing instances)
 	mutable std::vector<uint8_t> rtAnimated;
+	/// (ray tracing, Scene::JoinRT) whether each group was drawn in the last
+	/// frame, the frames drawn so far, those since the vertices last changed
+	mutable std::vector<uint8_t> rtShown;
+	mutable uint32_t rtFrames = 0, rtSteady = 0, rtVersion = 0;
 
 
 	/// Triangles of a group not drawn (parts broken off a vessel): mask has
@@ -152,14 +189,19 @@ private:
 	// triangle hierarchy for RayHit (built when first needed; static geometry)
 	struct BvhNode { float lo[3], hi[3]; uint32_t first, count; }; // count 0: children at first, first + 1
 	struct BvhTri { float v[3][3]; };
-	mutable std::vector<BvhNode> bvh;
-	mutable std::vector<BvhTri> bvhTris;
+	struct Bvh {
+		std::vector<BvhNode> node;
+		std::vector<BvhTri> tri;
+		void Build ();                               // (node, of tri)
+	};
+	mutable Bvh bvh;
 	mutable bool haveBvh = false;
+	mutable std::shared_ptr<std::future<Bvh>> bvhJob; // (being made on a thread: no hits until it is)
 	struct GroupBox { float lo[3], hi[3]; };
 	mutable std::vector<GroupBox> boxes;           // the groups' bounds for GroupBlocks, as of boxVersion
 	mutable uint32_t boxVersion = 0;
 	void UpdateBoxes () const;
-	void BuildBvh () const;
+	bool BuildBvh () const;                        // (false: being made)
 	std::vector<uint16_t> idx;
 	std::vector<uint16_t> idx0;                    // (the indices before triangles were hidden)
 	bool mirrored = false;                         // [parts] (SetMirrored)

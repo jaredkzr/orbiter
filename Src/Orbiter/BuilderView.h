@@ -55,9 +55,11 @@ public:
 	bool IsOn () const { return on; }
 	void SetOn (bool on);
 	void Toggle () { SetOn (!on); }
+	/// [start] On, at a base of a body, or (base "") at a place there [rad], to make one
+	void OpenAt (const std::string &body, const std::string &base, double lng, double lat);
 	bool TakesKeys () const { return on; }
-	/// a key pressed while on (OAPI_KEY_*)
-	void Key (int key, bool ctrl, bool shift);
+	/// a function of the builder's own while on: build_leave, build_undo, build_left ... (Controls/Functions.cfg)
+	void Do (const std::string &function);
 	BuilderState State () const;
 
 	static const double DIST_MIN, DIST_MAX, DIST0; ///< the camera's distance from its pivot [m]

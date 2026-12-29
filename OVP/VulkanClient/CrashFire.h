@@ -8,10 +8,12 @@
 // the pieces sink, are hidden by the replay or go out of range, the fire
 // stays where the fuel is.
 // - its flames: low, wide tongues over the spill (about half the fireball's
-//   radius across), strongest for its time t_w, then dying to embers over
-//   half of it
-// - its smoke: a black stem rising from it (fuel burning on water smokes
-//   black too), for its time and a smoulder of a minute after
+//   radius across), strongest for its time t_w, then a few pools of it, one
+//   after the other burning out over a minute or so (t_b)
+// - its smoke: a black column rising from it, leaning with the wind (fuel
+//   burning on water smokes black too), as long as it burns; the flames'
+//   body and the column marched as one volume (FireballRenderer::Column;
+//   where that is off: smoke particles)
 // - its light: flickering, at the flames
 // (ORBITER_VK_FIREBALL_LOG: logged as they start and go out)
 // =======================================================================
@@ -20,6 +22,8 @@
 #define __CRASHFIRE_H
 
 #include "Particles.h"
+#include "CrashBlast.h"
+#include "GroundStrike.h"
 #include <vector>
 
 class Scene;
@@ -41,10 +45,24 @@ public:
 	void CollectLights (Scene *scene, std::vector<LightSource> &lights);
 	/// the hot air over them (the heat shimmer: PlumeRenderer::AddHeat)
 	void CollectHeat (Scene *scene, class PlumeRenderer &pr);
+	/// their columns (once a frame, whoever asks first)
+	void CollectColumns (Scene *scene, class FireballRenderer &fr);
+	/// the wind over hp's surface at a point (global axes) [m/s], relative to
+	/// the ground: as the smoke particles have it (Particles.cpp)
+	static VECTOR3 Wind (OBJHANDLE hp, const VECTOR3 &gpos);
+	/// the smoke of a wreck burning here is in a fire's column
+	bool Covers (const VECTOR3 &gpos, double reach = 15.0) const;
+	/// the fire burning under a point (global, within reach [m]): where (its
+	/// flames' middle), its light on what is close to it and its size [m]; 0: none
+	double Below (const VECTOR3 &gpos, double reach, VECTOR3 &at, double &size) const;
 	void DrawParticles (Scene *scene);
 	/// the rings retired (their particles live on)
 	void Release (ParticleSystem *sys);
 	size_t Count () const { return fires.size(); }
+	/// what the explosions throw out (updated, drawn and lit with the fires)
+	CrashBlasts blasts;
+	/// what hits and slides on the ground throws up
+	GroundStrikes strikes;
 
 private:
 	struct Ring : ParticleRing { double accum = 0.0; VkTexture *tex = nullptr; bool emissive = false; };
@@ -61,7 +79,12 @@ private:
 		double smoke = 0.0;                     // its smoke now (0..1)
 		Ring flames, stem, embers;
 		uint32_t seed = 0;
+		double tb = 0.0;                        // [s] its last pool burned out
+		struct { double x, y, r, end; } pool[4]; // its last pools: where (in its half axes), radius (in its half width), until when [s]
+		uint32_t id = 0;
+		bool volume = false;                    // its column is marched
 	};
+	uint32_t nextId = 0, columnsFrame = ~0u;
 	std::vector<Fire> fires;
 	/// its strength of flames and of smoke at age t [s] since t0
 	static void Strength (const Fire &f, double t, double &flames, double &smoke);

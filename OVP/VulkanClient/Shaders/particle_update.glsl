@@ -48,7 +48,7 @@ bool RTSurface (vec3 o, vec3 d, float tMax, vec3 up, out float t, out vec3 N)
 {
 	uint owner;
 	vec4 vel;
-	if (!RTStrike (o, d, 0.0, tMax, 0x02u, t, N, owner, vel)) return false;
+	if (!RTStrike (o, d, 0.0, tMax, 0x12u, t, N, owner, vel)) return false;
 	if (dot (N, up) < 0.0) N = -N; // (the upper side)
 	return true;
 }
@@ -204,16 +204,17 @@ void main ()
 		// puff of 75 m (the SRBs' in thin air) was thrown about at some
 		// 200 m/s, the column torn into clumps)
 		float eddy = ParticleClass (p.flags) == PC_ENGINE_SMOKE ? min (p.shape.x, 12.0) : p.shape.x;
+		if ((p.flags & PF_FLOATS) != 0u) eddy = 5.0; // (an ember dances)
 		vel += n * (trail ? 8.0 * slow * dt : 6.0 * slow * max (eddy, 0.5) * dt);
 		// hot smoke rises, less as it cools and mixes
 		if ((p.flags & PF_HOT) != 0u)
 			vel += normalize (pos - pc.bodyPos.xyz) * (4.0 * exp (-p.posAge.w / 6.0) * dt);
 	}
-	bool speck = (p.flags & PF_SPECK) != 0u;
-	bool ballistic = (p.flags & (PF_BALLISTIC | PF_SPECK)) != 0u && pc.bodyPos.w > 0.0; // (specks too)
+	bool speck = (p.flags & PF_SPECK) != 0u, floats = (p.flags & PF_FLOATS) != 0u && inAir;
+	bool ballistic = (p.flags & (PF_BALLISTIC | PF_SPECK)) != 0u && !floats && pc.bodyPos.w > 0.0; // (specks too)
 	if (ballistic) vel -= normalize (pos - pc.bodyPos.xyz) * (pc.ground.y * dt); // (thrown dust falls back)
 	// specks bounce off whatever they strike (not across a time jump)
-	if (speck && dt > 0.0 && frameCarry[1].w > 0.5 && Bounce (pos, vel, dt, 0.02, frameMove)) {
+	if (speck && !floats && dt > 0.0 && frameCarry[1].w > 0.5 && Bounce (pos, vel, dt, 0.02, frameMove)) {
 		if (statsOn == 2u) atomicAdd (telemetry[0].z, 1u);
 		p.posAge.xyz = pos;
 		p.velLife.xyz = vel;

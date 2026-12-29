@@ -78,6 +78,7 @@ const double ELEVON_EFF = 0.8;         // at full travel an elevon gives this mu
 const double RUDDER_TAU = 0.5;         // a rudder of a quarter of the fin's chord turns the fin's lift this much
 const double RUDDER_MAX = 25.0;        // [deg] the rudders' travel (DgvHull.h rudder hinges)
 const double ROTATE_RATE = 5.0;        // [deg/s] the nose's rate on the main wheels at full stick
+const double LIFT_MAX = 9.0;           // [g] the lift at full stick (the structure holds 12)
 const double ROTATE_MAX = 12.0;        // [deg] the nose no higher on the wheels (the tail touches at 17)
 const double AILERON_SHARE = 1.0 / 3;  // the elevons' travel the roll command may take (10 of 30 degrees)
 
@@ -489,7 +490,7 @@ void DeltaGliderV::clbkSetClassCaps (FILEHANDLE cfg)
 		beacon[i].shape = (i < 3 ? BEACONSHAPE_DIFFUSE : BEACONSHAPE_STAR);
 		beacon[i].pos = bpos+i;
 		beacon[i].col = bcol+i;
-		beacon[i].size = (i < 3 ? 0.12 : 0.25);          // (its light reaches 8 times this: larger, it floods the wing)
+		beacon[i].size = (i < 2 ? 0.12 : i == 2 ? 0.04 : 0.25); // (its light reaches 8 times this: larger, it floods the wing; the tail's, close between the engines, their pods)
 		beacon[i].falloff = (i < 3 ? 0.4 : 0.6);
 		beacon[i].period = (i < 3 ? 0 : 1.13);
 		beacon[i].duration = 0.05;
@@ -557,6 +558,7 @@ const CircuitSpec CIRCUIT[DeltaGliderV::NCIRCUIT] = {
 	{"land",  "lt_land",  1500, 1.5e5, 18, 34, {1.00f, 0.96f, 0.90f, 0}, 60, LightEmitter::VIS_ALWAYS},
 	{"dock",  "lt_dock",   300, 8000,  30, 60, {1.00f, 0.97f, 0.93f, 0}, 40, LightEmitter::VIS_ALWAYS},
 	{"flood", "lt_flood",   60, 500,   40, 90, {1.00f, 0.95f, 0.88f, 0}, 20, LightEmitter::VIS_ALWAYS},
+	{"area",  "lt_area",    20, 250,  120, 166, {1.00f, 0.95f, 0.88f, 0}, 12, LightEmitter::VIS_ALWAYS},   // (the ground about the parked ship: 15-45 lux beside it)
 	{"cabin", "lt_cabin",    6, 200,    0,  0, {1.00f, 0.86f, 0.68f, 0}, 3.4, LightEmitter::VIS_ALWAYS},   // (a real light: not the client's spill of a cockpit-only one)
 	{"bay",   "lights",     15, 1000,  70, 140, {1.00f, 0.95f, 0.88f, 0}, 15, LightEmitter::VIS_ALWAYS},
 	{"well",  "lights",      8, 60,     0,  0, {1.00f, 0.93f, 0.84f, 0},  8, LightEmitter::VIS_EXTERNAL},
@@ -579,6 +581,8 @@ void DeltaGliderV::MakeLights ()
 			? (LightEmitter*)AddSpotLight (l.pos, l.dir, s.range, 0.09, 0, 1, s.umbra * RAD, s.penumbra * RAD, col, col, none)
 			: (LightEmitter*)AddPointLight (l.pos, s.range, 0.09, 0, 1, col, col, none);
 		e->SetVisibility ((LightEmitter::VISIBILITY)s.vis);
+		e->SetEnclosed (c >= AREA);       // (the cabin, the bay, the wells and the nose's tunnel: out through windows and doors only; the area lamps: not in)
+		e->SetGroundLight (c == AREA);
 		e->Activate (false);
 		lamps.push_back ({e, c});
 	}
@@ -586,7 +590,7 @@ void DeltaGliderV::MakeLights ()
 
 void DeltaGliderV::Lights (double simdt)
 {
-	const double open[NCIRCUIT] = {door[GEAR].pos > 0.95 ? 1.0 : 0.0, 1, 1, 1, door[BAY].pos > 0.02 ? 1.0 : 0.0,
+	const double open[NCIRCUIT] = {door[GEAR].pos > 0.95 ? 1.0 : 0.0, 1, 1, 1, 1, door[BAY].pos > 0.02 ? 1.0 : 0.0,
 		door[GEAR].pos > 0.02 || door[NOSE].pos > 0.02 ? 1.0 : 0.0};
 	for (int c = 0; c < NCIRCUIT; c++) {
 		double to = host.Active () && Powered (CIRCUIT[c].load) ? open[c] : 0;
@@ -645,7 +649,7 @@ void DeltaGliderV::Glow (bool force)
 		m.emissive.r = rgb[0], m.emissive.g = rgb[1], m.emissive.b = rgb[2];
 		oapiSetMaterial (mesh, g->MtrlIdx, &m);
 	};
-	const UINT lens[NCIRCUIT] = {dgvhull::G_LampLand, dgvhull::G_LampDock, dgvhull::G_LampFlood, dgvhull::G_LampCabin,
+	const UINT lens[NCIRCUIT] = {dgvhull::G_LampLand, dgvhull::G_LampDock, dgvhull::G_LampFlood, dgvhull::G_LampArea, dgvhull::G_LampCabin,
 		dgvhull::G_LampBay, dgvhull::G_LampWell};
 	for (int c = 0; c < NCIRCUIT; c++) {
 		if (!force && lampLevel[c] == lampShown[c]) continue;
@@ -665,6 +669,9 @@ void DeltaGliderV::Glow (bool force)
 	for (int i = 0; i < 2; i++) {
 		if (!force && fabs (throatT[i] - throatShown[i]) < 2) continue;
 		throatShown[i] = throatT[i];
+		GROUPEDITSPEC ge = {};
+		ge.flags = GRPEDIT_ADDUSERFLAG, ge.UsrFlag = 0x20000000;             // (VkMesh::GRP_HEAT: seen glowing by day too)
+		oapiEditMeshGroup (mesh, throat[i], &ge);
 		float rgb[3];
 		dgvglow::Light (throatT[i], rgb);
 		set (throat[i], rgb);
@@ -921,7 +928,7 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 void DeltaGliderV::clbkPostCreation ()
 {
 	host.PostCreation ();
-	PartsLost ();
+	PartsLost (!PrepareParts ()); // (a new ship: its parts made on a thread meanwhile)
 	for (int i = 0; i < NDOOR; i++) SetAnimation (door[i].anim, door[i].pos);
 	suits.Step (*this, 0, true);
 	SetTouchdown (!(door[GEAR].pos < 1));
@@ -1665,8 +1672,8 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // Flight control (fly-by-wire). The centre of mass lies behind the subsonic aerodynamic centre, so the airframe
 // alone is unstable in pitch below Mach 1; the flight computer holds an angle of attack instead. Hands off it is
 // the angle whose lift carries the weight (the path stays straight), at most 5 degrees (12 below Mach 0.6: a full ship
-// at take-off speed); the trim adds up to 40 degrees or takes 10 off, the stick up to 15 either way (with the gear
-// down 8, to at most 16 degrees, rising at 5 degrees a second, between 0.3 and 1.6 g: take-off and landing); within +4 g and -1.5 g, and at an angle the elevons can
+// at take-off speed); the trim adds up to 40 degrees or takes 10 off, the stick up to 25 either way (with the gear
+// down 8, to at most 16 degrees, rising at 5 degrees a second, between 0.3 and 1.6 g: take-off and landing); within +9 g and -3 g (hands off +4 g), and at an angle the elevons can
 // balance with a tenth of their travel to spare. In pitch it asks for the acceleration of a damped spring towards
 // that angle (following the path as it curves) and sets the elevons to give it on top of the airframe's own moment
 // (AeroModel); in yaw the same with the rudders, towards no slip or the pedals' (up to 10 degrees). The springs are
@@ -1757,11 +1764,12 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			for (int k = 0; k < 12; k++) { const double mid = 0.5 * (lo + hi); moment (sgn * mid, elevonMean); (sgn * F.y < sgn * cn ? lo : hi) = mid; }
 			return sgn * 0.5 * (lo + hi);
 		};
-		const double gear = M < 0.9 ? door[GEAR].pos : 0, range = (15 - 7 * gear) * RAD;   // (take-off and landing)
-		const double least = angleFor ((1.8 * gear - 1.5) * m * G), most = angleFor ((4.0 - 2.4 * gear) * m * G);
+		const double gear = M < 0.9 ? door[GEAR].pos : 0, range = (25 - 17 * gear) * RAD;  // (take-off and landing)
+		const double least = angleFor ((3.3 * gear - 3.0) * m * G), most = angleFor ((LIFT_MAX - (LIFT_MAX - 1.6) * gear) * m * G);
+		const double held = std::min (most, angleFor ((4.0 - 2.4 * gear) * m * G)); // (hands off, by the trim)
 		const double level = std::clamp (angleFor (std::max (0.0, -(W.y * cos (aoa) + W.z * sin (aoa)))), 0.0, (12 - 7 * SmoothStep (0.6, 0.9, M)) * RAD);
 		double cmd = level + (t > 0 ? 40 * t : 10 * t) * RAD;
-		if (cmd > most && most < 40 * RAD) cmd = most;
+		if (cmd > held && held < 40 * RAD) cmd = held;
 		if (cmd < least) cmd = least;
 		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - 44 * gear) * RAD - cmd}));
 		else cmd += e * std::max (0.0, std::min (range, cmd - least));
@@ -1781,10 +1789,12 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		const double perA = q * AERO_S * AERO_C / (m * I.x);  // [rad/s2] per unit of moment
 		moment (aoa, 0.5 * (surf.elevon[0] + surf.elevon[1])); // (as the elevons stand)
 		const double path = ((F.y * q * AERO_S + W.y) * cos (aoa) + (F.z * q * AERO_S + W.z) * sin (aoa)) / (m * std::max (V, 50.0));
-		const double wn = std::min (3.0, 0.35 / std::max (simdt, 1e-3));
-		// (Orbiter's rotational drag, SetRotDrag, resists the turn along the path: given back)
-		const double rot = std::min (0.5 * GetAtmDensity () * (V + 30) * (V + 30) * CROSS_SECTIONS.y * ROT_DRAG.x / (m * I.x), 1 / std::max (simdt, 1e-3));
-		const double want = (wn * wn * (cmd - aoa) - 1.8 * wn * (w.x - path) + rot * path + 0.4 * wn * wn * wn * alphaErr) / perA;
+		const double wn = std::min (3 + 2.5 * SmoothStep (2000, 10000, q), 0.35 / std::max (simdt, 1e-3)); // (quick where the elevons have the air for it)
+		// (Orbiter's rotational drag, SetRotDrag, resists every turn, fast and low several times harder than the springs'
+		// own damping: given back. In long steps only what the turn along the path meets)
+		auto drag = [&](double coeff, double inertia) { return std::min (0.5 * GetAtmDensity () * (V + 30) * (V + 30) * CROSS_SECTIONS.y * coeff / (m * inertia), 1 / std::max (simdt, 1e-3)); };
+		const double rot = drag (ROT_DRAG.x, I.x), back = 1 - SmoothStep (0.3, 0.7, rot * simdt);
+		const double want = (wn * wn * (cmd - aoa) - 1.6 * wn * (w.x - path) + rot * (path + back * (w.x - path)) + 0.4 * wn * wn * wn * alphaErr) / perA;
 		double lo = -span, hi = span;                         // (trailing edges up: nose up)
 		if (moment (aoa, lo) <= want) sym = lo;
 		else if (moment (aoa, hi) >= want) sym = hi;
@@ -1806,7 +1816,8 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		const double yaw0 = Mo.y, drift = (F.x * q * AERO_S + W.x) / (m * std::max (V, 50.0));
 		in.dr = 1; AeroModel (in, F, Mo);
 		const double yaw1 = Mo.y - yaw0;
-		const double wantYaw = (wy * wy * (slip - slipCmd) - 1.8 * wy * (w.y + drift)) / perB;
+		const double rotY = drag (ROT_DRAG.y, I.y), backY = 1 - SmoothStep (0.3, 0.7, rotY * simdt);
+		const double wantYaw = (wy * wy * (slip - slipCmd) - 1.8 * wy * (w.y + drift) + backY * rotY * w.y) / perB;
 		rud = fabs (yaw1) > 1e-6 ? std::clamp ((wantYaw - yaw0) / yaw1, -1.0, 1.0) : 0;
 		const double lackYaw = (wantYaw - yaw0 - rud * yaw1) * perB * m * I.y / RCS_YAW;
 
@@ -1932,9 +1943,10 @@ void DeltaGliderV::HoverControl (double simdt)
 // the parts broken off (VMSG_PARTLOST; a scenario's lost parts at the start). The aerodynamics see the elevons and
 // fins gone; the systems the radiator's halves (each half of its area) and the reactors' pods (the reactor scrams
 // for good). Derived controls, not pilot inputs: rad_lost, rx1_lost (the left pod), rx2_lost (the right)
-void DeltaGliderV::PartsLost ()
+void DeltaGliderV::PartsLost (bool any)
 {
-	auto lost = [this](const char *name) {
+	auto lost = [this, any](const char *name) {
+		if (!any) return false;
 		PARTINFO pi;
 		for (DWORD i = 0, n = GetPartCount (); i < n; i++)
 			if (GetPartInfo (i, &pi) && !std::strcmp (pi.name, name)) return (pi.flags & PART_LOST) != 0;
@@ -1979,6 +1991,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:pictures") { c->value = cameras.asked; return 1; }
 			if (name == "dgv:passengers") { c->value = Passengers (); return 1; }
 			if (name == "dgv:cg") { c->value = aeroCentre.z; return 1; }
+			if (name == "dgv:alpha_cmd") { c->value = surf.alphaCmd * DEG; return 1; }                 // [deg] the angle of attack the flight computer holds
+			if (name == "dgv:elevons") { c->value = 0.5 * (surf.elevon[0] + surf.elevon[1]); return 1; } // (trailing edges down +)
 			if (name == "dgv:payload") { c->value = bay->Mass (); return 1; }
 			if (name == "dgv:supplies") {                          // [days] food, water and oxygen last for those aboard
 				auto kg = [&](const char *id) { double x = 0; host.Channel (std::string ("sys:store:") + id, x); return x; };
@@ -2006,6 +2020,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:touched") { c->value = cockpit->Touched (); return 1; }
 			if (name == "dgv:view") { c->value = CockpitView (); return 1; }
 			if (name.size () == 9 && !name.compare (0, 8, "dgv:eye_")) { const VECTOR3 e = cockpit->Head (); c->value = name[8] == 'x' ? e.x : name[8] == 'y' ? e.y : e.z; return 1; }
+			if (name == "dgv:out") { c->value = cockpit->Free () ? 1 : 0; return 1; }   // out of the seat, with weight or without
 			if (name == "dgv:on_foot") { c->value = cockpit->Free () && cockpit->Walks () ? 1 : 0; return 1; }
 			if (name == "dgv:gimbal_panel") { c->value = gimbalPanel && gimbalPanel->Open () ? 1 : 0; return 1; }
 			if (name == "dgv:lock_inner") { c->value = airlock.Pos (osys::Airlock::INNER); return 1; }
@@ -2025,6 +2040,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (!std::strcmp ((const char*)context, "toggle:outer_valve")) return ToggleAirlock (osys::Airlock::OUTER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_in")) return ToggleNose (osys::Airlock::INNER) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:nose_out")) return ToggleNose (osys::Airlock::OUTER) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "use")) return cockpit->UseInFront () ? 1 : 0;   // (the use key: DgvHint shows on what)
 		if (!std::strncmp ((const char*)context, "use:", 4)) {   // (as a click on it: DgvRoam)
 			const OBJHANDLE m = cockpit->LivingModule ();
 			return suits.Toggle ((const char*)context + 4) || (m && oapiVesselAction (m, (const char*)context)) ? 1 : 0;

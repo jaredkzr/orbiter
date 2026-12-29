@@ -190,30 +190,41 @@ TEST_CASE ("Auto switches with hysteresis", "[rig]")
 	REQUIRE (AutoOrbital (false, 1e5, 1.737e6, 0.0));
 }
 
+TEST_CASE ("Flyby: the faster in the air, the faster past the camera", "[rig]")
+{
+	REQUIRE_THAT (FlybyPass (250.0, true), WithinAbs (250.0, 1e-9));
+	REQUIRE_THAT (FlybyPass (900.0, true), WithinAbs (900.0, 1e-9));
+	double last = 0.0;
+	for (double v = 0.0; v < 8000.0; v += 50.0) { // (never slower for being faster)
+		REQUIRE (FlybyPass (v, true) >= last);
+		last = FlybyPass (v, true);
+	}
+	REQUIRE (last > 2000.0);
+	REQUIRE (last < 4000.0);
+	REQUIRE_THAT (FlybyPass (7700.0, false), WithinAbs (60.0, 1e-9)); // (orbit: a slow drift)
+}
+
 TEST_CASE ("Flyby places the camera ahead, to the side and above", "[rig]")
 {
 	Vector vdir (0, 0, 1), up (0, 1, 0);
 	double ahead;
 	Vector o (FlybyOffset (vdir, up, 100.0, 10.0, 1, ahead));
-	REQUIRE_THAT (ahead, WithinAbs (300.0, 1e-9));
+	REQUIRE_THAT (ahead, WithinAbs (400.0, 1e-9));
 	REQUIRE_THAT (dotp (o, vdir), WithinAbs (ahead, 1e-9));
 	REQUIRE (o.y > 0.0);
 	REQUIRE (fabs (o.x) >= 20.0);
 	Vector o2 (FlybyOffset (vdir, up, 100.0, 10.0, -1, ahead));
 	REQUIRE (o.x * o2.x < 0.0); // the other side
-	// slow or parked: still a few sizes away; fast: no further than 30 sizes
-	// (farther, the vessel is a speck as it comes)
+	// slow or parked: still a few sizes away; fast: no further than 60 sizes
+	// (farther, the vessel is a speck as it comes), but two seconds away
 	FlybyOffset (vdir, up, 0.0, 10.0, 1, ahead);
 	REQUIRE_THAT (ahead, WithinAbs (80.0, 1e-9));
-	FlybyOffset (vdir, up, 7700.0, 10.0, 1, ahead);
-	REQUIRE_THAT (ahead, WithinAbs (300.0, 1e-9));
+	FlybyOffset (vdir, up, 200.0, 10.0, 1, ahead);
+	REQUIRE_THAT (ahead, WithinAbs (600.0, 1e-9));
+	Vector f (FlybyOffset (vdir, up, 1000.0, 10.0, 1, ahead));
+	REQUIRE_THAT (ahead, WithinAbs (2000.0, 1e-9));
+	REQUIRE (fabs (f.x) <= 120.0 + 1e-9); // (still near as it passes)
 	// travelling straight up: a side is still found
 	Vector v (FlybyOffset (up, up, 100.0, 10.0, 1, ahead));
 	REQUIRE (std::hypot (v.x, v.z) > 1.0);
-
-	// passed: behind the target (relative to its travel) and as far as it was ahead
-	REQUIRE_FALSE (FlybyPassed (Vector (20, 6, 300), vdir, 300.0));
-	REQUIRE_FALSE (FlybyPassed (Vector (20, 6, -100), vdir, 300.0));
-	REQUIRE (FlybyPassed (Vector (20, 6, -340), vdir, 300.0));
-	REQUIRE (FlybyPassed (Vector (1000, 0, 0), vdir, 300.0)); // (turned away)
 }

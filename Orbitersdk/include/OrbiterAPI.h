@@ -832,6 +832,27 @@ public:
 	 */
 	void SetVisibility (VISIBILITY vis) { visibility = vis; }
 
+	/**
+	 * \brief Declare the light source to be in a room, a bay or a well of its vessel.
+	 * \param enc if \e true, its light ends at the first surface it meets, and
+	 *   leaves the vessel through openings and windows only. Otherwise (the
+	 *   default) it may pass out through the hull around it, so that emitters
+	 *   placed a little inside a mesh light what is outside.
+	 * \note For graphics clients that trace the light of local sources; others
+	 *   ignore it.
+	 */
+	void SetEnclosed (bool enc) { enclosed = enc; }
+	bool IsEnclosed () const { return enclosed; }
+
+	/**
+	 * \brief Declare the light source to light the ground about its vessel (area lights).
+	 * \param g if \e true, seen from the vessel's own cockpit the ground it lights
+	 *   is held a little below white.
+	 * \note For graphics clients that expose for the cockpit; others ignore it.
+	 */
+	void SetGroundLight (bool g) { ground = g; }
+	bool IsGroundLight () const { return ground; }
+
 	const COLOUR4 &GetDiffuseColour() const { return col_diff; }
 	const COLOUR4 &GetSpecularColour() const { return col_spec; }
 	const COLOUR4 &GetAmbientColour() const { return col_ambi; }
@@ -983,6 +1004,7 @@ protected:
 	VISIBILITY visibility;
 	OBJHANDLE hRef;
 	bool active;
+	bool enclosed, ground; // (in the padding after active: the layout is that of older modules)
 	COLOUR4 col_diff;
 	COLOUR4 col_spec;
 	COLOUR4 col_ambi;
@@ -2047,6 +2069,7 @@ typedef enum {
 #define NAVMODE_NORMAL           5 ///< "Normal to orbital plane" mode
 #define NAVMODE_ANTINORMAL       6 ///< "Anti-normal to orbital plane" mode
 #define NAVMODE_HOLDALT          7 ///< "Hold altitude" mode
+#define NAVMODE_HOLDATT          8 ///< "Hold attitude" mode: goes back to the attitude whenever something turns the vessel
 //@}
 
 /**
@@ -2061,6 +2084,7 @@ typedef enum {
 #define NAVBIT_NORMAL     0x10
 #define NAVBIT_ANTINORMAL 0x20
 #define NAVBIT_HOLDALT    0x40
+#define NAVBIT_HOLDATT    0x80
 //@}
 
 /**
@@ -2416,6 +2440,30 @@ struct WATERSTATE {
 	double speed = 0.0;       ///< speed through the water there [m/s]
 };
 
+/**
+ * \brief A point of a vessel or a piece of debris on the ground in the last
+ *   step (dust, sparks, gouges)
+ * \sa oapiGetSurfaceTouches
+ */
+typedef struct {
+	VECTOR3 pos;  ///< where (global frame) [m]
+	VECTOR3 n;    ///< the ground's normal there (global frame)
+	VECTOR3 slip; ///< its sliding velocity over the ground (global frame) [m/s]
+	double vn;    ///< its closing speed as it struck [m/s] (0: resting, sliding)
+	double J;     ///< the step's impulse along the normal [N s]
+	double Jt;    ///< ... of the friction [N s]
+	double m;     ///< the effective mass behind it [kg] (the blow's energy: m vn^2 / 2)
+	int id;       ///< the touchdown point's index (-1: none)
+	bool gear;    ///< a landing gear's point
+} SURFACETOUCH;
+
+#define SURFACE_PAVED    0 ///< runways, pads, decks
+#define SURFACE_SOIL     1 ///< green ground
+#define SURFACE_REGOLITH 2 ///< an airless body's
+#define SURFACE_ROCK     3 ///< bare ground, desert
+#define SURFACE_SNOW     4
+#define SURFACE_WATER    5
+
 #define PART_LOST   0x0001 ///< the part has broken off the vessel
 #define PART_HIDDEN 0x0002 ///< the part is not shown (broken off; in the instant replay: by the time shown)
 
@@ -2428,7 +2476,7 @@ typedef struct {
 	char source[64];   ///< name of the vessel it broke off
 	double mass;       ///< mass [kg]
 	double size;       ///< bounding radius [m]
-	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN
+	DWORD flags;       ///< DEBRIS_ATREST, DEBRIS_HIDDEN, DEBRIS_FAR
 	DWORD serial;      ///< unique number of the piece (handles of deleted pieces may be reused)
 	DWORD ngroup;      ///< number of groups of triangles (oapiGetDebrisGroup)
 	double created;    ///< simulation time it broke off [s]
@@ -2457,10 +2505,12 @@ typedef struct {
 	VECTOR3 ofs;          ///< the mesh's offset in the piece's frame (the group's vertices are its own plus this)
 	MATRIX3 lin;          ///< the mesh's rotation times scale (the group's vertices are lin times its own plus ofs; the identity unless the vessel set a mesh transform)
 	int mesh;             ///< the mesh's index in the vessel it broke off (-1: not known, e.g. from a scenario)
+	const DWORD *tri;  ///< the triangles' numbers in the mesh's group (nvtx / 3 of them)
 } DEBRISGROUP;
 
 #define DEBRIS_ATREST 0x0001 ///< at rest on the ground
 #define DEBRIS_HIDDEN 0x0002 ///< not shown (in the instant replay: not broken off by the time shown)
+#define DEBRIS_FAR    0x0004 ///< old wreckage out of sight, soon taken away: its graphics need not be kept
 
 /**
  * \brief A manoeuvre node: a planned (impulsive) velocity change of a vessel
@@ -3035,6 +3085,22 @@ OAPIFUNC OBJHANDLE oapiGetDebrisByIndex (DWORD index);
 OAPIFUNC bool oapiGetDebrisInfo (OBJHANDLE hDebris, DEBRISINFO *info);
 
 /**
+ * \brief The points of a vessel or a piece of debris that touched the ground
+ *   in the last step, the strongest of them.
+ * \param hObj vessel or debris handle
+ * \param t array to fill
+ * \param n its length
+ * \return their number (0: none, or resting without motion)
+ */
+OAPIFUNC DWORD oapiGetSurfaceTouches (OBJHANDLE hObj, SURFACETOUCH *t, DWORD n);
+
+/**
+ * \brief The kind of a planet's ground at a longitude and latitude [rad]
+ * \return SURFACE_xxx
+ */
+OAPIFUNC int oapiGetSurfaceKind (OBJHANDLE hPlanet, double lng, double lat);
+
+/**
  * \brief The water state of a piece of debris (as VESSEL::GetWaterState).
  * \param hDebris debris handle
  * \param ws receives the state (see \ref WATERSTATE)
@@ -3052,6 +3118,25 @@ OAPIFUNC bool oapiGetDebrisWaterState (OBJHANDLE hDebris, WATERSTATE *ws, size_t
  * \return false if hDebris is not a piece of debris or i out of range
  */
 OAPIFUNC bool oapiGetDebrisGroup (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
+
+/**
+ * \brief As oapiGetDebrisGroup, but the triangles only by their numbers in the
+ *   mesh's group (DEBRISGROUP::tri; vtx is NULL): their vertices are read from
+ *   the mesh, placed by DEBRISGROUP::lin and DEBRISGROUP::ofs. Only for groups
+ *   of global meshes (DEBRISGROUP::hMesh).
+ */
+OAPIFUNC bool oapiGetDebrisTriangles (OBJHANDLE hDebris, DWORD i, DEBRISGROUP *grp);
+
+/// A hold on a piece's triangles (\ref oapiHoldDebris)
+typedef const struct DebrisHoldRef *DEBRISHOLDHANDLE;
+
+/**
+ * \brief Keeps what oapiGetDebrisTriangles returned for a piece (the lists its
+ *   DEBRISGROUPs point to) for a thread to read, whatever becomes of the piece,
+ *   until it is released with oapiReleaseDebris.
+ */
+OAPIFUNC DEBRISHOLDHANDLE oapiHoldDebris (OBJHANDLE hDebris);
+OAPIFUNC void oapiReleaseDebris (DEBRISHOLDHANDLE hHold);
 
 /**
  * \brief A number that changes when the parts of a vessel that are shown
@@ -3080,6 +3165,29 @@ OAPIFUNC bool oapiSystemsFailures ();
  * \return number of triangles not shown
  */
 OAPIFUNC DWORD oapiGetVesselHiddenTriangles (OBJHANDLE hVessel, UINT mesh, DWORD grp, BYTE *mask, DWORD ntri);
+
+/// Where a vessel's structural parts lie: a copy, read on any thread
+/// whatever becomes of the vessel (\ref oapiGetVesselPartMap)
+typedef const struct PartMapRef *PARTMAPHANDLE;
+
+/**
+ * \brief A number that changes when a vessel's structure is made again (its
+ *   meshes changed); 0 with the damage model off.
+ */
+OAPIFUNC DWORD oapiGetVesselStructureVersion (OBJHANDLE hVessel);
+
+/**
+ * \brief The places of a vessel's parts, as its structure is now (main thread;
+ *   to be released with oapiReleasePartMap).
+ * \sa oapiPartMapAt
+ */
+OAPIFUNC PARTMAPHANDLE oapiGetVesselPartMap (OBJHANDLE hVessel);
+OAPIFUNC void oapiReleasePartMap (PARTMAPHANDLE hMap);
+
+/**
+ * \brief The part at a point (vessel frame), as VESSEL::GetPartAt; any thread.
+ */
+OAPIFUNC int oapiPartMapAt (PARTMAPHANDLE hMap, const VECTOR3 *pos);
 
 /**
  * \brief Returns an object-specific configuration parameter.
@@ -3431,6 +3539,17 @@ OAPIFUNC void oapiGetGlobalOrigin (VECTOR3 *origin);
  *  the first step.
  */
 OAPIFUNC void oapiGetCoreStepTimes (double *t);
+
+/**
+ * \brief The core's workload in parts, for performance logs
+ * \param name array of nmax receiving the parts' names (string literals)
+ * \param value array of nmax receiving their values: the wall-clock time spent
+ *  in the part since the program started [ms] (take differences), or for a name
+ *  beginning with '#' a count as it is now, with '+' a count since the start
+ * \param nmax the arrays' size
+ * \return number of parts written
+ */
+OAPIFUNC int oapiGetCoreStats (const char **name, double *value, int nmax);
 
 /**
  * \brief Where an observer sees an object: its place when it emitted the
@@ -4088,6 +4207,13 @@ OAPIFUNC bool oapiSetVesselChannel (OBJHANDLE hVessel, const char *name, double 
 OAPIFUNC bool oapiVesselAction (OBJHANDLE hVessel, const char *action);
 
 /**
+ * \brief The key of a function, as text for a hint ("G", "Alt+1").
+ * \param function the function's name in Config/Controls/Functions.cfg ("gear", "nav_lights")
+ * \return its key in the player's settings, "" if it has none. Valid until the next call.
+ */
+OAPIFUNC const char *oapiFunctionKey (const char *function);
+
+/**
  * \brief Returns the position of the current focus object in the global reference frame.
  * \param pos pointer to vector receiving coordinates
  * \note The global reference frame is the heliocentric ecliptic system at ecliptic and
@@ -4733,6 +4859,24 @@ OAPIFUNC void oapiCameraGlobalDir (VECTOR3 *gdir);
     */
 OAPIFUNC void oapiCameraRotationMatrix (MATRIX3 *rmat);
 
+   /**
+    * \brief The faint tremble of a vessel in the air (stall, re-entry, the speed of
+    *   sound, gear and doors in the wind), with which it is drawn.
+    * \param hVessel vessel handle
+    * \param shift how far from its physical position (global frame) [m]
+    * \param rot its rotation about that position, applied after the vessel's own (global frame)
+    * \return false if it keeps still
+    * \note The vessel's state (position, attitude, rates) does not contain it. A
+    *   graphics client draws the vessel, and a cockpit camera in it, moved so.
+    */
+OAPIFUNC bool oapiGetVesselRumble (OBJHANDLE hVessel, VECTOR3 *shift, MATRIX3 *rot);
+
+   /**
+    * \brief How much of the pilot's head motion on its spring is shown in 3D cockpits
+    * \param scale 0: the view fixed in the cockpit, 1: as it is
+    */
+OAPIFUNC void oapiSetHeadMotion (double scale);
+
 	/**
 	* \brief Returns the distance between the camera and its target [m].
 	* \return Distance between camera and camera target [m].
@@ -5355,10 +5499,17 @@ OAPIFUNC double oapiGroundElevation (OBJHANDLE hPlanet, double lng, double lat);
  *   ground is levelled to a smoothed reference by this share and the client
  *   cracks it (TerrainDetailPlaya); 0 where there is no playa, the rule is off,
  *   or the point is on a landing pad
+ * \param lambdaMesh shortest wavelength the client's mesh can show [m] (4 node spacings), for a client
+ *   that asks for lambdaMin above it and adds the finer detail itself; negative: lambdaMin. The
+ *   rivers and lakes of the cities' maps lie lower than their banks in meshes below 400 m, whole
+ *   below 200 m.
  * \return Elevation [m] to add to the interpolated elevation data
  * \note Returns 0 if the planet has no terrain detail (configuration:
  *   TerrainDetail in Orbiter.cfg and the planet's file).
  */
+OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
+	double lambdaMin, double *amplitude, double *fade, double *playa, double lambdaMesh);
+/// The same with lambdaMesh = lambdaMin (kept for modules built against it)
 OAPIFUNC double oapiSurfaceDetail (OBJHANDLE hPlanet, double lng, double lat, double elev, double spacing, double relief,
 	double lambdaMin, double *amplitude, double *fade, double *playa);
 /// The same without the playa weight (the first signature: kept for modules built against it)
@@ -5479,9 +5630,28 @@ struct SEASWELLCOMP {
  *   evaluating its surface near it (a few km): the height at a point x east,
  *   z north of the reference (its tangent plane) [m] is
  *   sum a cos (k (dx x + dz z) + phase).
+ *   The open sea's: in sheltered water (oapiSeaShelter) each amplitude is times
+ *   exp (-Q / k^2), Q = 0.625 (wp^2 / g)^2 (1 / s^2 - 1), s the shelter's share, wp = 2 pi / tp.
  * \return the number of components written (at most maxComp; 0: no sea, or calm)
  */
 OAPIFUNC int oapiSeaSwellComponents (OBJHANDLE hPlanet, double lng, double lat, double mjd, SEASWELLCOMP *comp, int maxComp);
+
+/**
+ * \brief The share of the open sea's waves (their height) that reach a point: 1 the open
+ *   sea, near 0 a pond or a canal (from the coastlines about it: core, SeaShelter.h).
+ */
+OAPIFUNC double oapiSeaShelter (OBJHANDLE hPlanet, double lng, double lat);
+
+/// \brief Cells from pole to pole of the shelter's grid 0 (fine) or 1 (coarse), twice as many
+///   around (0: no shelter there, open seas).
+OAPIFUNC int oapiSeaShelterRows (OBJHANDLE hPlanet, int grid);
+
+/**
+ * \brief A piece of the shelter's grids, n x n cells (share x 65535), the northernmost row first.
+ * \param row, col the first cell (rows from the north pole, columns from longitude -180 deg eastwards, wrapped)
+ * \param wait false: return false if some of it is still to be computed (it is begun in the background)
+ */
+OAPIFUNC bool oapiSeaShelterMap (OBJHANDLE hPlanet, int grid, int row, int col, int n, unsigned short *out, bool wait);
 
 /**
  * \brief The site materials' weights at a point of a planet with procedural terrain detail:
@@ -5602,8 +5772,9 @@ struct SCATTERLAYER {
 struct SCATTERINSTANCE {
 	int asset;          ///< index of its asset (oapiScatterAsset)
 	VECTOR3 pos;        ///< position of its origin (on the ground) [m]
-	MATRIX3 rot;        ///< object frame (x east, y up, z north) -> planet frame
+	MATRIX3 rot;        ///< object frame (x east, y up, z north) -> planet frame (mown grass: y shortened)
 	double scale;       ///< size factor
+	float ground[3];    ///< the colour of the ground there, as the surface texture has it (sRGB, 0-1; < 0: not known)
 };
 
 /**
@@ -5615,6 +5786,13 @@ struct SCATTERINSTANCE {
  * \return number of assets of the planet (0: it has no ground scatter)
  */
 OAPIFUNC int oapiScatterAssetCount (OBJHANDLE hPlanet);
+
+/**
+ * \brief Read a planet's ground scatter ahead, on a thread. The other
+ *   oapiScatter functions wait for it while this returns false.
+ * \return true: read (or the planet has none)
+ */
+OAPIFUNC bool oapiScatterReady (OBJHANDLE hPlanet);
 OAPIFUNC bool oapiScatterAsset (OBJHANDLE hPlanet, int idx, SCATTERASSET *asset);
 OAPIFUNC int oapiScatterLayerCount (OBJHANDLE hPlanet);
 OAPIFUNC bool oapiScatterLayer (OBJHANDLE hPlanet, int layer, SCATTERLAYER *prm);
@@ -5670,7 +5848,8 @@ OAPIFUNC int oapiScatterCachedCells (OBJHANDLE hPlanet);
 OAPIFUNC void oapiScatterSupported ();
 
 /// Kinds of city buildings
-enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4 };
+enum CITYKIND { CITY_HOUSE = 0, CITY_LOWRISE = 1, CITY_MIDRISE = 2, CITY_TOWER = 3, CITY_INDUSTRIAL = 4, CITY_BRIDGE = 5, CITY_DECK = 6 };
+	// (CITY_BRIDGE: stone; storeys 1: a pier, 2: a quay's wall. CITY_DECK: a road on its top: storeys: CITYSTREET::cls + 16 (one-way) + 32 lanes + 256 (raised) + 512 (no parapets))
 
 /// A building of a planet's procedural cities, in the planet frame (rotating with it)
 struct CITYBUILDING {
@@ -5681,7 +5860,7 @@ struct CITYBUILDING {
 	double height;      ///< height above pos [m]
 	double sunk;        ///< part of the height below the ground at pos [m]
 	double storeyHeight;///< [m]
-	int storeys;        ///< storeys above the ground; the height above them is the roof's (pitched roof, parapet)
+	int storeys;        ///< storeys above the ground (+ 0x4000: in a court, no shops); the height above them is the roof's (pitched roof, parapet)
 	int kind;           ///< CITYKIND
 	int style;          ///< its region's style (oapiCityStyle)
 	unsigned seed;      ///< for its looks
@@ -5724,7 +5903,50 @@ struct CITYSTREET {
 	VECTOR3 a, b;       ///< ends [m]
 	double width;       ///< [m]
 	int kind;           ///< 0 street, 1 avenue
+	// in cities with a map (Config/Cities/OpenStreetMap):
+	int cls;            ///< 0 motorway, 1 trunk road, 2-4 primary to tertiary, 5 street, 6 living street, 7 pedestrian, 8 service, 9, 10 their links, 12-14 rails; -1: no map there (the following unused)
+	int flags;          ///< 1 one-way, 4 roundabout, 8 residential, 16 without lamps (out of the town), 32 American rules (yellow lines), 64 little green about the houses, 128 on a bridge or its ramp (CITY_DECK), not on the ground
+	int lanes;          ///< 0: not known
+	double walk;        ///< the pavement's width [m]
+	double ja, jb;      ///< from the ends on to the edge of the asphalt the street meets [m] (< 0: within it; 2e4: cut off, at a player's base)
+	double s;           ///< along its way at a [m]
 };
+
+/// Small things about the lots of a city with a map: no obstacles
+enum CITYPROPKIND { CITYPROP_CAR = 0, CITYPROP_FENCE = 1, CITYPROP_HEDGE = 2, CITYPROP_DRIVE = 3, CITYPROP_PATH = 4,
+	// ground of a lot (flat): asphalt, a yard of concrete slabs, gravel, slabs of a plaza; on it a row of
+	// parking bays (each CITYPARK_BAY m of its length; two rows head to head if wider than 8 m), a kerbed island
+	CITYPROP_ASPHALT = 6, CITYPROP_YARD = 7, CITYPROP_GRAVEL = 8, CITYPROP_PLAZA = 9, CITYPROP_BAYS = 10, CITYPROP_ISLAND = 11,
+	// a container, a lorry, a sign on its post, a post with power lines' insulators, a car park's lamp
+	CITYPROP_CONTAINER = 12, CITYPROP_TRUCK = 13, CITYPROP_SIGN = 14, CITYPROP_POLE = 15, CITYPROP_LAMP = 16 };
+const double CITYPARK_BAY = 2.65; ///< [m]
+struct CITYPROP {
+	VECTOR3 pos;        ///< its middle on the ground [m] (planet frame)
+	VECTOR3 fwd;        ///< its length's direction
+	double length, width, height; ///< [m] (height 0: flat on the ground)
+	int kind;           ///< CITYPROPKIND
+	unsigned seed;
+};
+/**
+ * \brief The dressing of a city cell (any thread, oapiCityCells first, on the main thread).
+ * \return number of things (may be more than maxP)
+ */
+OAPIFUNC int oapiCityProps (OBJHANDLE hPlanet, int row, int col, CITYPROP *p, int maxP);
+
+/**
+ * \brief The ground of a city's map on n x n points about c (any thread).
+ * \param c, X, Y the middle (planet frame), unit vectors along columns, rows
+ * \param step the points' distance [m]
+ * \param reach how far the distance to the water is known [m]
+ * \param kind receives the kinds: 0 none, 1 water, 2 park, 3 wood, 4 grass, 5 residential, 6 commerce,
+ *   7 retail, 8 industry, 9 railway, 10 car park, 11 farm, 12 school, 13 square, 14 sand, 15 works,
+ *   16 airport, 17 pitch, 18 cemetery, 19 sea, 20 river, 21 gardens (5 and 15 in a style with
+ *   gardens), 254 cleared for a player's base,
+ *   255 beyond the map
+ * \param sd receives the signed distance to the water [m] (< 0: in it)
+ * \return false: no map there
+ */
+OAPIFUNC bool oapiCityLandMap (OBJHANDLE hPlanet, const VECTOR3 &c, const VECTOR3 &X, const VECTOR3 &Y, int n, double step, double reach, unsigned char *kind, float *sd);
 
 /**
  * \brief The streets of a cell (about its built-up blocks).
@@ -5732,6 +5954,25 @@ struct CITYSTREET {
  * \return number of pieces
  */
 OAPIFUNC int oapiCityStreets (OBJHANDLE hPlanet, int row, int col, CITYSTREET *s, int maxS);
+
+/**
+ * \brief Make the buildings (streets: the streets) of a city cell ahead, on
+ *   any thread (a client's worker), so that oapiCityCell (oapiCityStreets),
+ *   on the main thread, returns them at once: the same ones.
+ *   oapiCityCells is called first (on the main thread).
+ */
+OAPIFUNC void oapiCityPrefetchCell (OBJHANDLE hPlanet, int row, int col, double minHeight, bool streets);
+
+/**
+ * \brief The buildings of some city cells at least minHeight [m] tall, made on
+ *   the calling thread (any) and not kept by the core: for a client that draws
+ *   a city far beyond the cells it reads with oapiCityCell. The same buildings
+ *   as oapiCityCell's; bridges and quays left out where the city has a map.
+ *   oapiCityCells is called first (on the main thread).
+ * \param cells pairs (row, column)
+ * \param put called for each building
+ */
+OAPIFUNC void oapiCityMakeCells (OBJHANDLE hPlanet, const int *cells, int nCells, double minHeight, void (*put)(const CITYBUILDING &b, void *context), void *context);
 
 /**
  * \brief Incremented whenever cells of the planet's cities change (e.g. the
@@ -5752,6 +5993,14 @@ OAPIFUNC int oapiCityChanges (OBJHANDLE hPlanet, unsigned since, VECTOR3 *pos, d
 
 /// \brief [basebuilder] (test hook) city cells made and kept by the core
 OAPIFUNC int oapiCityCachedCells (OBJHANDLE hPlanet);
+/// \brief (test hook) maps of cities (Config/Cities/OpenStreetMap) in memory
+OAPIFUNC int oapiCityMaps (OBJHANDLE hPlanet);
+/// \brief Whether a place [rad] lies in the water (a river, canal or lake) of a city's map
+OAPIFUNC bool oapiCityWater (OBJHANDLE hPlanet, double lng, double lat);
+/// \brief Whether what the ground at a place [rad] is made from (its city's map) is in memory. If not, a
+/// thread starts to read it: ask again in a later frame. A ship may be put there at any time; before it is
+/// ready that waits for the map, up to some 1.3 s
+OAPIFUNC bool oapiGroundReady (OBJHANDLE hPlanet, double lng, double lat);
 
 /**
  * \brief A graphics client that draws the cities calls this when it is
@@ -5843,6 +6092,17 @@ OAPIFUNC DWORD oapiGetBasePadCount (OBJHANDLE hBase);
 	* \return the text (valid while the base exists)
 	*/
 OAPIFUNC const char *oapiGetBaseSourceText (OBJHANDLE hBase);
+
+/**
+	* \brief Read the mesh files of a base's objects, for some time at a time (a
+	*   graphics client, over some frames, before GraphicsClient::GetBaseStructures).
+	* \param hBase base handle
+	* \param ms time after which no more object is begun [ms]
+	* \param laid also make the objects without a file (runways, blocks: laid on
+	*   the ground, whose heights the client may have asked for ahead on a thread)
+	* \return true: all are there (never without laid)
+	*/
+OAPIFUNC bool oapiReadBaseMeshes (OBJHANDLE hBase, double ms, bool laid);
 
 /**
  * \brief [basebuilder] The session's world: its folder ("" when the session

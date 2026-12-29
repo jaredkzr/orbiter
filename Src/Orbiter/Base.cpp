@@ -640,6 +640,19 @@ DWORD Base::GetTileList (const SurftileSpec **_tile) const
 	*_tile = tile; return ntile;
 }
 
+bool Base::ReadMeshes (double ms, bool laid) const
+{
+	const auto t0 = std::chrono::steady_clock::now ();
+	for (; !objmsh_valid && objRead < (laid ? 2 * nobj : nobj); objRead++) { // (the meshes, then the others)
+		if (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count () > ms) return false;
+		BaseObject *bo = obj[objRead % nobj];
+		const bool file = dynamic_cast<MeshObject*> (bo) != nullptr;
+		// (a beacon array makes its vertices anew each time it is asked)
+		if (file == (objRead < nobj) && !dynamic_cast<BeaconArray*> (bo)) bo->Activate ();
+	}
+	return laid;
+}
+
 void Base::ExportBaseStructures (Mesh ***mesh_us, DWORD *nmesh_us, Mesh ***mesh_os, DWORD *nmesh_os) const
 {
 	ScanObjectMeshes();
@@ -1227,7 +1240,7 @@ double Base::CosSunAlt () const
 	return (s0->R.m12*s0->pos.x + s0->R.m22*s0->pos.y + s0->R.m32*s0->pos.z) / (-s0->pos.length());
 }
 
-double Base::FootprintRadius () const
+double Base::FootprintRadius (bool runways) const
 {
 	double r = 0.0;
 	for (DWORD i = 0; i < nobj; i++) {
@@ -1237,7 +1250,7 @@ double Base::FootprintRadius () const
 	for (DWORD i = 0; i < npad; i++)
 		r = std::max (r, std::hypot (lspec[i].relpos.x, lspec[i].relpos.z));
 	double R = RefPlanet()->Size();
-	for (DWORD i = 0; i < nrwy; i++) {
+	for (DWORD i = 0; i < nrwy && runways; i++) {
 		for (int k = 0; k < 2; k++) {
 			double rlng = k ? rwy[i].lng2 : rwy[i].lng1, rlat = k ? rwy[i].lat2 : rwy[i].lat1;
 			double c = sin (lat) * sin (rlat) + cos (lat) * cos (rlat) * cos (rlng - lng);

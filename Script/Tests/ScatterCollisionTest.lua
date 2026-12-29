@@ -1,6 +1,7 @@
 -- Collisions with the ground scatter (Scenarios/Tests/ScatterCollisionTest.scn).
 -- MOON (delta-glider) is set down 70 m from a boulder on the Moon, EARTH
--- 35 m from a tree in a dense Finnish forest, each facing it with a clear
+-- 35 m from a tree at the edge of the woods along the runway at the Cape
+-- (a forest has no room for it), each facing it with a clear
 -- path (no other obstacles near it), and driven towards it with the main
 -- engines (cut half way). Each must be stopped by its obstacle: it must
 -- come near it, but never reach its centre, and end slow. Small rocks,
@@ -69,7 +70,7 @@ end
 local function main()
 	local runs = {
 		{ name = "MOON", body = "Moon", D = 70.0, wanted = function(t) return t.kind == 0 and t.height >= 1.5 end },
-		{ name = "EARTH", body = "Earth", D = 35.0, wanted = function(t) return t.kind == 3 end }, -- (a dense forest)
+		{ name = "EARTH", body = "Earth", D = 35.0, wanted = function(t) return t.kind == 3 end }, -- (the edge of the woods)
 	}
 	proc.wait_frames(2)
 	for _, r in ipairs(runs) do

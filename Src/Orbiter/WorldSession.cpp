@@ -78,7 +78,7 @@ bool WorldSession::Begin (const std::string &scnPath, std::string &err)
 void WorldSession::End ()
 {
 	saveError.clear ();
-	autosaveFailing = false;
+	autosaveFailing = changed = false;
 	if (!dir.empty () || !hashes.empty ()) generic_vessel::ClearClassOverrides ();
 	dir.clear ();
 	name.clear ();
@@ -133,4 +133,12 @@ bool WorldSession::AutosaveDue () const
 void WorldSession::Saved ()
 {
 	lastSave = std::chrono::steady_clock::now ();
+}
+
+void WorldSession::Rebind (const std::string &newDir, const std::string &newName)
+{
+	dir = Relative (newDir);
+	name = newName;
+	for (const auto &h : hashes)
+		generic_vessel::SetClassOverride (h.first, fs::path (shipdefs::SnapshotDir (dir, h.first, h.second)).generic_string () + "/vessel.def");
 }

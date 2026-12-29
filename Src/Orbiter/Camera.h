@@ -20,6 +20,7 @@
 #include "Vecmat.h"
 #include "elevmgr.h"
 #include "CamAPI.h"
+#include "HeadSpring.h"
 
 class Body;
 class Planet;
@@ -34,7 +35,7 @@ typedef enum {
 	CAMERA_ORBITAL,     // up: the orbit's normal, turning with the orbit (the planet stays put on screen)
 	CAMERA_CHASE,       // behind the direction of travel, horizon level, with a little lag
 	CAMERA_LOCKED,      // fixed to the target's axes (all the way round, trackball)
-	CAMERA_FLYBY,       // a point ahead on the target's path; put ahead again once passed
+	CAMERA_FLYBY,       // a point ahead on the target's path, where it stays as the target passes
 	CAMERA_INERTIAL,    // fixed in the ecliptic frame (the map view; not in the cycle)
 	CAMERA_GROUNDOBSERVER
 } ExtCamMode;
@@ -173,6 +174,11 @@ public:
 	/// External view back to its start: behind the target (Flyby: put
 	/// ahead again)
 	void ResetExtView ();
+	/// An outside mode from its start, at once: behind the target, at the
+	/// distance that frames it. For a tool that borrowed the outside view
+	/// (the maps): its own mode (Ground, Inertial) must not be what the
+	/// player's next outside view opens in; those give Auto.
+	void StartExtView (ExtCamMode mode);
 	/// After the focus vessel broke up: back from its wreck (pieces of a
 	/// vessel radius [m] across), a little above, out of the fireball
 	void FrameWreck (double radius);
@@ -194,13 +200,17 @@ public:
 	void SetPivot (const Vector &p) { pivot = p; }
 	const Vector &Pivot () const { return pivot; }
 
-	/// The next (dir > 0) or previous tracking mode for the target
+	/// The modes the key goes round: Auto, Chase, Flyby. The others (Free, Orbital, Locked) are in the camera window
+	static const std::vector<ExtCamMode> &Cycle ();
+	/// The next (dir > 0) or previous of them that applies to the target
 	void CycleTrackMode (int dir);
 	/// Whether a tracking mode applies to the current target
 	bool TrackModeAvailable (ExtCamMode mode) const;
 	/// The name of an external mode (e.g. "Chase")
 	static const char *ExtModeName (ExtCamMode mode);
-	/// How long ago the mode was cycled with F2 [s] (for its label)
+	/// Show the mode's label
+	void ShowMode () { modeChangeT = camT; }
+	/// How long ago the mode was changed by a key [s] (for its label)
 	double SinceModeChange () const { return camT - modeChangeT; }
 
 	void ResetCockpitView();
@@ -332,9 +342,12 @@ public:
 	inline double ProxyAlt () const { return alt_proxy; }
 
 	void InitState (const char *scn, Body *default_target);
+	/// [start] As it was when Write made this text (a mode over the view hands it back)
+	void Restore (const std::string &text, Body *default_target);
 	// init camera state from scenario scn
 
-	bool Read (std::ifstream &ifs);
+	bool Read (std::istream &ifs);
+	void ApplyRead (); // (the state read, applied: InitState, Restore)
 	void Write (std::ostream &ofs) const;
 	// read/write camera status from/to stream
 
@@ -444,8 +457,6 @@ private:
 		Vector local;          // ground: position in the reference body's frame
 		Vector off;            // space: position relative to the target (global)
 		Vector drift;          // space: the target's velocity past the camera [m/s]
-		Vector vdir;           // the target's direction of travel at placement
-		double ahead = 0;      // how far ahead it was put [m]
 		int side = 1;          // the side it goes to (alternates)
 		const Body *ref = 0;
 	} fly;
@@ -478,6 +489,15 @@ private:
 
 	bool rot_smooth;       // flag for smooth rotation (acceleration/deceleration)
 	bool movehead;         // move head in cockpit mode
+	struct Head {          // the pilot's head on its spring (3D cockpit)
+		HeadSpring spring;
+		const Body *body = nullptr; // whose
+		double t = -1.0;            // simulation time of the last step
+	} head;
+	bool UpdateHead ();    // a step; false: no head to move
+public:
+	static double headMotion; // how much of it is shown (oapiSetHeadMotion)
+private:
 	Vector tgtp;           // cockpit camera target position (to implement 'leaning')
 
 	struct GroundObserver {// ground observer camera parameters

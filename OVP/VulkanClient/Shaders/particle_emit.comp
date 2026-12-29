@@ -38,6 +38,18 @@ void main ()
 		dv *= 2.0 * sqrt (ParticleRand (s)) / max (length (dv) / (0.5 * em.p1.w), 1e-3);
 	}
 	vec3 v = em.vel.xyz - em.dir.xyz * em.p0.w + dv;
+	if (em.fan.w > 0.0) {
+		// a sheet thrown at one angle: each direction as fast as its ray goes,
+		// from its slowest grains to its fastest
+		float ce = length (em.fan.xyz), ph = (2.0 * ParticleRand (s) - 1.0) * em.fan.w;
+		uint r = em.misc.x * 7919u + 13u;
+		float o1 = 6.2831853 * ParticleRand (r), o2 = 6.2831853 * ParticleRand (r), o3 = 6.2831853 * ParticleRand (r);
+		float ray = 0.5 + 0.22 * sin (7.0 * ph + o1) + 0.17 * sin (17.0 * ph + o2) + 0.11 * sin (41.0 * ph + o3);
+		float el = acos (min (ce, 1.0)) + 0.16 * sin (5.0 * ph + o3) + 0.03 * (ParticleRand (s) - 0.5);
+		vec3 fw = em.fan.xyz / ce, sd = cross (em.dir.xyz, fw);
+		float sp = em.p0.w * (0.1 + 0.9 * pow (ParticleRand (s), 1.6)) * (0.35 + 0.65 * ray);
+		v = em.vel.xyz + ((fw * cos (ph) + sd * sin (ph)) * cos (el) - em.dir.xyz * sin (el)) * sp + dv;
+	}
 	vec3 jitter = (vec3 (ParticleRand (s), ParticleRand (s), ParticleRand (s)) - 0.5) * em.shape.x;
 	Particle p;
 	p.posAge.xyz = mix (em.p0.xyz, em.p1.xyz, f) + v * ((1.0 - f) * dt) + jitter;
@@ -54,6 +66,9 @@ void main ()
 	if ((em.misc.y & 1024u) != 0u) flags |= PF_RAMP;
 	if ((em.misc.y & 2048u) != 0u) flags |= PF_ERODE;
 	if ((em.misc.y & 4096u) != 0u) flags |= PF_JET;
+	if ((em.misc.y & 8192u) != 0u) flags |= PF_FLOATS;
+	if ((em.misc.y & 16384u) != 0u) flags |= PF_BRIGHT;
+	if ((em.misc.y & 32768u) != 0u) flags |= PF_SOFT;
 	p.flags = flags | ((em.misc.w & 0xffu) << 16) | (((em.misc.w >> 8) & 0xffu) << 24); // (class, streak)
 	p.light = PackRGB9E5 (vec3 (1.0));
 	p.albedo = em.misc.z | 0xff000000u;

@@ -26,10 +26,12 @@
 #include "GroundClearing.h"
 #include <atomic>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 namespace scatter { class GroundScatter; class Cover; }
 namespace cities { class CityMap; }
+class GroundCeiling;
 namespace sea { class Sea; }
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -252,6 +254,11 @@ public:
 	const ProcTerrain *ProcSurface () const { return proc_.get(); }
 	/// rocks and vegetation on the ground (GroundScatter.h; null if the planet has none)
 	scatter::GroundScatter *Scatter() const;
+	/// Read it on a thread; whether it is there (Scatter waits for it if not)
+	bool ScatterAhead () const;
+	/// What the ground at a place [rad] is made from (its city's map) is there: a ship put there or the camera
+	/// moved there waits for nothing. If not, a thread reads it: ask again
+	bool GroundAhead (double lat, double lng) const;
 	/// (as Scatter, without making it: any thread)
 	scatter::GroundScatter *ScatterIfMade () const { return scatterReady ? scatter_.get() : nullptr; }
 	/// the ground's cover read from the surface texture and water mask tiles
@@ -275,6 +282,8 @@ public:
 	cities::CityMap *Cities() const;
 	/// the sea (Sea.h; null if the planet has none)
 	sea::Sea *GetSea() const;
+	/// the highest places of its ground, for contacts (GroundCull.h; main thread)
+	GroundCeiling *Ceiling() const;
 	/// The ground under a point for contacts: as ElevationManager::Elevation
 	/// (terrain, decks), but under open water the seabed (normal: up)
 	double SolidElevation (double lat, double lng, int reqlvl = 0, std::vector<ElevationTile> *tilecache = 0, Vector *normal = 0, double under = 1e30) const;
@@ -403,13 +412,17 @@ private:
 	TerrainDetail::Overrides detail_cfg; // its parameters from the configuration file
 	std::unique_ptr<ProcTerrain> proc_;  // procedural relief (SurfaceClass)
 	mutable std::unique_ptr<scatter::GroundScatter> scatter_;
+	mutable std::future<std::unique_ptr<scatter::GroundScatter>> scatterJob; // (ScatterAhead)
 	mutable bool scatterInit = false;
 	mutable std::atomic<bool> scatterReady{ false };
 	mutable std::unique_ptr<scatter::Cover> cover_;
 	mutable bool coverInit = false;
 	mutable std::unique_ptr<cities::CityMap> cities_;
+	int citiesFor = -1; // [s] (Update: the ships' cities last looked for)
+	mutable std::atomic<cities::CityMap*> citiesMade{ nullptr }; // (Update: only once there are)
 	mutable std::once_flag citiesOnce; // (TerrainDetail asks from the client's threads)
 	mutable std::unique_ptr<sea::Sea> sea_;
+	mutable std::unique_ptr<GroundCeiling> ceiling;
 	mutable std::once_flag seaOnce;
 	std::vector<std::pair<Vector,double>> scatterClear;
 	mutable std::unique_ptr<GroundClearing> clearing_; // [basebuilder]

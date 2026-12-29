@@ -8,7 +8,7 @@
 // (tile_main.glsl's TrackShading), and scorch marks of fires and crashes.
 // Per frame, the segments near each drawn
 // tile are written in view space into a storage buffer (frame set binding
-// 8); the tile's push constants give its range. Not saved with the
+// 8), in runs with a head each; the tile's push constants give the heads. Not saved with the
 // scenario.
 // =======================================================================
 
@@ -24,13 +24,14 @@
 
 class GroundTracks {
 public:
-	/// one segment as the shaders see it (view space)
+	/// one segment as the shaders see it (view space), or the head of a run of
+	/// them (a: centre and radius of what they shade; b: first entry, number)
 	struct GpuSeg {
 		float a[4];  // start; w: half width [m]
 		float b[4];  // end; w: depth [m]
-		float up[4]; // surface normal; w: 0 track, 1 imprint, 2 scorch mark, 3 blast halo
+		float up[4]; // surface normal; w: 0 track, 1 imprint, 2 scorch mark, 3 blast halo, 4 skid mark (paved)
 	};
-	static constexpr uint32_t MAX_GPU = 16384; // entries per frame (segments per tile, repeated)
+	static constexpr uint32_t MAX_GPU = 16384; // entries per frame (heads and segments per tile, repeated)
 	static constexpr size_t MAX_SEGS = 4096;   // recorded segments (the oldest go first)
 
 	bool Init (vkc::Context *ctx);
@@ -41,6 +42,8 @@ public:
 	/// Touchdown point idx of a vessel on the ground at gpos (global), on bare
 	/// terrain with normal gnormal; halfWidth, depth of the track [m]
 	void Contact (OBJHANDLE vessel, int idx, OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double halfWidth, double depth);
+	/// ... sliding on paved ground: a dark mark, no groove; dark: 0..1
+	void Skid (OBJHANDLE vessel, int idx, OBJHANDLE body, const VECTOR3 &gpos, const VECTOR3 &gnormal, double halfWidth, double dark);
 	/// ... not on the ground (or on a base)
 	void NoContact (OBJHANDLE vessel, int idx);
 	/// A scorch mark (a fireball on the ground, a crash): radius, depth of
@@ -52,10 +55,17 @@ public:
 
 	/// Start a frame (camera position and rotation, global frame)
 	void BeginFrame (uint32_t frame, const VECTOR3 &camPos, const MATRIX3 &camRot);
+	/// The marks on paved ground near the camera (skids, scorch marks), for the
+	/// runways', pads' and roads' meshes (mesh.frag PavedMarks): the buffer's
+	/// first entry (b: the first head, their number), then their runs as a
+	/// tile's. From BeginFrame
+	void ForPaved ();
 	/// The segments on a tile of body (position ppos, rotation prot): the
 	/// tile's centre direction (planet frame, unit) and angular radius
-	/// [rad]; out: first entry and count (as floats, for the push constants)
+	/// [rad]; out: first head and number of heads (as floats, for the push constants)
 	void ForTile (OBJHANDLE body, const VECTOR3 &ppos, const MATRIX3 &prot, const VECTOR3 &centreDir, double angRadius, float out[2]);
+
+	size_t Segments () const { return segs.size (); }
 
 private:
 	struct Seg { OBJHANDLE body; VECTOR3 a, b, n; double hw, depth; int kind; }; // (kind: as GpuSeg::up.w)
@@ -80,7 +90,7 @@ private:
 	std::vector<Cand> cand;
 	std::vector<Cap> groups;
 	Cap all{};
-	// the entries of the tiles this frame (first, count), by centre and radius
+	// the heads of the tiles this frame (first, count), by centre and radius
 	std::map<std::tuple<double, double, double, double>, std::pair<uint32_t, uint32_t>> tiles;
 	void Add (const Seg &s);
 };

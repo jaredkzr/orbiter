@@ -3,8 +3,8 @@ BEGIN_HYPERDESC
 Two DGDef ships on the Shuttle Landing Facility: GW with its landing gear
 down, GB with it up (the definition's touchdown sets: "wheels" while the
 gear is down, "belly" otherwise). Each hovers up and drops back: GW lands
-on its wheels, GB on its belly. GB cannot lower its gear on the ground;
-GW can raise it, and settles onto its belly. (The focus is CAM, a
+on its wheels, GB on its belly. GW cannot raise its gear on the ground;
+GB can lower it, and comes up onto its wheels. (The focus is CAM, a
 ShuttlePB aside: the focus vessel's hover follows the user's controls.)
 END_HYPERDESC
 

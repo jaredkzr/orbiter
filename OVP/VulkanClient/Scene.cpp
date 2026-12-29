@@ -11,6 +11,7 @@
 #include "SSR.h"
 #include "RayTracing.h"
 #include "RTLighting.h"
+#include "RoomLight.h"
 #include "TAA.h"
 #include "Fsr.h"
 #include "Clouds.h"
@@ -63,7 +64,12 @@
 #include "building.vert.h"
 #include "building.frag.h"
 #include "prepass_building.vert.h"
+#include "cityfar.vert.h"
+#include "cityfar.frag.h"
+#include "prepass_cityfar.vert.h"
+#include "prepass_cityfar.frag.h"
 #include "lamp.vert.h"
+#include "lamp.frag.h"
 #include "prepass.frag.h"
 #include "particle.vert.h"
 #include "particle.frag.h"
@@ -100,11 +106,16 @@ namespace {
 		float swellNorth[4];   // its north (view)
 		float swellComp[SWELL_MAX][4];   // a [m], k [1/m], direction east, north
 		float swellPhase[SWELL_MAX / 4][4];
+		float shelterPrm[4];   // sheltered water (shelter.glsl)
+		float shelterUV[2][4];
 		float flameOcc[4][4];  // the dust's transmittance towards a vessel's flames: the grid's centre (view), w: the vessel (-1: none); its axes over its size (view)
 		float camera[4];       // x: 1 = the camera's physical units (exposure plan M2); y: the pre-exposure P its light is written with, z: 1/P (M3)
 		float skyBodyDir[4];   // the camera: the light of the bodies in the sky other than the nearby one: direction (view)
 		float skyBodyLight[4]; //   irradiance (rgb) facing it
 		float skyAmb[3][4];    // the night sky's light (SkyAmbient.h), per colour: (2/3) b (view), a
+		float probePos[4];     // the reflections' probe: its place (view), w: 1/range [1/m]
+		float lampMap[3][4];   // the base's lamps on the ground: the map's centre (view), w: 1/size (0: none); its axes x, z (view), w: how far they are on
+		float down[4];         // to the centre of the body nearby (view), w: there is one
 		struct {
 			float pos[4];   // view space position, range
 			float dir[4];   // view space direction, type (1 point, 2 spot)
@@ -181,7 +192,7 @@ bool Scene::Init ()
 	tracks->Init (ctx);
 	waterFx = std::make_unique<WaterFx>();
 	crashFires = std::make_unique<CrashFires>();
-	VkDescriptorSetLayoutBinding b[12]{};
+	VkDescriptorSetLayoutBinding b[15]{};
 	b[0].binding = 0;
 	b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	b[0].descriptorCount = 1;
@@ -208,7 +219,7 @@ bool Scene::Init ()
 	b[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 	b[8] = b[2];
 	b[8].binding = 9; // the cities' road map: fine and coarse level, and the far built-up map (tile shading)
-	b[8].descriptorCount = 3;
+	b[8].descriptorCount = 5; // (and the ground of a city's map: near, wide)
 	b[9] = b[1];
 	b[9].binding = 10; // the shadow maps' depths (soft shadows: blocker search)
 	b[10] = b[2];
@@ -218,14 +229,20 @@ bool Scene::Init ()
 	b[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	b[11].descriptorCount = 1;
 	b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+	b[12] = b[10];
+	b[12].binding = 13; // how sheltered the water is (shelter.glsl)
+	b[13] = b[10];
+	b[13].binding = 14; // the light of a base's lamps on the ground (lights.glsl LampLight)
+	b[14] = b[10];
+	b[14].binding = 15; // how far the light of lamps in rooms, bays and wells goes (lights.glsl RoomVis)
 	VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	lci.bindingCount = 12;
+	lci.bindingCount = 15;
 	lci.pBindings = b;
 	VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &frameLayout));
 
 	VkDescriptorPoolSize ps[3] = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * vkc::FRAMES_IN_FLIGHT },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 9) * vkc::FRAMES_IN_FLIGHT }, // (+1: the cities' far map; +1 the flames' dust transmittance)
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * SHADOW_CASCADES + 14) * vkc::FRAMES_IN_FLIGHT }, // (+3: the cities' far map and ground; +1 the flames' dust transmittance)
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * 2 * vkc::FRAMES_IN_FLIGHT } // (ground tracks, light tiles)
 	};
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -239,6 +256,9 @@ bool Scene::Init ()
 	viewCam->Init (ctx);
 	if (const char *e = getenv ("ORBITER_VK_PROBE")) probeEnabled = atoi (e) != 0;
 	if (ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT) probeEnabled = false; // (pipelines are multisampled)
+
+	rooms = std::make_unique<RoomLight>();
+	rooms->Init (ctx);
 
 	// frame sets of the main view and of the environment probe
 	for (uint32_t j = 0; j < 2 * vkc::FRAMES_IN_FLIGHT; j++) {
@@ -265,7 +285,8 @@ bool Scene::Init ()
 		if (!lightTileBuf[i].buffer)
 			lightTileBuf[i] = ctx->CreateBuffer (LIGHT_TILES_MAX * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
 		VkDescriptorBufferInfo lbi{ lightTileBuf[i].buffer, 0, LIGHT_TILES_MAX * 16 };
-		VkWriteDescriptorSet wr[6]{};
+		VkDescriptorImageInfo rii{ rooms->Sampler(), rooms->View(), VK_IMAGE_LAYOUT_GENERAL };
+		VkWriteDescriptorSet wr[7]{};
 		for (auto &w : wr) w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w.dstSet = set;
 		wr[3].dstBinding = 8;
 		wr[3].descriptorCount = 1;
@@ -291,7 +312,11 @@ bool Scene::Init ()
 		wr[5].descriptorCount = 1;
 		wr[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		wr[5].pBufferInfo = &lbi;
-		vkUpdateDescriptorSets (ctx->device, 6, wr, 0, nullptr);
+		wr[6].dstBinding = 15;
+		wr[6].descriptorCount = 1;
+		wr[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		wr[6].pImageInfo = &rii;
+		vkUpdateDescriptorSets (ctx->device, 7, wr, 0, nullptr);
 	}
 	// the light tiles' pass: the frame set, and set 1 with the prepass
 	{
@@ -343,7 +368,7 @@ bool Scene::Init ()
 		sci.anisotropyEnable = ctx->deviceFeatures.samplerAnisotropy;
 		sci.maxAnisotropy = 8.0f;
 		VK_CHECK(vkCreateSampler (ctx->device, &sci, nullptr, &citySampler));
-		for (auto &b : cityBound) b[0] = b[1] = b[2] = nullptr;
+		for (auto &b : cityBound) std::fill (std::begin (b), std::end (b), nullptr);
 	}
 
 	ao = std::make_unique<AmbientOcclusion>();
@@ -370,7 +395,7 @@ bool Scene::Init ()
 	atm->Init (ctx, gc->TexMgr());
 	vclouds = std::make_unique<VolumetricClouds>();
 	vclouds->Init (ctx, gc->TexMgr(), atm->SetLayout());
-	atm->SetCloudVolume (vclouds->CoverageView (), vclouds->ClampSampler (), vclouds->ShapeNoiseView (), vclouds->RepeatSampler ());
+	atm->SetCloudVolume (vclouds->ShadowView (), vclouds->ClampSampler (), vclouds->ShapeMipView (), vclouds->MipSampler ());
 	// ray traced reflections (hardware ray queries)
 	rt = std::make_unique<RTScene>();
 	if (rt->Init (ctx, gc->TexMgr()) && ssr->enabled && vkc::Gfx ().rtReflections) {
@@ -380,6 +405,7 @@ bool Scene::Init ()
 	// ray traced shadows, ambient occlusion and planet light
 	rtl = std::make_unique<RTLighting>();
 	if (rt->Enabled ()) rtl->Init (ctx, frameLayout, rt->SetLayout(), rt->TextureLayout());
+	if (rtl->Enabled ()) rooms->InitRT (frameLayout, rt->SetLayout(), rt->TextureLayout());
 	rtl->EnsureSize (ao->PrepassView (), ao->VelocityView (), ao->MaterialView ());
 	WriteRTLightDescriptors ();
 	CreatePipelines ();
@@ -394,6 +420,8 @@ bool Scene::Init ()
 	plasma->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	trails = std::make_unique<PlasmaTrails>();
 	trails->Init (ctx, frameLayout);
+	reentryTrails = std::make_unique<ReentryTrails>();
+	reentryTrails->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	particles = std::make_unique<ParticleSystem>();
 	particles->SetFrameState (&frameState);
 	particles->Init (ctx, gc->TexMgr(), frameLayout, atm->SetLayout(), gc->TexMgr()->Layout(), vclouds->ShapeNoiseView (), vclouds->DetailNoiseView ());
@@ -555,7 +583,10 @@ void Scene::Shutdown ()
 {
 	if (!ctx) return;
 	ctx->WaitIdle ();
+	camHills.Stop ();
 	for (auto &it : visuals) gc->UnregisterVisObject (it.first);
+	making.reset ();
+	leaving.clear ();
 	visuals.clear();
 	visualOrder.clear ();
 	ctx->Drain (); // releases deferred by the visuals use the shared renderers' pools
@@ -579,6 +610,8 @@ void Scene::Shutdown ()
 	ao.reset();
 	if (rtl) rtl->Shutdown ();
 	rtl.reset();
+	if (rooms) rooms->Shutdown ();
+	rooms.reset();
 	if (gc->TexMgr()) gc->TexMgr()->onDestroy = nullptr;
 	if (rt) rt->Shutdown ();
 	rt.reset();
@@ -596,6 +629,8 @@ void Scene::Shutdown ()
 	plasma.reset();
 	if (trails) trails->Shutdown ();
 	trails.reset();
+	if (reentryTrails) reentryTrails->Shutdown ();
+	reentryTrails.reset();
 	plumes.reset();
 	baseKit.reset();
 	ctx->DestroyImage (reactive);
@@ -612,7 +647,7 @@ void Scene::Shutdown ()
 	if (probe) probe->Shutdown ();
 	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
-	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, buildOpaque, buildPrepass, lampPipe, particleAdditive, particleBlend };
+	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, farOpaque, farPrepass, lampPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, meshLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, particleLayout, nullptr);
@@ -620,6 +655,7 @@ void Scene::Shutdown ()
 	vkDestroyPipelineLayout (ctx->device, lampLayout, nullptr);
 	gc->TexMgr()->Release (exhaustTex);
 	gc->TexMgr()->Release (glowTex);
+	if (shelterTex) gc->TexMgr()->Release (shelterTex);
 	gc->TexMgr()->Release (cityNone);
 	if (citySampler) vkDestroySampler (ctx->device, citySampler, nullptr);
 	vkDestroyDescriptorPool (ctx->device, framePool, nullptr);
@@ -636,10 +672,13 @@ void Scene::Shutdown ()
 // ======================================================================
 // Pipelines
 
-VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader)
+VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass, bool instanced, bool impostor, MeshShader shader, bool depthEqual)
 {
-	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask;
-	VkShaderModule vs = building ?
+	const bool building = shader == MeshShader::Building, display = shader == MeshShader::DisplayMask, far_ = shader == MeshShader::FarBuilding;
+	VkShaderModule vs = far_ ?
+		(prepass ? ctx->CreateShaderModule (spv_prepass_cityfar_vert, spv_prepass_cityfar_vert_size)
+		         : ctx->CreateShaderModule (spv_cityfar_vert, spv_cityfar_vert_size)) :
+		building ?
 		(prepass ? ctx->CreateShaderModule (spv_prepass_building_vert, spv_prepass_building_vert_size)
 		         : ctx->CreateShaderModule (spv_building_vert, spv_building_vert_size)) :
 		shader != MeshShader::Mesh && shader != MeshShader::Star && !display ? ctx->CreateShaderModule (spv_ring_vert, spv_ring_vert_size) :
@@ -655,6 +694,8 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 		shader == MeshShader::Star ? ctx->CreateShaderModule (spv_star_frag, spv_star_frag_size) :
 		shader == MeshShader::Ring ? ctx->CreateShaderModule (spv_ring_frag, spv_ring_frag_size) :
 		shader == MeshShader::RingShadow ? ctx->CreateShaderModule (spv_ringshadow_frag, spv_ringshadow_frag_size) :
+		far_ ? (prepass ? ctx->CreateShaderModule (spv_prepass_cityfar_frag, spv_prepass_cityfar_frag_size)
+		                : ctx->CreateShaderModule (spv_cityfar_frag, spv_cityfar_frag_size)) :
 		prepass ? ctx->CreateShaderModule (spv_prepass_frag, spv_prepass_frag_size) :
 		building ? ctx->CreateShaderModule (spv_building_frag, spv_building_frag_size)
 		         : ctx->CreateShaderModule (spv_mesh_frag, spv_mesh_frag_size);
@@ -697,11 +738,17 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 		{ 8, 1, VK_FORMAT_R32G32_SFLOAT, 64 },
 		{ 9, 1, VK_FORMAT_R32G32_UINT, 72 }
 	};
+	// the far ones: boxes from the index (cityfar.glsl)
+	VkVertexInputBindingDescription fbind = { 0, 16, VK_VERTEX_INPUT_RATE_INSTANCE };
+	VkVertexInputAttributeDescription fattr = { 0, 0, VK_FORMAT_R32G32B32A32_UINT, 0 };
 	if (building) {
 		vi.vertexBindingDescriptionCount = 2;
 		vi.pVertexBindingDescriptions = bbind;
-		vi.vertexAttributeDescriptionCount = prepass ? 8 : 10;
+		vi.vertexAttributeDescriptionCount = 10;
 		vi.pVertexAttributeDescriptions = battr;
+	} else if (far_) {
+		vi.vertexBindingDescriptionCount = vi.vertexAttributeDescriptionCount = 1;
+		vi.pVertexBindingDescriptions = &fbind, vi.pVertexAttributeDescriptions = &fattr;
 	}
 
 	VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -713,7 +760,7 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 
 	VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
 	rs.polygonMode = VK_POLYGON_MODE_FILL;
-	rs.cullMode = VK_CULL_MODE_BACK_BIT;
+	rs.cullMode = far_ ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
 	// Orbiter meshes use clockwise front faces in a left-handed frame; with the
 	// y flip of the projection they remain clockwise in framebuffer coordinates
 	rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
@@ -725,7 +772,7 @@ VkPipeline Scene::CreateMeshPipeline (bool blend, bool additive, bool depthWrite
 	VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
 	ds.depthTestEnable = VK_TRUE;
 	ds.depthWriteEnable = depthWrite ? VK_TRUE : VK_FALSE;
-	ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed z
+	ds.depthCompareOp = depthEqual ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed z
 
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
@@ -804,8 +851,15 @@ void Scene::CreatePipelines ()
 	meshPrepassInst = CreateMeshPipeline (false, false, true, true, true);
 	meshOpaqueImp = CreateMeshPipeline (false, false, true, false, true, true);
 	meshPrepassImp = CreateMeshPipeline (false, false, true, true, true, true);
+	// (the plants' colour pass over the prepass's depth: only what it left in
+	// front. Their texels cut out pass a >= test and, with depth written,
+	// the GPU can't test before shading: some ten leaves deep over a forest)
+	meshEqualInst = CreateMeshPipeline (false, false, false, false, true, false, MeshShader::Mesh, true);
+	meshEqualImp = CreateMeshPipeline (false, false, false, false, true, true, MeshShader::Mesh, true);
 	buildOpaque = CreateMeshPipeline (false, false, true, false, true, false, MeshShader::Building);
 	buildPrepass = CreateMeshPipeline (false, false, true, true, true, false, MeshShader::Building);
+	farOpaque = CreateMeshPipeline (false, false, true, false, false, false, MeshShader::FarBuilding);
+	farPrepass = CreateMeshPipeline (false, false, true, true, false, false, MeshShader::FarBuilding);
 
 	// billboards: view-space vertices, one texture
 	VkDescriptorSetLayout texLayout = gc->TexMgr()->Layout();
@@ -819,7 +873,7 @@ void Scene::CreatePipelines ()
 	particleAdditive = CreateParticlePipeline (true);
 	particleBlend = CreateParticlePipeline (false);
 	// street lamps: instanced glows, positions in a planet frame
-	VkPushConstantRange lpcr{ VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * 64 + 4 * 16 };
+	VkPushConstantRange lpcr{ VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * 64 + 5 * 16 };
 	plci2.pPushConstantRanges = &lpcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci2, nullptr, &lampLayout));
 	lampPipe = CreateParticlePipeline (true, true);
@@ -829,7 +883,8 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 {
 	VkShaderModule vs = lamps ? ctx->CreateShaderModule (spv_lamp_vert, spv_lamp_vert_size)
 	                          : ctx->CreateShaderModule (spv_particle_vert, spv_particle_vert_size);
-	VkShaderModule fs = ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
+	VkShaderModule fs = lamps ? ctx->CreateShaderModule (spv_lamp_frag, spv_lamp_frag_size)
+	                          : ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
 	VkPipelineShaderStageCreateInfo stages[2] = {
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main" },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main" }
@@ -871,10 +926,10 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
 	cba.blendEnable = VK_TRUE;
-	cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+	cba.srcColorBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
 	cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 	cba.colorBlendOp = VK_BLEND_OP_ADD;
-	cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+	cba.srcAlphaBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO; // (lamp.frag: for the meter)
 	cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
 	cba.alphaBlendOp = VK_BLEND_OP_ADD;
 	VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -925,16 +980,26 @@ void Scene::DrawBillboards (VkTexture *tex, bool additive, const PVtx *v, size_t
 	vkCmdDraw (cmd, (uint32_t)n, 1, 0, 0);
 }
 
+// How much the lights of a town far off, seen flat, are held back (frame.glsl
+// FarFlat): all of it near the ground, up to 40 m, whatever the exposure;
+// from 250 m up only with the camera open, from EV100 1.5 down, all at -2
+float Scene::FarHold (double height) const
+{
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	double low = 1.0 - ramp (std::log (std::max (height, 1.0) / 40.0) / std::log (250.0 / 40.0));
+	double open = ramp ((1.5 - std::log2 (8333.0 / std::max ((double)OutP (), 1e-9))) / 3.5);
+	return (float)(1.0 - (1.0 - low) * (1.0 - open));
+}
+
 void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, const VECTOR3 &centre, const VECTOR3 &sun,
-	float fadeFrom, float range, float halfSize, float bright)
+	float fadeFrom, float range, float halfSize, float bright, VkDeviceSize ofs)
 {
 	if (!count || !buf) return;
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampPipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, lampLayout, 0, 1, &glowTex->set, 0, nullptr);
-	VkDeviceSize ofs = 0;
 	vkCmdBindVertexBuffers (cmd, 0, 1, &buf, &ofs);
-	float pc[48];
+	float pc[52] = {};
 	frameToView.ToFloat (pc);
 	memcpy (pc + 16, proj, sizeof(float) * 16);
 	// (glows at least about 1.5 pixels across)
@@ -942,9 +1007,11 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
-	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = 0.0f;
+	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
-	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z, pc[47] = 0.0f;
+	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
+	pc[47] = farHold; // (frame.glsl FarFlat)
+	pc[48] = oapiGetTimeAcceleration () > 2.0 ? -1.0f : (float)fmod (oapiGetSimTime (), 1800.0); // (lights that blink; time running fast: none)
 	vkCmdPushConstants (cmd, lampLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 6, count, 0, 0);
 }
@@ -1165,11 +1232,37 @@ VObject *Scene::GetVisual (OBJHANDLE hObj)
 	return it != visuals.end() ? it->second.get() : nullptr;
 }
 
-void Scene::DeleteVisual (OBJHANDLE hObj)
+std::unique_ptr<VVessel> Scene::MakeVessel (OBJHANDLE h)
 {
+	// (all at once in flight - a stage let go, a payload - and for the
+	// cockpit it is seen from)
+	const bool some = shown && !warmingUp && !vkc::FixedFrames () && oapiGetPause () && !(oapiCameraInternal () && h == oapiCameraTarget ());
+	if (making && makingOf != h) {
+		if (some) return nullptr; // (one after the other)
+		return std::make_unique<VVessel> (h, this);
+	}
+	if (!making) {
+		if (!some) return std::make_unique<VVessel> (h, this);
+		making = std::make_unique<VVessel> (h, this, true), makingOf = h;
+	}
+	if (!making->MakeMeshes (some)) return nullptr;
+	makingOf = nullptr;
+	return std::move (making);
+}
+
+void Scene::ForgetLeaving (OBJHANDLE hObj)
+{
+	leaving.erase (std::remove_if (leaving.begin (), leaving.end (), [&](const auto &l) { return l.first == hObj; }), leaving.end ());
+}
+
+void Scene::DeleteVisual (OBJHANDLE hObj, bool later)
+{
+	ForgetLeaving (hObj);
+	if (makingOf == hObj) making.reset (), makingOf = nullptr;
 	auto it = visuals.find (hObj);
 	if (it == visuals.end()) return;
 	gc->UnregisterVisObject (hObj);
+	if (later) leaving.emplace_back (hObj, std::move (it->second));
 	visuals.erase (it);
 	OrderVisuals ();
 }
@@ -1189,12 +1282,31 @@ void Scene::OrderVisuals ()
 void Scene::Update ()
 {
 	UpdateCamera ();
+	// (at another ship far away, by the camera's target: in fast time the
+	// camera itself goes as far in a frame)
+	const OBJHANDLE target = oapiCameraTarget ();
+	jumped = target != updateTarget && updateTarget && length (camPos - updatePos) > 1e6;
+	updateTarget = target;
+	updatePos = camPos;
+	madeOne = jumped; // (much is new already: the base there a frame later)
 
 	DWORD n = oapiGetObjectCount();
+	// what the planets with ships near their ground hold (cities, plants,
+	// the bases' levelled ground), read by a thread one after the other: a
+	// switch to such a ship had waited for it, 90 ms and more on Earth
+	if (updates++ % 30 == 0)
+		for (DWORD i = 0; i < n; i++) {
+			OBJHANDLE h = oapiGetObjectByIndex (i);
+			if (oapiGetObjectType (h) != OBJTP_VESSEL) continue;
+			VESSEL *v = oapiGetVesselInterface (h);
+			OBJHANDLE body = v ? v->GetSurfaceRef () : nullptr;
+			if (body && oapiGetObjectType (body) == OBJTP_PLANET && v->GetAltitude () < 100e3 && !oapiScatterReady (body)) break;
+		}
+	bool wantMaking = false;
 	for (DWORD i = 0; i < n; i++) {
 		OBJHANDLE h = oapiGetObjectByIndex (i);
 		int type = oapiGetObjectType (h);
-		bool want;
+		bool want, far = false;
 		if (type == OBJTP_PLANET || type == OBJTP_STAR) {
 			want = true;
 		} else if (type == OBJTP_VESSEL) {
@@ -1203,22 +1315,30 @@ void Scene::Update ()
 			double range = std::max (VESSEL_VIS_MIN, oapiGetSize (h) * VESSEL_VIS_RANGE);
 			double d = length (p - camPos);
 			bool have = visuals.count (h) != 0;
-			want = have ? d < range * 1.2 : d < range; // hysteresis
+			want = have ? d < range * 1.2 || h == oapiGetFocusObject () : d < range, far = d > 2e3 && h != oapiCameraTarget (); // hysteresis (the ship flown: kept while its pilot looks at the world map)
 		} else {
 			want = false;
 		}
 		bool have = visuals.count (h) != 0;
 		if (want && !have) {
+			ForgetLeaving (h); // (it gives the vertices it moved back to the ship's meshes)
 			std::unique_ptr<VObject> vo;
-			if (type == OBJTP_VESSEL) vo = std::make_unique<VVessel> (h, this);
+			if (type == OBJTP_VESSEL) {
+				if (far && madeOne && !MakeNow ()) continue; // (a dot in the distance: one a frame, after what is near)
+				vo = MakeVessel (h);
+				if (!vo) { wantMaking |= h == makingOf; continue; }
+				madeOne = true; // (up to 22 ms: the base about it from the next frame on)
+			}
 			else vo = std::make_unique<VPlanet> (h, this, type == OBJTP_STAR);
 			VObject *raw = vo.get();
 			visuals[h] = std::move (vo);
 			gc->RegisterVisObject (h, (VISHANDLE)raw);
 		} else if (!want && have) {
-			DeleteVisual (h);
+			DeleteVisual (h, !MakeNow ());
 		}
 	}
+	if (making && !wantMaking) making.reset (), makingOf = nullptr; // (gone, or out of range)
+	if (!leaving.empty () && (MakeNow () || (!madeOne && Elapsed () < 0.01) || ++leftFor > 30)) leaving.pop_back (), leftFor = 0;
 
 	// pieces of debris near the camera (not in the object list; handles of
 	// deleted pieces may be reused: told apart by their serial numbers)
@@ -1237,7 +1357,7 @@ void Scene::Update ()
 		VDebris *vd = it != visuals.end() ? dynamic_cast<VDebris*>(it->second.get()) : nullptr;
 		if (vd && vd->Serial() != info.serial) visuals.erase (it), vd = nullptr;
 		double d = length (p - camPos);
-		bool want = vd ? d < range * 1.2 : d < range;
+		bool want = (vd ? d < range * 1.2 : d < range) && !(info.flags & DEBRIS_FAR);
 		if (want && !vd) {
 			auto nd = std::make_unique<VDebris> (h, this, info.serial, true);
 			made.push_back (nd.get ());
@@ -1250,12 +1370,46 @@ void Scene::Update ()
 	// another took a second of a frame) on threads of their own while the
 	// other visuals update (the vessel they broke off cuts its own triangles
 	// meanwhile), their meshes made before the first of them updates
+	//
+	// Where the vessel's skin is known (TornMap) nothing of the core is
+	// needed for it: they are made beside the frames, like what the break
+	// changes on the vessel, and until all of it is ready (a few frames) the
+	// vessel is shown as before its break. No frame waits for them
 	std::vector<std::future<void>> jobs;
-	if (!made.empty ()) {
-		fracture::CutTriangles (); // (its setting read once, here)
-		for (VDebris *d : made) d->WarmSource ();
-		for (VDebris *d : made) jobs.push_back (std::async (std::launch::async, [d] { d->Build (); }));
+	if (!made.empty ()) fracture::CutTriangles (); // (its setting read once, here)
+	std::map<OBJHANDLE, uint32_t> change; // (by vessel broken now)
+	for (auto &it : visuals)
+		if (VVessel *vv = dynamic_cast<VVessel*>(it.second.get ())) {
+			const uint32_t c = vv->FollowBreak ();
+			if (!vv->Shows (c)) change[it.first] = c;
+		}
+	for (VDebris *d : made) {
+		d->WarmSource ();
+		auto c = change.find (d->Source ());
+		if (c != change.end ()) d->with = c->second;
+		if (d->Free ()) d->Start ();
 	}
+	made.clear (); // (from here: those to be shown now)
+	std::map<OBJHANDLE, std::vector<VDebris*>> broken; // (by vessel: its pieces not shown yet)
+	for (auto &it : visuals)
+		if (VDebris *d = dynamic_cast<VDebris*>(it.second.get ()))
+			if (d->Pending () && debris.count (it.first)) broken[d->Source ()].push_back (d);
+	for (auto &it : visuals)
+		if (VVessel *vv = dynamic_cast<VVessel*>(it.second.get ()))
+			if (vv->BreakReady ()) {
+				bool ready = true;
+				auto b = broken.find (it.first);
+				if (b != broken.end ())
+					for (VDebris *d : b->second)
+						if (d->Free () && d->with <= vv->BreaksShown () + 1) ready &= d->Ready ();
+				if (ready) vv->ShowBreak ();
+			}
+	for (auto &b : broken) {
+		VVessel *vv = b.first ? dynamic_cast<VVessel*>(GetVisual (b.first)) : nullptr;
+		for (VDebris *d : b.second)
+			if (!d->Free () || (d->Ready () && (!vv || vv->Shows (d->with)))) made.push_back (d);
+	}
+	for (VDebris *d : made) if (!d->Started ()) jobs.push_back (std::async (std::launch::async, [d] { d->Build (); }));
 	bool joined = made.empty ();
 	auto join = [&] () {
 		if (joined) return;
@@ -1374,31 +1528,22 @@ void Scene::UpdateCamera ()
 			camRot = _M(r.x, u.x, f.x, r.y, u.y, f.y, r.z, u.z, f.z);
 		}
 	}
-	// in the cockpit, the view jolted by the vessel's aerodynamic jolts
-	// (turbulence, buffeting: its aerodynamic acceleration's change within
-	// about half a second; the head lagging, a few tenths of a degree per
-	// m/s^2); and any view by the thud of an explosion near it (Jolt: a
-	// damped shake of some tenths of a second when its sound arrives);
-	// ORBITER_VK_SHAKE scales both (0: off)
+	// in the cockpit the camera sits in the ship as it is drawn, with its
+	// tremble (VObject::Update); the pilot's head on its spring is the core's
+	// (HeadSpring.h). Any view jolted by the thud of an explosion near it (Jolt:
+	// a damped shake of some tenths of a second when its sound arrives).
+	// ORBITER_VK_SHAKE scales the head's motion and the jolts (0: off)
 	{
 		const double scale = vkc::Gfx ().cameraShake;
-		VESSEL *v = oapiCameraInternal () && scale > 0.0 ? oapiGetFocusInterface () : nullptr;
-		double dt = oapiGetSimStep ();
+		oapiSetHeadMotion (scale);
+		VECTOR3 shift, tgt;
+		MATRIX3 rot;
+		if (oapiCameraInternal () && oapiGetVesselRumble (oapiCameraTarget (), &shift, &rot)) {
+			oapiGetGlobalPos (oapiCameraTarget (), &tgt);
+			camPos = tgt + shift + mul (rot, camPos - tgt), camRot = mul (rot, camRot);
+		}
 		double p = 0.0, r = 0.0, y = 0.0;
 		auto clampA = [](double x) { return std::clamp (x, -2.0 * RAD, 2.0 * RAD); };
-		if (v && dt > 0.0 && oapiGetTimeAcceleration () <= 2.0) {
-			VECTOR3 L, D;
-			v->GetLiftVector (L);
-			v->GetDragVector (D);
-			VECTOR3 a = (L + D) / std::max (v->GetMass (), 1.0);
-			if (length (shakeLP) == 0.0) shakeLP = a; // (entering the cockpit: no jolt)
-			shakeLP += (a - shakeLP) * (1.0 - exp (-dt / 0.4));
-			shakeV += ((a - shakeLP) - shakeV) * (1.0 - exp (-dt / 0.04));
-			const double k = 0.25 * RAD * scale;
-			p = clampA (-k * shakeV.y), r = clampA (0.5 * k * shakeV.x), y = clampA (0.3 * k * shakeV.x - 0.2 * k * shakeV.z);
-		} else if (!v) {
-			shakeLP = shakeV = _V(0, 0, 0);
-		}
 		if (!jolts.empty ()) {
 			double simt = oapiGetSimTime ();
 			static const bool joltLog = getenv ("ORBITER_VK_JOLT_LOG") != nullptr;
@@ -1955,6 +2100,9 @@ void Scene::RenderShadows ()
 			if (Atmosphere *a = pv->GetAtmosphere ()) a->StartOcean (camPos);
 	// planet surfaces select their tiles and upload data first (transfers
 	// end rendering scopes, and shadow maps are cleared when bound)
+	// (the buildings' kit made ahead, on threads: the first base or city else waits for it)
+	if (!baseKit) baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+	else baseKit->Ready (false);
 	for (double &m : prepMs) m = 0.0;
 	for (auto &it : Visuals ()) it.second->PrepareFrame ();
 	// (the frame-time log: "prepare" the planets' tiles, scatter, cities and
@@ -2125,7 +2273,31 @@ double Scene::Sunlight (const VECTOR3 &gpos)
 {
 	double f = SunVisibility (gpos) * DeckTransmittance (gpos);
 	objLight = (float)f;
+	objFill = 1.0f;
 	return f;
+}
+
+double Scene::Daylight () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || hp == light.body) return 1.0;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	const VECTOR3 r = camPos - pp;
+	const double sun = asin (std::clamp (dotp (unit (r), unit (light.pos - camPos)), -1.0, 1.0));
+	const double dip = acos (std::min (1.0, oapiGetSize (hp) / std::max (length (r), 1.0)));
+	const double x = std::clamp ((sun + dip) * DEG / (oapiPlanetHasAtmosphere (hp) ? 5.0 : 0.5) + 1.0, 0.0, 1.0);
+	return x * x * (3.0 - 2.0 * x);
+}
+
+double Scene::GroundFill (const VECTOR3 &gpos) const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || hp == light.body) return 1.0;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	const double x = std::clamp (dotp (unit (gpos - pp), unit (light.pos - gpos)) / 0.15, 0.0, 1.0);
+	return x * x * (3.0 - 2.0 * x);
 }
 
 void Scene::PlanetShine (const VECTOR3 &pp, double R, const VECTOR3 &s, const VECTOR3 &p, double &tot, VECTOR3 &vec)
@@ -2199,9 +2371,93 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 	}
 }
 
+double Scene::SunHeight (OBJHANDLE planet, double *overHorizon) const
+{
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	const double r = std::max (length (camPos - pp), 1.0);
+	const double e = std::asin (std::clamp (dotp (camPos - pp, unit (light.pos - pp)) / r, -1.0, 1.0)) * DEG;
+	if (overHorizon) *overHorizon = e + std::acos (std::clamp (oapiGetSize (planet) / r, 0.0, 1.0)) * DEG;
+	return e;
+}
+
+float Scene::SunsetTime (OBJHANDLE planet) const
+{
+	if (sunsets <= 0.0f || !planet || planet != oapiCameraProxyGbody ()) return 0.0f;
+	char name[64];
+	oapiGetObjectName (planet, name, 64);
+	if (strcmp (name, "Earth")) return 0.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	double over;
+	const double e = SunHeight (planet, &over);
+	auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+	// (from 10 degrees up to 5 below, from high up as much lower as the horizon seen from there; from far off, the globe as it is)
+	return (float)(ramp ((10.0 - e) / 6.0) * ramp ((over + 9.0) / 4.0) * ramp ((1e7 - (length (camPos - pp) - oapiGetSize (planet))) / 8e6));
+}
+
+float Scene::SunsetRich (OBJHANDLE planet) const
+{
+	const float q = std::max (sunsets - 1.0f, 0.0f) * SunsetTime (planet);
+	if (q <= 0.0f) return 0.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (planet, &pp);
+	const double t = std::clamp ((100e3 - (length (camPos - pp) - oapiGetSize (planet))) / 70e3, 0.0, 1.0);
+	return q * (float)(t * t * (3.0 - 2.0 * t));
+}
+
+float Scene::StarsShown () const
+{
+	if (starExposure <= 0.0f || inProbe) return 1.0f;
+	double share = 1.0;
+	if (OBJHANDLE hp = oapiCameraProxyGbody (); hp && oapiPlanetHasAtmosphere (hp)) {
+		const ATMCONST *ac = oapiGetPlanetAtmConstants (hp);
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		ATMPARAM prm;
+		oapiGetPlanetAtmParams (hp, length (camPos - pp), &prm);
+		const double x = ac && ac->rho0 > 0.0 ? prm.rho / ac->rho0 : 0.0; // (none below 40 km on the Earth, all from 80 km up)
+		share = std::clamp ((-2.5 - std::log10 (std::max (x, 1e-9))) / 2.0, 0.0, 1.0);
+	}
+	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
+	const double a = acos (std::clamp (dotp (fwd, unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
+	share *= 1.0 - 0.75 * (1.0 - std::clamp ((a - 25.0) / 45.0, 0.0, 1.0)) * SunVisibility (camPos); // (not with the Sun behind a planet)
+	return (float)std::exp2 (share * std::max (std::log2 (starExposure / std::max (displayExposure, 1e-9f)), 0.0f));
+}
+
+double Scene::DayLight (const VECTOR3 &p) const
+{
+	auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	const double lightFlux = light.flux * light.flare;
+	double E = lum (ambientRGB);
+	if (lightFlux <= 0.0) return E;
+	double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
+		if (hp != light.body && oapiPlanetHasAtmosphere (hp)) f *= AirClear (hp, p);
+		double rgb[3], tot;
+		VECTOR3 vec;
+		BodyShine (p, rgb, vec, tot);
+		E += tot;
+	}
+	return E + f;
+}
+
+double Scene::AirClear (OBJHANDLE hp, const VECTOR3 &p) const
+{
+	VECTOR3 pp;
+	oapiGetGlobalPos (hp, &pp);
+	ATMPARAM prm;
+	oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
+	double zen = acos (std::clamp (dotp (unit (p - pp), unit (light.pos - p)), -1.0, 1.0)) * DEG;
+	double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
+	return exp (-0.2 * prm.p / 101325.0 * am);
+}
+
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
-	subjectWeight = 0.0f;
+	const double RHO = 12.5 * PI / 330.0;
+	cameraLit = (float)(RHO * DayLight (camPos));
+	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = subjectGas = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in
 	// both views - the frame's mean had made the cockpit 1 to 2 stops darker)
@@ -2211,7 +2467,6 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	oapiGetGlobalPos (h, &p);
 	VECTOR3 toCam = camPos - p;
 	double dist = length (toCam), R = oapiGetSize (h);
-	if (dist <= R && !inside) return;
 	VECTOR3 v = dist > 0.0 ? toCam / dist : _V(0, 0, 1);
 	// its size on the screen: its bounding sphere's diameter in screen
 	// heights, faded out off the screen (by the angle from the view's axis
@@ -2222,9 +2477,22 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double off = acos (std::clamp (dotp (fwd, -v), -1.0, 1.0)) - a;
 	double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
 	auto smooth = [](double x, double e0, double e1) { double t = std::clamp ((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); };
-	double w = smooth (diam, 0.03, 0.15) * (1.0 - smooth (off, corner, corner + 0.1));
-	if (inside) v = -fwd, w = 1.0; // (the cockpit: a dome facing back along the view - what lies ahead, as lit from the camera's side)
-	if (w <= 0.0) return;
+	const double on = 1.0 - smooth (off, corner, corner + 0.1);
+	double w = smooth (diam, 0.03, 0.15) * on;
+	subjectSeen = inside ? 0.0f : (float)(smooth (diam, 0.004, 0.02) * on);
+	// (the cockpit: a dome facing back along the view - what lies ahead, as
+	// lit from the camera's side; and going over to it close outside, within
+	// the vessel's size of its centre: it had not been metered there at all,
+	// the exposure jumping as the camera came near)
+	if (inside) v = -fwd, w = 1.0;
+	else if (dist < R) v = unit (v * smooth (dist / R, 0.2, 1.0) - fwd * (1.0 - smooth (dist / R, 0.2, 1.0) + 1e-6));
+	subjectOnScreen = (float)w;
+	if (auto it = visuals.find (h); it != visuals.end ())
+		if (const VVessel *vv = dynamic_cast<VVessel*> (it->second.get ())) {
+			SheathState gas;
+			if (vv->Sheath (gas)) subjectGas = gas.glow;
+		}
+	if (w <= 0.0 && subjectSeen <= 0.0f) return;
 	// the dome: a hemisphere facing the camera takes light from direction d
 	// in proportion to its cross-section that way, (1 + cos) / 2
 	auto dome = [&](const VECTOR3 &d) { return 0.5 * (1.0 + dotp (d, v)); };
@@ -2238,15 +2506,20 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	if (lightFlux > 0.0) {
 		VECTOR3 s = unit (light.pos - p);
 		double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
-		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) {
-			VECTOR3 pp;
-			oapiGetGlobalPos (hp, &pp);
-			ATMPARAM prm;
-			oapiGetPlanetAtmParams (hp, length (p - pp), &prm);
-			double zen = acos (std::clamp (dotp (unit (p - pp), s), -1.0, 1.0)) * DEG;
-			double am = zen < 92.0 ? 1.0 / (cos (zen * RAD) + 0.50572 * pow (std::max (96.07995 - zen, 1e-3), -1.6364)) : 40.0;
-			f *= exp (-0.2 * prm.p / 101325.0 * am);
-		}
+		// (in a hill's shadow it is metered as if HILL_STOPS less than the
+		// sunlight fell on it, not by the little that does: with its fill light
+		// it is readable, darker than in the Sun, and a sunlit mountain behind
+		// it keeps its shape. ORBITER_VK_HILL_STOPS=stops, 0: as in the Sun)
+		static const double hillStops = getenv ("ORBITER_VK_HILL_STOPS") ? atof (getenv ("ORBITER_VK_HILL_STOPS")) : 0.75;
+		if (auto it = visuals.find (h); f > 0.0 && hillStops > 0.0 && it != visuals.end ())
+			if (VVessel *vv = dynamic_cast<VVessel*> (it->second.get ())) {
+				// (eased over a second: a knoll's shadow has an edge of a metre)
+				const double seen = vv->SunOverHills (p), least = std::exp2 (-hillStops);
+				subjectSun = subjectHill == h ? subjectSun + (seen - subjectSun) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.8) : seen;
+				subjectHill = h;
+				f *= least + (1.0 - least) * subjectSun;
+			}
+		if (hp && hp != light.body && oapiPlanetHasAtmosphere (hp)) f *= AirClear (hp, p);
 		E += f * dome (s), Etot += f;
 	}
 	Es = E;
@@ -2273,7 +2546,9 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	// landing and docking lights, which shine away from it, nor the lamps
 	// inside it): as they light it a third of its size away, over about an
 	// eighth of what is in view. Without them a ship lit by its own lamps
-	// in the dark blows out
+	// in the dark blows out. From the cockpit those with maps of their own
+	// (the bay's, the area lights under the hull) light nothing in view:
+	// they had made the night outside black
 	static const bool dbgOn = getenv ("ORBITER_VK_SUBJECT_LOG") != nullptr;
 	const bool dbg = dbgOn && frameNo % 120 == 0;
 	uint32_t self = 0;
@@ -2283,7 +2558,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		// flies over is shown - they had set the exposure at night, the city
 		// below black)
 		if (l.owner == self && self) {
-			if (l.flame || !l.spot || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
+			if (l.flame || !l.spot || (inside && l.room) || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
 			double d2 = 0.09 * R * R, e = 0.12 * lum (l.col) * std::min (1.0 / std::max (l.att[0] + l.att[1] * sqrt (d2) + l.att[2] * d2, 1e-4), 1.0);
 			E += e, Etot += e;
 			continue;
@@ -2315,9 +2590,34 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	double q = Etot > 0.0 ? E / Etot : 0.0;
 	if (dbg) oapiWriteLogV ("subject meter: front share %.3f", q);
 	w *= smooth (q, 0.08, 0.25);
-	const double RHO = 12.5 * PI / 330.0;
 	subjectLogLum = (float)std::log2 (std::max (RHO * E, 1e-37));
+	subjectLit = (float)(RHO * Etot);
 	subjectWeight = (float)w;
+}
+
+void Scene::Levels (std::vector<std::pair<const char*, double>> &l) const
+{
+	auto put = [&](const char *name, size_t n) { l.push_back ({ name, (double)n }); };
+	put ("visuals", visuals.size ());
+	put ("lights", nLights);
+	if (particles) {
+		const ParticlePool &p = particles->Slots ();
+		put ("particles", p.Allocated ()), put ("rings", p.Rings ()), put ("holes", p.Fragments ());
+	}
+	put ("streams", gc->ParticleStreams ().size ());
+	if (plumes) put ("plumes", plumes->Count ());
+	if (trails) put ("plasmatrails", trails->Count ());
+	if (reentryTrails) put ("reentrytrail", reentryTrails->Count ()), put ("reentrytrailkm", (size_t)(reentryTrails->Length () / 1e3));
+	if (tracks) put ("tracks", tracks->Segments ());
+	if (waterFx) put ("water", waterFx->Count ());
+	if (crashFires) put ("fires", crashFires->Count ());
+	if (fireballs) put ("fireballs", fireballs->Count ());
+	if (rt) {
+		size_t b, i, r, t;
+		rt->Counts (b, i, r, t);
+		put ("blaskept", b), put ("rtinst", i), put ("rtgeo", r), put ("rttex", t);
+	}
+	if (tiles) put ("tileloads", tiles->Loader ().Outstanding ());
 }
 
 RTScene *Scene::RT () const
@@ -2404,30 +2704,63 @@ void Scene::WriteSSRDescriptors ()
 	}
 }
 
-void Scene::SetCityMap (VkTexture *fine, VkTexture *coarse, VkTexture *far, OBJHANDLE hPlanet, const VECTOR3 &centre,
-	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize)
+void Scene::SetCityMap (VkTexture *const (&map)[5], OBJHANDLE hPlanet, const VECTOR3 &centre,
+	const VECTOR3 &X, const VECTOR3 &Y, double fineSize, double coarseSize, double farSize, int rules)
 {
-	cityMap[0] = fine, cityMap[1] = coarse, cityMap[2] = far;
+	for (int k = 0; k < 5; k++) cityMap[k] = map[k];
 	cityPlanet = hPlanet;
 	cityCentre = centre, cityX = X, cityY = Y;
-	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize;
+	citySize[0] = fineSize, citySize[1] = coarseSize, citySize[2] = farSize, cityRules = rules;
 }
 
 void Scene::WriteCityDescriptors ()
 {
 	// (the sets of the current frame slot are not in use)
 	uint32_t fi = ctx->FrameIndex();
-	VkTexture *t[3];
-	for (int k = 0; k < 3; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
-	if (cityBound[fi][0] == t[0] && cityBound[fi][1] == t[1] && cityBound[fi][2] == t[2]) return;
-	for (int k = 0; k < 3; k++) cityBound[fi][k] = t[k];
-	VkDescriptorImageInfo dii[3];
-	for (int k = 0; k < 3; k++) dii[k] = { citySampler, t[k]->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	VkTexture *t[5];
+	// (the water's shelter: its texture as FillSwell last made it)
+	VkTexture *ts = shelterTex ? shelterTex : cityNone;
+	if (shelterBound[fi] != ts) {
+		shelterBound[fi] = ts;
+		VkDescriptorImageInfo si{ citySampler, ts->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+		for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
+			VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			wr.dstSet = set;
+			wr.dstBinding = 13;
+			wr.descriptorCount = 1;
+			wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			wr.pImageInfo = &si;
+			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+		}
+	}
+	// (the light of the lamps of the base nearby)
+	lampRef = LampMapRef ();
+	double nearest = 1e30;
+	for (auto &it : Visuals ()) it.second->CollectLampMap (lampRef, nearest);
+	VkTexture *tl = lampRef.tex ? lampRef.tex : cityNone;
+	if (lampBound[fi] != tl) {
+		lampBound[fi] = tl;
+		VkDescriptorImageInfo li{ citySampler, tl->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+		for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
+			VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+			wr.dstSet = set;
+			wr.dstBinding = 14;
+			wr.descriptorCount = 1;
+			wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			wr.pImageInfo = &li;
+			vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
+		}
+	}
+	for (int k = 0; k < 5; k++) t[k] = cityMap[k] ? cityMap[k] : cityNone;
+	if (std::equal (t, t + 5, cityBound[fi])) return;
+	for (int k = 0; k < 5; k++) cityBound[fi][k] = t[k];
+	VkDescriptorImageInfo dii[5];
+	for (int k = 0; k < 5; k++) dii[k] = { citySampler, t[k]->img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	for (VkDescriptorSet set : { frameSet[fi], probeFrameSet[fi] }) {
 		VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
 		wr.dstSet = set;
 		wr.dstBinding = 9;
-		wr.descriptorCount = 3;
+		wr.descriptorCount = 5;
 		wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		wr.pImageInfo = dii;
 		vkUpdateDescriptorSets (ctx->device, 1, &wr, 0, nullptr);
@@ -2490,6 +2823,7 @@ void Scene::BeginFrame ()
 	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 	if (waterFx) waterFx->Update (); // (before the producers: EmitDust, UpdateTracks)
 	uint32_t fi = ctx->FrameIndex();
+	UpdateShelter ();
 	WriteCityDescriptors ();
 	if (ao->EnsureSize ()) WriteAODescriptors (), WriteRTLightDescriptors (); // the GPU is idle then
 	if (rtl->EnsureSize (ao->PrepassView (), ao->VelocityView (), ao->MaterialView ())) WriteRTLightDescriptors ();
@@ -2509,7 +2843,7 @@ void Scene::BeginFrame ()
 	plasma->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
-	if (rt) rt->BeginFrame ();
+	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
 	ctx->GpuMark ("begin");
 	if (galaxy) {
 		// (a star's ring of dust within 2000 AU: the nearest; ecliptic,
@@ -2605,6 +2939,7 @@ void Scene::BeginFrame ()
 	auto tc0 = std::chrono::steady_clock::now ();
 	plumes->BeginFrame (oapiGetSimTime ());
 	for (auto &it : Visuals ()) it.second->CollectPlumes (*plumes);
+	if (reentryTrails) reentryTrails->Lay (plumes->config);
 	{
 		// (ORBITER_VK_PROFILE: CPU time of the plume collection, surface tests included)
 		static const bool profile = getenv ("ORBITER_VK_PROFILE") && atoi (getenv ("ORBITER_VK_PROFILE"));
@@ -2673,6 +3008,80 @@ void Scene::PlanetAlbedo (OBJHANDLE hp, float alb[3])
 	alb[0] = alb[1] = alb[2] = 0.25f;
 }
 
+int Scene::LampGlow (OBJHANDLE hPlanet, VECTOR3 p[4], double k[4]) const
+{
+	if (!lampRef.tex || !LocalLights () || oapiGetBasePlanet (lampRef.hBase) != hPlanet) return 0;
+	ATMPARAM prm;
+	oapiGetPlanetAtmParams (hPlanet, oapiGetSize (hPlanet), &prm);
+	// (scattering 1e-4/m in the air at sea level, hazy; in a thin dusty one, Mars's, 3e-5)
+	double beta = 1e-4 * std::min (prm.rho / 1.225, 2.0) + (prm.rho > 1e-3 && prm.rho < 0.1 ? 3e-5 : 0.0);
+	// (not where the camera has opened for the night sky, EV100 -2 to -6: the
+	// base some km behind the trees had washed it out)
+	double ev = std::log2 (4.0e4 / 1.2 / std::max ((double)displayExposure, 1e-9));
+	beta *= std::clamp ((ev + 6.0) / 4.0, 0.0, 1.0);
+	if (beta <= 1e-9) return 0;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	ObservedPos (lampRef.hBase, gp);
+	oapiGetRotationMatrix (lampRef.hBase, &gr);
+	int n = 0;
+	for (int i = 0; i < 4 && lampRef.flux[i] > 0.0; i++) {
+		p[n] = gp + mul (gr, lampRef.at[i]) - camPos;
+		// (half of what the lamps give is thrown back up, evenly about: I = flux / 8 pi [cd]; scattered
+		// evenly too: 1 / 4 pi; the scene's unit 4e4 cd/m2)
+		k[n++] = beta * lampRef.flux[i] / (8.0 * PI) / (4.0 * PI) / 4.0e4 * lampRef.night;
+	}
+	return lampRef.night > 0.0f ? n : 0;
+}
+
+void Scene::ComposeClouds ()
+{
+	float prm[20] = { OutP (), (float)(1.0 / std::max (std::fabs (ProjX ()), 1e-6)), (float)(1.0 / std::max (std::fabs (ProjY ()), 1e-6)), 0.0f };
+	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
+		VECTOR3 gp, p[4];
+		double k[4];
+		ObservedPos (hp, gp);
+		// (seen from below the clouds: from above them the lamps' air is behind)
+		double below = std::clamp ((3000.0 - (length (camPos - gp) - oapiGetSize (hp))) / 1500.0, 0.0, 1.0);
+		for (int i = 0, n = below > 0.0 ? LampGlow (hp, p, k) : 0; i < n; i++) {
+			VECTOR3 v = view.TransformPoint (p[i]);
+			prm[4 + 4 * i] = (float)v.x, prm[5 + 4 * i] = (float)v.y, prm[6 + 4 * i] = (float)v.z, prm[7 + 4 * i] = (float)(k[i] * below);
+		}
+	}
+	vclouds->Composite (prm);
+}
+
+double Scene::AtLampLight () const
+{
+	if (!lampRef.tex || !LocalLights ()) return 0.0;
+	VECTOR3 gp;
+	MATRIX3 gr;
+	ObservedPos (lampRef.hBase, gp);
+	oapiGetRotationMatrix (lampRef.hBase, &gr);
+	double d = length (gp + mul (gr, _V(lampRef.x, 0, lampRef.z)) - camPos) - 0.5 * lampRef.size;
+	return lampRef.night * std::clamp (1.0 - d / 4000.0, 0.0, 1.0);
+}
+
+double Scene::PlanetInSky () const
+{
+	OBJHANDLE hp = oapiCameraProxyGbody (), par = hp ? oapiGetGbodyParent (hp) : nullptr;
+	if (!par || par == light.body) return 0.0;
+	VECTOR3 gp, pp;
+	oapiGetGlobalPos (hp, &gp), oapiGetGlobalPos (par, &pp);
+	const VECTOR3 up = camPos - gp, to = pp - camPos;
+	const double s = oapiGetSize (par) / std::max (length (to), 1.0), r = length (up);
+	const double dip = std::sqrt (std::max (1.0 - std::pow (oapiGetSize (hp) / std::max (r, 1.0), 2), 0.0));
+	const double seen = std::clamp ((dotp (up, to) / (r * length (to)) + dip + s) / (2.0 * s), 0.0, 1.0); // (over the horizon)
+	const double t = std::clamp ((s - 0.026) / 0.044, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t) * seen;
+}
+
+bool Scene::LocalLights () const
+{
+	const bool *p = (const bool*)gc->GetConfigParam (CFGPRM_LOCALLIGHT);
+	return !p || *p;
+}
+
 void Scene::FillFrameUniforms (void *pfu)
 {
 	FrameUniforms &fu = *(FrameUniforms*)pfu;
@@ -2685,9 +3094,10 @@ void Scene::FillFrameUniforms (void *pfu)
 		VECTOR3 o = view.TransformPoint (gp + mul (Rp, cityCentre) - camPos);
 		VECTOR3 x = view.TransformPoint (mul (Rp, cityX)), y = view.TransformPoint (mul (Rp, cityY));
 		for (int k = 0; k < 3; k++) fu.city[0][k] = (float)o.data[k], fu.city[1][k] = (float)x.data[k], fu.city[2][k] = (float)y.data[k];
-		fu.city[0][3] = 1.0f;
+		fu.city[0][3] = (float)cityRules;
 		fu.city[3][0] = (float)(1.0 / citySize[0]), fu.city[3][1] = (float)(1.0 / citySize[1]), fu.city[3][2] = (float)(1.0 / citySize[2]);
 	}
+	fu.city[1][3] = cityNear[0], fu.city[2][3] = cityNear[1]; // (cityreach.glsl)
 	fu.city[3][3] = cityAlt; // (the hand-off to the night light texture: with or without the maps)
 	// relativistic view: the camera's velocity, its own vessel (seen as it is)
 	if (relOn) {
@@ -2757,7 +3167,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// planetshine below are relative to the light at 1 AU: scaled by its
 	// flux)
 	const double lightFlux = light.flux * light.flare;
-	fu.camera[0] = 1.0f;
+	groundFill = (float)GroundFill (camPos);
 	fu.camera[3] = fillLight; // (the picture style's fill light, a share of the sunlight: PostFX::Look)
 	fu.camera[1] = OutP (), fu.camera[2] = 1.0f / OutP (); // (the pre-exposure P and 1/P, M3)
 	{
@@ -2770,6 +3180,35 @@ void Scene::FillFrameUniforms (void *pfu)
 			for (int k = 0; k < 3; k++) fu.skyBodyLight[k] = (float)rgb[k];
 		}
 	}
+	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
+	if (!inProbe) nearGround = inAir = 0.0f;
+	double height = 1e9; // (of the camera over the ground)
+	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
+		VECTOR3 gp;
+		MATRIX3 R;
+		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
+		VECTOR3 P = tmul (R, camPos - gp);
+		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
+		height = alt;
+		if (alt < 15e3) {
+			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
+			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
+			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
+			nearGround = inAir = (float)(g * g * (3.0 - 2.0 * g));
+			height = alt;
+		}
+		if (height < 40e3 && oapiPlanetHasAtmosphere (hp)) inAir = std::max (inAir, (float)std::clamp ((40e3 - height) / 25e3, 0.0, 1.0));
+	}
+	if (!inProbe) farHold = FarHold (height);
+	// (the picture style's floor of light: as bright as the exposure asks,
+	// like a cockpit's displays (CockpitGain); the real light is there besides)
+	{
+		// (in full to two stops below the exposure the light there allows (floorCap), less from there on: the water beside a lit city stays dark;
+		// but a ship before a planet's bright rings is seen too)
+		const float e = std::log2 (std::max (displayExposure, 1e-9f));
+		fu.skyBodyLight[3] = inProbe ? 0.0f : floorLight * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
+	}
+	fu.camera[0] = inProbe ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];
@@ -2783,6 +3222,16 @@ void Scene::FillFrameUniforms (void *pfu)
 			fu.skyAmb[k][0] = (float)(v.x * skyAmbientScale), fu.skyAmb[k][1] = (float)(v.y * skyAmbientScale), fu.skyAmb[k][2] = (float)(v.z * skyAmbientScale);
 			fu.skyAmb[k][3] = (float)(m.m[k][0] * skyAmbientScale);
 		}
+	}
+	// the reflections' probe: the surroundings of the focus vessel, and of
+	// what is near it only (a night runway mirrored the daylight about a
+	// vessel elsewhere)
+	if (OBJHANDLE hT = oapiCameraTarget ()) {
+		VECTOR3 p;
+		oapiGetGlobalPos (hT, &p);
+		VECTOR3 v = view.TransformPoint (p - camPos);
+		fu.probePos[0] = (float)v.x, fu.probePos[1] = (float)v.y, fu.probePos[2] = (float)v.z;
+		fu.probePos[3] = (float)(1.0 / std::max (PROBE_RANGE, 4.0 * oapiGetSize (hT)));
 	}
 	fu.ambient[0] = fu.ambient[1] = fu.ambient[2] = 0.0f;
 	if (!inProbe) softSunRadius = 0.0; // (C3: only the main view sets it)
@@ -2839,6 +3288,20 @@ void Scene::FillFrameUniforms (void *pfu)
 			}
 		}
 	}
+	if (const float s = SunsetShare (oapiCameraProxyGbody ()); s > 0.0f) {
+		// (the picture style's sunset: the sky's light is the same at every height of the Sun and goes out with
+		// its disc, in two minutes from a white runway to a black one. Here it sinks before, by half until 3
+		// degrees, to a tenth at the horizon - the last sunlight shows, the shade is cool -, where the light
+		// of dusk takes over (frame.glsl DuskAir). Not high in the air)
+		VECTOR3 pp;
+		oapiGetGlobalPos (oapiCameraProxyGbody (), &pp);
+		const VECTOR3 up = camPos - pp;
+		const float t = std::clamp ((float)(9e3 - (length (up) - oapiGetSize (oapiCameraProxyGbody ()))) / 6e3f, 0.0f, 1.0f);
+		const float h = std::clamp ((float)(1.0 - dotp (unit (up), unit (light.pos - pp)) / 0.052), 0.0f, 1.0f);
+		const float q = SunsetRich (oapiCameraProxyGbody ()); // (a richer evening's sky is itself warm; the light of dusk brighter, frame.glsl)
+		const float k = std::exp2 (-s * (0.8f + (2.5f + 0.7f * std::min (q, 1.0f)) * h * h * (3.0f - 2.0f * h)) * t * t * (3.0f - 2.0f * t));
+		fu.ambient[0] *= k * (1.0f - 0.03f * s + 0.16f * q), fu.ambient[1] *= k * (1.0f - 0.05f * q), fu.ambient[2] *= k * (1.0f + 0.03f * s - 0.19f * q);
+	}
 	for (int k = 0; k < 3; k++) ambientRGB[k] = fu.ambient[k];
 	// (w: the ambient's share left on the night side, at the camera: the
 	// terrain's rule (tile_main.glsl: no skylight, a fraction of the ambient
@@ -2849,6 +3312,8 @@ void Scene::FillFrameUniforms (void *pfu)
 	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
 		VECTOR3 pp;
 		oapiGetGlobalPos (hp, &pp);
+		const VECTOR3 down = view.TransformPoint (unit (pp - camPos));
+		fu.down[0] = (float)down.x, fu.down[1] = (float)down.y, fu.down[2] = (float)down.z, fu.down[3] = oapiPlanetHasAtmosphere (hp) ? 2.0f : 1.0f;
 		double s = std::clamp ((dotp (unit (camPos - pp), sunDir) + 0.25) / 0.25, 0.0, 1.0);
 		fu.ambient[3] = (float)std::max (0.15 + 0.85 * s * s * (3.0 - 2.0 * s), SunVisibility (camPos));
 		// (contrails: at night about a fifth, so that they darken or lighten
@@ -2915,10 +3380,34 @@ void Scene::FillFrameUniforms (void *pfu)
 	};
 	for (int i = 0; i < SHADOW_CASCADES; i++)
 		if (shadowValid[i]) shadowUniforms (*shadows[i], fu.shadowMat[i], fu.shadowParams[i]);
+	// the light of a base's lamps on the ground about it
+	fu.lampMap[0][3] = 0.0f;
+	if (lampRef.tex && LocalLights ()) {
+		VECTOR3 gp;
+		MATRIX3 gr;
+		ObservedPos (lampRef.hBase, gp);
+		oapiGetRotationMatrix (lampRef.hBase, &gr);
+		VECTOR3 c = view.TransformPoint (gp + mul (gr, _V(lampRef.x, 0, lampRef.z)) - camPos);
+		VECTOR3 ax[2] = { view.TransformPoint (mul (gr, _V(1, 0, 0))), view.TransformPoint (mul (gr, _V(0, 0, 1))) };
+		fu.lampMap[0][0] = (float)c.x, fu.lampMap[0][1] = (float)c.y, fu.lampMap[0][2] = (float)c.z, fu.lampMap[0][3] = (float)(1.0 / lampRef.size);
+		for (int k = 0; k < 2; k++) fu.lampMap[k + 1][0] = (float)ax[k].x, fu.lampMap[k + 1][1] = (float)ax[k].y, fu.lampMap[k + 1][2] = (float)ax[k].z;
+		fu.lampMap[1][3] = lampRef.night;
+	}
 	// local light sources, nearest to the camera first
 	std::vector<LightSource> ls;
 	for (auto &it : Visuals ()) it.second->CollectLights (ls);
-	if (crashFires) crashFires->CollectLights (this, ls);
+	// (EnableLocalLights = FALSE in Orbiter.cfg: none but a cabin's own, or it would be black)
+	const bool localLights = LocalLights ();
+	if (!localLights) ls.erase (std::remove_if (ls.begin (), ls.end (), [](const LightSource &l) { return !l.cabin; }), ls.end ());
+	const size_t nCrash = ls.size (); // (from here on a crash's fires)
+	if (crashFires && localLights) crashFires->CollectLights (this, ls);
+	if (!inProbe && !inView) {
+		flamePower = 0.0f;
+		for (size_t i = 0; i < ls.size (); i++) {
+			const LightSource &l = ls[i];
+			if ((l.flame || i >= nCrash) && l.att[2] > 0.0) flamePower += (float)((0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2]);
+		}
+	}
 	// lightning in a gas giant's storms (the flashes of the last frame)
 	for (const VolumetricClouds::Flash &fl : vclouds->Flashes ()) {
 		if (fl.brightness <= 0.01) continue;
@@ -2965,6 +3454,20 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	int nl = (int)std::min (ls.size(), (size_t)(MAX_LIGHTS - ne));
 	fu.lightCount[0] = (float)(nl + ne);
+	// (those with maps of their own after the others: the rays per pixel are for the first four)
+	std::stable_partition (ls.begin(), ls.begin() + nl, [](const LightSource &l) { return !l.room; });
+	const bool roomView = !inProbe && !inView;
+	// (what glows outside a cabin's windows: among those with rays, or it would shine through the walls)
+	for (int i = 0; i < nl; i++)
+		if (ls[i].window) {
+			const int to = std::min (nl - 1, RTLighting::SHADOWED_LIGHTS - 1 - ne);
+			if (to >= 0) std::rotate (ls.begin () + std::min (i, to), ls.begin () + (i > to ? i : i + 1), ls.begin () + std::max (i, to) + 1);
+			else ls[i].col[0] = ls[i].col[1] = ls[i].col[2] = 0.0f;
+			break;
+		}
+	if (roomView) rooms->Begin ();
+	if (!inProbe && !inView) nLights = ls.size () + ne;
+	if (rtl && !inProbe && !inView) rtl->outside = false, rtl->glow = 0, rtl->lightPeak = ne ? 1e30f : 0.0f;
 	for (int i = 0; i < nl; i++) {
 		const LightSource &l = ls[i];
 		VECTOR3 p = view.TransformPoint (l.pos - camPos), d = view.TransformPoint (l.dir);
@@ -2976,8 +3479,17 @@ void Scene::FillFrameUniforms (void *pfu)
 		u.att[3] = l.spot ? (float)cos (0.5 * l.umbra) : (float)l.radius; // (a point light: its source's radius)
 		u.spot[0] = (float)cos (0.5 * l.penumbra);
 		u.spot[1] = (float)l.owner;
-		u.spot[2] = (float)l.shadowOfs;
+		const int slot = l.room && !relOn ? rooms->Slot (l.room, roomView ? ne + i : -1) : -1;
+		u.spot[2] = slot >= 0 ? -1.0f - slot : (float)l.shadowOfs;
 		u.spot[3] = l.flame ? 1.0f : l.cabin ? -1.0f : 0.0f;
+		if (l.window) u.dir[3] = 3.0f, u.pos[3] = 1e30f; // (as a star: its direction, its angular radius)
+		if (rtl && !inProbe && !inView && slot < 0 && ne + i < RTLighting::SHADOWED_LIGHTS) { // (slot: a map of its own, no rays)
+			if (!l.cabin) rtl->outside = true;
+			if (l.window) rtl->glow = ne + i + 1;
+			// (as rtlight_trace.comp's shadowCut has it, at the light; the points of a vessel's flames count together)
+			float peak = (0.2126f * u.col[0] + 0.7152f * u.col[1] + 0.0722f * u.col[2]) / std::max (u.att[0], 1.0f);
+			rtl->lightPeak = std::max (rtl->lightPeak, peak * (l.spot || !(u.att[3] > 0.0f) ? 1.0f : (float)RTLighting::SHADOWED_LIGHTS));
+		}
 	}
 	// the flames the smoke volume's light is occluded towards
 	// (smoke_resolve.comp): the brightest vessel's (its flames' points by
@@ -3080,14 +3592,16 @@ void Scene::RenderPrepass ()
 	// prepass's (invariant positions; the same transforms and meshes), so
 	// that what is seen passes its depth test as before. The prepass draws
 	// into the scene's depth buffer itself (a copy cost 0.1 ms). The cities'
-	// buildings are drawn into the prepass after it, with a copy of their
-	// own: those fading out are dithered in the colour pass, the ground
-	// behind seen between.
+	// buildings are in it too, so that the ground they hide is not shaded
+	// (they go one by one, building.vert, nothing dithered).
+	// (ORBITER_VK_CITY_DEPTH=0: into a copy of their own after it, as before)
 	// (ORBITER_VK_DEPTH_REUSE=0: the scene's depth cleared, as before)
 	static const bool depthReuse = [] { const char *e = getenv ("ORBITER_VK_DEPTH_REUSE"); return !e || atoi (e) != 0; }();
 	bool reuse = depthReuse && ctx->sceneSamples == VK_SAMPLE_COUNT_1_BIT
 		&& ao->Extent ().width == ctx->RenderExtent ().width && ao->Extent ().height == ctx->RenderExtent ().height;
-	deferBuildings = reuse;
+	static const bool cityDepth = [] { const char *e = getenv ("ORBITER_VK_CITY_DEPTH"); return !e || atoi (e) != 0; }();
+	depthKept = reuse;
+	deferBuildings = reuse && !cityDepth;
 	deferredBuildings.clear ();
 	// (planet surfaces were prepared before the shadow maps)
 	vkc::Target sd = ctx->SceneDepthTarget ();
@@ -3133,6 +3647,9 @@ void Scene::RenderPrepass ()
 	ctx->GpuMark ("prepass");
 	BuildLightTiles ();
 	if (lightTilesOn) ctx->GpuMark ("light tiles");
+	if (OBJHANDLE hp = oapiCameraProxyGbody ())
+		if (VObject *pv = GetVisual (hp))
+			if (Atmosphere *a = pv->GetAtmosphere ()) a->UpdateTables ();
 	// the sky-view table of the air the camera is in (a look trade,
 	// ORBITER_VK_SKY_LUT=1): the sky pass's light from it
 	if (atm->SkyLutOn ())
@@ -3149,6 +3666,8 @@ void Scene::RenderPrepass ()
 			if (hSun || !light.sun) // (the light's disc)
 				sunRadius = asin (std::min (1.0, light.radius / std::max (length (light.pos - camPos), 1.0)));
 			if (softSunRadius > sunRadius) sunRadius = softSunRadius; // (under an overcast: the light's apparent source, soft shadows)
+			rooms->Trace (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet ());
+			ctx->GpuMark ("room lamps");
 			rtl->exposure = plumes->exposure; // (the last frame's display exposure: VulkanClient)
 			rtl->inCabin = cabinDrawn && oapiCameraInternal (), cabinDrawn = false;
 			rtl->Compute (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), proj[0], -proj[5], jitter, (float)sunRadius, cameraCut);
@@ -3157,6 +3676,7 @@ void Scene::RenderPrepass ()
 		ssr->SetRTSets (frameSet[ctx->FrameIndex()], rt->Set (), rt->TextureSet (), camAtmSet);
 	}
 	ssr->colScale = preExp / preExpLast, ssr->preExp = preExp;
+	ssr->cityWater = cityMap[4] && cityAlt < 8500.0f; // (prepass_tile.frag)
 	if (!relOn) ssr->Compute (proj[0], -proj[5], jitter, cameraCut);
 	ctx->GpuMark ("ssr");
 	{
@@ -3254,6 +3774,11 @@ void Scene::RenderProbe ()
 bool Scene::CockpitOf (OBJHANDLE hVessel) const
 {
 	return (!inView || viewCabin) && oapiCameraInternal () && oapiCameraTarget () == hVessel;
+}
+
+bool Scene::RaysInCabin () const
+{
+	return rtl && rtl->Enabled () && !relOn;
 }
 
 bool Scene::CabinOf (const VESSEL *vessel) const
@@ -3438,6 +3963,114 @@ bool Scene::SunOnScreen (float uv[2]) const
 	return uv[0] > -0.2f && uv[0] < 1.2f && uv[1] > -0.2f && uv[1] < 1.2f;
 }
 
+namespace {
+
+/// How much of a star's disc (angular radius rs) the terrain of a body leaves
+/// to a place o (the body's frame), towards d
+double TerrainClearance (OBJHANDLE hp, double R, double top, const VECTOR3 &o, const VECTOR3 &d, double rs, std::vector<ElevationTile> *tiles, const std::atomic<bool> &stop)
+{
+	constexpr double STEP = 0.004, SPACING = 0.02; // (of the distance: the steps close over the ground, the samples of the data)
+	int have = 99; // (the finest level asked for: one more than the data had, not a copy of a tile for each level it has not)
+	auto height = [&] (double t) { // (of the line over the ground)
+		const VECTOR3 p = o + d * t;
+		const double r = length (p);
+		const double lng = atan2 (p.z, p.x), lat = asin (std::clamp (p.y / r, -1.0, 1.0));
+		// the core's level l has 2^l tiles of 256 samples from pole to pole and
+		// is asked for as l + 7. Between two levels, by the distance: no jump
+		// of a ridge as the place moves
+		const double want = std::clamp (std::log2 (PI * R / (SPACING * t * 256.0)), 1.0, 14.0);
+		double e = 0.0;
+		for (int k = 0; k < 2; k++) {
+			const int l = std::min ((int)want + k, have);
+			int got = 0;
+			const double ek = oapiSurfaceElevationEx (hp, lng, lat, l + 7, tiles, nullptr, &got);
+			if (got && got - 7 < l) have = std::max (got - 7, 0) + 1;
+			else if (got && l == have) have++;
+			e += ek * (k ? want - floor (want) : 1.0 - (want - floor (want)));
+		}
+		return r - R - e;
+	};
+	double clear = 1.0, at = 0.0, before = 0.0, after = 0.0, last = 30.0; // (the least angle over the ground, where, the steps about it)
+	for (double t = 30.0; t < 3e5 && !stop; ) {
+		const VECTOR3 p = o + d * t;
+		if (length (p) - R > top && dotp (p, d) > 0.0) break;
+		const double h = height (t), c = h / t;
+		if (after == 0.0 && at > 0.0) after = t;
+		if (c < clear) clear = c, at = t, before = last, after = 0.0;
+		if (clear < -4.0 * rs) return 0.0;
+		last = t;
+		// (farther where the ground is far below: slopes to 60 degrees or so)
+		t += std::max (STEP * t, 0.5 * (h - 2.0 * rs * t));
+	}
+	// the crest itself, between the steps: without it a ridge came and went as
+	// the steps moved over it
+	if (at > 0.0 && clear < 4.0 * rs) {
+		double a = before, b = after > 0.0 ? after : at;
+		for (int round = 0; round < 2 && !stop; round++) {
+			const double w = (b - a) / 8.0;
+			for (int i = 0; i <= 8; i++) {
+				const double t = a + w * i, c = height (t) / t;
+				if (c < clear) clear = c, at = t;
+			}
+			a = std::max (at - w, before), b = std::min (at + w, std::max (after, at));
+		}
+	}
+	return std::clamp (0.5 + 0.5 * clear / rs, 0.0, 1.0);
+}
+
+}
+
+double Scene::TerrainSunVisibility (const VECTOR3 &gpos, HillSight &h)
+{
+	// (the ground's elevation along the line from the place to the star; at
+	// most ten times a second, at once after a jump, the answer eased over
+	// 0.1 s: the lens's stray light had shone through hills. On a thread: some
+	// 15 tiles, 1-7 ms each if not yet read; waited for with a fixed frame
+	// time only)
+	if (h.frame == frameNo) return h.seen < 0.005 ? 0.0 : h.seen;
+	h.frame = frameNo;
+	const bool fixed = vkc::FrameDt (-1.0) >= 0.0;
+	const double dt = vkc::FrameDt (oapiGetSysStep ());
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	double seen = 1.0;
+	bool snap = h.seen < 0.0;
+	h.wait -= dt;
+	if (hp && hp != light.body) {
+		VECTOR3 pp;
+		oapiGetGlobalPos (hp, &pp);
+		const double R = oapiGetSize (hp);
+		const double *me = (const double*)oapiGetObjectParam (hp, OBJPRM_PLANET_MAXELEVATION);
+		const double top = me ? *me : 0.0;
+		const VECTOR3 rel = gpos - pp, d = unit (light.pos - gpos);
+		const double r0 = length (rel), mu = dotp (rel, d) / r0;
+		if (top > 0.0 && r0 - R < top && mu < 0.8) {
+			auto take = [&] {
+				h.target = h.job.get ();
+				if (h.jobBody != h.body) h.body = h.jobBody, snap = true;
+			};
+			if (h.job.valid () && h.job.wait_for (std::chrono::seconds (0)) == std::future_status::ready) take ();
+			MATRIX3 rot;
+			oapiGetRotationMatrix (hp, &rot);
+			const VECTOR3 o = tmul (rot, rel), dl = tmul (rot, d);
+			if (!h.job.valid () && (hp != h.body || h.wait <= 0.0 || length (o - h.from) > 1000.0)) {
+				// (32 tiles: the levels crossed, some two tiles each; read as needed)
+				if (!h.tiles) h.tiles.reset (InitTileCache (32), ReleaseTileCache);
+				if (!h.stop) h.stop = std::make_shared<std::atomic<bool>> (false);
+				const double rs = std::max (asin (std::min (1.0, light.radius / length (light.pos - gpos))), 1e-4);
+				h.job = std::async (std::launch::async, [hp, R, top, o, dl, rs, tiles = h.tiles, stop = h.stop] {
+					return TerrainClearance (hp, R, top, o, dl, rs, tiles.get (), *stop);
+				});
+				h.jobBody = hp, h.from = o, h.wait = 0.1;
+				if (fixed) take ();
+			}
+			seen = hp == h.body ? h.target : h.first;
+		}
+	}
+	if (snap) h.seen = seen;
+	h.seen += (seen - h.seen) * std::min (1.0, dt / 0.1);
+	return h.seen < 0.005 ? 0.0 : h.seen;
+}
+
 bool Scene::SunAtLens (float dir[3], double &irr)
 {
 	irr = 0.0;
@@ -3445,6 +4078,7 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 	VECTOR3 v = ViewDir (unit (light.pos - camPos));
 	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
 	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
+	if (irr > 0.0) irr *= TerrainSunVisibility (camPos, camHills);
 	// in a virtual cockpit no sunlight reaches the lens through the walls
 	const OBJHANDLE ship = irr > 0.0 && oapiCameraInternal () && oapiCockpitMode () == COCKPIT_VIRTUAL ? oapiCameraTarget () : nullptr;
 	auto it = ship ? visuals.find (ship) : visuals.end ();
@@ -3458,7 +4092,45 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 
 float Scene::CloudFadeRadius () const
 {
-	return cloudsActive ? (float)VolumetricClouds::RANGE : 0.0f;
+	return cloudsActive ? cloudRange : 0.0f;
+}
+
+bool Scene::CloudGround (OBJHANDLE hp, const VECTOR3 &cam, double &ground)
+{
+	// the ground's elevation about the camera, smooth over some 50 km: the
+	// clouds' bases follow it (from the coarse elevation tiles at the corners
+	// of a half-degree cell)
+	const double CELL = 0.5 * RAD;
+	VECTOR3 u = unit (cam);
+	double lat = asin (std::clamp (u.y, -1.0, 1.0)) / CELL, lng = atan2 (u.z, u.x) / CELL;
+	int i = (int)floor (lat), j = (int)floor (lng);
+	// (read on a thread, 5 to 8 ms: until then the ground it was last, if it is still near there)
+	auto here = [&] { return hp == cloudGroundPlanet && i == cloudGroundCell[0] && j == cloudGroundCell[1]; };
+	const bool now = MakeNow ();
+	if (cloudGroundJob.valid () && (now || cloudGroundJob.wait_for (std::chrono::seconds (0)) == std::future_status::ready)) {
+		CloudGroundCell c = cloudGroundJob.get ();
+		cloudGroundPlanet = c.hp, cloudGroundCell[0] = c.i, cloudGroundCell[1] = c.j;
+		std::copy (c.h, c.h + 4, cloudGround);
+	}
+	if (!here () && !cloudGroundJob.valid ()) {
+		cloudGroundJob = std::async (std::launch::async, [hp, i, j, CELL] {
+			CloudGroundCell c{ hp, i, j, {} };
+			std::vector<ElevationTile> *tiles = InitTileCache (4);
+			for (int k = 0; k < 4; k++)
+				c.h[k] = std::max (0.0, oapiSurfaceElevationEx (hp, (j + (k & 1)) * CELL, std::clamp ((i + (k >> 1)) * CELL, -PI05, PI05), 8, tiles));
+			ReleaseTileCache (tiles);
+			return c;
+		});
+		if (now) return CloudGround (hp, cam, ground);
+	}
+	if (!here ()) {
+		ground = cloudGroundLast;
+		return hp == cloudGroundPlanet && length (u - cloudGroundAt) < CELL;
+	}
+	double fy = lat - i, fx = lng - j;
+	cloudGroundAt = u;
+	ground = cloudGroundLast = (cloudGround[0] * (1.0 - fx) + cloudGround[1] * fx) * (1.0 - fy) + (cloudGround[2] * (1.0 - fx) + cloudGround[3] * fx) * fy;
+	return true;
 }
 
 void Scene::RenderVolumetricClouds ()
@@ -3500,19 +4172,31 @@ void Scene::RenderVolumetricClouds ()
 		return;
 	}
 	if (!vp || !vp->CloudLayer () || !a || !a->Present ()) return;
+	cloudRange = (float)VolumetricClouds::RANGE;
 	VECTOR3 pp;
 	MATRIX3 prot;
 	oapiGetGlobalPos (hp, &pp);
 	oapiGetRotationMatrix (hp, &prot);
 	double R = oapiGetSize (hp);
 	VECTOR3 cam = tmul (prot, camPos - pp);
-	if (length (cam) - R > VolumetricClouds::MAX_CAM_ALT) return;
+	double camAlt = length (cam) - R;
+	if (camAlt > 150e3) { vp->CloudLayer ()->drawScale = 1.0; return; }
 	VolumetricClouds::Frame f{};
+	double range;
+	double ground;
+	if (!CloudGround (hp, cam, ground)) return; // (come to another place: the next frame, or the one after)
+	VolumetricClouds::Shell (vp->CloudAlt (), ground, camAlt, f.base, f.top, f.layerAlt, range);
+	f.range = cloudRange = (float)range;
+	vp->CloudLayer ()->drawScale = (R + f.layerAlt) / (R + vp->CloudAlt ());
+	if (camAlt > VolumetricClouds::MAX_CAM_ALT) return;
+	f.hPlanet = hp;
 	f.clouds = vp->CloudLayer ();
 	f.atmSet = a->Set ();
 	f.camPlanet = cam;
 	f.planetRadius = R;
-	f.cloudAlt = vp->CloudAlt ();
+	VECTOR3 sp;
+	oapiGetGlobalPos (hSun, &sp);
+	f.sunDir = unit (tmul (prot, sp - pp));
 	f.prepass = ao->PrepassView ();
 	f.fx = proj[0], f.fy = -proj[5];
 	for (int k = 0; k < 3; k++) f.ambient[k] = ambientRGB[k];
@@ -3541,9 +4225,15 @@ void Scene::Render ()
 			for (int j = 0; j < 3; j++)
 				R[i][j] = G[i][0] * camRot.data[j] + G[i][1] * camRot.data[3 + j] + G[i][2] * camRot.data[6 + j];
 		float gain = (float)S10_RADIANCE * OutP (); // (pre-exposed, M3)
+		// (the balanced picture: the stars as at their own exposure where the
+		// camera's is less, in vacuum - by day in an air its light hides them -,
+		// fainter as the camera looks towards the Sun; the Milky Way less so)
+		const float shown = StarsShown ();
+		const float skyGain = gain * std::max (shown * 0.3f, 1.0f);
+		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = gain;
+			d.gain = skyGain, d.band = bandShown;
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
@@ -3663,13 +4353,17 @@ void Scene::Render ()
 	// scorch marks on the ground (darkening the lit surface)
 	plumes->DrawScorch (camPos, camRot, FrameSet ());
 
+	const bool trailsUnder = cloudsActive && ReentryTrails::Under (camPos);
 	// volumetric clouds over the opaque scene (a gas giant's rings, seen
 	// from within its decks, beyond them)
 	if (cloudsActive) {
 		for (auto *vo : list)
-			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks ();
+			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks (), vp->RenderLayerBehindClouds ();
 		ctx->BindScene (true);
-		vclouds->Composite (OutP ());
+		ctx->GpuMark ("cloud layers");
+		// (a ship's trail high over the clouds, seen from below them)
+		if (reentryTrails && trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, false);
+		ComposeClouds ();
 	}
 
 	std::sort (list.begin(), list.end(), [](VObject *a, VObject *b) { return a->CamDist() > b->CamDist(); });
@@ -3694,9 +4388,7 @@ void Scene::Render ()
 		pl->Begin (FrameSet (), oapiGetSimTime ());
 		for (auto *vo : list) vo->DrawPlasma (*pl);
 	}
-	bool plasmaPrep = pl && pl->Pending ();
-	if (fireballs->Count () || plasmaPrep) ctx->EndTarget ();
-	if (plasmaPrep) pl->Prepare ();
+	if (pl && pl->Pending ()) ctx->EndTarget (), pl->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();
@@ -3709,6 +4401,7 @@ void Scene::Render ()
 	if (pl) pl->Draw ();
 	// their afterglows along their paths
 	if (trails) trails->Draw (FrameSet (), camPos, camRot);
+	if (reentryTrails && !trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, true);
 	particles->DrawVolume (FrameSet ());
 	particles->DrawScreenSmoke (FrameSet ());
 	// (over the smoke volume behind them, dimmed by its smoke in front; the
@@ -3841,6 +4534,8 @@ void Scene::KeepDisplays ()
 	displayDraws.clear ();
 }
 
+namespace { constexpr uint32_t RT_SETTLE = 30; } // [frames] a mesh drawn, and its vertices at rest, before its groups join others' in a structure for rays
+
 void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass,
 	const std::vector<Mat4> *groupTransforms, const std::vector<uint8_t> *groupVisible,
 	const std::vector<GroupTexOverride> *texOverride, const std::vector<Mat4> *prevGroupTransforms)
@@ -3859,14 +4554,29 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 	VkPipeline bound = VK_NULL_HANDLE;
 	VkDescriptorSet boundTex = VK_NULL_HANDLE, boundMaps = VK_NULL_HANDLE;
 	rtParts.clear ();
+	if (rtJoin) {
+		if (mesh->rtAnimated.size() != mesh->nGroup()) mesh->rtAnimated.assign (mesh->nGroup(), 0);
+		if (mesh->rtShown.size() != mesh->nGroup()) mesh->rtShown.assign (mesh->nGroup(), 0), mesh->rtFrames = 0;
+		mesh->rtFrames++, mesh->rtSteady++;
+		if (mesh->rtVersion != mesh->GeomVersion()) mesh->rtVersion = mesh->GeomVersion(), mesh->rtSteady = 0;
+	}
+	// (the boxes of a mesh whose vertices change would be made anew each time)
+	static const bool culling = !getenv ("ORBITER_VK_CULL_GROUPS") || atoi (getenv ("ORBITER_VK_CULL_GROUPS"));
+	const bool cull = culling && mesh->rtSteady > RT_SETTLE && mesh->rtVersion == mesh->GeomVersion();
+	if (pass == RenderPass::Depth && objCabin && rtl->Enabled () && mesh->rtSteady > RT_SETTLE)
+		AddMovingGroups (mesh, modelView, groupTransforms, prevGroupTransforms, groupVisible);
 	for (uint32_t g = 0; g < mesh->nGroup(); g++) {
 		const VkMesh::Group &grp = mesh->GetGroup (g);
-		if (!grp.nIndex || (grp.usrFlag & hiddenGroups)) continue;
-		if (groupVisible && g < groupVisible->size() && !(*groupVisible)[g]) continue;
+		const bool shown = grp.nIndex && !(grp.usrFlag & hiddenGroups) && !(groupVisible && g < groupVisible->size() && !(*groupVisible)[g]);
+		if (rtJoin && mesh->rtShown[g] != (uint8_t)shown) { // (comes and goes: not in the joined structure, which would be built anew each time)
+			mesh->rtShown[g] = shown;
+			if (mesh->rtFrames > RT_SETTLE) mesh->rtAnimated[g] = 1;
+		}
+		if (!shown) continue;
 		const GroupTexOverride *ovr = nullptr;
 		if (texOverride)
 			for (auto &o : *texOverride)
-				if (o.group == g) { ovr = &o; break; }
+				if (o.group == g && !(o.off && grp.tex)) { ovr = &o; break; }
 		bool transparent = ovr ? ovr->additive : grp.transparent;
 		if (transparent != (pass == RenderPass::Transparent)) continue;
 		// (a runway marked out on bare ground: its lines blended over the
@@ -3882,6 +4592,11 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
 			bound = pipe;
 		}
+		// (behind the camera or beside its view, as most of a cabin is from its
+		// seat: not drawn, but in the prepass its rays still need it)
+		const bool unseen = cull && mesh->GroupOutOfView (g, (groupTransforms && g < groupTransforms->size()) ? modelView * (*groupTransforms)[g] : modelView, proj[0], proj[5]);
+		if (unseen && (pass != RenderPass::Depth || !rt || !rt->Enabled ())) continue;
+
 		// the group, and the triangles with another texture and material
 		// (material configuration SIDE_TEXTURE)
 		bool split = grp.sideTex && grp.nSide && !ovr;
@@ -3906,17 +4621,35 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			Mat4 mv = (groupTransforms && g < groupTransforms->size()) ? modelView * (*groupTransforms)[g] : modelView;
 			mv.ToFloat (pc.modelView);
 			pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
-			pc.emissive[0] = m.emissive.r * displayGain, pc.emissive[1] = m.emissive.g * displayGain, pc.emissive[2] = m.emissive.b * displayGain;
-			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : 0.0f;
-			pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b;
-			pc.specular[3] = m.power;
+			// (an old cockpit: its walls no more than 0.4 of what its displays - black but for their light - show; its head-up glass hardly any)
+			float glow = displayGain;
+			if (objOldCabin && (transparent || std::max ({ m.diffuse.r, m.diffuse.g, m.diffuse.b }) > 0.05f))
+				glow = std::min (CockpitGain () * std::min ((transparent ? 0.04f : 0.4f) / std::max ({ m.emissive.r, m.emissive.g, m.emissive.b, 1e-3f }), 1.0f), 1.0f);
+			pc.emissive[0] = m.emissive.r * glow, pc.emissive[1] = m.emissive.g * glow, pc.emissive[2] = m.emissive.b * glow;
+			pc.emissive[3] = (grp.usrFlag & VkMesh::GRP_NOLIGHT) ? 1.0f : objFill - 1.0f; // (lit: less than all of the fill light)
+			if ((grp.usrFlag & VkMesh::GRP_HEAT) && pass == RenderPass::Opaque && dayShow > 0.0f && !inProbe && !inView) {
+				// (its light runs over eight decades from the first glow to 950 K: drawn together, or it
+				// would come up in the last moment and be gone in a second)
+				const float FULL = 6.6e-3f, e = std::max ({ m.emissive.r, m.emissive.g, m.emissive.b });
+				static const float heat = DayLook::Get ().heat;
+				if (e > 0.0f && heat > 0.0f) {
+					const float shown = heat * std::max (std::pow (std::min (e / FULL, 1.0f), 0.2f) - 0.05f, 0.0f) / 0.95f, lift = std::pow (std::max (shown / (7.5e-3f * e * displayExposure), 1.0f), dayShow);
+					for (int k = 0; k < 3; k++) pc.emissive[k] *= lift;
+					VECTOR3 c;
+					double r;
+					if (mesh->GroupSphere (g, c, r)) plumes->AddThroat (mv.TransformPoint (c), 0.7 * r); // (a disc's: the box's half side)
+				}
+			}
+			pc.specular[0] = objBase ? 1.0f : 0.0f; // (mesh.frag: a base's, lit as the ground about it)
+			pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 			pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 			pc.light[3] = objNight;
 			const PBRParams &pp = mesh->PBR (mat);
 			pc.pbr[0] = pp.metalness, pc.pbr[1] = pp.roughness, pc.pbr[2] = pp.reflectivity, pc.pbr[3] = pp.f0;
 			memcpy (pc.heat, objHeat, sizeof(objHeat));
-			pc.maps[0] = (float)((maps ? maps->flags : 0u) | (objCabin ? MAP_CABIN_BIT : 0u));
+			pc.maps[0] = (float)((maps ? maps->flags : 0u) | (objCabin ? MAP_CABIN_BIT : objOldCabin ? MAP_OLDCABIN_BIT : 0u));
 			pc.maps[1] = transparent || decal ? 1.0f : 0.0f; // not in the prepass: no ambient occlusion
+			if ((grp.usrFlag & VkMesh::GRP_ADDITIVE) && (hiddenGroups & VkMesh::GRP_OUTSIDE)) pc.maps[1] = 2.0f; // (a head-up display's glass)
 			pc.maps[2] = grp.alphaTest;
 			// (a base's ground: its detail; -1 - (first + 512 count + 262144 kind) its
 			// runways' (kind 0) or pads' (1) markings, its roads' (2) or patches' (3)
@@ -3932,7 +4665,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			if (transparent && !ovr)
 				for (int k = 0; k < 3; k++) pc.emissive[k] += objGlassGlow[k];
 			if (ovr) { // self-illuminated display
-				pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = displayGain;
+				pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = ovr->off ? 0.005f * displayGain : displayGain;
 				pc.diffuse[3] = 1.0f;
 				pc.emissive[3] = 1.0f;
 			}
@@ -3949,15 +4682,15 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				}
 				memcpy (pp + 32, pc.pbr, sizeof(pc.pbr));
 				pp[36] = pc.maps[0];
-				pp[37] = pc.emissive[3]; // unlit
+				pp[37] = std::max (pc.emissive[3], 0.0f); // unlit
 				pp[38] = grp.alphaTest;
 				pp[39] = 0.0f;
 				vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pp), pp);
 			} else {
 				vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 			}
-			vkCmdDrawIndexed (cmd, count, 1, first, grp.vertexOffset, 0);
-			if (objCabin && pass != RenderPass::Depth && tex->renderTarget && !inProbe && !inView) {
+			if (!unseen) vkCmdDrawIndexed (cmd, count, 1, first, grp.vertexOffset, 0);
+			if (objCabin && !unseen && pass != RenderPass::Depth && tex->renderTarget && !inProbe && !inView) {
 				DisplayDraw dd{ vb, mesh->IndexBuffer (), first, count, (int32_t)grp.vertexOffset, {}, tex };
 				memcpy (dd.modelView, pc.modelView, sizeof(dd.modelView));
 				displayDraws.push_back (dd);
@@ -3976,6 +4709,7 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 				rm.unlit = pc.emissive[3] > 0.5f;
 				rm.alphaTest = grp.alphaTest > 0.0f;
 				rm.owner = objOwner;
+				rm.cabin = objCabin;
 				memcpy (rm.vel, objVel, sizeof(rm.vel));
 				rm.ground = objGround;
 				// static groups: one instance for the mesh (below); animated
@@ -3988,7 +4722,59 @@ void Scene::DrawMesh (const VkMesh *mesh, const Mat4 &modelView, RenderPass pass
 			}
 		}
 	}
-	if (!rtParts.empty()) rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
+	if (rtParts.empty()) return;
+	// (a mesh whose vertices change: on its own until they have rested)
+	// (a cabin's apart from the hull around it: its lamps' rays leave that out)
+	if (rtJoin && mesh->rtSteady > RT_SETTLE && !memcmp (modelView.m, rtJoinMv.m, sizeof(modelView.m)))
+		rtJoined[objCabin].insert (rtJoined[objCabin].end(), rtParts.begin(), rtParts.end());
+	else rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
+}
+
+void Scene::AddMovingGroups (const VkMesh *mesh, const Mat4 &modelView, const std::vector<Mat4> *now, const std::vector<Mat4> *was, const std::vector<uint8_t> *visible)
+{
+	// (slower than this a shadow keeps up by itself; what is smaller than this, a needle or a knob, has hardly any)
+	const double SLOW = 2e-4, SMALL = 0.03; // [m/frame], [m]
+	const bool tf = now && was && now->size () == was->size ();
+	double lo[3] = { 1e30, 1e30, 1e30 }, hi[3] = { -1e30, -1e30, -1e30 }; // the mesh moved as a whole
+	for (uint32_t g = 0; g < mesh->nGroup (); g++) {
+		const bool turned = tf && g < now->size () && memcmp ((*now)[g].m, (*was)[g].m, sizeof(Mat4::m));
+		if (!objWas && !turned) continue;
+		if (visible && g < visible->size () && !(*visible)[g]) continue;
+		VECTOR3 c;
+		double r, step = 0.0;
+		if (!mesh->GroupSphere (g, c, r)) continue;
+		for (int k = 0; k < 4; k++) { // (its centre, and three points about it: turning too)
+			const VECTOR3 p = c + _V(k == 1 ? r : 0.0, k == 2 ? r : 0.0, k == 3 ? r : 0.0);
+			VECTOR3 a = now && g < now->size () ? (*now)[g].TransformPoint (p) : p, b = turned ? (*was)[g].TransformPoint (p) : a;
+			if (objWas) a = objNow->TransformPoint (a), b = objWas->TransformPoint (b);
+			step = std::max (step, length (a - b));
+		}
+		if (step < SLOW) continue;
+		const VECTOR3 v = modelView.TransformPoint (now && g < now->size () ? (*now)[g].TransformPoint (c) : c);
+		if (objWas)
+			for (int k = 0; k < 3; k++) lo[k] = std::min (lo[k], (&v.x)[k] - r), hi[k] = std::max (hi[k], (&v.x)[k] + r);
+		else if (r > SMALL) rtl->AddMoving (&v.x, r);
+	}
+	if (lo[0] > hi[0]) return;
+	const double c[3] = { 0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.5 * (lo[2] + hi[2]) }, r = 0.5 * std::max ({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
+	if (r > SMALL) rtl->AddMoving (c, r);
+}
+
+void Scene::JoinRT (const Mat4 &mv)
+{
+	static const bool on = !getenv ("ORBITER_VK_RT_JOIN") || atoi (getenv ("ORBITER_VK_RT_JOIN"));
+	rtJoin = on;
+	rtJoinMv = mv;
+	for (auto &j : rtJoined) j.clear ();
+}
+
+void Scene::FlushRT ()
+{
+	rtJoin = false;
+	for (auto &j : rtJoined) {
+		if (!j.empty()) rt->AddInstance (j.data(), (uint32_t)j.size(), rtJoinMv);
+		j.clear ();
+	}
 }
 
 void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize instOfs, uint32_t count, RenderPass pass,
@@ -4004,7 +4790,7 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 	vkCmdBindVertexBuffers (cmd, 0, 2, vbs, ofs);
 	vkCmdBindIndexBuffer (cmd, mesh->IndexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == RenderPass::Depth ? (impostor ? meshPrepassImp : meshPrepassInst)
-		: (impostor ? meshOpaqueImp : meshOpaqueInst));
+		: depthKept ? (impostor ? meshEqualImp : meshEqualInst) : (impostor ? meshOpaqueImp : meshOpaqueInst));
 
 	// (the instances' transforms are relative to the camera, in the global
 	// frame: the view's rotation remains)
@@ -4029,8 +4815,8 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 		(frameToView ? *frameToView : view).ToFloat (pc.modelView);
 		pc.diffuse[0] = m.diffuse.r, pc.diffuse[1] = m.diffuse.g, pc.diffuse[2] = m.diffuse.b, pc.diffuse[3] = m.diffuse.a;
 		if (tint) for (int c = 0; c < 3; c++) pc.diffuse[c] *= tint[c];
-		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = 0.0f;
-		pc.specular[0] = m.specular.r, pc.specular[1] = m.specular.g, pc.specular[2] = m.specular.b, pc.specular[3] = m.power;
+		pc.emissive[0] = m.emissive.r, pc.emissive[1] = m.emissive.g, pc.emissive[2] = m.emissive.b, pc.emissive[3] = groundFill - 1.0f;
+		pc.specular[0] = pc.specular[1] = pc.specular[2] = pc.specular[3] = 0.0f;
 		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 		pc.light[3] = objNight;
 		pc.pbr[0] = pp.metalness, pc.pbr[1] = pp.roughness, pc.pbr[2] = pp.reflectivity, pc.pbr[3] = pp.f0;
@@ -4056,11 +4842,14 @@ void Scene::DrawMeshInstanced (const VkMesh *mesh, VkBuffer inst, VkDeviceSize i
 	}
 }
 
+bool Scene::BaseKitReady () { return baseKit && baseKit->Ready (false); }
+
 vkcity::Kit *Scene::BaseKit ()
 {
-	if (!baseKit) {
+	if (!baseKit || !baseKit->Ready (false)) {
 		auto t0 = std::chrono::steady_clock::now ();
-		baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+		if (!baseKit) baseKit = std::make_unique<vkcity::Kit> (ctx, gc->TexMgr());
+		baseKit->Ready (true);
 		oapiWriteLogV ("VulkanClient: the bases' building kit made in %.0f ms",
 			std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ());
 	}
@@ -4098,6 +4887,7 @@ void Scene::DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32
 	pc.diffuse[0] = pc.diffuse[1] = pc.diffuse[2] = pc.diffuse[3] = 1.0f;
 	pc.light[0] = pc.light[1] = pc.light[2] = objLight;
 	pc.light[3] = objNight;
+	pc.emissive[3] = groundFill - 1.0f;
 	pc.pbr[0] = 0.0f, pc.pbr[1] = 0.8f, pc.pbr[2] = 0.0f, pc.pbr[3] = 1.0f;
 	pc.heat[0] = hour; // (building.frag: the windows lit at night)
 	pc.specular[0] = base ? 1.0f : 0.0f; // (building.vert: a base's, no fade)
@@ -4114,7 +4904,37 @@ void Scene::DrawBuildings (VkBuffer vb, VkBuffer ib, uint32_t firstIndex, uint32
 	vkCmdDrawIndexed (cmd, nIndex, count, firstIndex, 0, 0);
 }
 
-void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly)
+void Scene::DrawFarBuildings (VkBuffer ib, VkBuffer inst, uint32_t count, RenderPass pass, const Mat4 &frameToView, const float thin[4], float hour)
+{
+	if (!count || pass == RenderPass::Transparent) return;
+	VkCommandBuffer cmd = ctx->Cmd();
+	VkDeviceSize ofs = 0;
+	VkDescriptorSet sets[4] = { FrameSet (), gc->TexMgr()->White()->set, camAtmSet, gc->TexMgr()->DefaultMapSet() };
+	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 4, sets, 0, nullptr);
+	vkCmdBindVertexBuffers (cmd, 0, 1, &inst, &ofs);
+	vkCmdBindIndexBuffer (cmd, ib, 0, VK_INDEX_TYPE_UINT16);
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == RenderPass::Depth ? farPrepass : farOpaque);
+	if (pass == RenderPass::Depth) {
+		float pr[40] = {};
+		frameToView.ToFloat (pr);
+		memcpy (pr + 16, objMotion, sizeof(objMotion));
+		memcpy (pr + 32, thin, 4 * sizeof(float));
+		vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pr), pr);
+	} else {
+		MeshPushConstants pc{};
+		frameToView.ToFloat (pc.modelView);
+		memcpy (pc.diffuse, thin, 4 * sizeof(float));
+		pc.light[0] = pc.light[1] = pc.light[2] = objLight;
+		pc.light[3] = objNight;
+		pc.emissive[3] = groundFill - 1.0f;
+		pc.pbr[1] = 0.85f, pc.pbr[3] = 1.0f;
+		pc.heat[0] = hour;
+		vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+	}
+	vkCmdDrawIndexed (cmd, 18, count, 0, 0, 0);
+}
+
+void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnly, const float *colour)
 {
 	if (!rt || !rt->Enabled () || !mesh->VertexBuffer()) return;
 	rtParts.clear ();
@@ -4130,6 +4950,7 @@ void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnl
 		const PBRParams &pp = mesh->PBR (grp.material);
 		RTScene::Material &rm = part.mat;
 		rm.diffuse[0] = m.diffuse.r, rm.diffuse[1] = m.diffuse.g, rm.diffuse[2] = m.diffuse.b, rm.diffuse[3] = m.diffuse.a;
+		if (colour) memcpy (rm.diffuse, colour, 3 * sizeof(float));
 		rm.emissive[0] = m.emissive.r, rm.emissive[1] = m.emissive.g, rm.emissive[2] = m.emissive.b;
 		rm.light = objLight;
 		rm.pbr[0] = pp.metalness, rm.pbr[1] = pp.roughness, rm.pbr[2] = pp.reflectivity, rm.pbr[3] = pp.f0;
@@ -4267,6 +5088,64 @@ void Scene::DrawGeometry (VkBuffer vb, VkBuffer ib, uint32_t nIdx, const Mat4 &m
 	vkCmdDrawIndexed (cmd, nIdx, 1, 0, 0, 0);
 }
 
+// How sheltered the water about the camera is, from the core (SeaShelter.h):
+// two grids of SHELTER_N cells a side, made again when the camera has gone an
+// eighth of one (in the background: until then the last map). Before the
+// frame's descriptors are written.
+void Scene::UpdateShelter ()
+{
+	OBJHANDLE hp = oapiCameraProxyGbody ();
+	if (!hp || oapiGetObjectType (hp) != OBJTP_PLANET) return;
+	const int rows0 = oapiSeaShelterRows (hp, 0);
+	if (!rows0) return;
+	VECTOR3 cg;
+	oapiCameraGlobalPos (&cg);
+	double lng, lat, rad;
+	oapiGlobalToEqu (hp, cg, &lng, &lat, &rad);
+	const double alt = rad - oapiGetSize (hp);
+	if (alt > SHELTER_ALT) return;
+	if (hp != shelterPlanet) shelterPlanet = hp, shelterHave = false;
+	bool move = !shelterHave;
+	int org[2][2];
+	for (int g = 0; g < 2; g++) {
+		shelterRows[g] = g ? oapiSeaShelterRows (hp, 1) : rows0;
+		const int step = SHELTER_N / 8, half = SHELTER_N / 2;
+		org[g][0] = (int)floor (((PI05 - lat) / PI * shelterRows[g] - half) / step + 0.5) * step;
+		org[g][1] = (int)floor (((lng + PI) / PI * shelterRows[g] - half) / step + 0.5) * step;
+		int dc = abs (org[g][1] - shelterOrg[g][1]) % (2 * shelterRows[g]);
+		dc = std::min (dc, 2 * shelterRows[g] - dc);
+		if (abs (org[g][0] - shelterOrg[g][0]) > step || dc > step) move = true;
+	}
+	if (!move) return;
+	// (far from where the map is, a new scene: now, if it is the first picture; else when it is ready: 120 ms in the Alps)
+	const bool jump = !shelterHave || abs (org[1][0] - shelterOrg[1][0]) > SHELTER_N / 3 || abs (org[0][0] - shelterOrg[0][0]) > SHELTER_N / 3
+		|| std::min (abs (org[0][1] - shelterOrg[0][1]), 2 * rows0 - abs (org[0][1] - shelterOrg[0][1])) > SHELTER_N / 3;
+	std::vector<uint16_t> m[2];
+	for (int g = 0; g < 2; g++) {
+		m[g].resize ((size_t)SHELTER_N * SHELTER_N);
+		if (!oapiSeaShelterMap (hp, g, org[g][0], org[g][1], SHELTER_N, m[g].data (), jump && alt < 50e3 && MakeNow ())) return;
+	}
+	auto half = [](uint16_t v) -> uint16_t { // (v / 65535 as a half float)
+		if (v < 4) return 0;
+		int e;
+		double m = frexp (v / 65535.0, &e); // (0.5..1)
+		int q = (int)lround ((m * 2.0 - 1.0) * 1024.0) + ((e + 14) << 10);
+		return (uint16_t)std::max (q, 0);
+	};
+	std::vector<uint16_t> px ((size_t)SHELTER_N * SHELTER_N * 4);
+	for (size_t i = 0; i < m[0].size (); i++) {
+		px[4 * i] = half (m[0][i]), px[4 * i + 1] = half (m[1][i]);
+		px[4 * i + 2] = 0, px[4 * i + 3] = 0x3c00;
+	}
+	VkTexture *t = gc->TexMgr()->CreateRGBAHalf (SHELTER_N, SHELTER_N, px.data ());
+	if (!t) return;
+	if (shelterTex) gc->TexMgr()->Release (shelterTex);
+	shelterTex = t;
+	memcpy (shelterOrg, org, sizeof (org));
+	shelterHave = true;
+	for (VkTexture *&o : shelterBound) o = nullptr; // (a new texture may have the old one's address)
+}
+
 // The sea's swell near the camera (Water W8): the core's components about
 // the point under the camera on the water's mean surface, their phases at
 // this frame's time; the tile shaders raise the sea's surface by it
@@ -4275,6 +5154,7 @@ void Scene::FillSwell (void *pfu)
 {
 	FrameUniforms &fu = *(FrameUniforms*)pfu;
 	fu.swellCentre[3] = 0.0f;
+	fu.shelterPrm[3] = 0.0f;
 	if (const char *e = getenv ("ORBITER_VK_SWELL")) if (*e && !atoi (e)) return;
 	OBJHANDLE hp = oapiCameraProxyGbody ();
 	if (!hp || oapiGetObjectType (hp) != OBJTP_PLANET) return;
@@ -4286,12 +5166,14 @@ void Scene::FillSwell (void *pfu)
 	oapiGlobalToEqu (hp, cg, &lng, &lat, &rad);
 	double R = oapiGetSize (hp);
 	const double RANGE = 2500.0; // [m] about the point under the camera
-	if (rad - R > 4.0 * RANGE) return;
+	const bool shel = shelterHave && hp == shelterPlanet && rad - R <= SHELTER_ALT; // (UpdateShelter)
+	const bool waves = rad - R <= 4.0 * RANGE;
+	if (!waves && !shel) return;
 	double datum = 0.0, seabed;
 	oapiIsWater (hp, lng, lat, &datum, &seabed);
 	static SEASWELLCOMP comp[SWELL_MAX];
-	int n = oapiSeaSwellComponents (hp, lng, lat, oapiGetSimMJD (), comp, SWELL_MAX);
-	if (n <= 0) return;
+	int n = waves ? oapiSeaSwellComponents (hp, lng, lat, oapiGetSimMJD (), comp, SWELL_MAX) : 0;
+	if (n <= 0 && !shel) return;
 	MATRIX3 Rp;
 	oapiGetRotationMatrix (hp, &Rp);
 	double slng = sin (lng), clng = cos (lng), slat = sin (lat), clat = cos (lat);
@@ -4308,7 +5190,20 @@ void Scene::FillSwell (void *pfu)
 		fu.swellNorth[k] = (float)nv.data[k];
 	}
 	fu.swellCentre[3] = (float)Rs;
-	fu.swellRef[3] = (float)RANGE;
+	fu.swellRef[3] = n > 0 ? (float)RANGE : 0.0f;
+	if (shel) {
+		const double k0 = pow (2.0 * PI / std::max (sp.tp, 0.1), 2.0) / (GGRAV * oapiGetMass (hp) / (R * R));
+		fu.shelterPrm[0] = (float)slat, fu.shelterPrm[1] = (float)clat;
+		fu.shelterPrm[2] = (float)(0.625 * k0 * k0), fu.shelterPrm[3] = 1.0f; // (sea::ShelterQ)
+		for (int g = 0; g < 2; g++) {
+			// (the cells' centres are the texels')
+			const double nr = shelterRows[g], u = (lng + PI) / PI * nr, v = (PI05 - lat) / PI * nr;
+			double du = u - shelterOrg[g][1];
+			du -= 2.0 * nr * floor (du / (2.0 * nr) + 0.25); // (across the date line)
+			fu.shelterUV[g][0] = (float)(du / SHELTER_N), fu.shelterUV[g][1] = (float)((v - shelterOrg[g][0]) / SHELTER_N);
+			fu.shelterUV[g][2] = fu.shelterUV[g][3] = (float)(nr / PI / SHELTER_N);
+		}
+	}
 	fu.swellEast[3] = (float)n;
 	for (int i = 0; i < n; i++) {
 		fu.swellComp[i][0] = (float)comp[i].a, fu.swellComp[i][1] = (float)comp[i].k;

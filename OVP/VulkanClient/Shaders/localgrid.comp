@@ -1,0 +1,71 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The light of each place, for the local exposure (tonemap.frag): a
+// bilateral grid. The picture in cells of 1/40 of its width by one stop of
+// brightness; each holds the mean of the log luminance that falls into it.
+// Smoothed over the neighbouring cells and read back at a pixel's own
+// brightness, it gives the mean of what is about as bright round the pixel:
+// nothing bleeds over an edge, so a bright limb or a lamp has no halo.
+
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int GX = 40, GY = 24, GZ = 40;     // cells: across, down, stops
+const float ZMIN = -16.0;                // the first one's brightness [stops over white] (localtone.glsl)
+
+layout(set = 0, binding = 0) uniform sampler2D scene;
+layout(set = 0, binding = 1) readonly buffer State { float logExposure; } state;
+layout(set = 0, binding = 2) buffer Cells { uint cells[]; }; // (count, sum of (l - ZMIN) * 16)
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D grid;
+
+layout(push_constant) uniform Params {
+	float logScale;   // log2 of what the scene image is multiplied by besides the adapted exposure
+	int mode;         // 0: into the cells, 1: smoothed into the grid, 2: cleared
+} pc;
+
+int At (ivec3 c) { return 2 * ((c.z * GY + c.y) * GX + c.x); }
+
+void main ()
+{
+	if (pc.mode == 0) {
+		// (every sixth pixel each way)
+		ivec2 size = textureSize (scene, 0), p = ivec2 (gl_GlobalInvocationID.xy) * 6 + 2;
+		if (p.x >= size.x || p.y >= size.y) return;
+		float l = log2 (max (dot (texelFetch (scene, p, 0).rgb, vec3 (0.2126, 0.7152, 0.0722)), 1e-30)) + pc.logScale + state.logExposure - ZMIN;
+		if (l < 0.0) return; // (black)
+		l = min (l, float (GZ) - 0.01);
+		int k = At (ivec3 (p * ivec2 (GX, GY) / size, int (l)));
+		atomicAdd (cells[k], 1u), atomicAdd (cells[k + 1], uint (l * 16.0 + 0.5));
+		return;
+	}
+	// (a column of the grid at a time: across the picture first, then between
+	// the stops)
+	ivec2 c = ivec2 (gl_GlobalInvocationID.xy);
+	if (c.x >= GX || c.y >= GY) return;
+	vec2 col[GZ];
+	for (int z = 0; z < GZ; z++) {
+		vec2 s = vec2 (0.0);
+		for (int y = max (c.y - 2, 0); y <= min (c.y + 2, GY - 1); y++)
+			for (int x = max (c.x - 2, 0); x <= min (c.x + 2, GX - 1); x++) {
+				int k = At (ivec3 (x, y, z));
+				ivec2 d = ivec2 (x, y) - c;
+				s += exp (-0.4 * float (d.x * d.x + d.y * d.y)) * vec2 (float (cells[k + 1]) / 16.0, float (cells[k]));
+			}
+		col[z] = s;
+	}
+	// (as shares of the samples about the column: all of one brightness, 1;
+	vec2 size = floor (vec2 (textureSize (scene, 0)) / 6.0);
+	float all = size.x * size.y / float (GX * GY) * 7.52;
+	// and, third, of what is as bright or brighter: a lamp's rim takes no less
+	// of what the lamp is brought down by, or it had shone brighter than the lamp)
+	float over = 0.0;
+	for (int z = GZ - 1; z >= 0; z--) {
+		vec2 s = col[z];
+		if (z > 0) s += 0.4966 * col[z - 1];
+		if (z < GZ - 1) s += 0.4966 * col[z + 1];
+		over += col[z].y;
+		imageStore (grid, ivec3 (c, z), vec4 (s / all, max (over, s.y) / all, 0.0));
+	}
+}

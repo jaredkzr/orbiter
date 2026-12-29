@@ -3,7 +3,7 @@ BEGIN_HYPERDESC
 <p>A virtual cockpit for Space Shuttle Atlantis with partial functionality.</p>
 <p>Have a look around the flight deck and enjoy the view of Earth through the windows.</p>
 <p>Commander, pilot and payload specialist positions can be switched with
-Ctrl-LeftArrow, Ctrl-RightArrow and Ctrl-DownArrow.</p>
+{panel_left}, {panel_right} and {panel_down}.</p>
 From the payload specialist position, you also have access to panel R13L which implements
 payload bay door operations.</p>
 END_HYPERDESC

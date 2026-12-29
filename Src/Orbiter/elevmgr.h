@@ -67,6 +67,10 @@ public:
 	/// [basebuilder] M7: the ground under something alt [m] over the mean
 	/// radius: the terrain and the decks no more than DECK_REACH over it (a
 	/// deck is ground for what is on or over it, not for what is under it)
+	/// counts the changes to the ground (decks, strips, bases' levels)
+	unsigned Revision () const { return revision; }
+	/// A number no other one has had (tile caches kept beyond a session)
+	unsigned Serial () const { return serial; }
 	double ElevationUnder (double lat, double lng, double alt, int reqlvl=0, std::vector<ElevationTile> *tilecache = 0, Vector *normal=0, int *lvl=0) const;
 	static constexpr double DECK_REACH = 50.0;
 	/**
@@ -142,6 +146,8 @@ protected:
 	int  Quadrant(double lat, double lng, int lvl) const;
 	bool TileIdx (double lat, double lng, int lvl, int *ilat, int *ilng) const;
 	INT16 *LoadElevationTile (int lvl, int ilat, int ilng, double tgt_res) const;
+	/// a tile as it is in the files (scaled to tgt_res, gaps filled), its rows not averaged towards the poles
+	INT16 *LoadRawElevationTile (int lvl, int ilat, int ilng, double tgt_res) const;
 	/// LoadElevationTile and LoadElevationTile_mod at the body's resolution,
 	/// through the tiles shared by its managers (a copy; nullptr: none)
 	INT16 *LoadSharedTile (int lvl, int ilat, int ilng) const;
@@ -165,7 +171,7 @@ private:
 	mutable bool detailInit = false;
 	bool dataOnly = false; // (SetNoDetail)
 	bool deckOnly = false; // (SetDeckOnly)
-	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; };
+	struct Deck { double lng, slat, clat, cosr, elev; const void *owner; double r; };
 	struct Strip { Vector p0, p1; double halfw, elev; const void *owner; }; // (p0, p1: unit vectors, planet frame)
 	struct Areas {
 		std::vector<Deck> decks; // (AddDeck)
@@ -174,6 +180,9 @@ private:
 	};
 	/// a strip's ground at a point (unit vector u): elev, or false off it
 	bool OnStrip (const Strip &s, const Vector &u) const;
+	std::atomic<unsigned> revision{ 0 };
+	const unsigned serial = NextSerial ();
+	static unsigned NextSerial () { static std::atomic<unsigned> n{ 0 }; return ++n; }
 	Areas *Editable (); // (the set changes go to)
 	std::atomic<const Areas*> areas;                   // the published set
 	std::vector<std::unique_ptr<Areas>> areaSets;      // (every set published: freed with the manager)

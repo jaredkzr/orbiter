@@ -8,6 +8,7 @@
 // height (finite differences in space and time).
 
 #include "SeaSwell.h"
+#include "SeaShelter.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <algorithm>
@@ -193,4 +194,114 @@ TEST_CASE ("A grid of samples as plane waves is the samples'", "[Water.Swell]")
 			CHECK (dv < tol);
 		}
 	}
+}
+
+// ---- sheltered water (SeaShelter.h) ------------------------------------
+
+namespace {
+	// a coast along longitude 0 (land to the west) with a lagoon behind a
+	// barrier 1 km wide, 5 km wide itself, from 20 S to 20 N, and a pond of 300 m
+	// (2 cells); x: metres east of the shore, y: north of the equator
+	bool Land (double x, double y)
+	{
+		if (hypot (x + 20e3, y - 3e3) < 200.0) return false; // (the pond)
+		if (x > -6e3 && x < -1e3 && fabs (y) < 2.0e6) return false; // (the lagoon)
+		return x < 0.0;
+	}
+	Shelter MakeShelter (int *loads = nullptr)
+	{
+		return Shelter (R, [loads](int lvl, int ilat, int ilng, uint8_t *land) {
+			if (loads) ++*loads;
+			double nr = (double)(Shelter::N << (lvl - 4));
+			for (int j = 0; j < Shelter::N; j++)
+				for (int i = 0; i < Shelter::N; i++) {
+					double lat = PI / 2.0 - ((double)ilat * Shelter::N + j + 0.5) / nr * PI, lng = -PI + ((double)ilng * Shelter::N + i + 0.5) / nr * PI;
+					land[j * Shelter::N + i] = Land (lng * R * cos (lat), lat * R);
+				}
+			return true;
+		});
+	}
+}
+
+TEST_CASE ("The open sea is open, lagoons and ponds are sheltered", "[Water.Swell]")
+{
+	Shelter s = MakeShelter ();
+	auto at = [&](double x, double y) { return s.At (y / R, x / R); };
+	CHECK (at (30e3, 0.0) == 1.0);
+	CHECK (at (400.0, 0.0) > 0.95);     // (off a straight beach)
+	CHECK (at (400.0, 9e3) > 0.95);
+	CHECK (at (-3.5e3, 0.0) < 0.3);     // (the lagoon)
+	CHECK (at (-3.5e3, 0.0) > 0.03);
+	CHECK (at (-20e3, 3e3) < 0.05);     // (the pond)
+	CHECK (at (-100e3, 0.0) == 0.0);    // (far inland)
+	// no step where two blocks meet (a tile's border at longitude 0 and on the equator)
+	for (double y : { -300.0, -100.0, 100.0, 300.0 }) CHECK_THAT (at (20e3, y), WithinAbs (at (20e3, y + 150.0), 0.02));
+	for (double y : { -400.0, -150.0, 0.0, 150.0 }) CHECK_THAT (at (-3.5e3, y), WithinAbs (at (-3.5e3, y + 150.0), 0.03));
+}
+
+TEST_CASE ("The shelter's map is the shelter at the points", "[Water.Swell]")
+{
+	int loads = 0;
+	Shelter s = MakeShelter (&loads);
+	const int nr = Shelter::Rows (0), n = 64;
+	std::vector<uint16_t> m ((size_t)n * n);
+	REQUIRE (s.Map (0, nr / 2 - 32, nr - 40, n, m.data (), true)); // (across four blocks)
+	int l0 = loads;
+	for (int j : { 0, 31, 32, 63 })
+		for (int i : { 0, 39, 40, 63 }) {
+			double lat = PI / 2.0 - (nr / 2 - 32 + j + 0.5) / nr * PI, lng = -PI + (nr - 40 + i + 0.5) / nr * PI;
+			CHECK_THAT (s.At (lat, lng), WithinAbs (m[(size_t)j * n + i] / 65535.0, 1e-4));
+		}
+	CHECK (loads == l0); // (kept)
+	// in the background: not there at first, the same later
+	Shelter b = MakeShelter ();
+	std::vector<uint16_t> mb ((size_t)n * n, 7);
+	bool ready = b.Map (0, nr / 2 - 32, nr - 40, n, mb.data (), false);
+	CHECK_FALSE (ready);
+	CHECK (mb[0] == 7);
+	REQUIRE (b.Map (0, nr / 2 - 32, nr - 40, n, mb.data (), true));
+	CHECK (m == mb);
+}
+
+TEST_CASE ("The swell of a share s is s high, its long waves gone first", "[Water.Swell]")
+{
+	Swell w = Make (8.0);
+	const double wp = 2.0 * PI / w.Tp ();
+	CHECK (ShelterQ (1.0, wp, 9.81) == 0.0);
+	double open = 0.0;
+	for (double s : { 1.0, 0.6, 0.35 }) {
+		const double Q = ShelterQ (s, wp, 9.81);
+		double sum2 = 0.0;
+		int n = 0;
+		for (int i = 0; i < 300; i++)
+			for (int j = 0; j < 8; j++) {
+				double h = w.Height (Offset (20.0 + 0.013 * j, -40.0 + 0.0137 * i, 0.0, 0.0), 1000.0 + 37.0 * j, Q);
+				sum2 += h * h, n++;
+			}
+		double sd = sqrt (sum2 / n);
+		if (s == 1.0) open = sd;
+		// (a little less: the waves below 4 m are not the swell's)
+		else CHECK_THAT (sd / open, WithinRel (s, 0.2));
+	}
+	// a pond: still
+	double top = 0.0;
+	for (int i = 0; i < 200; i++) top = std::max (top, fabs (w.Height (Offset (20.0, -40.0, 3.0 * i, 0.0), 500.0, ShelterQ (0.03, wp, 9.81))));
+	CHECK (top < 0.01);
+	// the grid's as the samples', and the components with the formula the client has
+	const double Q = ShelterQ (0.5, wp, 9.81), t = 7.3e8;
+	Vector O (Unit (12.3, -63.2) * R);
+	double slat = sin (12.3 * PI / 180.0), clat = cos (12.3 * PI / 180.0), slng = sin (-63.2 * PI / 180.0), clng = cos (-63.2 * PI / 180.0);
+	Vector e (-slng, 0.0, clng), nn (-slat * clng, clat, -slat * slng);
+	std::vector<double> h (25);
+	std::vector<Vector> v (25);
+	w.SampleGrid (O, e, nn, -10.0, -10.0, 5.0, 5, t, h.data (), v.data (), Q);
+	std::vector<Swell::Comp2> c;
+	w.Components (Unit (12.3, -63.2), t, c);
+	for (int j = 0; j < 5; j++)
+		for (int i = 0; i < 5; i++) {
+			double x = -10.0 + 5.0 * i, z = -10.0 + 5.0 * j, hc = 0.0;
+			CHECK_THAT (h[j * 5 + i], WithinAbs (w.Height ((O + e * x + nn * z).unit (), t, Q), 1e-6));
+			for (const Swell::Comp2 &k : c) hc += k.a * exp (-Q / (k.k * k.k)) * cos (k.k * (k.dx * x + k.dz * z) + k.phase);
+			CHECK_THAT (hc, WithinAbs (h[j * 5 + i], 0.01));
+		}
 }

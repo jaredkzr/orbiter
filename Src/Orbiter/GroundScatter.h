@@ -77,6 +77,9 @@
 
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
+#include "BaseKit.h"
+#include <array>
+#include <future>
 #include <atomic>
 #include <cstdint>
 #include <map>
@@ -85,9 +88,11 @@
 #include <shared_mutex>
 #include <string>
 #include <deque>
+#include <unordered_map>
 #include <vector>
 
 class Planet;
+class Base;
 class ZTreeMgr;
 class ProcTerrain;
 class TerrainDetail;
@@ -104,6 +109,9 @@ namespace scatter {
 		double trunk = 0.0;    ///< trunk radius at the base [m] (trees)
 		double lat0 = 0.0, lat1 = 90.0; ///< latitude range [deg] (plants)
 		double lng0 = -180.0, lng1 = 180.0; ///< longitude range [deg] (plants)
+		double edge = 5.0;              ///< ... their borders' width [deg]
+		double elev0 = -1e4, elev1 = 1e4; ///< elevations it grows at [m] (plants)
+		double share = 1.0;             ///< its frequency among the plants of a place
 		std::string cover;     ///< habitat (layer cover; empty: any)
 		Vector tint = Vector (1, 1, 1); ///< colour factor
 		double Size () const { return std::max (2.0 * radius, height); }
@@ -128,6 +136,7 @@ namespace scatter {
 		Vector pos;  ///< position of the object's origin [m]
 		Matrix rot;  ///< object frame (x east, y up, z north) -> planet frame
 		double scale;
+		float ground[3] = { -1.0f, -1.0f, -1.0f }; ///< the ground's colour there (its texture's, sRGB 0-1; < 0: not known)
 	};
 
 	/// An obstacle: an instance's collision hull in the planet frame
@@ -145,13 +154,20 @@ namespace scatter {
 	public:
 		Cover (const Planet *planet);
 		~Cover ();
-		/// colour (linear 0-1) and water (0 or 1) at a point; false if there are no tiles
-		bool Sample (double lat, double lng, Vector &rgb, double &water); ///< (any thread)
+		/// colour (0-1, as the texture has it) and water (0 or 1) at a point;
+		/// false if there are no tiles. level: the finest tiles read (0: some
+		/// 40 m a texel on Earth; each more: half that)
+		bool Sample (double lat, double lng, Vector &rgb, double &water, int level = 0); ///< (any thread)
+		/// the ground's colour from tiles of a level at most; the texel's size there [rad] (0: no tiles)
+		double Colour (double lat, double lng, int level, Vector &rgb); ///< (any thread)
 		/// whether there is a water mask tile at a point
-		bool HasMask (double lat, double lng) { return Get (1, lat, lng) != nullptr; }
+		bool HasMask (double lat, double lng) { std::lock_guard<std::mutex> lk (mtx); return Get (1, lat, lng) != nullptr; } ///< (any thread)
+		/// a mask tile's place on an n x n grid: 1 land, 0 water (from a coarser tile where there is none at the
+		/// level; without masks dark blue ground is water, as sea::Sea); false if there are no tiles (any thread)
+		bool Land (int lvl, int ilat, int ilng, int n, uint8_t *land);
 	private:
 		struct Tile { int lvl, ilat, ilng; std::vector<uint32_t> px; int w = 0, h = 0; uint64_t used = 0; };
-		const Tile *Get (int layer, double lat, double lng);
+		const Tile *Get (int layer, double lat, double lng, int level = 0);
 		bool Load (int layer, int lvl, int ilat, int ilng, Tile &t);
 		const Planet *planet;
 		::ZTreeMgr *tree[2] = { nullptr, nullptr }; // Surf, Mask
@@ -166,7 +182,14 @@ namespace scatter {
 
 	class GroundScatter {
 	public:
-		GroundScatter (const Planet *planet);
+		/// A stock base's text and place, copied for the thread that reads them
+		struct BaseText { const Base *base; double lng, lat; std::string text; };
+		static std::vector<BaseText> StockBases (const Planet *planet); // (main thread)
+		/// Any thread (Planet::ScatterAhead): reads the planet's assets and
+		/// works out what the bases have built (their generation then)
+		GroundScatter (const Planet *planet, const std::vector<BaseText> &bases, uint32_t baseGeneration);
+		/// writes to the log what was noted meanwhile (main thread)
+		void LogNotes ();
 		~GroundScatter ();
 
 		/// On for this planet: configuration found, enabled, supported
@@ -186,8 +209,9 @@ namespace scatter {
 		/// thread: what it needs set up). Nothing if the cell is made already
 		void Prefetch (int layer, int row, int col);
 		/// The obstacles of colliding layers within radius [m] of a point
-		/// (planet frame)
-		void Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out);
+		/// (planet frame). wait false: only of cells that are made; the others
+		/// are begun on a thread, for a later call
+		void Obstacles (const Vector &p, double radius, std::vector<const Obstacle*> &out, bool wait = true);
 
 		/// Clear the ground of objects within radius [m] of a point (planet
 		/// frame), e.g. under a vessel placed there; cells already made are
@@ -211,6 +235,8 @@ namespace scatter {
 			bool obstDone = false;
 			uint64_t used = 0;
 		};
+		std::vector<std::string> notes;
+		void Note (const char *format, ...);
 		void Load ();
 		/// (included: listed by ASSETS; only assets of sizes sizeMin to sizeMax); false: cannot read
 		bool LoadAssets (const std::string &file, bool included = false, double sizeMin = 0.0, double sizeMax = 1e30);
@@ -230,7 +256,10 @@ namespace scatter {
 		/// what Make sets up on first use, before Prefetch's threads (main thread)
 		void PrepareThreads () const;
 		double CoverFactor (const Layer &L, const Vector &rgb, double water, bool haveCover) const;
-		double Clearance (const Vector &dir) const; // 0 at bases and cleared ground, 1 away from them
+		/// 0 at bases and cleared ground, 1 away from them. grass: the height factor of
+		/// grass there (mown along runways and pads)
+		double Clearance (const Layer &L, const Vector &dir, double *grass = nullptr) const;
+		void InitClearings ();                      // (the bases', main thread)
 		void Trim ();
 		int Rows (const Layer &L) const;
 		int Cols (const Layer &L, int row) const;
@@ -248,6 +277,29 @@ namespace scatter {
 		struct Clearing { Vector dir; double r0, r1; }; // nothing within r0, fewer to r1 [m]
 		std::vector<Clearing> clear;
 		bool basesDone = false;
+		// What a base from Config/ has built (its objects' footprints, the
+		// meshes' by their triangles, its pavement): the plants keep off
+		// that, not off its whole circle (some 10 km at Cape Canaveral, which
+		// stood on bare ground). Rectangles in the base's frame, found by a
+		// grid of cells, each with those within BUILT_REACH of it.
+		// BUILT_LAWN: open mown ground around hangars and launch pads (their
+		// floodlights' reach): no trees, but grass. BUILT_SCRUB: the same with
+		// shrubs, no trees (the coast about the launch pads)
+		enum BuiltKind { BUILT_OBJECT, BUILT_PAD, BUILT_RUNWAY, BUILT_LAWN, BUILT_SCRUB, BUILT_KINDS };
+		struct Built {
+			const Base *base;
+			Vector dir, north, east;
+			double radius;                          // [m] (with BUILT_REACH)
+			std::vector<basekit::Rect> rects;
+			std::vector<uint8_t> kind;
+			std::vector<float> lawn;                // [m] a lawn's or scrub's width around its rectangle (0: none)
+			std::unordered_map<uint64_t, std::vector<int>> grid;
+			/// distances [m] to the nearest of each kind (at most BUILT_REACH)
+			void Distance (const Vector &d, double R, double out[BUILT_KINDS]) const;
+		};
+		std::vector<std::shared_ptr<const Built>> built;
+		uint32_t builtGeneration = 0;               // (Planet::BaseGeneration they were made for)
+		static std::shared_ptr<const Built> MakeBuilt (const BaseText &b);
 		unsigned generation = 0;
 		const ProcTerrain *proc = nullptr; // (procedural world: the climate gate)
 		std::string defaultTemplate;       // (Default_<Class>.cfg, if used)
@@ -262,12 +314,13 @@ namespace scatter {
 		std::mutex statMtx;
 		// (Prefetch: cells made ahead, taken by Cell; Clear waits for those
 		// being made and drops them)
-		struct Prefetched { std::vector<Instance> inst; std::vector<double> occ; };
+		struct Prefetched { std::vector<Instance> inst; std::vector<double> occ; bool city = false; }; // (city: the buildings Finish asks for are made too)
 		std::map<uint64_t, Prefetched> prefetched;
 		std::mutex prefMtx;
 		mutable std::shared_mutex makeMtx;
 		mutable std::atomic<bool> threadsReady{ false };
 		const uint64_t serial;            // (the threads' elevation tiles: whose)
+		std::future<void> aheadJob;       // (Obstacles: last, it uses the others)
 	};
 
 } // namespace scatter

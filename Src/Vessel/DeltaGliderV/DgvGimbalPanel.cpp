@@ -34,7 +34,7 @@ void DgvGimbalPanel::Display ()
 			ImGui::PushStyleColor (ImGuiCol_Text, Colour (!ship.GimbalPower () ? CAUTION : aut ? GOOD : TEXT));
 			if (ImGui::Button (aut ? "GIMBAL AUTO###gimbal" : "GIMBAL MAN###gimbal")) open = true;
 			ImGui::PopStyleColor (2);
-			if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Main engine gimbals (Alt+G)");
+			if (ImGui::IsItemHovered ()) { const char *k = oapiFunctionKey ("gimbals"); ImGui::SetTooltip (*k ? "Main engine gimbals (%s)" : "Main engine gimbals", k); }
 		}
 	}
 	ImGui::End ();

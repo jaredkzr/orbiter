@@ -5,6 +5,7 @@
 #include "Orbiter.h"
 #include "Config.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -171,14 +172,20 @@ namespace structure {
 		std::vector<double> w;                  // area in each cell
 		std::vector<Vector> wp;                 // area-weighted sum of positions
 		std::vector<std::map<std::pair<int,int>,double>> grpArea; // area by mesh group
+		// (one sample and the next mostly fall into the same cell and group: not
+		// searched for again - 300000 triangles took 0.15 s)
+		Cell last;
+		int lastIdx = -1;
 		auto cellAt = [&](const Cell &c) {
+			if (lastIdx >= 0 && c == last) return lastIdx;
+			last = c;
 			auto it = cellIdx.find (c);
-			if (it != cellIdx.end()) return it->second;
+			if (it != cellIdx.end()) return lastIdx = it->second;
 			int i = (int)cells.size();
 			cellIdx[c] = i;
 			cells.push_back (Vector ((std::get<0>(c) + 0.5) * cs, (std::get<1>(c) + 0.5) * cs, (std::get<2>(c) + 0.5) * cs));
 			w.push_back (0.0), wp.push_back (Vector(0,0,0)), grpArea.emplace_back();
-			return i;
+			return lastIdx = i;
 		};
 		std::vector<int> triCell (tris.size());
 		double atot = 0.0;
@@ -191,13 +198,16 @@ namespace structure {
 			double emax = std::max ({(tr.b - tr.a).length(), (tr.c - tr.b).length(), (tr.a - tr.c).length()});
 			int n = std::clamp ((int)std::ceil (emax / cs), 1, 64);
 			int ns = (n + 1) * (n + 2) / 2;
+			int gi = -1;
+			double *ga = nullptr; // (the group's area in cell gi)
 			for (int i = 0; i <= n; i++)
 				for (int j = 0; i + j <= n; j++) {
 					double u = (double)i / n, v = (double)j / n;
 					Vector x (tr.a + (tr.b - tr.a) * u + (tr.c - tr.a) * v);
 					int ci = cellAt (cellOf (x));
 					w[ci] += a / ns, wp[ci] += x * (a / ns);
-					grpArea[ci][{tr.mesh, tr.group}] += a / ns;
+					if (ci != gi) gi = ci, ga = &grpArea[ci][{tr.mesh, tr.group}];
+					*ga += a / ns;
 				}
 		}
 		const int ne = (int)cells.size();
@@ -800,6 +810,64 @@ namespace structure {
 		best = -1, bd = 1e30;
 		for (size_t e = 0; e < cells.size(); e++) Try ((int)e);
 		if (best < 0) return parts.empty() ? -1 : 0;
+		return cellPart[best];
+	}
+
+	std::shared_ptr<const PartMap> Model::Map () const
+	{
+		return std::make_shared<const PartMap> (cells, cellPart, cellSize, cellIndex.size() == cells.size() && cellSize > 0.0, parts.empty());
+	}
+
+	PartMap::PartMap (const std::vector<Vector> &_cells, const std::vector<int> &_cellPart, double cs, bool gridded, bool _noParts)
+	: cells (_cells), cellPart (_cellPart), cellSize (cs), noParts (_noParts)
+	{
+		if (!gridded || cells.empty()) return;
+		int hi[3];
+		std::vector<std::array<int,3>> c (cells.size());
+		for (size_t e = 0; e < cells.size(); e++)
+			for (int k = 0; k < 3; k++) {
+				double q = std::floor (cells[e].data[k] / cs);
+				if (std::fabs (q) > 1e5) return;
+				c[e][k] = (int)q;
+				if (!e || c[e][k] < lo[k]) lo[k] = c[e][k];
+				if (!e || c[e][k] > hi[k]) hi[k] = c[e][k];
+			}
+		for (int k = 0; k < 3; k++) n[k] = hi[k] - lo[k] + 1;
+		if ((double)n[0] * n[1] * n[2] > 2e7) return;
+		at.assign ((size_t)n[0] * n[1] * n[2], -1);
+		for (size_t e = 0; e < cells.size(); e++)
+			at[((size_t)(c[e][0] - lo[0]) * n[1] + (c[e][1] - lo[1])) * n[2] + (c[e][2] - lo[2])] = (int)e;
+	}
+
+	int PartMap::PartAt (const Vector &x) const
+	{
+		// (the search of Model::PartAt, its shells clipped to the grid)
+		int best = -1;
+		double bd = 1e30;
+		auto Try = [&](int e) {
+			double d = (cells[e] - x).length2();
+			if (d < bd || (d == bd && e < best)) bd = d, best = e;
+		};
+		const double cs = cellSize;
+		if (!at.empty() && std::fabs (x.x / cs) < 1e5 && std::fabs (x.y / cs) < 1e5 && std::fabs (x.z / cs) < 1e5) {
+			const int c[3] = { (int)std::floor (x.x / cs) - lo[0], (int)std::floor (x.y / cs) - lo[1], (int)std::floor (x.z / cs) - lo[2] };
+			for (int r = 0; r <= NEAR_SHELLS; r++) {
+				for (int i = std::max (c[0] - r, 0); i <= std::min (c[0] + r, n[0] - 1); i++)
+					for (int j = std::max (c[1] - r, 0); j <= std::min (c[1] + r, n[1] - 1); j++) {
+						const int *row = &at[((size_t)i * n[1] + j) * n[2]];
+						if (std::abs (i - c[0]) == r || std::abs (j - c[1]) == r) {
+							for (int k = std::max (c[2] - r, 0); k <= std::min (c[2] + r, n[2] - 1); k++)
+								if (row[k] >= 0) Try (row[k]);
+						} else
+							for (int k : { c[2] - r, c[2] + r })
+								if (k >= 0 && k < n[2] && row[k] >= 0) Try (row[k]);
+					}
+				if (best >= 0 && std::sqrt (bd) <= (r + 0.5) * cs) return cellPart[best];
+			}
+		}
+		best = -1, bd = 1e30;
+		for (size_t e = 0; e < cells.size(); e++) Try ((int)e);
+		if (best < 0) return noParts ? -1 : 0;
 		return cellPart[best];
 	}
 

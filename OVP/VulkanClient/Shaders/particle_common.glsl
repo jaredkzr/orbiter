@@ -60,7 +60,7 @@ layout(push_constant) uniform Params {
 	vec4 lightY;    //   w: half depth along the sunlight [m]
 	vec4 lightZ;    //   towards the sun, w: extinction per unit of smoke
 	vec4 ground;    // x: radius of the ground under the camera (no ray tracing), y: surface gravity [m/s^2],
-	                // z: keys sorted (particle_sortkeys.comp), w: 1 = volumetric particles near are in the smoke volume (not drawn)
+	                // z: keys sorted (particle_sortkeys.comp; negative: near to far), w: 1 = volumetric particles near are in the smoke volume (not drawn)
 	vec4 trailNoise; // noise coordinates of the camera position at the trails' eddies' scale (xyz), w: that scale [1/m]
 	// the noise is anchored to the planet (turning with it): positions
 	// (global axes) turned into its frame by these rows; the noise
