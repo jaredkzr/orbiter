@@ -521,7 +521,7 @@ void Orbiter::KeysPressed (char *kstate, DIDEVICEOBJECTDATA *dod, DWORD n, bool 
 		const bool first = !ship.own && t.Current () == controls::ORBITER;
 		if (first && running && g_focusobj->ConsumeBufferedKey (key, down, kstate)) continue;
 		if (id >= 0) {
-			if (down && running && !controls::ModOfKey ((uint8_t)key)) g_pane->MFDConsumeKeyBuffered (id, key);
+			if (down && running && g_pane && !controls::ModOfKey ((uint8_t)key)) g_pane->MFDConsumeKeyBuffered (id, key);
 			continue;
 		}
 		if (down && key == OAPI_KEY_ESCAPE && !(controls::ModsDown (kstate) & (controls::CTRL | controls::ALT | controls::SHIFT))) {
@@ -643,7 +643,7 @@ void Orbiter::KeysHeld (char *real, char *sim, bool running)
 	if (r.brake[1]) g_focusobj->SetWBrakeLevel (1.0, 2, false);
 
 	// ---- the MFDs
-	for (int m = 0; m < 2; m++) {
+	for (int m = 0; g_pane && m < 2; m++) { // (no pane: headless)
 		const controls::Function *f = c.player.Find (m ? "mfd_right" : "mfd_left");
 		at.ship = ship.player;
 		if (f && g_pane->MFD (m) && c.player.Held (*f, real, at)) g_pane->MFD (m)->ConsumeKeyImmediate (real);
