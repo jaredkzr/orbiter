@@ -1737,6 +1737,15 @@ if (ORBITER_TEST_EXE)
 				ENVIRONMENT "ORBITER_VK_SKY=0;ORBITER_BUILD=${ORBITER_BINARY_ROOT_DIR}"
 				PASS_REGULAR_EXPRESSION "PlasmaCockpit: passed"
 				FAIL_REGULAR_EXPRESSION "PlasmaCockpit: failed")
+			# the shock waves about a ship at Mach 1.65, none at Mach 0.7
+			add_test(
+				NAME "Vulkan.Shocks"
+				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/Shocks.py $<TARGET_FILE:${OrbiterTgt}> ${CMAKE_CURRENT_BINARY_DIR}/Shocks
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Vulkan.Shocks PROPERTIES TIMEOUT 300
+				PASS_REGULAR_EXPRESSION "Shocks: passed"
+				FAIL_REGULAR_EXPRESSION "Shocks: failed")
 			# the pilot's head on its spring: in the 3D cockpit only, the switches clicked where they are drawn
 			add_test(
 				NAME "Vulkan.HeadView"
