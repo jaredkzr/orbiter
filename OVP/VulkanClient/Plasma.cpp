@@ -55,7 +55,7 @@ namespace {
 		float tile[4];    // atlas offset (uv), tile scale (uv), WN
 		float box[4];     // s: start, near/far split, end; the streaks' phase
 		float look[4];    // glow, the streaks' phase along the flow [1/size], shock layer thickness (units of size), size [m]
-		float misc[4];    // jitter frame, sheet length, wake length (units of size), intensity
+		float misc[4];    // inside: the ship's up along the flow; sheet length, wake length (units of size), intensity
 	};
 	static_assert (sizeof (VolPC) <= 128, "push constants");
 }
@@ -144,7 +144,8 @@ double SheathState::Buffet (double amount) const
 double SheathState::Hold (double display, float glow)
 {
 	double g = std::clamp (glow / 0.8, 0.0, 1.0);
-	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.02 + 0.98 * g * g * (3.0 - 2.0 * g));
+	const double rise = g * g * (3.0 - 2.0 * g);
+	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.02 + 0.98 * rise + 0.32 * (1.0 - rise) * glow / (glow + 0.08));
 	return v > most ? most * (1.0 + 0.03 * std::log (v / most)) / v : 1.0;
 }
 
@@ -486,10 +487,8 @@ void PlasmaRenderer::Begin (VkDescriptorSet fs, double simt)
 		ctx->DestroyBuffer (dumpBuf);
 		dumpState = 3;
 	}
-	// (the march's jitter: a new sequence each simulation step, the same
-	// while paused)
 	stepDt = std::clamp (simt - lastSimT, 0.0, 1.0);
-	if (simt != lastSimT) frameNo++, lastSimT = simt;
+	lastSimT = simt;
 	// (bodies gone for a while: their streaks forgotten)
 	for (auto it = flows.begin (); it != flows.end ();) it = simt - it->second.seen > 5.0 || simt < it->second.seen ? flows.erase (it) : ++it;
 }
@@ -697,7 +696,7 @@ void PlasmaRenderer::Draw ()
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
-		p.misc[0] = sh.s.inside ? (float)std::clamp (-dotp (sh.s.upView, sh.s.dirView), -1.0, 1.0) : (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03 * rush);
+		p.misc[0] = sh.s.inside ? (float)std::clamp (-dotp (sh.s.upView, sh.s.dirView), -1.0, 1.0) : 0.0f, p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03 * rush);
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;

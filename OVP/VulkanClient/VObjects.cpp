@@ -1249,16 +1249,17 @@ void VVessel::EmitWake (double dt)
 
 void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTOR3 &air, const double ax[3], double dt)
 {
-	// sparks: glowing bits shed by the hull as it heats, torn away by the
-	// flow and past the ship within a picture or two: bright lines (flakes of
-	// ice drifting by for seconds were round pebbles in a breeze)
+	// sparks: now and then a glowing bit shed by the hull as it heats, a short
+	// soft dash carried off by the flow. A sound heat shield: far fewer and
+	// fainter than Starship's early flights show, which were losing tiles
+	// (torn away at 1.5 km/s they were thin straight scratches across the view)
 	// (none from its own cockpit: hard lines across the windows, where only the gas's glow is wanted)
 	if (scene->CockpitOf (hObj)) return;
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 500.0;
-	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
+	const double D = std::min ((double)sys->density, 4.0), life = 0.14, rate = 14.0;
+	flecks.accum += rate * sh.glow * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
 	if (!n || !sys->Reserve (flecks, rate * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
@@ -1276,14 +1277,14 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		e.v0 = 0.2 * V, e.spread = 0.04 * e.v0;
+		e.v0 = 0.012 * V * (1.0 + 0.4 * U (rng)), e.spread = 0.12 * e.v0;
 		e.lifetime = life;
-		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
-		e.alpha = 0.6 + 0.4 * U (rng);
+		e.size = 0.040 + 0.012 * (U (rng) + 1.0), e.growth = 0.0;
+		e.alpha = 0.4 + 0.2 * U (rng);
 		e.slowdown = 0.35 * V / 7400.0;
 		e.emissive = e.bright = true, e.tinted = true, e.speck = true, e.spherical = true;
-		e.albedo[0] = 1.0f, e.albedo[1] = 0.56f, e.albedo[2] = 0.24f;
-		e.streak = (float)std::clamp (dt, 1.0 / 60.0, 1.0 / 30.0); // (their way during a picture)
+		e.albedo[0] = 1.0f, e.albedo[1] = 0.50f, e.albedo[2] = 0.18f;
+		e.streak = 0.002f; // (some tens of centimetres)
 		e.cls = ParticleSystem::Class::Spark;
 		sys->Emit (flecks, e, 1);
 	}

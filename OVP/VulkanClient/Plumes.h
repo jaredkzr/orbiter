@@ -260,7 +260,7 @@ public:
 
 private:
 	struct Params;
-	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; bool cockpit = false; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
+	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; bool cockpit = false, jet = false; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
 	vkc::Context *ctx = nullptr;
 	vkc::Buffer buf;
 	uint32_t slot = 0;
