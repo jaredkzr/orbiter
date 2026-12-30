@@ -90,6 +90,8 @@ const double AILERON_SHARE = 1.0 / 3;  // the elevons' travel the roll command m
 const double AILERON_SLOW = 0.6;       // and slow (18 degrees)
 const double TURN_FAST = 12.0;         // [deg/s] and the nose comes round to its angles
 const double ROLL_FAST = 20.0;         // [deg/s] and above Mach 4 (the yaw that goes with it is the jets' and the rudders')
+const double Q_FLY = 20.0;             // [Pa] the flight computer flies the ship from here
+const double ALPHA_SLOW = 25.0;        // [deg] slow, the most the stick asks for
 const double ROLL_SLOW = 60.0, ROLL_GEAR = 40.0; // [deg/s] slow, the roll rate at full stick, gear up and down
 
 double SmoothStep (double a, double b, double x)
@@ -978,6 +980,8 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		while (*s == ' ' || *s == '\t') s++;
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
 		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
+		if (!std::strncmp (s, "TRIM ", 5)) { SetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM, std::clamp (std::atof (s + 5), -1.0, 1.0), true); continue; }
+		if (!std::strncmp (s, "ATTPROG ", 8)) { program = std::atoi (s + 8); continue; }
 		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }
 		if (suits.ParseLine (s) || cockpit->Loose ().ParseLine (s) || cockpit->Fit ().ParseLine (s) || cockpit->Knee ().ParseLine (s) || cockpit->Comfort ().ParseLine (s) || cockpit->Safety ().ParseLine (s)) continue;
 		if (!std::strncmp (s, "POD ", 4)) {
@@ -1041,6 +1045,11 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 		std::snprintf (buf, sizeof buf, "%.8f %.2f %.8f", metFrom, swSum, swFrom);
 		oapiWriteScenario_string (scn, (char*)"CLOCK", buf);
 	}
+	if (const double trim = GetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM); trim != 0) {
+		std::snprintf (buf, sizeof buf, "%.4f", trim);
+		oapiWriteScenario_string (scn, (char*)"TRIM", buf);
+	}
+	for (int m = NAVMODE_KILLROT; m <= NAVMODE_ANTINORMAL; m++) if (GetNavmodeState (m)) oapiWriteScenario_int (scn, (char*)"ATTPROG", m);
 	if (frost > 0) {
 		std::snprintf (buf, sizeof buf, "%.4f %.2f", frost, pane);
 		oapiWriteScenario_string (scn, (char*)"FROST", buf);
@@ -1064,6 +1073,7 @@ void DeltaGliderV::clbkPostCreation ()
 	suits.Step (*this, 0, true);
 	SetTouchdown (!(door[GEAR].pos < 1));
 	ApplySystems (0, false);
+	if (program >= NAVMODE_KILLROT && program <= NAVMODE_ANTINORMAL) ActivateNavmode (program);
 }
 
 // ==============================================================
@@ -1507,14 +1517,17 @@ bool DeltaGliderV::ToggleRadiator ()
 	return Command (RADIATOR, !on);
 }
 
+static const double BRAKE_FORCE = 150e3; // [N] the drag the airbrake's rams hold (all of it out up to 25 kPa)
 void DeltaGliderV::MoveDoors (double simdt, bool hydraulics)
 {
 	if (host.Active ()) door[RADIATOR].target = host.Sys().Control ("rad_switch") != 0 ? 1 : 0;
 	for (int i = 0; i < NDOOR; i++) {
 		DgvDoor &d = door[i];
-		if (!d.Moving () || !hydraulics) continue;
+		// (the airbrake's rams hold BRAKE_FORCE: in faster air it opens less, and is pressed back)
+		const double most = i == BRAKE ? BRAKE_FORCE / std::max (6 * GetDynPressure (), BRAKE_FORCE) : 1, to = std::min (d.target, most);
+		if (d.pos == to || !hydraulics) continue;
 		double step = d.speed * simdt;
-		d.pos = d.target > d.pos ? std::min (d.target, d.pos + step) : std::max (d.target, d.pos - step);
+		d.pos = to > d.pos ? std::min (to, d.pos + step) : std::max (to, d.pos - step);
 		SetAnimation (d.anim, d.pos);
 	}
 	bool down = !(door[GEAR].pos < 1);
@@ -1635,15 +1648,15 @@ void DeltaGliderV::Message (const std::string &text)
 }
 
 // Ice on the inside of the windscreen: the cabin's moisture freezes on it when its inner pane is below freezing. It is the
-// innermost of several panes: near the cabin's temperature, so a heated cabin keeps it clear (measured: six hours in low orbit) and a
-// cold one ices it. WINDSHIELD HEAT warms it by 45 K
+// innermost of several panes: near the cabin's temperature, so a heated cabin keeps it clear, with the hull at 170 K after hours
+// far out too, and a cold one ices it, with a caution as it begins. WINDSHIELD HEAT warms it by 45 K
 void DeltaGliderV::Frost (double dt)
 {
 	if (!host.Active () || dt <= 0) return;
 	const auto &sys = host.Sys ();
 	const double cab = sys.Therm ().Temp ("cabin"), hull = sys.Therm ().Temp ("hull_up");
 	const double blown = Blows () ? 0.5 * (pod.vent[0] + pod.vent[1]) : 0;   // (the overhead outlets' air sweeps the panes)
-	const double to = hull + (0.75 + 0.10 * blown) * (cab - hull) + (Powered ("windshield") ? 45 : 0);
+	const double to = hull + (0.90 + 0.05 * blown) * (cab - hull) + (Powered ("windshield") ? 45 : 0);
 	pane = pane < 0 ? to : to + (pane - to) * std::exp (-dt / 60);
 	const double moist = std::clamp (sys.Air ().Pressure ("cabin") / 101325.0, 0.0, 1.0);
 	double rate = 0;                                          // [1/s]
@@ -1651,6 +1664,8 @@ void DeltaGliderV::Frost (double dt)
 	else if (pane > 273.15) rate = -std::min (1.0, (pane - 273.15) / 10) / 60 * (1 + 0.8 * blown);
 	if (moist < 0.05) rate -= 1.0 / 300;                      // (no air: it sublimes)
 	frost = std::clamp (frost + rate * dt, 0.0, 1.0);
+	const double ice = frost > (sys.Control ("ws_ice") != 0 ? 0.01 : 0.03) ? 1 : 0;
+	if (sys.Control ("ws_ice") != ice) host.SetDerived ("ws_ice", ice);
 }
 
 // What the cabin sounds like follows the systems: the air handling is the cabin pump's and the scrubber's fans, running up and
@@ -1757,7 +1772,7 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 		case OAPI_KEY_D: ToggleRadiator (); return 1;
 		}
 	}
-	if (ctrl && !alt && key == OAPI_KEY_B) return toggle (BRAKE);
+	if (!alt && key == OAPI_KEY_B) { if (!Command (BRAKE, !ctrl) && host.CrewLocked ()) Message (host.LockMessage ()); return 1; }   // (B: out, Ctrl+B: in)
 	if (alt && !ctrl && key == OAPI_KEY_R) return toggle (RCOVER);
 	const char *lamp = key == OAPI_KEY_L ? (ctrl && alt ? "lt_flood" : ctrl ? "lt_land" : alt ? "lt_dock" : nullptr)
 		: key == OAPI_KEY_K && alt && !ctrl ? "lt_cabin" : nullptr;
@@ -1816,7 +1831,7 @@ bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *e
 // yaw, and lost past a few degrees of slip. On the wheels
 // the stick asks for a rate of the nose and the pedals for a turn. With next to no air stick and pedals
 // move the surfaces directly. Slow (below about 5 kPa) it asks for
-// a rate of roll, and what the elevons cannot give comes from the main engines' gimbals (Steer) and the RCS. In thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover engines run. Without hydraulics they trail (neutral) and nothing
+// a rate of roll (about the path) and at most ALPHA_SLOW, the pitch served first, and what the elevons cannot give comes from the main engines' gimbals (Steer) and the RCS. In thick air below Mach 2.5 the stick leaves the RCS alone, unless the hover engines run. Without hydraulics they trail (neutral) and nothing
 // holds the ship. The surfaces move at most 2 travels a second.
 void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 {
@@ -1832,12 +1847,17 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	const bool wheels = GroundContact () && gearDownPoints;
 	VECTOR3 push = _V(0, 0, 0);                             // [Nm] what the surfaces lack: the engines' and the jets'
 	double most = VECTOR_MAX;
-	surf.fbw = hydraulics && q > 50 && !GroundContact () && !levRan; // (LEVEL holds the ship by the jets: the surfaces neutral)
+	surf.fbw = hydraulics && q > Q_FLY && !GroundContact () && !levRan; // (LEVEL holds the ship by the jets: the surfaces neutral)
 	// the jets rest where the surfaces fly the ship: the stick's share only (a script's levels and the autopilots stay)
 	bool navmode = false;
 	for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) navmode |= GetNavmodeState (i);
+	if (navmode && surf.fbw && M > 2.5 && q > 400) {        // (against a fast flow an attitude program only burns propellant: off)
+		for (int i = NAVMODE_KILLROT; i <= NAVMODE_ANTINORMAL; i++) if (GetNavmodeState (i)) DeactivateNavmode (i);
+		navmode = false;
+	}
+	const bool quiet = GetAttitudeMode () == RCS_NONE;      // (the jets switched off: the surfaces alone, and the stick within what they hold)
 	if (hydraulics && GetADCtrlMode () == 7 && GetAttitudeMode () == RCS_ROT && !navmode
-		&& GetThrusterGroupLevel (THGROUP_HOVER) == 0 && (GroundContact () ? GetAtmDensity () > 0.2 : q > (M < 2.5 ? 1500 : 400)))
+		&& GetThrusterGroupLevel (THGROUP_HOVER) == 0 && (GroundContact () ? GetAtmDensity () > 0.2 : q > (M < 2.5 ? 600 : 80)))
 		for (int i = 0; i < nrcs; i++) SetThrusterLevel_SingleStep (th_rcs[i], 0);
 
 	if (hydraulics && wheels && q > 50) {
@@ -1885,7 +1905,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		surf.alphaCmd = alphaRef = GetAOA ();
 		// next to no air: the engines, while they burn, turn the ship at the rate the pilot's stick asks for, and stop
 		// the turn when it is let go (only one they began: the jets' turns, the autopilots and scripts are left alone)
-		if (!GroundContact () && !levRan && !navmode && q <= 50 && simdt > 0) {
+		if (!GroundContact () && !levRan && !navmode && q <= Q_FLY && simdt > 0) {
 			auto stick = [&](THGROUP_TYPE plus, THGROUP_TYPE minus) { return std::clamp (GetManualControlLevel (plus, MANCTRL_ROTMODE) - GetManualControlLevel (minus, MANCTRL_ROTMODE), -1.0, 1.0); };
 			const double s[3] = {stick (THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN), stick (THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT), stick (THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT)};
 			const double top[3] = {10 * RAD, 10 * RAD, 20 * RAD}, k = std::min (1.5, 0.35 / simdt);
@@ -1912,10 +1932,11 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 
 		// roll: fast, the stick moves the elevons (half as far with the gear down) and a rate damper steadies the ship.
 		// Slow, where they have little air, it asks for a rate, and they may take more of their travel for it
-		dif *= 1 - 0.5 * (M < 0.9 ? down : 0);
+		dif *= 1 - 0.5 * down * (1 - SmoothStep (0.8, 1.0, M));
 		dif = std::clamp (dif + 0.15 * std::min (1.0, 1e4 / q) * std::min (1.0, 0.1 / std::max (simdt, 1e-3)) * w.z, -AILERON_SHARE, AILERON_SHARE);
 		// And so it does above Mach 4, gently
 		const double slow = (1 - SmoothStep (5e3, 1.2e4, q)) * (1 - SmoothStep (1.2, 2.0, M)), high = SmoothStep (2.5, 4.0, M);
+		double rollPer = 0;                                    // [rad/s2] of roll per unit of the elevons' difference
 		if (slow > 0 || high > 0) {
 			const double d0 = 0.5 * (surf.elevon[0] + surf.elevon[1]), perR = q * AERO_S * AERO_C / (m * I.z);
 			in.beta = GetSlipAngle (); in.dr = surf.rudder; in.dR = in.dL = d0;
@@ -1923,14 +1944,15 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			const double roll0 = Mo.z * perR;
 			in.dR = d0 + 0.5; in.dL = d0 - 0.5;
 			AeroModel (in, F, Mo);
-			const double per = 2 * (Mo.z * perR - roll0), to = a * (high > 0 ? std::min (ROLL_FAST, 4.0 / std::max (tan (std::clamp (fabs (aoa), 0.0, 80 * RAD)), 0.1)) : ROLL_SLOW + (ROLL_GEAR - ROLL_SLOW) * down) * RAD;
+			const double per = 2 * (Mo.z * perR - roll0), to = a * (high > 0 ? (quiet ? (1 - 0.8 * SmoothStep (10 * RAD, 18 * RAD, aoa)) * (1 - 0.8 * SmoothStep (0.5 * RAD, 2 * RAD, fabs (in.beta))) : 1) * std::min (ROLL_FAST, 4.0 / std::max (tan (std::clamp (fabs (aoa), 0.0, 80 * RAD)), 0.1)) : std::min (ROLL_SLOW + (ROLL_GEAR - ROLL_SLOW) * down, 12.0 / std::max (tan (std::clamp (fabs (aoa), 0.0, 80 * RAD)), 0.1)) * (1 - 0.8 * SmoothStep (8 * RAD, 20 * RAD, fabs (in.beta)))) * RAD;
 			const double want = std::min (high > 0 ? 1.5 : 4.0, 0.35 / std::max (simdt, 1e-3)) * (to - w.z) + drag (ROT_DRAG.z, I.z) * to - roll0;
 			const double lim = high > 0 ? AILERON_SHARE : AILERON_SLOW, d = fabs (per) > 1e-6 ? std::clamp (want / per, -lim, lim) : 0;
 			dif += std::max (slow, high) * (d - dif);
 			push.z = std::max (slow, high) * (want - d * per) * m * I.z;
+			rollPer = per;
 			in.beta = in.dr = 0;
 		}
-		const double span = 1 - fabs (dif);                    // (the pitch's share of the travel)
+		const double span = 1 - (slow > 0 ? std::min (fabs (dif), 0.15) : fabs (dif)); // (the pitch's share of the travel: slow, it comes first)
 		auto moment = [&](double alpha, double d) {          // pitching moment, both elevons at d
 			in.alpha = alpha; in.dR = in.dL = d;
 			AeroModel (in, F, Mo);
@@ -1945,15 +1967,22 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			return sgn * 0.5 * (lo + hi);
 		};
 		const double clear = SmoothStep (4, 25, GetAltitude (ALTMODE_GROUND)); // (near the ground, gear down: the tail and a gentle hand)
-		const double gear = M < 0.9 ? down : 0, range = (25 - (17 - 6 * clear) * gear) * RAD;  // (take-off and landing)
+		const double gear = down * (1 - SmoothStep (0.8, 1.0, M)), range = (25 - (17 - 6 * clear) * gear) * RAD;  // (take-off and landing)
 		const double least = angleFor ((3.3 * gear - 3.0) * m * G), most = angleFor ((LIFT_MAX - (LIFT_MAX - 1.6) * gear) * m * G);
 		const double held = std::min (most, angleFor ((4.0 - 2.4 * gear) * m * G)); // (hands off, by the trim)
 		const double level = std::clamp (angleFor (std::max (0.0, -(W.y * cos (aoa) + W.z * sin (aoa)))), 0.0, (12 - 7 * SmoothStep (0.6, 0.9, M)) * RAD);
 		double cmd = level + (t > 0 ? 40 * t : 10 * t) * RAD;
 		if (cmd > held && held < 40 * RAD) cmd = held;
 		if (cmd < least) cmd = least;
+		const double rest = cmd;                               // (hands off)
 		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - (44 - 6 * clear) * gear) * RAD - cmd}));
 		else cmd += e * std::max (0.0, std::min (range, cmd - least));
+		if (slow > 0) cmd = std::min (cmd, std::max (level, ALPHA_SLOW * RAD) * slow + cmd * (1 - slow));
+		if (quiet && M > 2.5 && cmd > rest) {                  // (fast, past some angle only the jets bring the nose down again)
+			double top = rest;
+			while (top < cmd + 2 * RAD && moment (top, 0.8) <= 0) top += 1 * RAD;
+			cmd = std::min (cmd, std::max (rest, top - 2 * RAD));
+		}
 		auto balanced = [&](double alpha) { return moment (alpha, -0.9) >= 0 && moment (alpha, 0.9) <= 0; };
 		if (!balanced (cmd))
 			for (int k = 1; k <= 45; k++) {                  // the nearest angle that is (none: as asked)
@@ -1992,6 +2021,11 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			else alphaErr -= alphaErr * std::min (1.0, simdt);
 		}
 		push.x = (want - moment (aoa, sym)) * perA * m * I.x;
+		if (slow > 0) {                                      // (what the pitch leaves to the roll; the engines and the jets do the rest)
+			const double left = std::max (1 - fabs (sym), 0.15), d = std::clamp (dif, -left, left);
+			push.z += (dif - d) * rollPer * m * I.z;
+			dif = d;
+		}
 
 		// yaw, the same way: a damped spring towards the pedals' slip (up to 10 degrees, less at high dynamic
 		// pressure), the rudders giving it on top of the airframe's own moment
@@ -2008,7 +2042,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		// brings slip of its own: the nose turns with it, about the path)
 		const double fast = SmoothStep (2.5, 4.0, M);
 		slipCmd += fast * (r * 1.5 * RAD * std::min (1.0, 5e3 / q) * (1 - SmoothStep (12 * RAD, 25 * RAD, std::max (aoa, cmd))) - slipCmd);
-		const double turn = w.y + fast * (1 - SmoothStep (20 * RAD, 40 * RAD, fabs (slip))) * (w.y * (cos (aoa) - 1) + w.z * sin (aoa));
+		const double about = std::max (fast, slow), turn = w.y + about * (1 - SmoothStep (20 * RAD, 40 * RAD, fabs (slip))) * (w.y * (cos (aoa) - 1) + w.z * sin (aoa));
 		const double rotY = drag (ROT_DRAG.y, I.y), backY = 1 - SmoothStep (0.3, 0.7, rotY * simdt);
 		const double off = wy / 1.8 * (slip - slipCmd), swing = off + fast * (std::clamp (off, -TURN_FAST * RAD, TURN_FAST * RAD) - off);
 		const double wantYaw = (1.8 * wy * swing - 1.8 * wy * (turn + drift) + backY * rotY * w.y) / perB;
@@ -2032,12 +2066,22 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		// the RCS: what is lacking still, added to the pilot's own commands, above Mach 3 and slow (there with the
 		// jets set to rotate and no hover engines, whose pilot flies by the jets)
 		const bool jets = GetAttitudeMode () == RCS_ROT && !navmode && GetThrusterGroupLevel (THGROUP_HOVER) == 0;
-		const double fast = navmode ? 0 : SmoothStep (2.5, 4.0, M) * SmoothStep (100, 400, q), slow = jets && M < 1 ? SmoothStep (300, 1000, q) * (1 - SmoothStep (5e3, 8e3, q)) : 0;
+		bool stick = false;                                  // (with less air the pilot's own jets work too: his alone while he uses them)
+		for (int i = THGROUP_ATT_PITCHUP; i <= THGROUP_ATT_BANKRIGHT; i++) stick |= GetManualControlLevel ((THGROUP_TYPE)i, MANCTRL_ROTMODE) > 0;
+		// (switched off, they only catch a ship that is turning away from the flow)
+		// (once at it until it is straight again: leaning on them at a few degrees, they burned without end)
+		const double slip = fabs (GetSlipAngle ()), off = fabs (GetAOA () - surf.alphaCmd);
+		VECTOR3 w; GetAngularVel (w);
+		if (!quiet) rescue = false;
+		else if (slip > 4 * RAD || off > 20 * RAD) rescue = true;
+		else if (slip < 0.3 * RAD && off < 5 * RAD && fabs (w.y) < 0.1 * RAD) rescue = false;
+		const double lost = !quiet || rescue ? 1 : 0;
+		const double fast = navmode ? 0 : lost * SmoothStep (2.5, 4.0, M) * SmoothStep (Q_FLY, 80, q), slow = jets && M < 1 && (q > 600 || !stick) ? SmoothStep (Q_FLY, 100, q) * (1 - SmoothStep (5e3, 8e3, q)) : 0;
 		auto jet = [&](double part, double least, THGROUP_TYPE plus, THGROUP_TYPE minus) {
 			const double x = std::clamp (part, -1.0, 1.0);
 			if (fabs (x) > least) IncThrusterGroupLevel_SingleStep (x > 0 ? plus : minus, fabs (x));
 		};
-		const double k = std::max (fast, slow), least = fast > slow ? 0.02 : 0.1;
+		const double k = std::max (fast, slow), least = 0.1;
 		if (k > 0) {
 			jet (k * push.x / RCS_PITCH, least, THGROUP_ATT_PITCHUP, THGROUP_ATT_PITCHDOWN);
 			jet (k * push.y / RCS_YAW, least, THGROUP_ATT_YAWLEFT, THGROUP_ATT_YAWRIGHT);

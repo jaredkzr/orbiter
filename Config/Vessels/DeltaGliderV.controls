@@ -1,6 +1,7 @@
 ; DeltaGlider V: which functions it has (Config/Controls/Functions.cfg), and how it is told: function | key, held, event, action | state, label
 gear | key G | state channel dgv:gear
-airbrake_out | key Ctrl+B | state channel dgv:brake | label Airbrake
+airbrake_out | key B | state channel dgv:brake
+airbrake_in | key Ctrl+B
 nose_cone | key K | state channel dgv:nose
 bay_doors | key Alt+B | state channel dgv:bay
 radiator | key D | state channel dgv:radiator

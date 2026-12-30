@@ -50,8 +50,8 @@ for a right-drag use `down right`, `move`..., `up right` via `run`.
 | `Home` / `End` | retro thrust up / down (hold) |
 | `PageUp` / `PageDown` | hover thrust up / down (hold) |
 | `W` / `S` | nose down / up; also the elevators in the air |
-| `A` / `D` | yaw left / right |
-| `Q` / `E` | roll left / right (also the ailerons) |
+| `A` / `D` | roll left / right (also the ailerons) |
+| `Q` / `E` | yaw left / right |
 | `H` / `N`, `J` / `L`, `K` / `I` | move forward / back, left / right, up / down, at the same time as turning |
 | `R` | RCS on/off |
 | `CapsLock` | fine control |

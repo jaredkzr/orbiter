@@ -546,6 +546,7 @@ public:
 	/// gain times P); the histogram, tone curve and temporal filters take it
 	/// out. 1 with ORBITER_VK_SCENE32 and in the probe
 	float preExp = 1.0f, preExpLast = 1.0f;
+	float skyShownLast = 0.0f; // log2 of the Milky Way's share shown in the last frame (StarsShown)
 	/// P over the display exposure: display white is stored as 0.25, so the
 	/// half floats keep 12 stops below it at full precision and 17 above it
 	/// below the cap of 3.2e4 (a write's; two layers added stay finite) - the

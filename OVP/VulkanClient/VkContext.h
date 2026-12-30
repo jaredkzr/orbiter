@@ -148,6 +148,7 @@ namespace vkc {
 		/// buffer (loaded): effects that also write a mask (plumes, particles)
 		/// (keepMask: the mask kept, single-sampled scenes; else cleared)
 		void BindSceneWithMask (const Target &extra, const Target *extraMS, bool keepMask = false);
+		float maskClear = 0.0f; // (what the mask starts with where it is not kept)
 		VkImageView SceneView () const { return sceneColor.view; }
 		VkImage SceneImage () const { return sceneColor.image; }
 		/// depth buffer of the scene (depth-attachment layout after the scene)

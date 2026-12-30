@@ -152,6 +152,7 @@ struct PlumeDraw {
 	float sunlight;         // fraction of the sun's light reaching the plume (smoke)
 	VkTexture *tint;        // add-on exhaust texture: tints the colours (or null)
 	uint32_t seed;
+	bool cockpit = false;   // the ship's own, seen from its cockpit: no brighter there than a pilot can fly by
 	/// the thrust delivered now [N]: the vacuum rating, less what the ambient pressure takes, at the level (0: unknown)
 	double DeliveredThrust () const { return thrust * delivered * level; }
 };
@@ -259,7 +260,7 @@ public:
 
 private:
 	struct Params;
-	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
+	struct Entry { uint32_t owner, index; VkTexture *tint; double dist; float box[36 * 3]; float faint = 0.0f; bool cockpit = false; VECTOR3 pos, dir; double re; }; // (faint: a faint class's radiance at full thrust; 0: none)
 	vkc::Context *ctx = nullptr;
 	vkc::Buffer buf;
 	uint32_t slot = 0;

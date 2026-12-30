@@ -623,7 +623,9 @@ void PostFX::Meter ()
 	// black and fades in over 20 stops; the scene's first frames - tiles
 	// arriving - each met as they are)
 	if (firstMeterTime < 0.0) firstMeterTime = t;
-	if (t - firstMeterTime < 0.5 || meterCount < snapTo) dt = 100.0f;
+	if (t - firstMeterTime < 0.5 || meterCount < snapTo) dt = meterCount ? 0.6f : 100.0f;
+	// (six tenths of the way each frame: what is drawn by an earlier frame's exposure answers two frames late, and all the
+	// way at once the odd and the even frames each kept an exposure of their own, 13 stops apart in a reentry's glow)
 	meterCount++;
 
 	// previous frame's use of the histogram and state is complete

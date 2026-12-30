@@ -135,6 +135,7 @@ public:
 	PROPELLANT_HANDLE Tank (bool rcs) const { return rcs ? ph_rcs : ph_main; }
 	struct Pod { bool lamp[2] = {false, false}, vent[2] = {false, false}; VECTOR3 aim[2] = {{-0.22, 0.62, 6.10}, {0.22, 0.62, 6.10}}; } pod;   // over the pilot: reading lamps and where they shine, air outlets (left, right)
 	bool Blows () const { return Powered ("scrubber"); }       // the cabin's fan
+	int program = 0;                                           // the attitude program that was on when the ship was saved (0: none)
 	double frost = 0, pane = -1;                               // the windscreen: how far iced over [0..1], its inner pane's temperature [K] (-1: not yet known)
 	double HoverLift () const { double f = 0; for (int i = 0; i < 3; i++) if (th_hover[i]) f += hoverMax[i] * GetThrusterIsp (th_hover[i]) / GetThrusterIsp0 (th_hover[i]); return f; } // [N] in this air, all three at full thrust
 	double RcsPropellant () const { return ph_rcs ? GetPropellantMass (ph_rcs) / std::max (1.0, GetPropellantMaxMass (ph_rcs)) : 0; }
@@ -232,6 +233,7 @@ private:
 	Surfaces surf;
 	double alphaErr = 0;                                        // [rad s] the angle of attack missing, summed (FlightControl)
 	double alphaRef = 0;                                        // [rad] the angle asked for, as it moves (gear down)
+	bool rescue = false;                          // the jets, switched off, straighten a ship that was turning away from the flow
 	bool wasFbw = false;                                        // (in the air a step ago)
 	double elevonMean = 0;                                      // the elevons' common setting, smoothed over 0.3 s
 	void FlightControl (double simdt, bool hydraulics);

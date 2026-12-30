@@ -9,13 +9,13 @@ layout(set = 0, binding = 0) uniform sampler2D prepass;  // view normal (xyz), v
 layout(set = 0, binding = 1) uniform sampler2D velocity; // screen motion since the last frame [uv]
 layout(set = 0, binding = 10) uniform sampler2D material; // shading normal, roughness (negative: terrain), reflectivity
 layout(set = 0, binding = 2, rgba16f) uniform image2D rawA;   // sun, ambient occlusion, planet light, view depth
-layout(set = 0, binding = 3, rgba8) uniform image2D rawL;     // local lights 0..3
+layout(set = 0, binding = 3, rgba16f) uniform image2D rawL;     // local lights 0..3
 layout(set = 0, binding = 4) uniform sampler2D histA;    // previous accumulation (w: view depth)
 layout(set = 0, binding = 5) uniform sampler2D histL;
 layout(set = 0, binding = 6, rgba16f) uniform image2D accA;   // this frame's accumulation
-layout(set = 0, binding = 7, rgba8) uniform image2D accL;
+layout(set = 0, binding = 7, rgba16f) uniform image2D accL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D outA; // filtered (scene shaders)
-layout(set = 0, binding = 9, rgba8) uniform writeonly image2D outL;
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D outL;
 
 // x: the samples in each signal's accumulation (at most 15), 4 bits each: sun, ambient occlusion, planet light, local lights 0..3; y: the normal, packed (for the filter: one small fetch per neighbour)
 layout(set = 0, binding = 11) uniform usampler2D histN;   // the previous accumulation's

@@ -56,7 +56,8 @@ the computer moves the elevons and rudders to hold it:
 |---|---|
 | Hands off | the angle whose lift carries the weight, so the path stays straight; at most 5° (12° below Mach 0.6) |
 | Elevator trim | up to 40° more, or 10° less |
-| Stick | up to 15° either way, within +4 g and −1.5 g |
+| Airbrake | its rams hold 150 kN: all of it out up to 25 kPa, less above (advisory AIRBRAKE HELD BY AIR LOAD) |
+| Stick | up to 25° either way (slow: to 25° in all), within +9 g and −3 g |
 | Roll stick | the elevons apart by up to ±10° (±18° in slow flight), with a rate damper; in slow flight it asks for a roll rate, up to 60°/s, 40°/s with the gear down |
 | Pedals | up to 10° of sideslip, less at high dynamic pressure |
 
@@ -75,12 +76,24 @@ Mach 4 the flight computer keeps it there:
   attack, where the wing shades the rudders;
 - it goes no lower than the angle from which the elevons can raise the nose again
   (about 7° nearly empty);
-- where there is air (above 400 Pa) the stick's own share of the RCS is left out:
-  the computer uses the jets, and the two do not work against each other. In
-  thinner air, and with an attitude autopilot on, the jets are theirs.
+- it holds the ship from the first air on (20 Pa, about 100 km up in an entry),
+  and from 80 Pa the stick's own share of the RCS is left out: the computer uses
+  the jets, and the two do not work against each other;
+- above 400 Pa it switches an attitude autopilot (Prograde and so on) off, which
+  could only burn propellant against the flow;
+- hands off the jets rest. They fire for the stick, and longest to bring the nose
+  down again after a hard pull: between about 10° and 20° the elevons alone cannot.
+
+With the RCS switched off the surfaces fly the ship alone, and the stick stays
+within what they can hold: it pulls no further than the elevons can bring the nose
+back from (a degree or two above the trim), and rolls gently with the nose high.
+For more, trim or switch the RCS on. The jets still fire if the ship is turning
+away from the flow all the same (more than 4° of sideslip, or 20° off its angle),
+until it is straight again.
 
 It comes round by itself from flying backwards or sideways at 80 km. Spinning at
-50 km it does not. `Scenario.DGVEntryTest` flies this from Mach 30 to 3.5.
+50 km it does not. `Scenario.DGVEntryTest` flies this from Mach 30
+to 3.5, and measures what the jets use.
 
 **Take-off and landing.** The control surfaces answer the stick from the start
 (a scenario's `AFCMODE 0` or the surfaces' switch turns them off). On the wheels
@@ -98,7 +111,12 @@ engines run; the autopilots still use it.
 
 In slow flight what the surfaces cannot give comes from the main engines (Thrust
 vectoring, below), then from the RCS: at 50 m/s in a glide with the gear down full
-stick rolls at about 40°/s and pulls at about 10°/s.
+stick rolls at about 40°/s and pulls at about 10°/s. The stick asks for 25° of
+angle of attack at most there, the elevons serve the pitch before the roll, and
+the roll follows the flight path, slower the higher the nose and the more the ship
+slips: let go after any combination of full stick and pedals, it is quiet again
+within a few seconds (`Scenario.DGVSlowStickTest`). Pulled up until it stands
+still in the air, the jets steady it while it falls back into the wind.
 
 `Scenario.DGVTakeoffTest` flies this with the RCS off, `Scenario.DGVHandlingTest`
 the landing gear, slow flight, thrust vectoring and hard rolls.
@@ -409,8 +427,9 @@ Buses, battery, valves, pumps, thermal control, life support, the active alerts 
   as a caution. LIGHTS is one breaker for all lights. AUTO START closes them all.
 - AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off. LAMP TEST lights every lamp while held.
 - PROPELLANT DUMP vents hydrogen while the auxiliary valves have power.
-- WINDSHIELD HEAT draws 1.2 kW and warms the windscreen by 45 K. A heated cabin keeps it clear; in a cold one the
-  cabin's moisture ices it over in some four minutes and more; warm, it clears in one (`FROST` in the scenario, channels `dgv:frost` 0..1 and `dgv:pane` in K).
+- WINDSHIELD HEAT draws 1.2 kW and warms the windscreen by 45 K. A heated cabin keeps it clear, far
+  out with a cold hull too; in a cold one the cabin's moisture ices it over in some four minutes and more, with the caution
+  WINDSHIELD ICE from the first of it; warm, it clears in one (`FROST` in the scenario, channels `dgv:frost` 0..1 and `dgv:pane` in K).
 - Hover lift is that of all three hover engines at full thrust in the air outside.
 
 ### Reactors

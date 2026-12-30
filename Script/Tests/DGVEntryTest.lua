@@ -1,7 +1,7 @@
 -- DeltaGlider V, re-entry (Scenarios/Tests/DGVEntryTest.scn): above Mach 6 the airframe turns away from the flow, and the
 -- flight computer holds it with the rudders and the jets. With 13 % of its fuel, the stick (and pedals) held for ten seconds
 -- and let go: no more than a few degrees of slip, no spin, at rest after; and it comes round by itself from flying
--- backwards or sideways high up.
+-- backwards or sideways high up. And how much the jets may do.
 local earth = oapi.get_objhandle("Earth"); local R = oapi.get_size(earth); local k = math.pi/180
 local function put(v, E, N, agl, hdg, speed, dive, aoa, slip, fuel)
 	local lat, lng = (34.629444 + N/111194)*k, (-118.084444 + E/91508)*k
@@ -25,7 +25,9 @@ end
 local failed = false
 local function log(s) oapi.write_log("DGVEntryTest: " .. s) end
 local function main()
-	proc.wait_frames(3); local v = vessel.get_interface("A1"); v:set_adcmode(7); v:set_rcsmode(1); proc.wait_simdt(1); v:set_channel("dgv:gear", 0); proc.wait_simdt(8)
+	proc.wait_frames(3); local v = vessel.get_interface("A1"); v:set_adcmode(7); v:set_rcsmode(1); proc.wait_simdt(1)
+	put(v, 0, 0, 9000, 90, 200, 0, 5, 0); proc.wait_simdt(0.2); v:set_channel("dgv:gear", 0); proc.wait_simdt(9) -- (in the air: on the ground it stays down)
+	if v:get_channel("dgv:gear") ~= 0 then log("FAIL the gear is not up"); failed = true end
 	local main, jets = v:get_propellanthandle(0), v:get_propellanthandle(1)
 	-- name, height, speed, dive, angle of attack, slip, stick back, right, pedal, most slip allowed while held
 	for _, q in ipairs({
@@ -47,6 +49,26 @@ local function main()
 		local ok = after < 2 and turning < 4 and aoa < 20 and (not q[10] or (slip < q[10] and rate < 60))
 		log(string.format("%s %s: slip to %.1f, turning to %.0f deg/s; at the end slip %.1f, angle of attack %.1f, turning %.1f deg/s", ok and "PASS" or "FAIL", q[1], slip, rate, after, aoa, turning))
 		if not ok then failed = true end
+	end
+	-- the jets: none with their switch off, however the stick is moved; none by a hands-off computer; little for an attitude
+	-- program left on (it goes off in the thick air); the nose kept to the flow from the first air on, stick moving
+	-- name, height, dive, angle of attack, trim, jets' switch, stick, program, seconds, most slip, most propellant [kg]
+	local group = {THGROUP.ATT_PITCHUP, THGROUP.ATT_PITCHDOWN, THGROUP.ATT_YAWLEFT, THGROUP.ATT_YAWRIGHT, THGROUP.ATT_BANKLEFT, THGROUP.ATT_BANKRIGHT}
+	for _, q in ipairs({
+		{"jets off, stick", 57e3, 10, 8, 0, 0, true, nil, 60, 3, 0}, {"jets off, hands off, nose high", 57e3, 10, 20, 0.5, 0, false, nil, 40, 3, 0}, {"jets on, hands off", 57e3, 10, 8, 0, 1, false, nil, 40, 1, 0.3},
+		{"jets off, first air, nose high", 107e3, 2.5, 34, 1, 0, false, nil, 150, 5, 1}, {"first air, stick, nose high", 100e3, 2.5, 35, 1, 1, true, nil, 90, 20, 3}, {"prograde left on", 84e3, 2.5, 8, 0, 1, false, NAVMODE.PROGRADE, 60, 3, 1}}) do
+		v:set_propellantmass(main, v:get_propellantmaxmass(main)*0.31); v:set_propellantmass(jets, v:get_propellantmaxmass(jets)*0.69); v:set_rcsmode(q[6])
+		put(v, 0, 0, q[2], 90, q[2] > 80e3 and 7600 or 4900, q[3], q[4], 0); v:set_adclevel(AIRCTRL.ELEVATORTRIM, q[5]); if q[8] then v:set_navmode(q[8], true) end
+		local t0, slip, m0 = oapi.get_simtime(), 0, v:get_propellantmass(jets)
+		while oapi.get_simtime() - t0 < q[9] do
+			local t = oapi.get_simtime() - t0; local p, e, a, r = t % 12, 0, 0, 0
+			if q[7] and t > 5 then a = p < 2 and 1 or p > 5 and p < 7 and -1 or 0; e = p > 3 and p < 8 and 1 or 0; r = p > 9 and p < 10.5 and 1 or 0 end
+			v:set_adclevel(AIRCTRL.ELEVATOR, e); v:set_adclevel(AIRCTRL.AILERON, a); v:set_adclevel(AIRCTRL.RUDDER, r)
+			proc.wait_frames(1); slip = math.max(slip, math.abs(math.deg(v:get_slipangle())))
+		end
+		local used = m0 - v:get_propellantmass(jets); local ok = slip <= q[10] and used <= q[11] and not (q[8] and v:get_navmode(q[8]))
+		log(string.format("%s %s: slip to %.1f, the jets used %.2f kg", ok and "PASS" or "FAIL", q[1], slip, used)); if not ok then failed = true end
+		if q[8] then v:set_navmode(q[8], false) end; v:set_adclevel(AIRCTRL.ELEVATORTRIM, 0)
 	end
 end
 local ok, err = xpcall(main, debug.traceback)

@@ -232,6 +232,15 @@ void Base::Load (std::istream &is, Planet *_planet, bool ok)
 					g.bearing = rwy[nrwy].appr1 * DEG;
 					g.plane = true, g.group = 0, g.level = true; // (sloping along it as the ground does, level across)
 					g.paved = !prwy->Unpaved (); // (marked out on a dry lake: bare ground - tracks, its sound)
+					// (a strip listed for the same runway, within this one and at a level of its own, left walls
+					// of some metres beyond the runway's ends and along its sides: BaseKit's bases)
+					const double br = g.bearing * RAD;
+					grades.erase (std::remove_if (grades.begin (), grades.end (), [&g, br] (const Grade &h) {
+						const double dx = h.x - g.x, dz = h.z - g.z;
+						return h.plane && !h.level && fabs (sin ((h.bearing - g.bearing) * RAD)) < 0.02
+							&& fabs (-dx * cos (br) + dz * sin (br)) + 0.5 * h.len <= 0.5 * g.len
+							&& fabs (dx * sin (br) + dz * cos (br)) + 0.5 * h.wid <= 0.5 * g.wid;
+					}), grades.end ());
 					grades.push_back (g);
 				}
 				if (float freq = prwy->GetILSfreq(0)) {

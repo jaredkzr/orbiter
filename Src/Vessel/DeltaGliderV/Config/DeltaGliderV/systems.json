@@ -569,6 +569,11 @@
    "initial": 0
   },
   {
+   "id": "ws_ice",
+   "positions": 2,
+   "initial": 0
+  },
+  {
    "id": "mask_drop",
    "positions": 2,
    "initial": 0
@@ -1330,6 +1335,11 @@
     "id": "CABIN_LEAK",
     "control": "leak",
     "text": "CABIN LEAK"
+   },
+   {
+    "id": "WINDSHIELD_ICE",
+    "control": "ws_ice",
+    "text": "WINDSHIELD ICE"
    }
   ]
  },

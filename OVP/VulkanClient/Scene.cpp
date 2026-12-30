@@ -4404,6 +4404,13 @@ void Scene::Render ()
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();
 	particles->plumeLayer = plumes->LayerReady ();
+	// (while the sky's faint light comes up or goes - StarsShown: about a second after a sunset seen from space - the
+	// upscaler takes less of its history: it holds on to thin bright things with what is about them, and the stars had
+	// dark rings in the brightening sky)
+	const float skyNow = std::log2 (std::max (StarsShown () * 0.3f, 1.0f)), rate = std::fabs (skyNow - skyShownLast);
+	skyShownLast = skyNow;
+	const float quick = std::clamp ((rate - 0.004f) / 0.02f, 0.0f, 1.0f);
+	ctx->maskClear = useFsr ? 0.85f * quick * quick * (3.0f - 2.0f * quick) : 0.0f;
 	ctx->BindSceneWithMask (rt, reactiveMS.image ? &rtMS : nullptr);
 	DrawDisplayMask ();
 	shocks->Draw ();

@@ -3675,6 +3675,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		// (in the frame of the planet's surface: the global frame moves with
 		// the planets, a kilometre a frame)
 		if (OBJHANDLE sref = vessel->GetSurfaceRef ()) oapiGlobalToLocal (sref, &gn, &pd.gpos), pd.gposSet = true;
+		pd.cockpit = jet && scene->CockpitOf (hObj);
 		pd.dir = scene->ViewDir (-gd);
 		// (the vessel's axis most across the thruster's, picked in its own
 		// frame: fixed for the thruster)

@@ -1147,6 +1147,7 @@ void Context::BindSceneWithMask (const Target &extra, const Target *extraMS, boo
 	color[0].loadOp = (bbState & BB_SCENE) ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
 	color[1].imageView = extra.view;
 	color[1].loadOp = keepMask ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+	color[1].clearValue.color.float32[0] = maskClear;
 	if (sceneColorMS.image) {
 		color[0].imageView = sceneColorMS.view;
 		color[0].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;

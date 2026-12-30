@@ -30,6 +30,7 @@ layout(push_constant) uniform Draw {
 	float exposure; // displayed (the last frame's)
 	// a faint flame by day (PlumeRenderer::dayShow): shown so many times
 	// brighter (1: as it is), nothing of it brighter than most (of white),
+	// (0: a jet of the ship whose cockpit the camera is in: only no brighter than most),
 	// hiding up to veil of what is behind it, its colour so many times purer
 	float lift, most, veil, colour;
 	float throatZ, throatR; // a throat that glows up the bell: where on the axis, its radius [exit radii] (0: none)
@@ -106,6 +107,10 @@ void main ()
 		lifted = dot (e - l.emit, LUM);
 		l.emit = e;
 		l.T *= 1.0 - pc.veil * mix (1.0, 0.3, along) * (1.0 - hot) * w * shown;
+	}
+	if (pc.lift <= 0.0) {
+		float m = max (l.emit.r, max (l.emit.g, l.emit.b)) * pc.exposure;
+		l.emit *= pc.most * (1.0 - exp (-m / pc.most)) / max (m, 1e-6);
 	}
 	vec3 col = l.emit + l.scat;
 	float a = 1.0 - l.T;

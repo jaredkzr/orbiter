@@ -18,7 +18,7 @@
 class RTLighting {
 public:
 	static constexpr VkFormat VIS_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
-	static constexpr VkFormat LIGHT_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
+	static constexpr VkFormat LIGHT_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT; // (8 bits: a history that moves by a 15th stops up to 0.03 short, and the glow outside a cabin's windows came out mottled)
 	static constexpr int SHADOWED_LIGHTS = 4;
 
 	/// frame: frame set layout; rtScene: ray tracing scene set layout

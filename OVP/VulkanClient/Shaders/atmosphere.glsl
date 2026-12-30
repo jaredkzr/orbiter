@@ -127,8 +127,16 @@ vec3 AtmSunTransmittance (vec3 p, float r, float muS)
 	float muH = -sqrt (max (1.0 - (Rg / rr) * (Rg / rr), 0.0)); // horizon
 	float vis = smoothstep (-0.01, 0.01, muS - muH);
 	if (vis <= 0.0) return vec3 (0.0);
-	rr = min (rr, atm.radii.y);
-	vec2 uv = AtmTransmittanceUv (rr, max (muS, muH + 1e-4), Rg, atm.radii.y);
+	muS = max (muS, muH + 1e-4);
+	if (rr > atm.radii.y) {
+		// (above the air: where the light came into it, if it did. With the angle from up here, a ship in orbit went
+		// orange and dark with the sun still well above the limb)
+		float p2 = rr * rr * (1.0 - muS * muS), Rt = atm.radii.y;
+		if (muS >= 0.0 || p2 >= Rt * Rt) return vec3 (vis);
+		rr = Rt, muS = -sqrt (max (1.0 - p2 / (Rt * Rt), 0.0));
+		muS = max (muS, -sqrt (max (1.0 - (Rg / Rt) * (Rg / Rt), 0.0)) + 1e-4);
+	}
+	vec2 uv = AtmTransmittanceUv (rr, muS, Rg, atm.radii.y);
 	return textureLod (atmTransmittance, uv, 0.0).rgb * vis;
 }
 
