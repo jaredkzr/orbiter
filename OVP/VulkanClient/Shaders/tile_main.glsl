@@ -507,7 +507,7 @@ void main()
 			vec3 L = Inscatter(dPlanet, viewDist, T);
 			col = col * T + AtmTonemap(L);
 		}
-		outColor = vec4(PreExp(col), a);
+		outColor = vec4(PreExp(col * (1.0 + atm.nightPrm.y)), a);
 		return;
 	}
 
@@ -740,5 +740,5 @@ void main()
 		vec3 L = Inscatter(dPlanet, viewDist, T);
 		col = col * T + AtmTonemap(L);
 	}
-	outColor = vec4(PreExp(col), 1.0 + FarMeter(farHeld)); // (the camera: pre-exposed, M3)
+	outColor = vec4(PreExp(col * (1.0 + atm.nightPrm.y)), 1.0 + FarMeter(farHeld)); // (the camera: pre-exposed, M3)
 }

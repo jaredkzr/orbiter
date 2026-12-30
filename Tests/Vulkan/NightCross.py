@@ -32,7 +32,7 @@ HILLS = 0.8                     # the ground's brightest twentieth, at most: by 
 SKY = 0.12                      # the sky's, at most
 STARS = 25                      # points in the sky brighter than what is about them
 JUMP = 0.05                     # the picture's mean, from a frame to the next
-RUSH = 0.9                      # the exposure, from a frame to the next [stops]
+RUSH = 1.8                      # the exposure, from a frame to the next [stops] (0.9 until 2026-12-30: the eye now adapts in about a second)
 
 
 def run(*args, ok=True):

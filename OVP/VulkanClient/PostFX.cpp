@@ -80,7 +80,7 @@ void PostFX::SetStyle (int style)
 		look.flameContrast = look.contrast, look.contrast = 1.22f;
 		look.loSlope = 0.6f, look.loMost = 2.5f, look.hiPivot = 1.2f, look.hiSlope = 0.75f;
 		look.floorLight = 0.1f, look.shipOver = 2.5f, look.shipShare = 0.65f, look.brightPull = 0.45f;
-		look.shipNight = 0.2f, look.nightEV = -4.75f, look.starEV = -5.5f;
+		look.shipNight = 0.2f, look.nightEV = -2.5f, look.starEV = -5.5f;
 		look.bandShown = 2.7f, look.airglowShown = 2.5f;
 		if (const char *e = getenv ("ORBITER_VK_SHOWN")) sscanf (e, "%f,%f", &look.bandShown, &look.airglowShown);
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))

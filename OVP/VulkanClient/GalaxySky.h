@@ -52,6 +52,8 @@ public:
 		float gain;              ///< scene radiance of 1 S10 (pre-exposed)
 		float band = 1.0f;       ///< the Milky Way's band so many times brighter, the dark sky beside it as it is (the balanced picture)
 		bool zodiacal = true;
+		float zodiacalShare = 1.0f; ///< how much of the zodiacal light is drawn (the balanced picture: little, or space about the Sun behind a planet was grey)
+
 	};
 
 	/// Draw the sky (in the scene pass, before the stars).

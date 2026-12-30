@@ -2370,6 +2370,12 @@ void Scene::BodyShine (const VECTOR3 &p, double rgb[3], VECTOR3 &vec, double &to
 		PlanetAlbedo (b, alb);
 		double l = 0.2126 * alb[0] + 0.7152 * alb[1] + 0.0722 * alb[2];
 		double e = length (v);
+		// (the balanced picture: moonlight by night a little blue, as the eye has it - as it is, by the Moon's
+		// colour, it had made a hull cream)
+		if (balanced > 0.0f && b != hp && b != par) {
+			static const double COOL[3] = { 0.80, 1.01, 1.45 }; // (luminance 1)
+			for (int k = 0; k < 3; k++) alb[k] = (float)(alb[k] * (1.0 + balanced * (COOL[k] - 1.0)));
+		}
 		for (int k = 0; k < 3; k++) rgb[k] += e * alb[k] * flux;
 		vec += v * (l * flux);
 		tot += t * l * flux;
@@ -2423,11 +2429,39 @@ float Scene::StarsShown () const
 		oapiGetPlanetAtmParams (hp, length (camPos - pp), &prm);
 		const double x = ac && ac->rho0 > 0.0 ? prm.rho / ac->rho0 : 0.0; // (none below 40 km on the Earth, all from 80 km up)
 		share = std::clamp ((-2.5 - std::log10 (std::max (x, 1e-9))) / 2.0, 0.0, 1.0);
+		// (and under a night sky: the Sun more than 8 to 14 degrees down)
+		const double down = -asin (std::clamp (dotp (unit (camPos - pp), unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
+		const double n = std::clamp ((down - 8.0) / 6.0, 0.0, 1.0);
+		share = std::max (share, n * n * (3.0 - 2.0 * n));
 	}
 	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
 	const double a = acos (std::clamp (dotp (fwd, unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
 	share *= 1.0 - 0.75 * (1.0 - std::clamp ((a - 25.0) / 45.0, 0.0, 1.0)) * SunVisibility (camPos); // (not with the Sun behind a planet)
 	return (float)std::exp2 (share * std::max (std::log2 (starExposure / std::max (displayExposure, 1e-9f)), 0.0f));
+}
+
+// the night's air through its whole depth, and a held body's disc: as shown (1: white)
+static constexpr float NIGHT_AIR = 0.0055f, DISC_SHOWN = 0.75f;
+
+float Scene::NightAir () const
+{
+	if (inProbe) return 0.0f;
+	const float e = std::log2 (std::max (displayExposure, 1e-9f)); // (after the exposure as the floor of light, FillFrameUniforms)
+	return balanced * NIGHT_AIR * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
+}
+
+float Scene::DiscHeld (OBJHANDLE hBody) const
+{
+	if (inProbe || balanced <= 0.0f || hBody == light.body || hBody == oapiCameraProxyGbody ()) return 1.0f;
+	VECTOR3 pp;
+	oapiGetGlobalPos (hBody, &pp);
+	const double R = oapiGetSize (hBody), ang = 2.0 * R / std::max (length (pp - camPos), R);
+	const double x = std::clamp ((0.030 - ang) / 0.015, 0.0, 1.0);
+	if (x <= 0.0) return 1.0f;
+	float alb[3];
+	PlanetAlbedo (hBody, alb);
+	const double shown = 1.4 * std::max ({ alb[0], alb[1], alb[2] }) * light.flux * light.flare * displayExposure;
+	return shown > DISC_SHOWN ? (float)std::pow (shown / DISC_SHOWN, -0.97 * balanced * x * x * (3.0 - 2.0 * x)) : 1.0f;
 }
 
 double Scene::DayLight (const VECTOR3 &p) const
@@ -2563,6 +2597,10 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		// flies over is shown - they had set the exposure at night, the city
 		// below black)
 		if (l.owner == self && self) {
+			if (dbg) {
+				const VECTOR3 r = l.pos - p;
+				oapiWriteLogV ("subject meter: own light%s%s, %.1f m from its centre, colour %.3g %.3g %.3g, attenuation %.3g %.3g %.3g, range %.0f", l.flame ? ", flame" : "", l.spot ? ", spot" : "", length (r), l.col[0], l.col[1], l.col[2], l.att[0], l.att[1], l.att[2], l.range);
+			}
 			if (l.flame || !l.spot || (inside && l.room) || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
 			double d2 = 0.09 * R * R, e = 0.12 * lum (l.col) * std::min (1.0 / std::max (l.att[0] + l.att[1] * sqrt (d2) + l.att[2] * d2, 1e-4), 1.0);
 			E += e, Etot += e;
@@ -2579,6 +2617,7 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 		if (dbg && at > 0.0) oapiWriteLogV ("subject meter: light owner %u (self %u) flame %d spot %d d %.1f col %.3g at %.3g", l.owner, self, (int)l.flame, (int)l.spot, d, lum (l.col), at);
 	}
 	if (dbg) oapiWriteLogV ("subject meter: star %.3g planet %.3g sky %.3g lights %.3g weight %.2f", Es, Ep, Ea, E - Es - Ep - Ea, w);
+	if (dbg) oapiWriteLogV ("subject meter: exposure EV100 %.2f", std::log2 (4.0e4 / 1.2 / std::max ((double)displayExposure, 1e-9)));
 	if (dbg && hp && hp != light.body) {
 		// (where the subject is: the star's elevation over its body's horizon)
 		VECTOR3 pp;
@@ -3701,6 +3740,18 @@ void Scene::RenderPrepass ()
 	ctx->GpuMark ("clouds");
 }
 
+bool Scene::Carries (OBJHANDLE hShip, OBJHANDLE h)
+{
+	for (int depth = 0; depth < 4 && h && oapiGetObjectType (h) == OBJTP_VESSEL; depth++) {
+		const VESSEL *v = oapiGetVesselInterface (h);
+		OBJHANDLE up = nullptr;
+		for (DWORD i = 0, n = v->AttachmentCount (true); i < n && !up; i++) up = v->GetAttachmentStatus (v->GetAttachmentHandle (true, i));
+		if (up == hShip) return true;
+		h = up;
+	}
+	return false;
+}
+
 void Scene::RenderProbe ()
 {
 	if (!probeEnabled) return;
@@ -3757,8 +3808,10 @@ void Scene::RenderProbe ()
 	// (no stars: at the probe's resolution they would cover the sky with
 	// speckle, and their reflections are too faint to see)
 	for (auto &it : Visuals ()) it.second->RenderSky ();
+	// (nor what it carries: the lit module in a payload bay, a metre from the middle the probe is taken from, was mirrored
+	// by the whole hull through its walls - bleached cream by night, its markings gone)
 	for (auto &it : Visuals ())
-		if (it.first != hT) it.second->Render (RenderPass::Opaque);
+		if (it.first != hT && !Carries (hT, it.first)) it.second->Render (RenderPass::Opaque);
 	ctx->GpuMark ("probe opaque");
 	ctx->BindScene (true);
 	for (auto &it : Visuals ()) // cloud layers (vessel exhaust and glass are left out)
@@ -4245,7 +4298,7 @@ void Scene::Render ()
 		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = skyGain, d.band = bandShown;
+			d.gain = skyGain, d.band = bandShown, d.zodiacalShare = 1.0f - 0.85f * balanced * std::clamp ((8.0f - (15.0f - std::log2 (std::max (displayExposure, 1e-9f)))) / 5.0f, 0.0f, 1.0f); // (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)

@@ -61,6 +61,7 @@ layout(set = ATM_SET, binding = 0) uniform Atmosphere {
 	vec4 nearHaze;      // C4 (T4): haze near the ground: scattering at the surface [1/m] (rgb; extinction: about the largest, grey), scale height [m] (w; 0: none)
 	vec4 saltFlat[24];  // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them (Config/VK/Playa.cfg)
 	vec4 polarAlb;      // the ground's colour in place of the photographs' shadows about an airless body's poles (rgb), w: 1 the north, 2 the south, 3 both (0: none)
+	vec4 nightPrm;      // the balanced picture by night: x: the air's own dark blue, as a radiance through its depth [scene units] (0: none); y: the share this body's disc in the sky is held back by, negative (0: none; Scene::DiscHeld)
 	vec4 lampGlow[4];   // the light a lit base's lamps throw into the air (LampMap.h): each group's place from the camera (planet frame) [m], w: strength [scene units x m] (0: none)
 } atm;
 
@@ -326,6 +327,15 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 	// spectral green); the green line's luminance as before (the strength is
 	// its column)
 	vec3 glow = vec3 (0.0);
+	// (the balanced picture's night: the air under the airglow lit by nothing
+	// was a hard black band over the horizon, the airglow gone behind it, the
+	// ground below as black. By the light of the moon, the stars and the glow
+	// itself, scattered in it, it is a dark blue: as the exposure asks, as the
+	// floor of light)
+	if (atm.nightPrm.x > 0.0) {
+		vec3 pn = o + d * clamp (-dot (o, d), t0, t1);
+		glow = vec3 (0.55, 0.98, 2.1) * (atm.nightPrm.x * smoothstep (0.02, -0.2, dot (normalize (pn), atm.sunDir.xyz))) * (1.0 - dot (T, vec3 (0.3, 0.4, 0.3)));
+	}
 	if (atm.misc.w > 0.0) {
 		float tc = -dot (o, d);
 		vec3 pc = o + d * clamp (tc, 0.0, tMax);
@@ -360,6 +370,7 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			vec3 col = (G * green + Y * yellow * 0.2 + C * yellow * 2.7 + R * red * 0.065) * 0.794;
 			// (the old single 10 km shell: 6e-9 per metre of path, its
 			// density 0.1 per km)
+			vec3 air = glow;
 			glow = col * (6e-8 * atm.misc.w * night);
 			// (from above a quarter of it: at the night exposure, EV100 -8, three
 			// stops more than photographs from orbit are given, the band
@@ -372,6 +383,9 @@ vec3 Inscatter (vec3 d, float tMax, out vec3 T)
 			// along the path: from the ground the glow is brightest about 10
 			// degrees above the horizon, not on it); from above, in front of it
 			if (dot (o, o) < AtmSq (Rg + 85e3)) glow *= T;
+			// (a dark blue night from within the air, not grey-green)
+			if (atm.nightPrm.x > 0.0) glow = mix (glow, vec3 (0.62, 0.92, 1.75) * dot (glow, vec3 (0.2126, 0.7152, 0.0722)), 0.75 * (1.0 - smoothstep (Rg + 60e3, Rg + 100e3, length (o))));
+			glow += air;
 		}
 	}
 
