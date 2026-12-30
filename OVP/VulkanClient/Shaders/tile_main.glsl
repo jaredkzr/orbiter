@@ -391,9 +391,19 @@ void main()
 	bool hasAtm = atm.misc.x > 0.5;
 	vec3 sunT = vec3(tile.morph.z); // (eclipses)
 	vec3 pPlanet = vec3(0.0), dPlanet = vec3(0.0);
+	float viewDist = length(vPosView); // (through the air)
 	if (hasAtm) {
 		pPlanet = mat3(atm.viewToPlanet) * vPosView + atm.camPos.xyz;
 		dPlanet = normalize(mat3(atm.viewToPlanet) * vPosView);
+		// (far out a tile spans up to a quarter of the globe, and between its mesh's points the flat facets
+		// lie up to 500 m under the sea: the air over it, thicker there, drew them as stripes)
+		float far = smoothstep(5e5, 1.5e6, viewDist);
+		if (far > 0.0 && length(pPlanet) < atm.radii.x) { // (the point of the sphere on the same line of sight)
+			float b = dot(atm.camPos.xyz, dPlanet);
+			vec3 q = atm.camPos.xyz - dPlanet * b; // (its nearest to the centre)
+			float h2 = atm.radii.x * atm.radii.x - dot(q, q);
+			if (h2 > 0.0) viewDist = mix(viewDist, -b - sqrt(h2), far), pPlanet = atm.camPos.xyz + dPlanet * viewDist;
+		}
 		// terrain under the clouds (and, under an overcast, the haze's light from about the sun)
 		sunT = tile.params.z < 0.5 ? SurfaceSunlight(pPlanet) : SunTransmittance(pPlanet);
 	}
@@ -494,7 +504,7 @@ void main()
 		if (dot(vPosView, normalize(vNormalView)) > 0.0) col *= mix(1.0, 0.35, a);
 		if (hasAtm) {
 			vec3 T;
-			vec3 L = Inscatter(dPlanet, length(vPosView), T);
+			vec3 L = Inscatter(dPlanet, viewDist, T);
 			col = col * T + AtmTonemap(L);
 		}
 		outColor = vec4(PreExp(col), a);
@@ -727,7 +737,7 @@ void main()
 	}
 	if (hasAtm && PartOn(4096)) { // aerial perspective
 		vec3 T;
-		vec3 L = Inscatter(dPlanet, length(vPosView), T);
+		vec3 L = Inscatter(dPlanet, viewDist, T);
 		col = col * T + AtmTonemap(L);
 	}
 	outColor = vec4(PreExp(col), 1.0 + FarMeter(farHeld)); // (the camera: pre-exposed, M3)

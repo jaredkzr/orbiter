@@ -156,6 +156,7 @@ void main ()
 		bool s = c < 3 ? sa[c] : sl[c - 3];
 		if (s) n = min (n + 1u, 15u);
 		float w = s ? max (1.0 / float (n), c == 0 ? leastSun : c > 2 ? leastLamp : leastAmb) : 0.0;
+		if (s && sharing && n == 15u && c > 2 && c - 2 == int (pc.glow + 0.5) && leastLamp < 0.1) w = 1.0 / 45.0; // (the glow outside the windows, noisier than a lamp: a longer mean; the windows stand still in the cabin)
 		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
 		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
 		counts |= n << (4 * c);

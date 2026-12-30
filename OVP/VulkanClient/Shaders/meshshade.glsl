@@ -58,8 +58,8 @@ CabinLight CabinLighting (vec3 posView, vec3 N, vec3 V, vec3 R, vec3 F0, float r
 		LocalLight l = frame.lights[i];
 		float v = i < 4 ? vis[i] : 1.0;
 		if (l.dir.w > 2.5) { // a star (LocalLighting's)
-			if (l.spot.w < -0.5) { // (the glow outside the windows: its cosine is in the rays. Less what the history, in 8 bits, never loses)
-				c.direct += l.col.rgb * max (v - 0.035, 0.0);
+			if (l.spot.w < -0.5) { // (the glow outside the windows: its cosine is in the rays. A pane, or the ice on it, has no rays of its own and sees all of it: without what makes up for the windows, VObjects.cpp CABIN_GAS_LIGHT)
+				c.direct += l.col.rgb * (draw.maps.y > 0.5 ? 1.0 / 25.0 : v);
 				continue;
 			}
 			c.direct += l.col.rgb * v * max (dot (N, l.dir.xyz), 0.0);
