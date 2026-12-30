@@ -5212,9 +5212,10 @@ void Vessel::DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double 
 
 bool Vessel::StructureCurrent (double Me, unsigned gen) const
 {
-	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
-	// whose stores are used up changes its empty mass a little every step)
-	return gen == hull_gen && fabs (Me - emass) <= 0.01 * Me;
+	// (made again when the hulls change, the empty mass grows by more than 1 % or falls by more than 20 %, unless
+	// damaged: a ship whose stores are used up changes its empty mass a little every step, and a tank that ran empty
+	// was made again some 200 times on the way. It is no weaker for being emptier)
+	return gen == hull_gen && emass <= 1.01 * Me && emass >= 0.8 * Me;
 }
 
 std::unique_ptr<Vessel::StructureJob> Vessel::NewStructureJob () const
