@@ -304,7 +304,7 @@ private:
 	/// plumes as light sources this frame (global position, emission, side area)
 	// (PlumeInfo: three points along the flame; the flame's end, lighting
 	// its smoke only (endSmoke: its share, 0: none))
-	struct PlumeLight { VECTOR3 pos[3]; double radius[3]; float col[3]; double area; float smoke; VECTOR3 endPos; double endRadius, endArea; float endSmoke; };
+	struct PlumeLight { VECTOR3 pos[3]; double radius[3]; float col[3]; double area; float smoke; VECTOR3 endPos; double endRadius, endArea; float endSmoke; bool jet = false; }; // (jet: an attitude thruster's)
 	std::vector<PlumeLight> plumeLights;
 	/// distant flames drawn as points of light this frame (CollectPlumes, RenderExhaust)
 	std::vector<PVtx> plumePoints;

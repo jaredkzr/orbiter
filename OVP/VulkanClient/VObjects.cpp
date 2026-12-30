@@ -3284,6 +3284,8 @@ namespace {
 	// peak - and their light (BEACON_LIGHT_INTENSITY alone: about 1e6 cd)
 	constexpr double BEACON_CANDELA = 500.0;
 	constexpr double BEACON_LIGHT_SCALE = 2.5e-3; // (500 cd at about a metre)
+	constexpr double JET_POOL = 0.12; // an attitude jet's flash by night: a white surface 1.5 m off is shown not much over this
+	constexpr double BEACON_POOL = 0.65; // what it lights by night: a white surface beside it is shown not much over this
 	// interior lights spilling through the windows: a lit cabin about 200 lx
 	constexpr double INTERIOR_SPILL_SCALE = 3e-3;
 	constexpr float STAR_GLOW = 2.0f;             // brightness of the glow around it
@@ -3294,6 +3296,13 @@ namespace {
 	{
 		if (!bs->active || !bs->pos || !bs->col) return false;
 		return bs->period <= 0.0 || fmod (simt + bs->tofs, bs->period) <= bs->duration;
+	}
+
+	// how bright a lit beacon is now: 1; a flash (a tenth of a second or so) comes and goes softly over its time
+	double BeaconNow (const BEACONLIGHTSPEC *bs, double simt)
+	{
+		if (bs->period <= 0.0 || bs->duration > 0.35) return 1.0;
+		return sin (PI * std::clamp (fmod (simt + bs->tofs, bs->period) / std::max (bs->duration, 1e-3), 0.0, 1.0));
 	}
 
 	// A lamp of a vessel (at pos, its frame) went with the part it was on: the
@@ -3340,6 +3349,8 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		if (internal && !(vis & LightEmitter::VIS_COCKPIT)) continue;
 		double in = le->GetIntensity();
 		if (in <= 0.0) continue;
+		static const bool noSpill = getenv ("ORBITER_VK_SPILL") && !atoi (getenv ("ORBITER_VK_SPILL")); // (ORBITER_VK_SPILL=0: no light out of its rooms, for tests)
+		if (spill && noSpill) continue;
 		if (spill) in *= INTERIOR_SPILL * INTERIOR_SPILL_SCALE;
 		const double shed = in; // (not held: the same from the main view and the probe, which both set the glow)
 		// (a cabin seen through its windows: its lamps held as its walls, a metre
@@ -3417,7 +3428,17 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		const size_t POINTS = 15; // (the Shuttle's five engines)
 		size_t extended = order.size () * 3 <= POINTS ? order.size () : order.size () < POINTS ? (POINTS - order.size ()) / 2 : 0;
 		for (size_t r = 0; r < order.size (); r++) {
-			const PlumeLight &pl = plumeLights[order[r]];
+			PlumeLight pl = plumeLights[order[r]];
+			// (an attitude jet's flash by night: a puff's soft glow on the hull about it. By its strength - a metre and
+			// a half off thousands of times what the night is exposed for - it bleached the whole ship amber at each
+			// firing, and the exposure shut by three stops for it)
+			double soft = 0.0;
+			if (pl.jet && !scene->InProbe ()) {
+				const double at = pl.area * std::max ({ pl.col[0], pl.col[1], pl.col[2] }) / (PI * 1.5 * 1.5);
+				const float h = (float)(1.0 + scene->balanced * (scene->Held (at, JET_POOL) - 1.0));
+				for (float &c : pl.col) c *= h;
+				soft = 1.0 - h;
+			}
 			float peak = std::max (pl.col[0], std::max (pl.col[1], pl.col[2]));
 			if (peak <= 0.0f || pl.area <= 0.0) continue;
 			int np = r < extended ? 3 : 1;
@@ -3438,7 +3459,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 				// it the smoke at the flame's end was dark at night and hid the
 				// flame from 60 km away. Farther than this the flame is a point)
 				if (length (l.pos - cam) > l.range + 150e3) continue;
-				l.att[0] = 0.0, l.att[1] = 0.0, l.att[2] = PI / area;
+				l.att[0] = pl.jet ? soft * PI / area : 0.0, l.att[1] = 0.0, l.att[2] = PI / area; // (by night no brighter near a jet than a metre off)
 				for (int c = 0; c < 3; c++) l.col[c] = pl.col[c];
 				l.smoke = pl.smoke;
 				l.flame = true;
@@ -3521,11 +3542,16 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		LightSource l{};
 		l.owner = id;
 		l.pos = gpos + mul (grot, *bs->pos);
-		double reach = BEACON_LIGHT_REACH * bs->size; // distance of half intensity
+		// (a small pool in its colour about it: by the exposure of a night hundreds of times white, a navigation light
+		// had flooded the wing with pale green, a strobe all of it with white)
+		double in = BEACON_LIGHT_INTENSITY * BEACON_LIGHT_SCALE * BeaconNow (bs, simt);
+		const double top = std::max ({ bs->col->x, bs->col->y, bs->col->z, 1e-9 });
+		const double held = scene->InProbe () ? 1.0 : 1.0 + scene->balanced * (scene->Held (in * top, BEACON_POOL) - 1.0), night = 1.0 - held;
+		double reach = BEACON_LIGHT_REACH * bs->size * (1.0 - 0.6 * night); // distance of half intensity
 		l.range = 4.0 * reach;
 		if (length (l.pos - cam) > l.range + 2e3) continue;
 		l.att[0] = 1.0, l.att[1] = 0.0, l.att[2] = 1.0 / (reach * reach);
-		for (int k = 0; k < 3; k++) l.col[k] = (float)((&bs->col->x)[k] * BEACON_LIGHT_INTENSITY * BEACON_LIGHT_SCALE);
+		for (int k = 0; k < 3; k++) l.col[k] = (float)(top * std::pow ((&bs->col->x)[k] / top, 1.0 + 1.5 * night) * in * held); // (its red and green pale ones: deeper by night)
 		lights.push_back (l);
 	}
 }
@@ -3770,7 +3796,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 				float endSmoke = (float)(SmokeShare (info) * lit * (END_DENSE + (1.0 - END_DENSE) * (1.0 - std::clamp ((airP - 0.3) / 0.3, 0.0, 1.0))));
 				PlumeLight pl{ { scene->GlobalPos (info.lightPos[0]), scene->GlobalPos (info.lightPos[1]), scene->GlobalPos (info.lightPos[2]) },
 					{ info.lightRadius[0], info.lightRadius[1], info.lightRadius[2] }, { info.lightCol[0], info.lightCol[1], info.lightCol[2] }, info.lightArea, SmokeShare (info),
-					scene->GlobalPos (info.end), info.endRadius, 2.0 * info.endRadius * info.length, endSmoke };
+					scene->GlobalPos (info.end), info.endRadius, 2.0 * info.endRadius * info.length, endSmoke, jet };
 				plumeLights.push_back (pl);
 			}
 		}
@@ -4278,7 +4304,7 @@ void VVessel::RenderExhaust ()
 		float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z;
 		// (a lamp of BEACON_CANDELA, its glow the lens's spread of a point)
 		float bg = Scene::PointGlow (BEACON_CANDELA, h);
-		bg *= scene->Held (bg, Scene::HELD_LAMP);
+		bg *= scene->Held (bg, Scene::HELD_LAMP) * (float)BeaconNow (bs, simt);
 		float r = (float)bs->col->x * bg, g = (float)bs->col->y * bg, b = (float)bs->col->z * bg;
 		PVtx q[4] = {
 			{ x - h, y - h, z, 0.0f, 0.0f, r, g, b, 1 }, { x + h, y - h, z, 1.0f, 0.0f, r, g, b, 1 },
