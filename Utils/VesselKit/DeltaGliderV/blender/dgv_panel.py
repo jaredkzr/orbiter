@@ -248,8 +248,9 @@ def surround (page):
 
 # ---------------------------------------------------------------- the other pages
 
-def full (key, *plates):
-	p = Page (key); page = rr (4, 0, 1916, 1080); p.C.loft (page, [(0, -14), (0, -13.9)], 'black', 'black')
+def full (key, *plates, deep=()):
+	"""deep: what goes through the page's back (which then is a group of its own, coarse on the atlas: plain black)"""
+	p = Page (key); page = rr (4, 0, 1916, 1080); g = Grp ('Back') if deep else p.C; g.dens = .1 if deep else 1.0; g.loft (page, [(0, -14), (0, -13.9)], 'black', 'black', holes=[[(x, y, -13.9) for x, y in f (0)] for f in deep])
 	for b in plates: p.plate (*b)
 	return p
 
@@ -305,15 +306,24 @@ def systems_page ():
 	p.finish (); return p
 
 def docking_page ():
-	p = full ('dock', (9, 9, 500, 661, 'slate', 6), (506, 9, 1911, 661), (9, 667, 500, 1071, 'slate', 6), (506, 667, 1911, 1071, 'slate', 6)); p.cap (36, 474, 38, 'DOCKING', 20)
-	gear (p, 84, 116, 500, 'NOSECONE', 'CL', 'OP', 'LeverNosecone', 18); p.t (130, 90, 'NOSECONE', 16); p.window ('WinNosecone', 93, 130, 167, 158); p.t (355, 90, 'DOCK SEAL', 16); p.window ('WinSeal', 290, 104, 420, 138); p.t (355, 610, 'HOLD 1 s', 14, DIM); p.t (355, 180, 'DOCK RELEASE', 16)
-	# the release: a red handle sunk in a striped surround, drawn out towards the pilot on a steel shank as long as its way; room above it for the fingers
-	X, Y = 355, 354; dx, dy = X - 262, Y - 290; at = lambda ps: [(a + dy, b) for a, b in ps]
-	p.hazard (X - 50, 192, X + 50, 584, X - 38, 204, X + 38, 572, 2.6); p.plates[-4].holes[-1] = (p.plates[-4].holes[-1][0], -20, .35); g = Grp ('LeverDockRelease'); g.ink = art (X, Y, [('v', X + 11, Y, 'PULL TO', 20, '#ffffff'), ('v', X - 13, Y, 'UNDOCK', 20, '#ffffff')])
-	pr = [(4, -80), (4, -14), (0, -14), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)]
-	g.loft (rr (X - 35.5, 264, X + 35.5, 570, 2.0, 5), pr, ['steelb'] * 2 + ['guard'] * (len (pr) - 3), 'guard', edge=(4, 5, 6)); g.ink = 0
+	p = full ('dock', (9, 9, 500, 661, 'slate', 6), (506, 9, 1911, 661), (9, 667, 500, 1071, 'slate', 6), (506, 667, 1911, 1071, 'slate', 6), deep=[rr (316, 203, 394, 573, 1.2)]); p.cap (36, 474, 38, 'DOCKING', 20)
+	gear (p, 84, 116, 500, 'NOSECONE', 'CL', 'OP', 'LeverNosecone', 18); p.t (130, 90, 'NOSECONE', 16); p.window ('WinNosecone', 93, 130, 167, 158); p.t (355, 90, 'DOCK SEAL', 16); p.window ('WinSeal', 290, 104, 420, 138); p.t (355, 180, 'DOCK RELEASE', 16)
+	# the release: a red handle sunk in a striped surround, turning about a pin at its lower end, its top out to the pilot; room above it for the fingers
+	X, Y = 355, 354; dx, dy = X - 262, Y - 290; at = lambda ps: [(a + dy, b) for a, b in ps]; HY, HH = 565, 2.6
+	p.hazard (X - 50, 192, X + 50, 584, X - 38, 204, X + 38, 572, 2.6); p.plates[-4].holes[-1] = (p.plates[-4].holes[-1][0], -60, .35); g = Grp ('LeverDockRelease')
+	box = rr (X - 35.5, 264, X + 35.5, 570, 2.0, 5); g.loft (box, [(3.5, -.6), (3.5, -14), (0, -14)], ['steelb', 'guard'], None, 'steelb')          # (hollow behind: the strut lies in it)
+	g.ink = art (X, Y, [('v', X + 11, Y, 'PULL TO', 20, '#ffffff'), ('v', X - 13, Y, 'UNDOCK', 20, '#ffffff')]); g.loft (box, [(0, -14), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)], 'guard', 'guard', edge=(2, 3, 4)); g.ink = 0
 	g.bar (at ([(201, -9), (201, 3.0), (203, 4.6), (212, 4.6), (213, 7.0), (210, 9.0), (196, 9.4), (191, 8.0), (190, 5.6), (193, 4.4), (195, 2.5), (195, -9)]), X - 33, X + 33, 'guard', .7, 3)          # (its lip, for the fingers)
-	p.control ('LeverDockRelease', O (X, Y, 5), (0, 0, -1), .060, rect (X - 39, 202, X + 39, 574, 5))
+	p.control ('LeverDockRelease', O (X, HY, HH), (-1, 0, 0), math.radians (70), rect (X - 39, 202, X + 39, 574, 5))
+	# its gas strut, from a bracket on the slot's floor to a pin in the handle's hollow: the cylinder turns about its foot, the rod is drawn out of it
+	pin = lambda y, h, r, n=16: [(y + r / S * math.cos (2 * math.pi * i / n), h + r * math.sin (2 * math.pi * i / n)) for i in range (n)]
+	fy, fh, ty, th = 281, -49.4, 465, -6.4; L = math.hypot ((ty - fy) * S, th - fh); tilt = rotx (fy, fh, -math.degrees (math.atan2 ((ty - fy) * S, th - fh))); p.strut = O (X, fy, fh), O (X, ty, th)
+	rod = lambda g, r, pr, cls, **k: g.loft (ci (X, fy, r / S, 24), [(d, fh + h) for d, h in pr], cls, cls, cls, xf=tilt, **k)
+	g.bar (pin (ty, th, 2.2, 12), X - 31, X + 31, 'steelb', .3, 1); p.C.bar (pin (fy, fh, 2.6, 12), X - 21, X + 21, 'collar', .5, 2)
+	for x in (X - 17, X + 12): p.C.bar ([(fy - 12, -60), (fy - 9, fh + 3), (fy - 5, fh + 6), (fy + 5, fh + 6), (fy + 9, fh + 3), (fy + 12, -60)], x, x + 5, 'steelb', .4, 2)
+	g = Grp ('DockStrut'); g.bar (pin (fy, fh, 5.6), X - 10, X + 10, 'steel', .6, 2); rod (g, 5, [(0, 4), (0, 10)], 'steel'); rod (g, 12, [(2, 9), (.6, 9.6), (0, 11), (0, 78), (.5, 79), (.5, 80), (0, 81), (0, 83), (1.5, 85)], 'barrel')
+	g = Grp ('DockRod'); rod (g, 5, [(0, 14), (0, L - 13)], 'rod'); rod (g, 7, [(.6, L - 13.6), (0, L - 13), (0, L - 7), (2, L - 4)], 'steelb'); g.bar (pin (ty, th, 5.4), X - 9, X + 9, 'steelb', .6, 2)
+	p.C.bar (pin (HY, HH, 2.8), X - 37.5, X + 37.5, 'steelb', .3, 2)
 	p.cap (536, 1560, 36, 'EXTERNAL VIEWER', 20); [p.screw (*q) for q in ((518, 22, 7, 60), (1894, 28, 7, 20), (517, 651, 6, 100), (1894, 644, 7, 40))]; p.bezel (536, 64, 1560, 640); Grp ('ViewerDisplay', 'view').quad (536, 64, 1560, 640, -1.6)
 	for i, l in enumerate (('OFF', 'APPROACH', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 92 + i * 74; p.line (1573, y, 1622, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1736, y - 27, 210, 54, l, 18)
 	p.cap (1640, 1832, 540, 'ZOOM', 17); p.wheel ('WheelZoom', 1736, 586, 140, 38, 54.0, 90); p.t (1644, 594, '−', 24); p.t (1828, 594, '+', 24)
@@ -491,7 +501,7 @@ def unwrap (DS, places):
 			z = min ((w - 6) / (i[0] - 6), (h - 6) / (i[1] - 6)); return i if z >= 1 else (w, h, [(g, t, U * z, V_ * z) for g, t, U, V_ in i[2]], i[3])
 		done = [fit (i, *(int (v) for v in at[i[3]][2:])) for i in done]
 		for w, h, ps, k in done: x, y = (int (v) for v in at[k][:2]); put (ps, x, y); full_[y // 4:-(-(y + h) // 4), x // 4:-(-(x + w) // 4)] = 1
-		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4; new.sort (key=lambda i: i[2][0][0]['k'] < .5); small = 0          # (plain metal seen from further off comes last: it takes what room is left, coarser)
+		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4; new.sort (key=lambda i: (i[2][0][0]['k'] < .5, -i[0] * i[1])); small = 0          # (the largest first; plain metal seen from further off comes last: it takes what room is left, coarser)
 		for i in new:
 			w, h, ps, k = i; I = np.zeros ((n + 1, n + 1), np.int32); I[1:, 1:] = full_.cumsum (0).cumsum (1); z = 1.0
 			while True:
@@ -556,7 +566,7 @@ def header (path, ns, mesh, page, D, texs):
 	else: o += ['const UINT T_Dyn = 0;     // (no displays)', 'const int DYN_W = 1, DYN_H = 1;']
 	if 'Hud' in D: o += ['const UINT T_Hud = %d;' % tex ('dgvp_hud'), 'const double ASPECT_HUD = %.4f;     // width / height' % ((HUD[2] - HUD[0]) / (HUD[3] - HUD[1])), '// the quad\'s place in the pilot\'s picture of 1920 x 1080, 40 degrees high: left, top, right, bottom', 'const int HUD_X0 = %d, HUD_Y0 = %d, HUD_X1 = %d, HUD_Y1 = %d;' % HUD]
 	o += ['', '// the panel\'s place: the middle of its page, the way up along the face, the way out of it to the pilot (x runs right)', 'const VECTOR3 ORIGIN = %s, V_AXIS = %s, W_AXIS = %s;' % (f3 (ORIGIN), f3 (V_AXIS), f3 (W_AXIS)), 'const double SCALE = %.3f;     // of the page: its drawing\'s pixel is 0.62 mm times this' % PS, '', 'struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };', 'const Control CONTROL[] = {']
-	for n, g, p, a, t, q, st in page.controls: o.append ('\t{"%s", G_%s, %s, %s, %.5f, {%s}, %d},' % (n, g, f3 (place (p)), f3 (turn (a)), t * (1 if n.startswith (('Wheel', 'Knob', 'Tog', 'Guard', 'Rot')) else PS), ', '.join (f3 (place (c)) for c in q), st))
+	for n, g, p, a, t, q, st in page.controls: o.append ('\t{"%s", G_%s, %s, %s, %.5f, {%s}, %d},' % (n, g, f3 (place (p)), f3 (turn (a)), t * (1 if n.startswith (('Wheel', 'Knob', 'Tog', 'Guard', 'Rot', 'LeverDock')) else PS), ', '.join (f3 (place (c)) for c in q), st))
 	if not page.controls: o.append ('\t{0},     // (none)')
 	o += ['};', 'const int NCONTROL = %d;' % len (page.controls)]
 	if any (c[0] == 'LeverMainL' for c in page.controls): o += ['const double MAIN_RETRO = %.5f;     // the main levers\' way down from 0 to full retro [m]' % (54 * S * PS * 1e-3)]
@@ -565,6 +575,7 @@ def header (path, ns, mesh, page, D, texs):
 	else: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)', 'const int NDISPLAY = 0;']
 	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ([] if lit else ['\t{0, 0},     // (none)']) + ['};', 'const int NLIT = %d;' % len (lit)]
 	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
+	if page.id == 'dock': o += ['', '// LeverDockRelease turns (as the toggles do). Its gas strut\'s ends as modelled: the foot in the slot, the head on the handle; DockStrut turns about the', '// foot, DockRod is drawn out of it', 'const VECTOR3 STRUT_FOOT = %s, STRUT_HEAD = %s;' % tuple (f3 (place (q)) for q in page.strut)]
 	if page.id == 'lock': o += ['', '// how the doors open: back into the chamber, then aside [m]'] + ['const VECTOR3 %s = %s;' % (n, f3 (v)) for n, v in dgv_lock.MOVES.items ()]
 	if page.id == 'nose': o += ['', '// the inner hatch turns about the x axis through HATCH_HINGE, up under the roof [rad]', 'const VECTOR3 HATCH_HINGE = %s;' % f3 (dgv_nose.HINGE), 'const double HATCH_TURN = %.5f;' % math.radians (-dgv_nose.TURN)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')

@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
 
 HERE = os.path.dirname (os.path.abspath (__file__)); ENC = os.path.normpath (os.path.join (HERE, '..', '..', '..', 'BlenderMsh', 'ddsenc.py'))
-CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass'.split ())}
+CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass barrel rod'.split ())}
 N = 4096; T = 4; SS = 3                         # the atlas; texels a pixel of the drawing; supersampling of the lettering
 FONT = '/usr/share/fonts/truetype/liberation/LiberationSans-%s.ttf'
 def font (z, b, k): return ImageFont.truetype (FONT % ('Bold' if b else 'Regular'), round (z * k))
@@ -91,6 +91,7 @@ def atlas (Q, arts):
 	base ('collar', '#292a2d', .46, 0, .08, .05, .03); base ('bezel', '#3c3e44', .42, 0, .15, .05, .03); base ('steelb', '#4b5662', .44, 0, .13, .04, .03)
 	base ('grip', '#3b3c40', .48, 0, .15, .06, .05); base ('knob', '#2c2d30', .47, 0, .13, .05, .04); base ('rubber', '#0e0e0f', .22, 0, .25, .1); base ('dark', '#0b0b0c', .25); base ('black', '#060607', .3)
 	base ('steel', '#8f9295', .52, .70, 0, .06, .05); base ('chrome', '#c6c7c9', .66, .80, 0, .04, .05)          # (screws and slots; the bright nickel of toggles and nuts)
+	base ('barrel', '#8a9095', .50, 0, .05, .03, .03); base ('rod', '#dcdee0', .68, .45, 0, .02, .03)          # (a gas strut's: painted; chromed, but never black in its slot)
 	base ('alu', '#c4c6c9', .56, .6, 0, .03, .03); base ('wheel', '#b2b3b4', .50, .55, .06, .08, .05)
 	base ('guard redh', '#a5211a', .56, 0, .05, .05, .05); base ('gkey', '#5c201c', .50, 0, .13, .05, .04); base ('lip', '#4a4b50', .33, 0, .0, .06, .03); base ('lens', '#050506', .7); base ('white', '#e8e8e4', .5, 0, .03, .02)
 	base ('frame', '#686a70', .42, 0, .03, .04, .03); base ('stud', '#7d7f83', .55, .6); base ('seal', '#0c0c0d', .30, 0, .02, .04)

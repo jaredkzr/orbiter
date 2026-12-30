@@ -84,6 +84,18 @@ const struct { const char *key; int mode; } NAV[] = {
 	{"KeyNmlP", NAVMODE_NORMAL}, {"KeyNmlM", NAVMODE_ANTINORMAL},
 	{"KeyHoldAlt", NAVMODE_HOLDALT},
 };
+
+// The dock release's gas strut, the handle at x of its way: turned about its foot [rad], drawn out [m]; its arm about the handle's pin (1: the longest)
+struct Strut { double turn, drawn, arm; };
+Strut StrutAt (double x)
+{
+	using namespace dgvdock;
+	static const Control &c = *std::find_if (CONTROL, CONTROL + NCONTROL, [](const Control &q) { return q.group == G_LeverDockRelease; });
+	const VECTOR3 foot = STRUT_FOOT - c.pivot, head = STRUT_HEAD - c.pivot, rest = head - foot;   // (all in the plane the handle turns in)
+	const double a = x * c.travel;
+	const VECTOR3 now = head * cos (a) + crossp (c.axis, head) * sin (a) - foot, way = unit (now);
+	return {std::asin (crossp (unit (rest), way).x), length (now) - length (rest), length (crossp (foot, way)) / length (head)};
+}
 }
 
 DgvCockpit::DgvCockpit (DeltaGliderV &s) : ship (s), roam (s), loose (s), fit (s), knee (s, fit, loose), comfort (s, loose), safety (s, loose) {}
@@ -118,7 +130,7 @@ template <class C, class D, class L> void DgvCockpit::Setup (Page &p, const C *c
 		for (int k = 0; k < nl && ngrp < 2; k++)
 			if (std::string (l[k].name) == std::string ("Lit") + q.name || (is ("Btn") && std::string (l[k].name) == std::string ("Lamp") + (q.name + 3))) grp[ngrp++] = l[k].group;
 		// throttles, knobs and wheels go both ways from where they are modelled: the state 0.5
-		const bool main = is ("LeverMain"), turns = is ("Wheel") || is ("Knob"), rot = turns || is ("Tog") || is ("Guard") || is ("Rot");
+		const bool main = is ("LeverMain"), turns = is ("Wheel") || is ("Knob"), rot = turns || is ("Tog") || is ("Guard") || is ("Rot") || is ("LeverDock");
 		const double rest = main || turns ? 0.5 : 0, full = main ? 2 * q.travel : q.travel;
 		if (is ("LeverGear") || is ("LeverAirbrake") || is ("LeverNosecone")) q.rate = 4;
 		else if (is ("Lever") || turns) q.rate = 1e9;    // (a lever is where the hand is)
@@ -159,6 +171,13 @@ void DgvCockpit::Init (int id, UINT meshidx)
 	else if (id == BAR) { p.parts0 = dgvbar::G_Parts, p.ink = dgvbar::G_Ink; Setup (p, dgvbar::CONTROL, dgvbar::NCONTROL, (const dgvpanel::Display*)nullptr, 0, dgvbar::LIT, dgvbar::NLIT); }
 	else SETUP (dgvpanel);
 #undef SETUP
+	if (id == DOCKING) {                                   // the dock release's strut: the states are its turn [rad] and what is drawn out of it [m]
+		static UINT grp[2] = {dgvdock::G_DockStrut, dgvdock::G_DockRod};
+		moves.push_back (new MGROUP_ROTATE (p.mesh, grp, 1, dgvdock::STRUT_FOOT, _V(1,0,0), 1));
+		ANIMATIONCOMPONENT_HANDLE foot = ship.AddAnimationComponent (strutTurn = ship.CreateAnimation (0), 0, 1, moves.back ());
+		moves.push_back (new MGROUP_TRANSLATE (p.mesh, grp + 1, 1, unit (dgvdock::STRUT_HEAD - dgvdock::STRUT_FOOT)));
+		ship.AddAnimationComponent (strutDraw = ship.CreateAnimation (0), 0, 1, moves.back (), foot);
+	}
 	if (id != MAIN) return;
 	const UINT mesh = meshidx;
 	// The head-up display's glass, stood upright where it is: only so its marks lie over the world outside
@@ -1172,20 +1191,24 @@ void DgvCockpit::StepPage (double dt, bool power)
 	Want ("WheelZoom", zoomAt - std::floor (zoomAt));
 	Want ("TogRadiator", ship.door[DeltaGliderV::RADIATOR].target);
 	Want ("TogGimbalAuto", ship.GimbalAuto ());
-	if (const int i = Find ("LeverDockRelease"); i >= 0) {  // on a gas cylinder: a second's pull to the end of its way, where it undocks
+	if (const int i = Find ("LeverDockRelease"); i >= 0) {  // on a gas strut: a second's pull to the end of its way, where it undocks
 		Part &p = page[at].parts[i];
 		const bool out = held == p.name;
 		if (!out) drawing = false;
 		if (fresh) p.pos = drawSpeed = 0;
 		const double was = p.pos;
-		for (double left = dt; left > 0; left -= 0.005) {    // the cylinder sets the speed: slower as the gas is pressed; let go, the gas pushes it home
-			const double h = std::min (left, 0.005), v = out ? 1.48 * (1 - 0.45 * p.pos) : -(0.5 + 3 * p.pos);
+		for (double left = dt; left > 0 && (out || p.pos > 0); left -= 0.005) {   // the strut sets the speed: it bites as its arm grows, a cushion at the end; let go, it draws the handle home
+			const double h = std::min (left, 0.005), arm = StrutAt (p.pos).arm;
+			const double v = (out ? 1.75 * std::min (1.0, 0.3 + 7 * (1 - p.pos)) : -1.8 * arm) / (1 + arm * arm);
 			drawSpeed += (v - drawSpeed) * (1 - std::exp (-h / 0.1));
 			p.pos += drawSpeed * h;
 			if (p.pos <= 0 || p.pos >= 1) p.pos = p.pos >= 1, drawSpeed = 0;
 		}
 		p.want = p.pos;
-		if (p.pos != was || fresh) ship.SetAnimation (p.anim, p.pos);
+		if (p.pos != was || fresh) {
+			const Strut s = StrutAt (p.pos);
+			ship.SetAnimation (p.anim, p.pos), ship.SetAnimation (strutTurn, s.turn), ship.SetAnimation (strutDraw, s.drawn);
+		}
 		if (drawing && p.pos >= 1) { drawing = false; if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); }
 	}
 	Want ("TogShutdown", 0), Want ("GuardShutdown", lifted.count ("Shutdown") ? 1 : 0);
