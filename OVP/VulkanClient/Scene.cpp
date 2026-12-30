@@ -1607,9 +1607,11 @@ void Scene::UpdateCamera ()
 			prevCamPos -= dO;
 			for (auto &it : Visuals ()) it.second->ShiftPrev (dO);
 			vkframe::Carry c = frameState.FrameCarry ();
-			oapiWriteLogV ("VulkanClient: global frame's origin moved %.6g m: the carry's shift %.6g m (camera's move in G as read %.6g m), |T| %.6g m",
+			// (a trip at a high time warp moves it every frame: the first of them)
+			if (!originMoved) oapiWriteLogV ("VulkanClient: global frame's origin moved %.6g m: the carry's shift %.6g m (camera's move in G as read %.6g m), |T| %.6g m",
 				length (dO), length (c.shift), length (n.cam - p.cam), c.dist);
-		}
+			originMoved = true;
+		} else originMoved = false;
 	}
 
 	VkExtent2D ext = ctx->RenderExtent();

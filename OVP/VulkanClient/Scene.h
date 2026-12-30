@@ -856,6 +856,7 @@ private:
 	uint32_t jitterIndex = 0;
 	// camera of the previous frame
 	bool havePrev = false;
+	bool originMoved = false; // the global frame's origin, in this frame
 	VECTOR3 prevCamPos{};
 	Mat4 prevView;
 	float prevProj[16] = {};             // unjittered
