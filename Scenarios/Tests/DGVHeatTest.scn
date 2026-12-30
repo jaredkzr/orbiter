@@ -1,0 +1,22 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: the heat of a re-entry</h1>
+Whole, and with a nose petal lost.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61403.0104406800
+  Script Tests/DGVHeatTest
+END_ENVIRONMENT
+BEGIN_FOCUS
+  Ship A1
+END_FOCUS
+BEGIN_SHIPS
+A1:DeltaGliderV
+  STATUS Landed Earth
+  POS -118.0552862 34.6249481
+  HEADING 260
+  PRPLEVEL 0:1.000 1:1.000
+  GEAR 1 1
+END
+END_SHIPS

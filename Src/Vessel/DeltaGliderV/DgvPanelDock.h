@@ -25,46 +25,49 @@
 
 namespace dgvdock {
 
-const UINT NGRP = 39;
+const UINT NGRP = 42;
 const UINT G_Parts = 0;
 const UINT G_Face_slate = 1;
 const UINT G_Face_plate = 2;
-const UINT G_LeverNosecone = 3;
-const UINT G_LeverDockRelease = 4;
-const UINT G_ViewerDisplay = 5;
-const UINT G_KeyCamOff = 6;
-const UINT G_KeyCamApproach = 7;
-const UINT G_KeyCamNose = 8;
-const UINT G_KeyCamBelly = 9;
-const UINT G_KeyCamBay = 10;
-const UINT G_KeyCamTail = 11;
-const UINT G_WheelZoom = 12;
-const UINT G_TogBay = 13;
-const UINT G_TogBayPower = 14;
-const UINT G_KeyPayload = 15;
-const UINT G_KeyArm1 = 16;
-const UINT G_BtnRelease1 = 17;
-const UINT G_KeyArm2 = 18;
-const UINT G_BtnRelease2 = 19;
-const UINT G_KeyArm3 = 20;
-const UINT G_BtnRelease3 = 21;
-const UINT G_KeyArm4 = 22;
-const UINT G_BtnRelease4 = 23;
-const UINT G_LitKeyCamOff = 24;
-const UINT G_LitKeyCamApproach = 25;
-const UINT G_LitKeyCamNose = 26;
-const UINT G_LitKeyCamBelly = 27;
-const UINT G_LitKeyCamBay = 28;
-const UINT G_LitKeyCamTail = 29;
-const UINT G_LitKeyPayload = 30;
-const UINT G_LitKeyArm1 = 31;
-const UINT G_LitKeyArm2 = 32;
-const UINT G_LitKeyArm3 = 33;
-const UINT G_LitKeyArm4 = 34;
-const UINT G_Displays = 35;
-const UINT G_Wear = 36;
-const UINT G_Ink = 37;
-const UINT G_Glass = 38;
+const UINT G_Back = 3;
+const UINT G_LeverNosecone = 4;
+const UINT G_LeverDockRelease = 5;
+const UINT G_DockStrut = 6;
+const UINT G_DockRod = 7;
+const UINT G_ViewerDisplay = 8;
+const UINT G_KeyCamOff = 9;
+const UINT G_KeyCamApproach = 10;
+const UINT G_KeyCamNose = 11;
+const UINT G_KeyCamBelly = 12;
+const UINT G_KeyCamBay = 13;
+const UINT G_KeyCamTail = 14;
+const UINT G_WheelZoom = 15;
+const UINT G_TogBay = 16;
+const UINT G_TogBayPower = 17;
+const UINT G_KeyPayload = 18;
+const UINT G_KeyArm1 = 19;
+const UINT G_BtnRelease1 = 20;
+const UINT G_KeyArm2 = 21;
+const UINT G_BtnRelease2 = 22;
+const UINT G_KeyArm3 = 23;
+const UINT G_BtnRelease3 = 24;
+const UINT G_KeyArm4 = 25;
+const UINT G_BtnRelease4 = 26;
+const UINT G_LitKeyCamOff = 27;
+const UINT G_LitKeyCamApproach = 28;
+const UINT G_LitKeyCamNose = 29;
+const UINT G_LitKeyCamBelly = 30;
+const UINT G_LitKeyCamBay = 31;
+const UINT G_LitKeyCamTail = 32;
+const UINT G_LitKeyPayload = 33;
+const UINT G_LitKeyArm1 = 34;
+const UINT G_LitKeyArm2 = 35;
+const UINT G_LitKeyArm3 = 36;
+const UINT G_LitKeyArm4 = 37;
+const UINT G_Displays = 38;
+const UINT G_Wear = 39;
+const UINT G_Ink = 40;
+const UINT G_Glass = 41;
 
 // textures (1-based, as in the mesh file)
 const UINT T_View = 4;
@@ -78,7 +81,7 @@ const double SCALE = 0.800;     // of the page: its drawing's pixel is 0.62 mm t
 struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };
 const Control CONTROL[] = {
 	{"LeverNosecone", G_LeverNosecone, {-0.41168, 0.93763, 6.47513}, {0.00000, 0.95630, 0.29237}, 0.18848, {{-0.42011, 1.12950, 6.53296}, {-0.40325, 1.12950, 6.53296}, {-0.42011, 0.92648, 6.47089}, {-0.40325, 0.92648, 6.47089}}, 0},
-	{"LeverDockRelease", G_LeverDockRelease, {-0.30008, 1.04579, 6.51155}, {0.00000, -0.29237, 0.95630}, 0.01760, {{-0.31942, 1.11789, 6.53359}, {-0.28074, 1.11789, 6.53359}, {-0.31942, 0.94144, 6.47964}, {-0.28074, 0.94144, 6.47964}}, 0},
+	{"LeverDockRelease", G_LeverDockRelease, {-0.30008, 0.94515, 6.48279}, {-1.00000, 0.00000, 0.00000}, 1.22173, {{-0.31942, 1.11789, 6.53359}, {-0.28074, 1.11789, 6.53359}, {-0.31942, 0.94144, 6.47964}, {-0.28074, 0.94144, 6.47964}}, 0},
 	{"KeyCamOff", G_KeyCamOff, {0.38490, 1.16983, 6.55031}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.33232, 1.18311, 6.55437}, {0.43747, 1.18311, 6.55437}, {0.33232, 1.15655, 6.54625}, {0.43747, 1.15655, 6.54625}}, 0},
 	{"KeyCamApproach", G_KeyCamApproach, {0.38490, 1.13473, 6.53958}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.33232, 1.14801, 6.54364}, {0.43747, 1.14801, 6.54364}, {0.33232, 1.12145, 6.53552}, {0.43747, 1.12145, 6.53552}}, 0},
 	{"KeyCamNose", G_KeyCamNose, {0.38490, 1.09963, 6.52884}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.33232, 1.11291, 6.53290}, {0.43747, 1.11291, 6.53290}, {0.33232, 1.08635, 6.52478}, {0.43747, 1.08635, 6.52478}}, 0},
@@ -131,6 +134,10 @@ const LitGroup LIT[] = {
 	{"LitKeyArm4", G_LitKeyArm4},
 };
 const int NLIT = 11;
+
+// LeverDockRelease turns (as the toggles do). Its gas strut's ends as modelled: the foot in the slot, the head on the handle; DockStrut turns about the
+// foot, DockRod is drawn out of it
+const VECTOR3 STRUT_FOOT = {-0.30008, 1.06770, 6.56375}, STRUT_HEAD = {-0.30008, 0.99048, 6.50417};
 
 } // namespace dgvdock
 

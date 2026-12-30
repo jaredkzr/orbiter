@@ -508,6 +508,28 @@ public:
 	bool GetPartInfo (DWORD idx, PARTINFO *info) const;
 
 	/**
+	 * \brief The number of points of the skin whose temperature is followed
+	 *   (HEATPOINT in Config/Damage/<class>.cfg; 0 for most classes).
+	 * \sa GetHeatPoint
+	 */
+	DWORD GetHeatPointCount () const;
+
+	/**
+	 * \brief A point of the skin: where it is, its temperature and what it stands.
+	 * \param idx point (>= 0, < GetHeatPointCount())
+	 * \param info its description (see \ref HEATPOINTINFO)
+	 * \return false if idx is out of range
+	 */
+	bool GetHeatPoint (DWORD idx, HEATPOINTINFO *info) const;
+
+	/**
+	 * \brief Opens or shuts the cover of a point of the skin (a door in front
+	 *   of a docking port or a wheel well): in the flow while it is open.
+	 * \return false if there is no such point
+	 */
+	bool OpenHeatPoint (const char *name, bool open) const;
+
+	/**
 	 * \brief The vessel in the water: buoyancy, wetting, the last water entry.
 	 * \param ws receives the state (see \ref WATERSTATE)
 	 * \param size sizeof (WATERSTATE) of the caller (no more is written)

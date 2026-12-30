@@ -988,6 +988,10 @@ void VVessel::Render (RenderPass pass)
 		for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
 			if (!sh->mesh) continue;
 			WallTransforms (rec, sh->group);
+			// (what is hidden from the cockpit, its walls and torn edges too: a lost nose petal's stood black in the windscreen)
+			if (internal)
+				for (size_t i = 0; i < sh->group.size (); i++)
+					if (sh->group[i] < rec.mesh->nGroup () && (rec.mesh->GetGroup (sh->group[i]).usrFlag & VkMesh::GRP_OUTSIDE)) wallVis[i] = false;
 			scene->DrawMesh (sh->mesh.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
 		if (moved) SetMotion (), scene->SetMoved (nullptr, nullptr);
@@ -1000,6 +1004,13 @@ void VVessel::Render (RenderPass pass)
 	scene->SetObjectGlassGlow (noGlow);
 	scene->SetObjectHeat (_V(0, 0, 0), 0.0f);
 	if (pass == RenderPass::Transparent) RenderExhaust ();
+}
+
+bool VVessel::Carried (const VESSEL *v)
+{
+	for (DWORD i = 0, n = v->AttachmentCount (true); i < n; i++)
+		if (v->GetAttachmentStatus (v->GetAttachmentHandle (true, i))) return true;
+	return false;
 }
 
 bool VVessel::Sheath (SheathState &s) const
@@ -1040,8 +1051,9 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	}
 	if (reentryLegacy) return;
 	SheathState s;
-	if (!Sheath (s) || s.glow <= 0.0f) return; // (the hull hot, the gas dark)
+	if (!Sheath (s) || s.glow <= 0.0f || Carried (vessel)) return; // (the hull hot, the gas dark)
 	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
+	s.upView = scene->ViewDir (mul (grot, _V(0, 1, 0)));
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
 	if (i < 0) return;
@@ -1208,7 +1220,7 @@ void VVessel::EmitWake (double dt)
 		reentryLegacy = plumes && plumes->config.ReentryLegacy (vessel) ? 1 : 0;
 	}
 	SheathState sh;
-	if (!sys || !sys->enabled || dt <= 0.0 || reentryLegacy == 1 || !Sheath (sh)) return;
+	if (!sys || !sys->enabled || dt <= 0.0 || reentryLegacy == 1 || !Sheath (sh) || Carried (vessel)) return;
 	// (an add-on's reentry streams decide when it starts: their amin/amax
 	// over the friction power; none: the heating alone)
 	double leg = LegacyReentry ();
@@ -1240,16 +1252,17 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 	// sparks: glowing bits shed by the hull as it heats, torn away by the
 	// flow and past the ship within a picture or two: bright lines (flakes of
 	// ice drifting by for seconds were round pebbles in a breeze)
+	// (none from its own cockpit: hard lines across the windows, where only the gas's glow is wanted)
+	if (scene->CockpitOf (hObj)) return;
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 1000.0;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 500.0;
 	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
 	if (!n || !sys->Reserve (flecks, rate * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
-	const bool inside = scene->CockpitOf (hObj);
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
 	for (uint32_t j = 0; j < n; j++) {
@@ -1263,8 +1276,7 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		// (seen from inside: those only just torn off, past the windows within a picture; at km/s they were gone before it)
-		e.v0 = (inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
+		e.v0 = 0.2 * V, e.spread = 0.04 * e.v0;
 		e.lifetime = life;
 		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
 		e.alpha = 0.6 + 0.4 * U (rng);
@@ -3291,6 +3303,16 @@ namespace {
 		if (!bs->active || !bs->pos || !bs->col) return false;
 		return bs->period <= 0.0 || fmod (simt + bs->tofs, bs->period) <= bs->duration;
 	}
+
+	// A lamp of a vessel (at pos, its frame) went with the part it was on: the
+	// navigation lights of a ship broken up flew on in formation without it
+	bool LampLost (const VESSEL *v, const VECTOR3 &pos)
+	{
+		if (!oapiGetVesselDamageVersion (v->GetHandle ())) return false;
+		const int part = v->GetPartAt (pos);
+		PARTINFO pi;
+		return part >= 0 && v->GetPartInfo ((DWORD)part, &pi) && (pi.flags & PART_HIDDEN);
+	}
 }
 
 double VVessel::LightExit (const LightEmitter *le)
@@ -3318,7 +3340,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		for (const MeshRec &rec : meshes) cabin = cabin || (rec.mesh && rec.mesh->IsCabin ());
 	for (DWORD i = 0; i < vessel->LightEmitterCount(); i++) {
 		const LightEmitter *le = vessel->GetLightEmitter (i);
-		if (!le || !le->IsActive()) continue;
+		if (!le || !le->IsActive() || LampLost (vessel, le->GetPosition ())) continue;
 		int vis = le->GetVisibility();
 		// Interior lights seen from outside spill through the windows: a weaker
 		// light reaching further, and a glow of the vessel's glass.
@@ -3457,11 +3479,11 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	}
 
 	// the reentry plasma's gas, around the windward hull and streaming off
-	// it, lights the vessel and what is near it (seen at night, pink):
+	// it, lights the vessel and what is near it (seen at night, orange):
 	// an extended source as the plumes, the windward side's area, its mean
 	// radiance
 	SheathState sh;
-	if (engineLight && reentryLegacy != 1 && Sheath (sh)) {
+	if (engineLight && reentryLegacy != 1 && Sheath (sh) && !Carried (vessel)) {
 		float rgb[3];
 		SheathState::GasColour (sh.glow, rgb);
 		float L = sh.Radiance ();
@@ -3503,7 +3525,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	for (DWORD i = 0; ; i++) {
 		const BEACONLIGHTSPEC *bs = vessel->GetBeacon (i);
 		if (!bs) break;
-		if (!BeaconLit (bs, simt)) continue;
+		if (!BeaconLit (bs, simt) || LampLost (vessel, *bs->pos)) continue;
 		LightSource l{};
 		l.owner = id;
 		l.pos = gpos + mul (grot, *bs->pos);
@@ -4257,7 +4279,7 @@ void VVessel::RenderExhaust ()
 	for (DWORD i = 0; ; i++) {
 		const BEACONLIGHTSPEC *bs = vessel->GetBeacon (i);
 		if (!bs) break;
-		if (!BeaconLit (bs, simt)) continue;
+		if (!BeaconLit (bs, simt) || LampLost (vessel, *bs->pos)) continue;
 		VECTOR3 vp = scene->ViewPos (gpos + mul (grot, *bs->pos));
 		// keep a minimum apparent size, so that beacons stay visible from afar
 		float h = (float)std::max (bs->size, vp.z * 0.002);

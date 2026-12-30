@@ -574,6 +574,16 @@
    "initial": 0
   },
   {
+   "id": "hull_hot",
+   "positions": 2,
+   "initial": 0
+  },
+  {
+   "id": "hull_over",
+   "positions": 2,
+   "initial": 0
+  },
+  {
    "id": "mask_drop",
    "positions": 2,
    "initial": 0
@@ -1340,6 +1350,17 @@
     "id": "WINDSHIELD_ICE",
     "control": "ws_ice",
     "text": "WINDSHIELD ICE"
+   },
+   {
+    "id": "HULL_HOT",
+    "control": "hull_hot",
+    "text": "HULL TEMPERATURE"
+   },
+   {
+    "id": "HULL_OVERHEAT",
+    "control": "hull_over",
+    "text": "HULL OVERHEAT",
+    "warning": 1
    }
   ]
  },

@@ -7,13 +7,13 @@
 // the vessel's size), the gas's emission from the vessel's field (its
 // outline seen from upstream, plasma_jfa.comp):
 // - the shock layer ahead of the windward surface, wrapping round its
-//   outline: white-yellow at the hull, orange, red-pink, a little violet at
+//   outline: white-yellow at the hull, orange, dull red at
 //   its outer edge; brighter where the flow meets the surface head-on
 // - the sheets of hot gas peeling off the outline and streaming
-//   downstream, widening, drifting outwards, cooling to a red-pink and
-//   magenta and fading over some vessel sizes
+//   downstream, widening, drifting outwards, cooling to a
+//   dull red, closing in to a tail that thins and fades over some vessel sizes
 // - the dim lee wake behind the hull
-// - streaks along the flow, new every few pictures (it goes at km/s)
+// - faint streaks along the flow, new every few pictures (it goes at km/s)
 // The near part (the vessel and its sheets) marched finely, the far part
 // (the wake) coarsely. Additive, with the reactive mask.
 
@@ -34,7 +34,7 @@ layout(push_constant) uniform Draw {
 	vec4 tile;    // atlas offset (uv), tile scale (uv), the box's half width
 	vec4 box;     // s: start, the streaks' contrast (0 .. 1), end; their phase (mod 1)
 	vec4 look;    // glow, the streaks' phase along the flow [1/size], shock layer thickness, size [m]
-	vec4 misc;    // jitter frame (mod 64), sheet length, wake length, intensity
+	vec4 misc;    // jitter frame (mod 64; INSIDE: the ship's up along the flow), sheet length, wake length, intensity
 } pc;
 
 layout(location = 0) in vec3 vPos;
@@ -49,12 +49,11 @@ vec4 Field (vec2 xy)
 }
 
 // the gas's colour by its place in the layer: 0 at the hull (white-yellow),
-// orange, red-pink through most of it, 1 at its outer edge (magenta-violet:
-// thin and faint) - as Starship's onboard views show it
+// orange through most of it, 1 at its outer edge (a dull rose: thin and faint)
 vec3 Ramp (float c)
 {
-	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.62, 0.22), vec3 (1.00, 0.20, 0.07), vec3 (1.00, 0.10, 0.14),
-		vec3 (0.95, 0.07, 0.26), vec3 (0.45, 0.08, 0.50));
+	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.68, 0.32), vec3 (1.00, 0.42, 0.13), vec3 (1.00, 0.27, 0.08),
+		vec3 (0.85, 0.18, 0.09), vec3 (0.50, 0.11, 0.13));
 	c = clamp (c, 0.0, 1.0) * 4.0;
 	int i = min (int (c), 3);
 	return mix (A[i], A[i + 1], c - float (i));
@@ -78,22 +77,24 @@ float Layer (vec2 p, float x, float n)
 // the streaks from outside (0.2 .. 3, mean about 1)
 float Streaks (vec3 q)
 {
-	// (the broad ones less themselves to the side: over the gas as a whole it
-	// cancels, its light stays calm)
-	float n = Layer (q.xy, q.z, 3.0) - Layer (q.xy + vec2 (0.45, 0.27), q.z, 3.0);
+	float n = Layer (q.xy, q.z, 3.0) - MEAN;
 	float m = Layer (q.xy * 2.0 + 0.37, q.z, 7.0) - MEAN;
-	return clamp (1.0 + 0.8 * pc.box.y * n, 0.45, 1.7) * clamp (1.0 + 3.5 * pc.box.y * m, 0.4, 2.0);
+	// (faint: photographs show a smooth glow; strong, the gas was a flat fan of coloured rays)
+	return clamp (1.0 + 0.5 * pc.box.y * n, 0.7, 1.3) * clamp (1.0 + 0.6 * pc.box.y * m, 0.8, 1.25);
 }
 
 vec3 Emit (vec3 q)
 {
-	vec4 F = Field (q.xy);
-	float d = F.r, sF = F.g, sB = F.b, ci = F.a;
 	float s = q.z;
+	// (behind the ship the gas closes in: its outline drawn together to a tail)
+	float close = s > 1.0 ? mix (0.38, 1.0, exp (-0.22 * (s - 1.0))) : 1.0;
+	vec2 at = q.xy / close;
+	vec4 F = Field (at);
+	float d = (F.r + length (max (abs (at) - pc.tile.w, 0.0))) * close, sF = F.g, sB = F.b, ci = F.a;
 	float glow = pc.look.x, D = pc.look.z;
 	float Lc = pc.misc.y, Lw = pc.misc.z;
 	float px = 2.0 * pc.tile.w / 256.0;
-	float shift = 0.3 * (1.0 - glow); // (a faint glow: no white-hot core, pink and magenta)
+	float shift = 0.3 * (1.0 - glow); // (a faint glow: no white-hot core, a dull red)
 
 	// the shock layer: ahead of the windward surface (its thickness along
 	// the normal), wrapping round the outline
@@ -121,7 +122,7 @@ vec3 Emit (vec3 q)
 	float u = s - sF, uu = max (u, 0.0);
 	float eC = 0.0, yC = 0.0;
 	if (u > -D) {
-		float dc = 0.4 * D + 0.05 * uu, w = 0.6 * D + 0.045 * uu;
+		float dc = 0.4 * D + 0.05 * uu, w = 0.9 * D + 0.045 * uu; // (no thinner: finer than the march's steps it was a stipple)
 		yC = (d - dc) / w;
 		eC = exp (-yC * yC) * exp (-uu / Lc) * smoothstep (-D, 3.0 * D, u) / w;
 	}
@@ -133,7 +134,7 @@ vec3 Emit (vec3 q)
 		eW = exp (-v / Lw) * smoothstep (0.0, 0.5, v) * smoothstep (0.0, 0.1, -d) * exp (d / 0.4);
 	}
 	// (faded out before the box's end and sides: no edge where it is cut)
-	float rim = (1.0 - smoothstep (0.7 * pc.box.z, pc.box.z, s)) * (1.0 - smoothstep (0.8 * pc.tile.w, pc.tile.w, max (abs (q.x), abs (q.y))));
+	float rim = (1.0 - smoothstep (0.3 * pc.box.z, pc.box.z, s)) * (1.0 - smoothstep (0.8 * pc.tile.w, pc.tile.w, max (abs (q.x), abs (q.y))));
 	eS *= rim, eC *= rim, eW *= rim;
 	if (eS + eC + eW < 1e-3) return vec3 (0.0);
 	float N = INSIDE ? 1.0 : Streaks (q); // (inside: PastWindows')
@@ -141,41 +142,28 @@ vec3 Emit (vec3 q)
 	// sheets leave the hull)
 	float root = 0.20 * smoothstep (0.0, 0.2, uu / Lc);
 	// (at the hull itself nearly white)
-	vec3 cS = mix (Ramp (0.9 * xS * xS + shift), vec3 (1.00, 0.86, 0.56), exp (-10.0 * xS * xS) * glow * glow);
+	vec3 cS = mix (Ramp (0.9 * xS * xS + shift), vec3 (1.00, 0.88, 0.66), exp (-10.0 * xS * xS) * glow * glow);
 	return cS * (eS * (0.8 + 0.2 * N))
-		+ Ramp (root + 0.22 * yC + min (0.55 * sqrt (uu / Lc) + shift, 0.55)) * (0.3 * N * N * eC)
-		+ vec3 (1.00, 0.18, 0.28) * (0.055 * N * eW);
+		+ Ramp (root + 0.22 * yC + min (0.5 * sqrt (uu / Lc) + shift, 0.6)) * (0.17 * N * N * eC)
+		+ vec3 (1.00, 0.27, 0.12) * (0.055 * N * eW);
 }
 
-// The gas past the windows of the ship the camera is in. Marched as from
-// outside it is there in every direction, one even veil over the view: of the
-// march only how much gas lies that way is taken (gas), and its light drawn as
-// it streams past - wisps rising from where the flow meets the hull, below and
-// ahead, parting round the ship, with clear gaps between them; brightest
-// low, where they come from, thin above, the horizon and the head-up display
-// readable through it. Red-pink, the thick of it orange to yellow.
-// At Mach 20 no part of it can be followed by eye (Layer): broad bands (e),
-// streaks (a) and fine ones (b), each whole from the hull to the window's edge
-// and gone after a few pictures, and bursts of brighter gas through all the
-// window for one or two of them.
-vec3 PastWindows (vec3 nd, float s0, float gas)
+// The gas past the windows of the ship the camera is in: a soft glow without
+// a pattern, orange low, at the belly and where the flow meets the hull, a
+// thin dull red above, waxing and waning a little here and there: the horizon
+// and the head-up display readable through it
+vec3 PastWindows (vec3 nd)
 {
-	float r = max (length (nd.xy), 0.05);
-	vec2 u = nd.xy / r, t = vec2 (-u.y, u.x);
-	float x = s0 + nd.z / r; // (along the flow, at a distance of 1 from its axis)
-	// (all but the fine ones less themselves a streak or so to the side: single
-	// streaks flicker, but over the window it cancels)
-	float e = Layer (u * 1.4, x, 3.0) - Layer ((u + t * 0.25) * 1.4, x, 3.0);
-	float a = Layer (u * 5.0 + 0.37, x, 7.0) - Layer ((u + t * 0.10) * 5.0 + 0.37, x, 7.0);
-	float b = Layer (u * 9.0 + 0.13, x, 11.0) - MEAN;
-	// (where the gas comes from straight ahead, the nose into the flow, they all meet: finer than a pixel, a grainy spot)
-	float meet = smoothstep (0.05, 0.22, length (nd.xy));
-	e *= meet, a *= meet, b *= meet;
-	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * 0.6 * meet;
-	float wisp = smoothstep (0.36, 0.74, MEAN + 0.25 * e + 0.45 * a + 0.30 * b + 0.12 * g) * clamp (0.9 + 3.0 * b, 0.3, 1.4) * (1.0 + g);
-	float low = 0.18 + min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.31), 1.0);
-	float B = gas * low * (0.25 + wisp) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
-	return Ramp (min (0.65 - 0.6 * min (wisp, 0.85) * min (low, 1.0) + 0.3 * (1.0 - pc.look.x), 0.7)) * (1.3 * B);
+	// (by the ship's own up - the flow's frame has it in its y, z plane, y towards the
+	// belly - so that it fades up the windscreen however the ship meets the flow;
+	// brighter towards where it is going)
+	vec3 up = vec3 (0.0, -sqrt (max (1.0 - pc.misc.x * pc.misc.x, 0.0)), pc.misc.x);
+	float low = exp (-7.0 * dot (nd, up));
+	low = low / (1.0 + 0.25 * low) * (0.9 - 0.5 * nd.z);
+	float wane = 1.0 + 1.6 * (textureLod (detailNoise, nd * 0.11 + vec3 (0.0, 0.0, 2.0 * pc.box.w), 0.0).r - MEAN);
+	float B = 0.85 * (0.015 + 0.13 * low * wane) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
+	low = min (0.3 * low, 1.0);
+	return Ramp (0.62 - 0.45 * low * (0.4 + 0.6 * pc.look.x)) * B;
 }
 
 void main ()
@@ -196,16 +184,27 @@ void main ()
 	ivec2 f = min (ivec2 (gl_FragCoord.xy), textureSize (prepass, 0) - 1);
 	float z = texelFetch (prepass, f, 0).w;
 	if (z > 0.0) t1 = min (t1, z / dir.z);
-	// (the gas in front of the hull capped lower, at the intensity rather
-	// than five times it: seen through it, the hull still reads - the sheet
+	// (the gas in front of the hull capped lower, at 0.7 of the intensity rather
+	// than four times it: seen through it, the hull still reads - the sheet
 	// had covered the ship completely; exposure plan G4)
-	const float HULL_CAP = INSIDE || z > 0.0 && z / dir.z < tOut ? 1.0 : 5.0;
+	const float HULL_CAP = INSIDE || z > 0.0 && z / dir.z < tOut ? 0.7 : 4.0;
 	if (t1 <= t0) discard;
 	if (INSIDE && z > 0.0 && t1 == z / dir.z) {
 		// (no gas before the cabin's walls, nor before the hull outside: nothing of the ship itself is seen
 		// through it. By the distance from the ship's middle, not by its outline seen along the flow: nose
 		// on, much of a cabin lies beside that, and the streaks ran over the window frames and the panel)
 		if (length (o + dq * t1) < 1.6) discard;
+	}
+
+	if (INSIDE) {
+		// (not marched: the gas lies all round, and how much of it lies one way had the hull's outline in it,
+		// in steps across the windscreen)
+		vec3 G = PastWindows (normalize (dq)) * pc.misc.w * GasHold (frame.camera.y * 4.0, pc.look.x);
+		G = GasHue (G, frame.camera.y * 4.0);
+		float lumG = dot (G, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0);
+		outColor = vec4 (PreExp (G), 0.0);
+		outReactive = clamp (lumG / (1.0 + lumG), 0.0, 0.9);
+		return;
 	}
 
 	// the near part (s below the split: the vessel, its shock layer and
@@ -243,21 +242,22 @@ void main ()
 		for (int i = 0; i < n; i++) acc += Emit (o + dq * (b0 + (float (i) + jit) * dt));
 		L += acc * (dt / size);
 	}
+	// (seen along the flow, into its tail: more see-through, or the rays that run
+	// down its sheets draw their outline as a hard bright edge)
+	if (!INSIDE) L *= mix (1.0, 0.25, smoothstep (0.7, 0.99, abs (normalize (dq).z)));
 	L *= pc.misc.w;
 	// (a soft cap: seen edge-on along its sheets, or along its wake, the
 	// optically thin gas would add up to tens of times its face-on light -
 	// the exposure taken down to it, all else black)
-	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 0.05);
-	if (INSIDE) L = PastWindows (normalize (dq), o.z, lumL / (lumL + 0.15 * pc.misc.w)) * pc.misc.w;
-	else L *= 1.0 / (1.0 + lumL / cap);
+	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 1e-5); // (by its own strength: a faint gas's had been capped far above it, and shown as bright as a strong one's)
+	L *= 1.0 / (1.0 + lumL / cap);
 	L *= GasHold (frame.camera.y * 4.0, pc.look.x);
 	L = GasHue (L, frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0); // (as shown: held at night, its own light is tiny)
 	// (over a bright day's Earth or cloud it takes some of what is behind it away: added to white it was a pale
 	// pink. Not over its own hull, nor at night, over the stars)
 	float shown = max (L.r, max (L.g, L.b)) * frame.camera.y * 4.0;
-	float cover = z > 0.0 && z / dir.z < tOut ? 0.0 : 0.8 * shown / (0.35 + shown) * (1.0 - smoothstep (3.0, 7.0, log2 (max (frame.camera.y * 4.0, 1.0))));
+	float cover = INSIDE || z > 0.0 && z / dir.z < tOut ? 0.0 : 0.8 * shown / (0.35 + shown) * (1.0 - smoothstep (3.0, 7.0, log2 (max (frame.camera.y * 4.0, 1.0))));
 	outColor = vec4 (PreExp (L), cover); // (the camera: pre-exposed, M3)
-	if (INSIDE) lum *= 2.5; // (no trace of the last pictures: it smeared the streaks to a haze)
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

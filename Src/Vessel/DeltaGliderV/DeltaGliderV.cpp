@@ -1668,6 +1668,34 @@ void DeltaGliderV::Frost (double dt)
 	if (sys.Control ("ws_ice") != ice) host.SetDerived ("ws_ice", ice);
 }
 
+// The skin's temperatures are the core's (HEATPOINT, Config/Damage/DeltaGliderV.cfg): what the crew reads is what burns
+// through. The doors that open behind the heat shield, and the alerts: near what a point stands, or burnt through already
+void DeltaGliderV::SkinTemps ()
+{
+	OpenHeatPoint ("docking port", door[NOSE].pos > 0.02);
+	OpenHeatPoint ("gear wells", door[GEAR].pos > 0.02);
+	OpenHeatPoint ("payload bay", door[BAY].pos > 0.02);
+	const DWORD n = GetHeatPointCount ();
+	skin.resize (n);
+	double worst = 0, belly = 0;
+	bool burnt = false;
+	for (DWORD i = 0; i < n; i++) {
+		HEATPOINTINFO &h = skin[i];
+		GetHeatPoint (i, &h);
+		if (h.flags & HEATPOINT_LOST) continue;
+		if (h.flags & HEATPOINT_BURNT) { burnt = true; continue; }
+		worst = std::max (worst, h.temp / h.maxtemp);
+		if (!(h.flags & HEATPOINT_COVERED)) belly = std::max (belly, h.temp);
+	}
+	skinWorst = worst, skinHottest = belly;
+	if (!host.Active ()) return;
+	auto &sys = host.Sys ();
+	auto set = [&](const char *id, bool on) { if ((sys.Control (id) != 0) != on) host.SetDerived (id, on ? 1 : 0); };
+	const bool over = burnt || worst > (sys.Control ("hull_over") != 0 ? 0.90 : 0.93);
+	set ("hull_over", over);
+	set ("hull_hot", !over && worst > (sys.Control ("hull_hot") != 0 ? 0.78 : 0.82));
+}
+
 // What the cabin sounds like follows the systems: the air handling is the cabin pump's and the scrubber's fans, running up and
 // down with their power, thinner as the air is; the crew's call-outs have a switch; the count rate of the reactors, if wanted
 void DeltaGliderV::CabinSound (double dt)
@@ -1733,6 +1761,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	const bool park = host.Active () && host.Sys ().Control ("park_brk") != 0; // (mechanical: it holds without power)
 	if (park || parked) SetWheelbrakeLevel (park ? 1 : 0);
 	parked = park;
+	SkinTemps ();
 	Lights (simdt);
 	CabinSound (simdt);
 	Frost (simdt);

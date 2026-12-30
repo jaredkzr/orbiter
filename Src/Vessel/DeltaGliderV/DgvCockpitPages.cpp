@@ -271,15 +271,47 @@ void DgvCockpit::DrawSystems (const std::string &name, DgvDraw &d)
 	}
 	else if (name == "Propellant") DrawPropellant (d);
 	else if (name == "Temperatures") {
-		d.Text (d.W / 2, 20, "TEMPERATURES [°C]", 12.5, LINE);
-		const struct { const char *n, *node; double lo, hi, cold, hot; } q[5] = {{"CABIN", "cabin", 0, 40, 14, 30}, {"AVIONICS", "avionics", -10, 60, -10, 47},
-			{"HULL TOP", "hull_up", -120, 200, 0, 150}, {"HULL BELLY", "hull_low", -120, 200, 0, 150}, {"RADIATOR", "radiator", -100, 400, 0, 100}};
-		for (int i = 0; i < 5; i++) {
-			const double T = sys.Therm ().Temp (q[i].node) - 273.15, y = 58 + (d.H - 66) / 5 * i;
-			const DWORD col = T < q[i].cold ? D::BLUE : T > q[i].hot ? ORANGE : D::GREEN;
-			d.Text (13, y, q[i].n, 11.5, D::WHITE, -1);
-			d.Text (d.W - 13, y, Fmt ("%.0f", T), 12, col, 1);
-			Bar (d, 13, y + 4, d.W - 26, 13, Frac (T, q[i].lo, q[i].hi), col);
+		// the hull from above, its points as warm as they are: green, amber near what they stand, red over it, crossed out
+		// gone; what lies behind the skin (the docking port, the wells) as a square, only while it is in the flow
+		d.Text (d.W / 2, 18, "HULL TEMPERATURE", 12.5, LINE);
+		const double k = 9.0, cx = d.W / 2, cy = 142;
+		auto at = [&](double x, double z) { return D::P (cx + x * k, cy - z * k); };
+		static const double OUT[][2] = {{0.35, 10.6}, {1.0, 9.4}, {1.45, 8}, {1.85, 6.4}, {2.2, 4.4}, {2.45, 3.2}, {4.1, 0.8}, {5.1, -0.4}, {7.5, -3}, {8.7, -3.6}, {9, -7.4}, {7.6, -7.2}, {3.2, -7.2}, {2.6, -8}, {1, -8}};
+		std::vector<oapi::FVECTOR2> hull;
+		const int n = sizeof OUT / sizeof OUT[0];
+		for (int i = 0; i < 2 * n; i++) hull.push_back (i < n ? at (OUT[i][0], OUT[i][1]) : at (-OUT[2 * n - 1 - i][0], OUT[2 * n - 1 - i][1]));
+		d.Path (hull, LINE, 1.6, true);
+		const HEATPOINTINFO *worst = nullptr;
+		double most = -1;
+		std::vector<oapi::FVECTOR2> put;                      // (one behind the other or below it: side by side)
+		for (auto &q : ship.Skin ()) {
+			const bool behind = (q.flags & HEATPOINT_COVERED) != 0, gone = (q.flags & (HEATPOINT_LOST | HEATPOINT_BURNT)) != 0;
+			if (behind && !(q.flags & (HEATPOINT_EXPOSED | HEATPOINT_BURNT))) continue;
+			const double f = q.temp / q.maxtemp;
+			const DWORD col = gone || f > 0.93 ? D::RED : f > 0.82 ? ORANGE : D::GREEN;
+			auto p = at (q.pos.x == 0 ? 0 : std::copysign (std::max (std::fabs (q.pos.x), 0.75), q.pos.x), q.pos.z);
+			for (bool moved = true; moved; ) {
+				moved = false;
+				for (auto &o : put) if (std::fabs (o.x - p.x) < 10 && std::fabs (o.y - p.y) < 10) p.y = o.y + 11, moved = true;
+			}
+			put.push_back (p);
+			if (gone) { d.Line (p.x - 4, p.y - 4, p.x + 4, p.y + 4, col, 2); d.Line (p.x - 4, p.y + 4, p.x + 4, p.y - 4, col, 2); }
+			else if (behind) d.Box (p.x - 4.5, p.y - 4.5, 9, 9, col);
+			else { std::vector<oapi::FVECTOR2> dot; for (int m = 0; m < 12; m++) dot.push_back (D::P (p.x + 4 * std::cos (PI2 * m / 12), p.y + 4 * std::sin (PI2 * m / 12))); d.Fill (dot, col); }
+			if (!gone && f > most) most = f, worst = &q;
+		}
+		if (worst) {
+			std::string l = worst->name;
+			for (char &c : l) c = (char)std::toupper ((unsigned char)c);
+			const DWORD col = most > 0.93 ? D::RED : most > 0.82 ? ORANGE : D::GREEN;
+			d.Text (d.W / 2, 257, l, 10.5, D::WHITE);
+			d.Text (d.W / 2, 273, Fmt ("%.0f", worst->temp - 273.15) + Fmt (" / %.0f °C", worst->maxtemp - 273.15), 12, col);
+		}
+		const struct { const char *n, *node; double cold, hot; } q[3] = {{"CABIN", "cabin", 14, 30}, {"AVIONICS", "avionics", -10, 47}, {"RADIATOR", "radiator", 0, 100}};
+		for (int i = 0; i < 3; i++) {
+			const double T = sys.Therm ().Temp (q[i].node) - 273.15, y = 291 + 14.5 * i;
+			d.Text (13, y, q[i].n, 11, D::WHITE, -1);
+			d.Text (d.W - 13, y, Fmt ("%.0f °C", T), 11, T < q[i].cold ? D::BLUE : T > q[i].hot ? ORANGE : D::GREEN, 1);
 		}
 	}
 	else if (name == "ReadCabin" || name == "ReadLock") {
@@ -390,12 +422,13 @@ void DgvCockpit::DrawLegend (const std::string &name, DgvDraw &d)
 {
 	const std::string what = name.substr (4);
 	int level = 0;                                         // 1 amber, 2 red
+	bool hull = false;                                     // (the ice's legend says HULL while the hull is too hot: never both)
 	if (ship.Host ().Active ()) for (auto &a : ship.Host ().Sys ().Warn ().Active ()) {
 		const std::string &c = a.code;
 		const auto has = [&](const char *w) { return c.find (w) != std::string::npos; };
-		const char *of = Starts (c.c_str (), "RX_") || Starts (c.c_str (), "NODE_HOT:rx") ? (has ("rx2") ? "Rx2" : "Rx1") : has ("hydraulic") ? "Hyd" : c == "WINDSHIELD_ICE" || has ("windshield") ? "Ice" : has ("H2_STORE") || has ("valves") ? "Prop"
+		const char *of = Starts (c.c_str (), "RX_") || Starts (c.c_str (), "NODE_HOT:rx") ? (has ("rx2") ? "Rx2" : "Rx1") : has ("hydraulic") ? "Hyd" : c == "WINDSHIELD_ICE" || has ("windshield") || Starts (c.c_str (), "HULL_") ? "Ice" : has ("H2_STORE") || has ("valves") ? "Prop"
 			: Starts (c.c_str (), "BUS_DEAD") || Starts (c.c_str (), "BAT_LOW") || Starts (c.c_str (), "LOAD_SHED") || Starts (c.c_str (), "FUSE") || Starts (c.c_str (), "NODE_HOT") ? "Elec" : "Cabin";
-		if (what == of) level = std::max (level, a.level == osys::AlertLevel::Warning ? 2 : 1);
+		if (what == of) level = std::max (level, a.level == osys::AlertLevel::Warning ? 2 : 1), hull = hull || Starts (c.c_str (), "HULL_");
 	}
 	auto &door = ship.door;
 	if (what == "Doors") for (int k : {DeltaGliderV::NOSE, DeltaGliderV::HATCH, DeltaGliderV::BAY, DeltaGliderV::RADIATOR}) if (door[k].pos > 0) level = 1;
@@ -406,7 +439,7 @@ void DgvCockpit::DrawLegend (const std::string &name, DgvDraw &d)
 	if (AllLamps ()) level = 1;
 	static const std::map<std::string, const char*> TEXT = {{"Rx1", "RX 1"}, {"Rx2", "RX 2"}, {"Elec", "ELEC"}, {"Hyd", "HYD"}, {"Cabin", "CABIN"}, {"Doors", "DOORS"}, {"Ice", "ICE"}, {"Prop", "PROP"}};
 	if (level) d.Box (0, 0, d.W, d.H, level == 2 ? D::RED : D::AMBER);
-	d.Text (d.W / 2, d.H / 2 + 4.8, TEXT.at (what), 13, level == 2 ? D::WHITE : level ? D::BLACK : DIM);
+	d.Text (d.W / 2, d.H / 2 + 4.8, hull ? "HULL" : TEXT.at (what), 13, level == 2 ? D::WHITE : level ? D::BLACK : DIM);
 }
 
 // ==============================================================

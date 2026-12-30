@@ -31,10 +31,10 @@ EYE = (0.0, 1.17, 5.75)                  # the pilot's, squarely in front of a p
 # the pages in the 3D cockpit, in the order the code reads them: (key, middle [m], yaw, pitch [degrees], scale)
 PLACE = [('main', ORIGIN, 0.0, 17.0, PS), ('sys', (0.0, .625, 6.215), 0.0, 75.0, .55), ('dock', (-.80, .50, 5.98), -73.0, 48.0, .55), ('rx', (.80, .50, 5.98), 73.0, 48.0, .55)]
 def axes (yaw, pitch): t, p = math.radians (yaw), math.radians (pitch); return np.array ((math.cos (t), 0, -math.sin (t))), np.array ((math.sin (t) * math.sin (p), math.cos (p), math.cos (t) * math.sin (p))), np.array ((-math.sin (t) * math.cos (p), math.sin (p), -math.cos (t) * math.cos (p)))
-CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass'.split ())}
+CLS = {n: i + 1 for i, n in enumerate ('plate placard red key keysm collar steel chrome dark rubber grip knob wheel guard bezel lip black alu lens frame seal stud plateb slateb stripb steelb lampr lampa jewel hazard gkey redh white brass barrel rod'.split ())}
 ATLAS = 4096; TPX = 4                    # texels a pixel on the faces
 # (seal: not quite as the frame, so that the two have charts of their own and a clean edge between them)
-DENS = {'black': .06, 'dark': .25, 'rubber': .5, 'frame': .05, 'seal': .051, 'stud': .06, 'bezel': .5, 'lip': .25, 'steelb': .5, 'collar': .5}
+DENS = {'black': .06, 'dark': .25, 'rubber': .5, 'frame': .05, 'seal': .051, 'stud': .06, 'bezel': .5, 'lip': .25, 'steelb': .5, 'collar': .5, 'barrel': .5, 'rod': .5}
 WEAK = {'plateb': .5, 'slateb': .5, 'stripb': .5}          # (the long outer edges of plates)
 
 # ---------------------------------------------------------------- shapes: a loop as a function of its inset d [mm]

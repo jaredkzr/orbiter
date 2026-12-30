@@ -178,7 +178,9 @@ private:
 
 	DeltaGliderV &ship;
 	bool shown = false, fresh = true, seated = false;   // seated: a position just taken
-	double pulled = -1;                                 // [s] how long the dock release has been drawn out
+	bool drawing = false;                               // the dock release is being drawn out, and has not undocked yet
+	double drawSpeed = 0;                               // [ways/s] its speed
+	UINT strutTurn = 0, strutDraw = 0;                  // the animations of its gas strut
 	std::string held;                                   // the key held down
 	std::set<std::string> lifted;                       // the open guards
 	bool scram[2] = {false, false};                     // the button pressed: held in until the reactor has scrammed

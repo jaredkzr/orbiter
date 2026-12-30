@@ -29,6 +29,8 @@
 #include "Dialogs.h"
 #include "DlgMgr.h"
 #include "Orbiter.h"
+#include "Replay.h"
+#include "Debris.h"
 #include "Orbitersdk.h"
 #include "Util.h"
 #include "Log.h"
@@ -431,6 +433,14 @@ void Camera::Attach (Body *_target, int mode)
 {
 	// sanity check
 	if (_target->Type() != OBJTP_VESSEL) mode = 1;
+	// (a destroyed vessel has no cockpit any more: its wreck from outside; the replay shows it as it was)
+	else if (((Vessel*)_target)->Destroyed() && (mode == 0 || (mode == 2 && !external_view))) {
+		const Replay *rp = g_pOrbiter->GetReplay();
+		if (!rp || !rp->Active()) {
+			if (Debris *w = ((Vessel*)_target)->Wreck()) _target = w;
+			mode = 1;
+		}
+	}
 
 	// save current cockpit parameters for later restore
 	if (!external_view && intmode == CAMERA_VIRTUALCOCKPIT)

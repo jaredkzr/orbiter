@@ -35,7 +35,8 @@ void main ()
 	if (hw < hmin) k = max (hw / hmin, 0.3), hw = hmin;
 	// (seen along it, the light of a longer path through the gas on a
 	// shorter stretch of the screen: brighter, as a tube of it would be)
-	k /= max (sl, 0.4);
+	// (but not down its axis: all its length falls on one spot there, a bright star behind the ship)
+	k *= smoothstep (0.02, 0.3, sl) / max (sl, 0.4);
 	vec3 q = p + s * (inTan.w * hw);
 	vPos = q;
 	k *= GasHold (frame.camera.y * 4.0, 1.0); // (held at night as the gas around the ship)

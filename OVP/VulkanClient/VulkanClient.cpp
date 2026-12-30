@@ -551,7 +551,7 @@ void VulkanClient::CameraExposure ()
 	// are for a planet that lights the ground it stands over, which the local
 	// exposure brings in, and for a ship by its own lamps in flight)
 	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
-	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 6.0f * bal;
+	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 20.0f * bal;
 	// (a ship in the glowing gas of its reentry: that light counts as a lit
 	// town's would, the exposure opens no further than GAS_EV. What is held to
 	// the exposure as drawn - the gas itself - does not close it: by night it

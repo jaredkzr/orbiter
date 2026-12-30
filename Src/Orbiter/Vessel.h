@@ -1318,6 +1318,7 @@ public:
 	size_t PartsLost () const { size_t n = 0; for (char c : part_lost) n += c != 0; return n; }
 	size_t GroundHulls () const { return part_lost.empty () || destroyed || fstatus != FLIGHTSTATUS_FREEFLIGHT ? 0 : Hulls ().size (); }
 	bool Destroyed () const { return destroyed; }
+	Debris *Wreck () const { return wreck; } // the largest piece of it, destroyed (null: none)
 	double DestroyedT () const { return destroyed_t; }           ///< [s] simulation time it was destroyed
 	const std::string &DestroyReason () const { return destroy_reason; }
 	// destroyed: a hidden ghost that follows the largest piece of its wreck
@@ -1452,13 +1453,16 @@ private:
 	// [impl13] why it broke up, in words: "hit the ground at 5500 m/s (3165 g)", a blow's closing
 	// speed, or the load (part: the joint that gave, nullptr none; over: its load / strength)
 	// breaks up: every part becomes a piece of debris, the vessel is deleted
-	Debris *Wreck () const { return wreck; }
 	void FollowWreck ();
 	float PartLoad (int part) const { return part >= 0 && part < (int)part_load.size() ? part_load[part] : 0.0f; }
 	// load of a part's joint / its strength in the last step
+	heatpoints::Points &HeatPoints () const;
+	// the points of its skin whose temperature is followed (Config/Damage/<class>.cfg; none for most classes)
 	double PartTemp (int part) const { return part >= 0 && part < (int)part_temp.size() ? part_temp[part] : 0.0; }
 	// [K] temperature of a part (damage model on; 0: not known)
 	void UpdateHeating ();
+	void UpdateHeatPoints ();
+	void BurnOff (int part, double temp, const char *where);
 	// after the step: aerodynamic heating and radiative cooling of the
 	// parts; parts too hot fail
 	bool PortLost (DWORD i) const { return !part_lost.empty() && ElementLost (dock[i], dock[i]->ref); }
@@ -2024,6 +2028,8 @@ private:
 	std::vector<float> part_load;                // load / strength of each part's joint in the last step
 	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
 	std::vector<double> part_temp;               // [K] temperature of each part
+	mutable heatpoints::Points heat_points;
+	mutable bool heat_read = false;              // (its class's configuration read)
 	bool destroyed = false;
 	double prop_spilt = 0.0;                     // (0..1) the share of its propellant that burned with parts torn off (Destroy: the rest)
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed
