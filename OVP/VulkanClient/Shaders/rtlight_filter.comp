@@ -29,8 +29,10 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 	vec3 na, sa = vec3 (0.0), wa = vec3 (1e-6), nq;
 	vec4 nl, sl = vec4 (0.0), wl = vec4 (1e-6), mq;
 	Counts (imageLoad (accN, p).x, na, nl);
-	vec3 ya = clamp ((6.0 - na) / 5.0, 0.0, 1.0);
-	vec4 yl = clamp ((6.0 - nl) / 5.0, 0.0, 1.0);
+	// (few samples: not where none are to come, the light does not reach the surface)
+	vec4 ca = imageLoad (accA, p), cl = imageLoad (accL, p);
+	vec3 ya = clamp ((6.0 - na) / 5.0, 0.0, 1.0) * step (ca.xyz, vec3 (1.5));
+	vec4 yl = clamp ((6.0 - nl) / 5.0, 0.0, 1.0) * step (cl, vec4 (1.5));
 	float young = max (max (ya.x, max (ya.y, ya.z)), max (max (yl.x, yl.y), max (yl.z, yl.w)));
 	// (the glow outside the windows comes from all about, and few of its rays find a way out: from the farthest too)
 	vec4 g = vec4 (equal (vec4 (pc.glow), vec4 (1.0, 2.0, 3.0, 4.0)));
@@ -76,7 +78,8 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 			vec4 aq = imageLoad (accA, q);
 			if (abs (aq.w - d.w) > 0.03 * d.w + 0.02 || aq.w <= 0.0) continue;
 			if (dot (UnpackNormal (imageLoad (accN, q).y), d.xyz) < 0.995) continue;
-			fa += aq.xyz, fl += imageLoad (accL, q), fw += 1.0;
+			vec4 lq = imageLoad (accL, q);
+			fa += mix (aq.xyz, ra, greaterThan (aq.xyz, vec3 (1.5))), fl += mix (lq, rl, greaterThan (lq, vec4 (1.5))), fw += 1.0;
 		}
 		if (fw > 4.5) { // (seen from all sides: not at the edge of a surface)
 			fa = (fa + ra) / (fw + 1.0), fl = (fl + rl) / (fw + 1.0);

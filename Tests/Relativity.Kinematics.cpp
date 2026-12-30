@@ -293,6 +293,58 @@ TEST_CASE ("Trip solver: Earth to a Mars-like target", "[trips]")
 	}
 }
 
+TEST_CASE ("Trip solver: across the galaxy at a million g", "[trips]")
+{
+	// (a peak Lorentz factor of 1e10: the last burn takes away a proper
+	// velocity known to 1e-6 c only. It never converged: the autopilot gave up,
+	// and tried for half a second in every frame until then)
+	TripSpec spec;
+	spec.accel = 1e6 * G0;
+	spec.start.x = Vector (-7.5e10, -2.2e9, 1.05e11);
+	spec.start.u = Vector (3000.0, 0.0, 29000.0);
+	const Vector at (Vector (0.05, -0.1, -1.0).unit () * (26582.0 * LY));
+	spec.target = [at](double t, Vector &x, Vector &v) { v = Vector (1.1e4, -2e3, 7e3), x = at + v * t; };
+	Trip fast = SolveTrip (spec);
+	REQUIRE (fast.ok);
+	CHECK (fast.iterations < 20);
+	CHECK (fast.gammaMax > 1e10);
+	CHECK (std::isfinite (fast.gammaMax));
+	CHECK_THAT (fast.tArrive, WithinRel (26582.0 * LY / C, 1e-3));
+
+	// a set time a little later (hours, months)
+	for (double late : { 10.0, 1e4, 1e7 }) {
+		CAPTURE (late);
+		TripSpec set = spec;
+		set.tArrive = fast.tArrive + late;
+		Trip trip = SolveTrip (set);
+		CHECK (trip.ok);
+		CHECK (trip.coastDt > 0.0);
+	}
+
+	// on the way: at a set time, from the last plan (as the autopilot does)
+	TripSpec way = spec;
+	way.tArrive = fast.tArrive + 1.0;
+	Trip last = SolveTrip (way);
+	REQUIRE (last.ok);
+	for (double t : { 10.0, 1e3, 1.6e5, 1e7, 1e10 }) {
+		CAPTURE (t);
+		TripSpec now = spec;
+		// (the ship's time of Orbiter's t: c/a asinh (a t / c), nearly from rest)
+		const double tau = C / spec.accel * std::asinh (spec.accel * t / C);
+		now.start = TripState (way, last, tau);
+		now.tArrive = way.tArrive;
+		now.warm = &last, now.warmElapsed = tau;
+		Trip trip = SolveTrip (now);
+		CHECK (trip.ok);
+		CHECK (trip.iterations < 20);
+		// (from a saved flight: without a plan)
+		now.warm = nullptr;
+		CHECK (SolveTrip (now).ok);
+		now.tArrive = 0.0;
+		CHECK (SolveTrip (now).ok);
+	}
+}
+
 TEST_CASE ("Trip solver: random problems", "[trips]")
 {
 	std::mt19937 rng (17);
@@ -429,4 +481,23 @@ TEST_CASE ("Clock rates: GPS", "[clocks]")
 	CHECK_THAT ((sat - ground) * 86400.0 * 1e6, WithinAbs (38.6, 0.05));
 	// special relativity alone: 1/gamma
 	CHECK_THAT (1.0 + ClockRateMinus1 (0.36 * C * C, 0.0), WithinRel (0.8, 1e-14));
+}
+
+TEST_CASE ("Near c: clock, relative motion and gravity stay finite", "[kinematics]")
+{
+	const double phi = -1e-11 * C * C; // (a star's, 900 AU off)
+	for (double g : { 1.5, 100.0, 1e6, 1e10 }) {
+		CAPTURE (g);
+		Vector u (0, 0, C * std::sqrt (g * g - 1.0));
+		CHECK_THAT (1.0 + ClockRateMinus1OfU (u.length2 (), phi), WithinRel (1.0 / g, std::max (2e-11, 2e-16 * g)));
+		CHECK (std::isfinite (ClockRateMinus1 (VelocityOfU (u).length2 (), phi)));
+		// (from a frame moving after it at 0.6 c: the rapidities' difference)
+		Vector r (RelativeU (Vector (0, 0, 0.6 * C), u));
+		CHECK_THAT (std::asinh (r.z / C), WithinAbs (std::acosh (g) - std::atanh (0.6), 1e-9));
+		// gravity: across the way twice the Newtonian on light, per momentum; along it the energy's change
+		const Vector side (FastFallURate (Vector (1e-3, 0, 0), u)), along (FastFallURate (Vector (0, 0, 1e-3), u));
+		const double b2 = 1.0 - 1.0 / (g * g);
+		CHECK_THAT (side.x, WithinRel (1e-3 * g * (1.0 + b2), 1e-9));
+		CHECK_THAT (along.z, WithinRel (1e-3 * g, 1e-9));
+	}
 }

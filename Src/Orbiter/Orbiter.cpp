@@ -64,6 +64,7 @@
 #include "MapView.h"
 #include "ControlsUI.h"
 #include "Relativity.h"
+#include "RelTravel.h"
 #include "MfdWindow.h"
 #include "Transfer.h"
 #include "Replay.h"
@@ -1734,6 +1735,16 @@ void Orbiter::IncWarpFactor ()
 		SetShipWarp (pow (10.0, floor (log10 (shipWarp)+EPS)+1.0));
 		return;
 	}
+	// (a trip at relativistic speed, at the most of Orbiter's clock: on by the
+	// ship's, which goes on from there - a trip to another star takes years of
+	// Orbiter's time, days of the ship's)
+	const reltravel::Controller *trip = g_focusobj ? g_focusobj->RelTripIf () : nullptr;
+	if (trip && trip->Engaged () && td.Warp () > MaxWarpLimit * (1.0 - EPS)) {
+		double phi = RigidBody::Potential (g_focusobj->GPos());
+		double ship = td.Warp () * (1.0 + relativity::ClockRateMinus1OfU (g_focusobj->ProperVel ().length2(), phi));
+		SetShipWarp (pow (10.0, floor (log10 (std::max (ship, MinWarpLimit))+EPS)+1.0));
+		return;
+	}
 	double logw = log10 (td.Warp());
 	SetWarpFactor (pow (10.0, floor (logw+EPS)+1.0));
 }
@@ -1914,18 +1925,37 @@ void Orbiter::UpdateOrigin ()
 	} else if (originSettle > 0) originSettle--;
 }
 
+double Orbiter::ShipClockLimit () const
+{
+	if (!g_focusobj || !g_psys) return MaxWarpLimit;
+	if (DeepSpace (g_focusobj->GPos())) return DeepWarpLimit;
+	// (a trip through a system: TRIP_STEPS steps or more to the nearest body
+	// at the speed relative to it. By a massive black hole deep space ends
+	// tens of light years off, years of Orbiter's time at the speed of light)
+	const reltravel::Controller *trip = g_focusobj->RelTripIf ();
+	if (!trip || !trip->Engaged () || !g_focusobj->Relativistic ()) return MaxWarpLimit;
+	const double TRIP_STEPS = 100.0;
+	double frame = td.SimDT / std::max (td.Warp (), 1e-9), t = 1e300;
+	if (!(frame > 0.0)) return std::max (MaxWarpLimit, td.Warp ());
+	for (size_t i = 0; i < g_psys->nGrav (); i++) {
+		const CelestialBody *b = g_psys->GetGravObj ((int)i);
+		double v = (g_focusobj->GVel () - b->GVel ()).length ();
+		if (v > 0.0) t = std::min (t, std::max (0.0, g_focusobj->GPos ().dist (b->GPos ()) - b->Size ()) / v);
+	}
+	return std::clamp (t / (TRIP_STEPS * frame), MaxWarpLimit, DeepWarpLimit);
+}
+
 void Orbiter::UpdateShipWarp ()
 {
 	if (shipWarp <= 0.0) return;
 	// (Orbiter's clock per the vessel's: dt/dtau, from its speed and the
 	// potential; the vessel's own step stays bounded on its clock)
-	double rate = 1.0, wmax = MaxWarpLimit;
+	double rate = 1.0;
 	if (g_focusobj) {
 		double phi = RigidBody::Potential (g_focusobj->GPos());
-		rate = 1.0 / (1.0 + relativity::ClockRateMinus1 (g_focusobj->GVel().length2(), phi));
-		if (DeepSpace (g_focusobj->GPos())) wmax = DeepWarpLimit;
+		rate = 1.0 / (1.0 + relativity::ClockRateMinus1OfU (g_focusobj->ProperVel ().length2(), phi));
 	}
-	double w = std::clamp (shipWarp * rate, MinWarpLimit, wmax);
+	double w = std::clamp (shipWarp * rate, MinWarpLimit, ShipClockLimit ());
 	if (fabs (w - td.Warp()) > 1e-6 * w) {
 		td.SetWarp (w, 0.0);
 		ApplyWarpFactor ();

@@ -1723,6 +1723,10 @@ void DeltaGliderV::CabinSound (double dt)
 
 void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 {
+	// (near c the ship's clock runs slow: her systems, stores and crew live by it)
+	RELSTATE rel;
+	if (oapiGetRelState (GetHandle (), &rel) && (rel.flags & RELSTATE_RELATIVISTIC) && rel.clockRate > 0 && rel.clockRate < 1) simdt *= rel.clockRate;
+
 	// thrust demand per reactor from what the throttles ask (in units of one main engine's full flow)
 	double hoverAll = hoverMax[0] + hoverMax[1] + hoverMax[2];
 	const char *ids[2] = {"rx1", "rx2"};
@@ -2283,7 +2287,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			}
 		}
 		if (msgid == VMSG_CHANNEL_SET && name == "dgv:touch_only") { cockpit->TouchOnly (c->value != 0); return 1; }
-		if (!name.compare (0, 8, "dgv:fit:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Fit ().Set (name.substr (8), c->value) : cockpit->Fit ().Get (name.substr (8), c->value)) ? 1 : 0;   // dgv:fit:shade:L0, visor:L, seat:slide
+		if (!name.compare (0, 8, "dgv:fit:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Fit ().Set (name.substr (8), c->value) : cockpit->Fit ().Get (name.substr (8), c->value)) ? 1 : 0;   // dgv:fit:shade:L0, visor, seat:slide
 		if (!name.compare (0, 9, "dgv:knee:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Knee ().Set (name.substr (9), c->value) : cockpit->Knee ().Get (name.substr (9), c->value)) ? 1 : 0;
 		if (!name.compare (0, 10, "dgv:cabin:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Comfort ().Set (name.substr (10), c->value) : cockpit->Comfort ().Get (name.substr (10), c->value)) ? 1 : 0;
 		if (!name.compare (0, 11, "dgv:safety:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Safety ().Set (name.substr (11), c->value) : cockpit->Safety ().Get (name.substr (11), c->value)) ? 1 : 0;

@@ -76,6 +76,12 @@ struct Predictor::Context {
 	struct Sample { Vector p, v; };
 	// relative true states (to the parent's true position) on each body's sample grid
 	std::unordered_map<const CelestialBody*, std::unordered_map<long long, Sample>> cache;
+	// the grid's interval of each body, as its first samples were taken: the
+	// one a snapshot suggests changes with the body's distance (the Moon's by
+	// a tenth in a fortnight), and samples kept by their number on another
+	// grid are of other times
+	std::unordered_map<const CelestialBody*, double> gridStep;
+	double mjdRef = 0.0;              // the date the samples' times count from
 	size_t nsample = 0;
 
 	// per evaluation
@@ -148,7 +154,7 @@ struct Predictor::Context {
 	void Rel (int i, double t, Vector &p, Vector &v)
 	{
 		const auto &b = in->bodies[i];
-		double h = b.hstep;
+		double h = gridStep.emplace (b.body, b.hstep).first->second;
 		long long k = (long long)floor (t / h);
 		auto &c = cache[b.body];
 		auto get = [&](long long kk) -> const Sample& {
@@ -169,6 +175,7 @@ struct Predictor::Context {
 	void Begin (const Input &input)
 	{
 		in = &input;
+		if (nsample > 2000000 || mjdRef != td.MJD_ref) cache.clear(), gridStep.clear(), nsample = 0, mjdRef = td.MJD_ref; // (bound the memory; another date)
 		size_t n = in->bodies.size();
 		rel0.assign (n, Vector()), relv0.assign (n, Vector());
 		G.assign (n, Vector()), GV.assign (n, Vector());
@@ -177,7 +184,6 @@ struct Predictor::Context {
 		tEval = -1e100;
 		for (size_t i = 0; i < n; i++)
 			if (in->bodies[i].analytic) Rel ((int)i, in->t0, rel0[i], relv0[i]);
-		if (nsample > 2000000) cache.clear(), nsample = 0; // (bound the memory)
 	}
 
 	// global states of all the bodies at time t (parents first)

@@ -646,13 +646,20 @@ void main()
 			float NoV = max(dot(Nw, V), 1e-3);
 			float fres = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
 			float rgh = clamp(fxVar / 0.008, 0.0, 1.0); // roughened by a jet: matte, less reflective
+			// (by night, the slopes the drawn waves don't resolve, as in the glitter: the
+			// sea seen edge-on is no mirror (its mean reflectance: Bruneton et al. 2010),
+			// and shows the sky from higher up. As a mirror it drew the airglow a
+			// second time, a brown line along the edge of the globe)
+			float sigN = atm.seaPrm.y > 0.0 ? sqrt(clamp(waveVar, 0.0, 0.09)) * smoothstep(0.02, -0.12, dot(Ng, L)) : 0.0;
+			if (sigN > 0.0) fres = 0.02 + 0.98 * pow(1.0 - NoV, 5.0 * exp(-2.69 * sigN)) / (1.0 + 22.7 * pow(sigN, 1.5));
 			fres *= mix(1.0, 0.55, rgh);
 			if (hasAtm) {
 				vec3 R = reflect(-V, Nw);
 				// (reflections towards the water itself would see it again: kept
 				// above the horizon)
 				float rh = dot(R, N);
-				if (rh < 0.02) R = normalize(R + N * (0.02 - rh));
+				float rh0 = 0.02 + 2.0 * sigN;
+				if (rh < rh0) R = normalize(R + N * (rh0 - rh));
 				vec3 T, Rp = normalize(mat3(atm.viewToPlanet) * R);
 				// (the sky as it is drawn, from its table: the march, up to 16
 				// steps for every pixel of the sea, where there is none)

@@ -402,7 +402,7 @@ bool DgvCockpit::Load (int id)
 	if (hud.size > 0 && view < PASSENGER) oapiVCRegisterHUD (&hud);
 	oapiVCRegisterArea (AID_TOP, PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE);   // (first, so that a control on it is found over it)
 	auto fitting = [](int i) { oapiVCRegisterArea (AID_FIT + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP); };
-	if (view == SEAT || view == PASSENGER) for (int i = 0; i < DgvFit::VISORS; i++) fitting (i);   // (the shades: at the windows, behind all else)
+	if (view == SEAT || view == PASSENGER) for (int i = 0; i < DgvFit::VISOR; i++) fitting (i);   // (the shades: at the windows, behind all else)
 	if (view == SEAT) for (int i = 0; i < 7; i++) oapiVCRegisterArea (AID_CABIN + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP);
 	Top ();
 	for (int p = 0; p < NPAGE; p++) if (view < PASSENGER) {   // (out of a passenger's reach)
@@ -415,7 +415,7 @@ bool DgvCockpit::Load (int id)
 			oapiVCSetAreaClickmode_Quadrilateral (aid, q[0], q[1], q[2], q[3]);
 		}
 	}
-	if (view == SEAT || view == PASSENGER) for (int i = DgvFit::VISORS; i < DgvFit::NTHING; i++) fitting (i);
+	if (view == SEAT || view == PASSENGER) for (int i = DgvFit::VISOR; i < DgvFit::NTHING; i++) fitting (i);
 	if (view < PASSENGER) oapiVCRegisterArea (AID_KNEE, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN);
 	if (view >= MODULE) {
 		oapiVCRegisterArea (AID_VIEW, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP);

@@ -1,7 +1,7 @@
 # Copyright (c) Martin Schweiger
 # Licensed under the MIT License
 
-"""The cabin's fittings: window shades, sun visors, the seat's control panel, the kneeboard on its arm. Writes
+"""The cabin's fittings: window shades, the sun visor, the seat's control panel, the kneeboard on its arm. Writes
 Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh, dgvp_knee_arm.msh and Src/Vessel/DeltaGliderV/DgvFitMesh.h.
 
     blender -b --factory-startup -P dgv_fittings.py
@@ -50,20 +50,20 @@ def shade (M, n, q, w):
 		o = unit ((b - a) if i == 0 else (a - b)); y_ = unit (p1 - p0); o = unit (o - y_ * (o @ y_)); prof = ((-.0040, IN - .014), (-.0040, IN + .0070), (-.0030, IN + .0080), (.0195, IN + .0080), (.0205, IN + .0076), (.0205, IN + .0066), (.0195, IN + .0062), (-.0012, IN + .0062), (-.0012, IN - .014))
 		solid (M ('grey'), [[p + o * u + w * e for u, e in prof] for p in (p0, p1 + y_ * .012)], 'plate', (0, 0)); slab (M ('dark'), Fr (p1 + y_ * .012 + o * .0048 + w * (IN + .001), o, w, y_), .0200, .034, -.004, .003, 'plate', .003, .0010, 1, 3, low=True, caps=(1, 1))
 
-# ---------------------------------------------------------------- the visors
+# ---------------------------------------------------------------- the visor
 
-HINGE = A3 (0, 1.292, 6.302); STOW = unit (A3 (0, .56, -.83)); VX = (.006, .246); VH = .150          # their hinge; along the ceiling; across; how deep they hang
-def visor (M, sx, n):
-	x = STOW; o = HINGE + A3 (sx * (VX[0] + VX[1]) / 2, 0, 0) + STOW * (.012 + VH / 2); w = VX[1] - VX[0]; f = Fr (o, X, STOW, unit (np.cross (X, STOW))); r = loop (w, VH, .022, 6)
+HINGE = A3 (0, 1.292, 6.302); STOW = unit (A3 (0, .56, -.83)); VX = .208; VH = .150          # its hinge; along the ceiling; half across (one panel, the pilot sits amidships; clear of the oxygen box, dgv_safety.py PBOX: its side at .225); how deep it hangs
+def visor (M, n):
+	o = HINGE + STOW * (.012 + VH / 2); w = 2 * VX; f = Fr (o, X, STOW, unit (np.cross (X, STOW))); r = loop (w, VH, .022, 6)
 	slab (M ('tint', n), f, w - .004, VH - .004, -.0016, .0016, 'plate', .020, .0008, 2, 6, low=True, caps=(1, 1)); hoop (M ('dark', n), f, w + .005, VH + .005, .0245, [(.0070, -.0022), (.0062, -.0036), (.0012, -.0036), (0, -.0024), (0, .0024), (.0012, .0036), (.0062, .0036), (.0070, .0022)], 7)
-	tube (M ('milled', n), [HINGE + A3 (sx * v, 0, 0) for v in VX], .0038, 'plate', 16)
-	for v in (.040, .200):          # its clamps on the rod, two screws in each; friction rings beside them
-		c = Fr (HINGE + A3 (sx * v, 0, 0) + STOW * .009, X, STOW, f.z); slab (M ('anodark', n), c, .030, .030, -.0062, .0062, 'plate', .005, .0018, 2, 5, low=True, caps=(1, 1)); [fast (M, [Fr (c (0, 0, 0), c.x, c.y, c.z * e) (a, .0085, .0062) for a in (-.0085, .0085)], c.z * e, 'torx', .0058, part=n, up=STOW) for e in (1, -1)]
-		for e in (1, -1): turned (M ('milled', n), Fr (HINGE + A3 (sx * v + e * .0155, 0, 0), Y, Z, X * e), [(.0040, 0), (.0066, .0004), (.0066, .0030), (.0040, .0034)], 'plate', 20, (0, 0))
+	tube (M ('milled', n), [HINGE + A3 (v, 0, 0) for v in (-VX, VX)], .0038, 'plate', 16)
+	for v in (-.150, .150):          # its clamps on the rod, two screws in each; friction rings beside them
+		c = Fr (HINGE + A3 (v, 0, 0) + STOW * .009, X, STOW, f.z); slab (M ('anodark', n), c, .030, .030, -.0062, .0062, 'plate', .005, .0018, 2, 5, low=True, caps=(1, 1)); [fast (M, [Fr (c (0, 0, 0), c.x, c.y, c.z * e) (a, .0085, .0062) for a in (-.0085, .0085)], c.z * e, 'torx', .0058, part=n, up=STOW) for e in (1, -1)]
+		for e in (1, -1): turned (M ('milled', n), Fr (HINGE + A3 (v + e * .0155, 0, 0), Y, Z, X * e), [(.0040, 0), (.0066, .0004), (.0066, .0030), (.0040, .0034)], 'plate', 20, (0, 0))
 	t = Fr (f (0, VH / 2 + .0085, 0), X, STOW, f.z); slab (M ('webbing', n), t, .036, .024, -.0010, .0010, 'plate', .004, .0004, 1, 4, low=True, caps=(1, 1)); [strip (M, 'zigzag', Fr (t.o, t.x, t.y, t.z * e) (-.014, .0, .0010), Fr (t.o, t.x, t.y, t.z * e) (.014, .0, .0010), STOW, t.z * e, .008, n) for e in (1, -1)]
 def brackets (M):
 	up = unit (A3 (0, .86, .20))
-	for x in (-.252, 0, .252): p = HINGE + A3 (x, 0, 0); slab (M ('grey'), Fr (p + up * .018, X, unit (np.cross (up, X)), up), .010, .020, -.026, .040, 'plate', .004, .0016, 2, 4, low=True, caps=(1, 1)); [fast (M, [p + X * e * .005 + up * a for a in (0, .030)], X * e, 'torx', .0062, up=up) for e in (1, -1)]
+	for x in (-.2145, .2145): p = HINGE + A3 (x, 0, 0); slab (M ('grey'), Fr (p + up * .018, X, unit (np.cross (up, X)), up), .010, .020, -.026, .040, 'plate', .004, .0016, 2, 4, low=True, caps=(1, 1)); [fast (M, [p + X * e * .005 + up * a for a in (0, .030)], X * e, 'torx', .0062, up=up) for e in (1, -1)]
 
 # ---------------------------------------------------------------- the seat's panel, on the plate beside Main's right side
 
@@ -106,12 +106,12 @@ def main ():
 	indoors ()
 	TOL[0] = .00005
 	v = lambda q: '{%.4f, %.4f, %.4f}' % tuple (float (a) for a in q); grp = lambda ids, *n: [i for k, i in sorted (ids.items ()) if k.split ('_')[0] in n]; lst = lambda q: '{%s}' % ', '.join (map (str, q)); out = lambda M, n: D.export (M, os.path.join ('..', n), A3 (0, 0, 0), True)[0]
-	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The cabin's fittings (Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh): shades, visors, the seat's panel, the", '// kneeboard. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_fittings.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvfit {', '']
+	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The cabin's fittings (Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh): shades, visor, the seat's panel, the", '// kneeboard. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_fittings.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvfit {', '']
 	M = D.Mesh ('shades'); Q = panes (); [shade (M, *q) for q in Q]; ids = out (M, 'dgvp_shades')
 	o += ['// a shade, drawn down as modelled: its cloth, its bar (two groups); its corners in the plane of its pane (top left, top right, bottom', '// left, bottom right, seen from inside) and the way in', 'struct Shade { const char *id; UINT cloth, bar[2]; VECTOR3 at[4], in; };', 'const Shade SHADE[] = {'] + ['\t{"%s", %d, %s, {%s}, %s},' % (n, grp (ids, n)[0], lst (grp (ids, n + 'bar')), ', '.join (map (v, q)), v (w)) for n, q, w in Q] + ['};', 'const int NSHADE = %d;' % len (Q), 'const double SHADE_IN = %.4f;     // [m] the cloth inside the pane' % IN, '']
-	M = D.Mesh ('fit'); [visor (M, s, n) for s, n in ((-1, 'VisorL'), (1, 'VisorR'))]; brackets (M); f = seat_panel (M); ids = out (M, 'dgvp_fit')
-	for n in ('VisorL', 'VisorR', *('Rock' + r for r, _ in ROCKER), 'Rest'): q = grp (ids, n); o += ['static UINT %s[] = %s;' % (n, lst (q)), 'const UINT N%s = %d;' % (n, len (q))]
-	o += ['// the visors: stowed along the ceiling as modelled; they turn down about the x axis through VISOR_HINGE', 'const VECTOR3 VISOR_HINGE = %s, VISOR_STOWED = %s;' % (v (HINGE), v (STOW)), 'const double VISOR_TURN = %.4f, VISOR_X0 = %.3f, VISOR_X1 = %.3f, VISOR_H = %.3f;     // [rad] until it hangs straight down; across (the right one), deep [m]' % (-(math.pi - math.atan2 (-STOW[2], STOW[1])), *VX, VH + .02), '']
+	M = D.Mesh ('fit'); visor (M, 'Visor'); brackets (M); f = seat_panel (M); ids = out (M, 'dgvp_fit')
+	for n in ('Visor', *('Rock' + r for r, _ in ROCKER), 'Rest'): q = grp (ids, n); o += ['static UINT %s[] = %s;' % (n, lst (q)), 'const UINT N%s = %d;' % (n, len (q))]
+	o += ['// the visor: stowed along the ceiling as modelled; it turns down about the x axis through VISOR_HINGE', 'const VECTOR3 VISOR_HINGE = %s, VISOR_STOWED = %s;' % (v (HINGE), v (STOW)), 'const double VISOR_TURN = %.4f, VISOR_X = %.3f, VISOR_H = %.3f;     // [rad] until it hangs straight down; half across, deep [m]' % (-(math.pi - math.atan2 (-STOW[2], STOW[1])), VX, VH + .02), '']
 	o += ["// the seat's panel: its middle, the ways right, up and out; the rockers' middles along the first (slide, height, recline), each a half up", '// and a half down; the button that puts the seat back', 'const VECTOR3 PANEL = %s, PANEL_X = %s, PANEL_Y = %s, PANEL_Z = %s;' % (v (f (0, .004, .0034)), v (f.x), v (f.y), v (f.z)), 'const double ROCKER_X[3] = {%s}, ROCKER_W = %.4f, ROCKER_H = %.4f, REST_Y = %.4f;' % (', '.join ('%.4f' % x for _, x in ROCKER), RW, RH, -.0355), '']
 	M = D.Mesh ('knee'); knee (M); ids = out (M, 'dgvp_knee'); M = D.Mesh ('arm'); arm (M); out (M, 'dgvp_knee_arm')
 	o += ['// the kneeboard: its page (a texture of its own), size and middle; the board; where its arm holds it; the length of the arm\'s two links', 'const UINT KNEE_PAGE = %d, KNEE_TEX = %d;' % (grp (ids, 'Page')[0], TEX (os.path.join (ROOT, 'Meshes/DeltaGliderV/dgvp_knee.msh'), 'dgvl_knee')), 'const double KNEE_W = %.4f, KNEE_H = %.4f, KNEE_Y = %.4f, KNEE_BW = %.4f, KNEE_BH = %.4f, KNEE_BACK = %.4f, KNEE_LINK = %.4f;' % (SW, SH, SY, KW, KH, .0245, LINK), '', '} // namespace dgvfit', '']

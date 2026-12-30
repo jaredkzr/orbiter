@@ -419,6 +419,10 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 		double ofs = 0.0;
 		if (sscanf (line+5, "%lf", &ofs) == 1) SetClockOffset (ofs);
 		return true;
+	} else if (!_strnicmp (line, "PROPERVEL", 9)) { // the proper velocity near c [m/s]
+		Vector u;
+		if (sscanf (line+9, "%lf%lf%lf", &u.x, &u.y, &u.z) == 3) SetProperVel (u);
+		return true;
 	} else if (!_strnicmp (line, "DESTROYED", 9)) {
 		saved_destroyed = true;
 		return true;

@@ -1,7 +1,7 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
-// The cabin's fittings (Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh): shades, visors, the seat's panel, the
+// The cabin's fittings (Meshes/DeltaGliderV/dgvp_shades.msh, dgvp_fit.msh, dgvp_knee.msh): shades, visor, the seat's panel, the
 // kneeboard. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_fittings.py. Do not edit by hand.
 
 #pragma once
@@ -24,10 +24,8 @@ const Shade SHADE[] = {
 const int NSHADE = 7;
 const double SHADE_IN = 0.0300;     // [m] the cloth inside the pane
 
-static UINT VisorL[] = {9, 10, 11, 19, 21, 12};
-const UINT NVisorL = 6;
-static UINT VisorR[] = {13, 14, 15, 20, 22, 16};
-const UINT NVisorR = 6;
+static UINT Visor[] = {9, 10, 11, 15, 16, 12};
+const UINT NVisor = 6;
 static UINT Rockslide[] = {7, 8};
 const UINT NRockslide = 2;
 static UINT Rockheight[] = {3, 4};
@@ -36,9 +34,9 @@ static UINT Rockrecline[] = {5, 6};
 const UINT NRockrecline = 2;
 static UINT Rest[] = {2};
 const UINT NRest = 1;
-// the visors: stowed along the ceiling as modelled; they turn down about the x axis through VISOR_HINGE
+// the visor: stowed along the ceiling as modelled; it turns down about the x axis through VISOR_HINGE
 const VECTOR3 VISOR_HINGE = {0.0000, 1.2920, 6.3020}, VISOR_STOWED = {0.0000, 0.5593, -0.8290};
-const double VISOR_TURN = -2.1643, VISOR_X0 = 0.006, VISOR_X1 = 0.246, VISOR_H = 0.170;     // [rad] until it hangs straight down; across (the right one), deep [m]
+const double VISOR_TURN = -2.1643, VISOR_X = 0.208, VISOR_H = 0.170;     // [rad] until it hangs straight down; half across, deep [m]
 
 // the seat's panel: its middle, the ways right, up and out; the rockers' middles along the first (slide, height, recline), each a half up
 // and a half down; the button that puts the seat back

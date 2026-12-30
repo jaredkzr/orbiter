@@ -69,7 +69,12 @@ vec3 UnpackNormal (uint u)
 
 // a signal without a sample in this frame (rawA; rawL: visibility is 0 or 1, never between)
 const float NO_SAMPLE = -1.0, NO_SAMPLE_L = 0.5;
-// accumulated sun (accA.x) of a surface that has had none: it faces away
+// accumulated sun (accA.x) of a surface that has had none: it faces away.
+// Inside a cabin (shared rays) of any signal, and of its samples: its light
+// does not reach the surface. Not a lit sample: at an edge, which the anti-
+// aliasing's jitter puts now on this face and now on the next, the one beside
+// it took it over, and the sun shone on it through the hull (white dashes
+// along the panels' edges)
 const float NO_SUN = 2.0;
 
 vec3 ViewPos (vec2 pix, float z)

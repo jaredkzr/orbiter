@@ -315,7 +315,7 @@ void Instrument_RelTravel::DrawTrip (const RLayout &L)
 		Row (ui, R(2), "Arrival", c->HasTarget () ? "no trip found" : "no target", ui.Colour (mfdui::ALERT));
 	}
 	if (p.ok) {
-		if (p.trip.vmax >= 0.001 * C) snprintf (buf, sizeof (buf), "%.5f c   gamma %.4g", p.trip.vmax / C, Gamma (p.trip.vmax));
+		if (p.trip.vmax >= 0.001 * C) snprintf (buf, sizeof (buf), "%.5f c   gamma %.4g", p.trip.vmax / C, p.trip.gammaMax);
 		else snprintf (buf, sizeof (buf), "%.1f km/s", p.trip.vmax * 1e-3);
 		Row (ui, R(4), "Top speed", buf, ui.Colour (mfdui::TEXT));
 	}
@@ -370,18 +370,18 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 	DWORD txt = ui.Colour (mfdui::TEXT), acc = ui.Colour (mfdui::ACCENT);
 
 	// speed (relative to the target, if any; else the Solar System's frame)
-	Vector vrel (vessel->GVel());
+	Vector vrel (vessel->GVel()), urel (vessel->ProperVel ());
 	Vector r;
 	if (c->HasTarget ()) {
 		Vector tx, tv;
 		c->TargetState (td.SimT0, tx, tv);
-		vrel = AddVelocity (-tv, vessel->GVel()), r = tx - vessel->GPos();
+		vrel = AddVelocity (-tv, vessel->GVel()), urel = RelativeU (tv, urel), r = tx - vessel->GPos();
 	}
-	double v = vrel.length(), gam = Gamma (v);
+	double v = vrel.length(), gam = GammaOfU (urel);
 	FmtSpeed (b2, sizeof (b2), v);
 	Row (ui, R(0), c->HasTarget () ? "Speed (target)" : "Speed", b2, acc);
 	const BlackHole *bhole = vessel->StrongFieldHole ();
-	snprintf (buf, sizeof (buf), "%.6g   rapidity %.4g", gam, Rapidity (std::min (v, 0.999999999999 * C)));
+	snprintf (buf, sizeof (buf), "%.6g   rapidity %.4g", gam, std::asinh (urel.length () / C));
 	if (!bhole) Row (ui, R(1), "Lorentz factor", buf, txt);
 
 	// the drive and what it is felt as

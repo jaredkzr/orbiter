@@ -145,7 +145,7 @@ def main ():
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8)); small = lambda a, k: a.reshape (a.shape[0] // k, k, a.shape[1] // k, k, *a.shape[2:]).mean ((1, 3))
 	for w, fn, kn in (('hard', hard, 1), ('soft', soft, 2)):
 		if w not in what: continue
-		c, s, m, n = fn (work, J); save ('dgvp_' + w, u8 (c), 'color'); save ('dgvp_%s_norm' % w, u8 (n if kn == 1 else small (n, kn)), 'normal'); save ('dgvp_%s_rghn' % w, u8 (small (s, 2)), 'gray'); save ('dgvp_%s_metal' % w, u8 (small (m, 4)) if w == 'hard' else Image.new ('L', (64, 64), 0), 'gray')
+		c, s, m, n = fn (work, J); save ('dgvp_' + w, u8 (c), 'fine'); save ('dgvp_%s_norm' % w, u8 (n if kn == 1 else small (n, kn)), 'normal'); save ('dgvp_%s_rghn' % w, u8 (small (s, 2)), 'gray'); save ('dgvp_%s_metal' % w, u8 (small (m, 4)) if w == 'hard' else Image.new ('L', (64, 64), 0), 'gray')
 	if 'detail' in what:
 		for w, (a, n) in detail ().items (): save ('dgvp_%s_detail' % w, u8 (a), 'gray'); save ('dgvp_%s_detnorm' % w, u8 (n), 'normal')
 	if tex:

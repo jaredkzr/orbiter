@@ -251,15 +251,15 @@ def main ():
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8)); half = lambda a, k=2: u8 (a.reshape (a.shape[0] // k, k, a.shape[1] // k, k).mean ((1, 3)))
 	if 'atlas' in what: c, s, m, n = atlas (np.load (os.path.join (work, 'panel.npz')), J['arts']); save ('dgvp', u8 (c), 'color'); save ('dgvp_norm', u8 (n), 'normal'); save ('dgvp_rghn', half (s), 'gray'); save ('dgvp_metal', half (m), 'gray')
-	if 'plate' in what: c, n, s = plate (); save ('dgvp_plate', u8 (c), 'color'); save ('dgvp_plate_norm', u8 (n), 'normal'); save ('dgvp_plate_rghn', half (s), 'gray'); save ('dgvp_plate_metal', Image.new ('L', (64, 64), 0), 'gray')
+	if 'plate' in what: c, n, s = plate (); save ('dgvp_plate', u8 (c), 'fine'); save ('dgvp_plate_norm', u8 (n), 'normal'); save ('dgvp_plate_rghn', half (s), 'gray'); save ('dgvp_plate_metal', Image.new ('L', (64, 64), 0), 'gray')
 	if 'pages' in what:
 		for k, P in J['pages'].items (): save ('dgvp_%s_ink' % k, u8 (ink (P)), 'color'); save ('dgvp_%s_wear' % k, u8 (wear (P, np.load (os.path.join (work, 'relief_%s.npy' % k)))), 'color'); P['dyn'] and save ('dgvp_%s_dyn' % k, Image.new ('RGB', tuple (P['dyn'])), 'color')
 		save ('dgvp_dock_view', Image.new ('RGB', (8, 8)), 'color')          # (the external viewer's, before its first picture)
 	if 'small' in what:
-		c, n, s = lining (); save ('dgvp_lining', u8 (c), 'color'); save ('dgvp_lining_norm', u8 (n), 'normal'); save ('dgvp_lining_rghn', u8 (s), 'gray'); save ('dgvp_lining_metal', Image.new ('L', (64, 64), 0), 'gray'); save ('dgvp_lit', u8 (lit ()), 'color'); save ('dgvp_hud', Image.new ('RGB', (64, 64)), 'color')
+		c, n, s = lining (); save ('dgvp_lining', u8 (c), 'fine'); save ('dgvp_lining_norm', u8 (n), 'normal'); save ('dgvp_lining_rghn', u8 (s), 'gray'); save ('dgvp_lining_metal', Image.new ('L', (64, 64), 0), 'gray'); save ('dgvp_lit', u8 (lit ()), 'color'); save ('dgvp_hud', Image.new ('RGB', (64, 64)), 'color')
 		r = fbm (512, 200, 4, 31); q = fbm (512, 30, 4, 32); save ('dgvp_glass', Image.new ('RGB', (64, 64), (255, 255, 255)), 'color'); save ('dgvp_glass_rghn', u8 (.94 - .025 * np.clip (r, 0, 1) - .015 * np.clip (q, 0, 1)), 'gray'); save ('dgvp_glass_metal', Image.new ('L', (64, 64), 0), 'gray')
 	if 'seat' in what:
-		c, n, s = pads (); save ('dgvp_seat', u8 (c), 'color'); save ('dgvp_seat_norm', u8 (n), 'normal'); save ('dgvp_seat_rghn', u8 (s), 'gray'); save ('dgvp_seat_metal', Image.new ('L', (64, 64), 0), 'gray')
+		c, n, s = pads (); save ('dgvp_seat', u8 (c), 'fine'); save ('dgvp_seat_norm', u8 (n), 'normal'); save ('dgvp_seat_rghn', u8 (s), 'gray'); save ('dgvp_seat_metal', Image.new ('L', (64, 64), 0), 'gray')
 		y, x = np.mgrid[0:256, 0:128]; g = .80 + .20 * np.exp (-((x / 127 - .5) ** 2 * 6 + (y / 255 - .5) ** 2 * 5)) - .05 * ((x % 8 < 1) | (y % 8 < 1)); save ('dgvp_seat_lamp', u8 (g[..., None] * hexc ('#fff3de')), 'color')
 	if 'frost' in what: save ('dgvp_frost', u8 (frost (J['pages']['main']['frost'])), 'color'); save ('dgvp_frost_transl', Image.new ('RGB', (64, 64), (150, 154, 158)), 'color')
 	if tex:

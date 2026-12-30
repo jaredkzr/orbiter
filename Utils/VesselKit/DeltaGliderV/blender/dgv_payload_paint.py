@@ -25,7 +25,7 @@ def main ():
 	u8 = lambda a: Image.fromarray ((np.clip (a, 0, 1) * 255 + .5).astype (np.uint8))
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
 	on = lambda q: not want or q in want
-	def tiled (name, c, dx, dy, s, m): save (name, u8 (c), 'color'); save (name + '_norm', u8 (pack (dx, dy)), 'normal'); save (name + '_rghn', u8 (s), 'gray'); save (name + '_metal', u8 (m) if np.ptp (m) > .004 else u8 (m[:16, :16]), 'gray')
+	def tiled (name, c, dx, dy, s, m): save (name, u8 (c), 'fine'); save (name + '_norm', u8 (pack (dx, dy)), 'normal'); save (name + '_rghn', u8 (s), 'gray'); save (name + '_metal', u8 (m) if np.ptp (m) > .004 else u8 (m[:16, :16]), 'gray')
 	import dgv_payload_mats, dgv_payload_labels
 	dgv_payload_mats.paint (on, tiled, save, u8, P)
 	if on ('labels'): dgv_payload_labels.paint (save, P)

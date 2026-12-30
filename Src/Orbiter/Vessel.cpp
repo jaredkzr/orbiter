@@ -5212,9 +5212,10 @@ void Vessel::DesignEngineLoads (const std::vector<ThrustSpec> &thruster, double 
 
 bool Vessel::StructureCurrent (double Me, unsigned gen) const
 {
-	// (made again when the hulls change or the empty mass changes by more than 1 %, unless damaged: a ship
-	// whose stores are used up changes its empty mass a little every step)
-	return gen == hull_gen && fabs (Me - emass) <= 0.01 * Me;
+	// (made again when the hulls change, the empty mass grows by more than 1 % or falls by more than 20 %, unless
+	// damaged: a ship whose stores are used up changes its empty mass a little every step, and a tank that ran empty
+	// was made again some 200 times on the way. It is no weaker for being emptier)
+	return gen == hull_gen && emass <= 1.01 * Me && emass >= 0.8 * Me;
 }
 
 std::unique_ptr<Vessel::StructureJob> Vessel::NewStructureJob () const
@@ -8147,6 +8148,9 @@ void Vessel::WriteDefault (ostream &ofs) const
 		ofs << "  RELDRIVE " << setprecision(10) << reldrive.accel << (reldrive.on ? " ON" : "") << endl;
 	if (fabs (clockOfs) >= 1.0)
 		ofs << "  CLOCK " << setprecision(15) << clockOfs << endl;
+	// (near c: the velocity saved rounds to c, the proper velocity not)
+	if (Vector u (ProperVel ()); u.length2 () > 1e4 * relativity::C * relativity::C)
+		ofs << "  PROPERVEL " << setprecision(17) << u.x << ' ' << u.y << ' ' << u.z << endl;
 	if (reltrip && reltrip->HasTarget ()) {
 		const reltravel::Settings &rs = reltrip->settings;
 		// (a star: "star:" and its name, '_' for ' ')
