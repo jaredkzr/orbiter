@@ -105,6 +105,7 @@ public:
 	DgvMoves &Suits () { return suits; }
 	const DgvFit &Fittings () const;                    // shades, visors, the pilot's seat
 	void Notice (const std::string &text) { Message (text); }
+	bool MasterShutdown ();                             // everything off: on the ground or docked only
 	class DgvComfort &Comfort ();                       // life in the cabin (the Cabin page of the displays)
 	class DgvSafety &Safety ();                         // fuses, access panels, masks, cabin faults
 	int CockpitView () const;                           // the page or seat looked from (-1: none of them)
@@ -145,6 +146,7 @@ public:
 	enum Circuit { LAND, DOCKING, FLOOD, AREA, CABIN, BAYLAMP, WELL, NCIRCUIT };
 
 	DgvCameras cameras {*this};                                 // the outside cameras
+	double MainThrust (int i) const { return GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax; }   // of full
 	int CameraMode () const { return cameraMode; }              // the displays' External Viewer page
 private:
 	int cameraMode = -1;

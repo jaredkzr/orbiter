@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Vulkan.HeadView: the pilot's head on its spring (HeadSpring.h). The
 DeltaGlider V pulling up with the stick at the stop: the head sinks by some
-centimetres in the 3D cockpit, not at a flat page nor with the setting at 0
-(ORBITER_VK_SHAKE=0), and the switches are clicked where they are drawn.
+centimetres, not with the setting at 0 (ORBITER_VK_SHAKE=0), and the switches are clicked where they are drawn.
     python3 HeadView.py <dir for the pictures>
 """
 import json
@@ -16,7 +15,7 @@ from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ORBCTL = [sys.executable, os.path.join(ROOT, "Utils", "Playtest", "orbctl.py"), "--session", "headview"]
-SEAT, PAGE = 5, 0  # the panels of oapi.set_panel: the 3D cockpit, the main page
+SEAT = 5  # the panel of oapi.set_panel
 LAUNCH = """dofile ("%s") V = vessel.get_interface ("GV")
 function UP () LOOK.fly ("GV", "", "Earth", -80.68, 28.6, 2500, 330, 0, 1.2, 0, 230) end
 function EYE () local p = V:global2local (oapi.get_cameraglobalpos ()) return string.format ("%%.6f %%.6f %%.6f", p.x, p.y, p.z) end""" % os.path.join(ROOT, "Tests", "Look", "look.lua")
@@ -37,11 +36,11 @@ def areas():  # the switches' places in the picture
     return {k: np.array(v[:2], dtype=float) for k, v in json.loads(run("anchors", "vc.")).items()}
 
 
-def pull(page):
+def pull():
     """how far the head goes from cruise to 8 g and more [mm]"""
     run("lua", "V:set_adclevel (AIRCTRL.ELEVATOR, 0) UP ()")
     run("wait", "1")
-    run("lua", f'LOOK.setatt () oapi.set_cameramode ({{mode = "cockpit", cockpitmode = "vc", pos = 0}}) oapi.set_panel ({page})')
+    run("lua", f'LOOK.setatt () oapi.set_cameramode ({{mode = "cockpit", cockpitmode = "vc", pos = 0}}) oapi.set_panel ({SEAT})')
     run("wait", "5")
     run("lua", "UP ()")
     run("wait", "1")
@@ -75,6 +74,14 @@ def drawn(shots, p, near):
     return best
 
 
+def alike(shot, p):
+    """how much the piece about p looks like itself 6 pixels up or down (a lever's long slot: no place to go by)"""
+    a, r = np.asarray(Image.open(shot).convert("L"), dtype=float), 24
+    x, y = int(round(p[0])), int(round(p[1]))
+    t, *w = (a[y + d - r:y + d + r, x - r:x + r].ravel() for d in (0, -6, 6))
+    return max(np.corrcoef(t, v)[0, 1] for v in w)
+
+
 def main():
     d = os.path.abspath(sys.argv[1])
     os.makedirs(d, exist_ok=True)
@@ -91,24 +98,22 @@ def main():
             run("wait", "5")
             run("lua", " ".join(LAUNCH.split("\n")))
             if shake == "1":
-                res["vc"], a0, a1, shots = pull(SEAT)
+                res["vc"], a0, a1, shots = pull()
                 shots = [shutil.copy(s, os.path.join(d, n)) for s, n in zip(shots, ("cruise.png", "pull.png"))]
-                res["page"], _, _, _ = pull(PAGE)
             else:
-                res["off"], _, _, _ = pull(SEAT)
+                res["off"], _, _, _ = pull()
         finally:
             run("stop", ok=False)
     if not (-50.0 <= res["vc"][1] < -25.0 and abs(res["vc"][0]) < 5.0):
         bad.append("the head does not sink by 25 to 50 mm")
-    for k in ("page", "off"):
-        if np.abs(res[k]).max() > 0.1:
-            bad.append(f"it moves ({k})")
+    if np.abs(res["off"]).max() > 0.1:
+        bad.append("it moves with the setting at 0")
     n, worst = 0, 0.0
     for name, p in sorted(a0.items()):
         if name not in a1 or not (130 < p[0] < 1150 and 130 < p[1] < 590):
             continue
         m = drawn(shots, p, a1[name] - p)
-        if m[0] < 0.9:
+        if m[0] < 0.9 or alike(shots[0], p) > 0.9:
             continue  # (a display, or nothing to know it by)
         n += 1
         worst = max(worst, float(np.abs(a1[name] - p - m[1:]).max()))
@@ -116,7 +121,7 @@ def main():
         bad.append(f"only {n} switches found in both pictures")
     elif worst > 3.0:
         bad.append("switches clicked beside where they are drawn")
-    print(f"HeadView: {'failed: ' + '; '.join(bad) if bad else 'passed'} (sunk {res['vc'][1]:.1f} mm; flat page {np.abs(res['page']).max():.2f}, "
+    print(f"HeadView: {'failed: ' + '; '.join(bad) if bad else 'passed'} (sunk {res['vc'][1]:.1f} mm; "
           f"setting 0 {np.abs(res['off']).max():.2f} mm; {n} switches within {worst:.1f} pixels of their places)")
     sys.exit(bool(bad))
 

@@ -309,7 +309,6 @@ bool Pane::ProcessMouse_OnRunning (UINT event, DWORD state, DWORD x, DWORD y, co
 
 void Pane::TogglePanelMode ()
 {
-	if (panelmode == 3 && g_focusobj && g_focusobj->CycleCockpit ()) return; // (the vessel has a cockpit more)
 	for (int i = 0; i < 3 && !SetPanelMode ((panelmode%3) + 1); i++);
 }
 
@@ -501,6 +500,7 @@ int Pane::SwitchPanel (int dir)
 		break;
 	case 3:
 		if (vcockpit) {
+			if (g_focusobj && g_focusobj->PanelKey (dir)) return vcid;
 			id = vcockpit->Connect (dir);
 			if (id >= 0) id = SelectVC (id);
 		}

@@ -20,7 +20,7 @@ layout.
 | --- | --- |
 | `C` | cockpit / external view |
 | `V`, `alt+V` | external camera mode: Auto, Free, Orbital, Chase, Locked, Flyby (and back) |
-| `F8` | cockpit mode: glass cockpit, 2D panel, virtual cockpit |
+| `F8` | cockpit mode: glass cockpit, 2D panel, virtual cockpit (DG-V: glass cockpit, pilot's seat) |
 | `` ` `` | view reset (cockpit: look forward; external: behind the vessel) |
 | arrow keys | cockpit: look around; external: orbit the camera |
 | `alt+Left/Right/Up/Down` | cockpit: switch panels |

@@ -1746,7 +1746,7 @@ if (ORBITER_TEST_EXE)
 			set_tests_properties(Vulkan.Shocks PROPERTIES TIMEOUT 300
 				PASS_REGULAR_EXPRESSION "Shocks: passed"
 				FAIL_REGULAR_EXPRESSION "Shocks: failed")
-			# the pilot's head on its spring: in the 3D cockpit only, the switches clicked where they are drawn
+			# the pilot's head on its spring, the switches clicked where they are drawn
 			add_test(
 				NAME "Vulkan.HeadView"
 				COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Vulkan/HeadView.py ${CMAKE_CURRENT_BINARY_DIR}/HeadView

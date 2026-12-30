@@ -25,7 +25,7 @@
 
 namespace dgvbar {
 
-const UINT NGRP = 18;
+const UINT NGRP = 16;
 const UINT G_Parts = 0;
 const UINT G_Face_strip = 1;
 const UINT G_KeyPageMain = 2;
@@ -42,8 +42,6 @@ const UINT G_LitKeyPageSeat = 12;
 const UINT G_LitKeyChecklist = 13;
 const UINT G_Wear = 14;
 const UINT G_Ink = 15;
-const UINT G_SideParts = 16;
-const UINT G_SideFace_strip = 17;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 0;     // (no displays)
@@ -79,10 +77,6 @@ const LitGroup LIT[] = {
 	{"LitKeyChecklist", G_LitKeyChecklist},
 };
 const int NLIT = 6;
-
-// what lies beyond the page, for the flat view: hidden in the 3D cockpit
-const UINT SIDE_GRP[] = {G_SideParts, G_SideFace_strip};
-const int NSIDE_GRP = 2;
 
 } // namespace dgvbar
 

@@ -52,7 +52,7 @@ def main_page ():
 	# hover stabilisation
 	p.cap (18, 334, 836, 'HOVER STABILISATION')
 	for i, (n, l) in enumerate ((('Level', 'LEVEL'), ('HoldVS', 'HOLD|V/S'), ('HoldAlt', 'HOLD|ALT'))): p.key ('Key' + n, 66 + i * 110, 858, 92, 46, l)
-	p.line (66, 912, 66, 926, 176, 926, 176, 912); p.line (121, 926, 121, 939); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '+   SET   −', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
+	p.line (66, 912, 66, 926, 176, 926, 176, 912); p.line (121, 926, 121, 939); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '−   SET   +', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
 	p.window ('ReadVS', 64, 946, 180, 978); p.window ('ReadAlt', 64, 1000, 180, 1032); p.wheel ('WheelVS', 268, 964, 104, 26)
 	# displays, attitude
 	p.mfd ('L', 402, 534); p.mfd ('R', 1188, 534); p.cap (374, 760, 935, 'ATTITUDE PROGRAM')
@@ -243,14 +243,10 @@ def surround (page):
 		if c[2] > 6: frost (page, rounded (L), n)
 	page.lining = bvh; lin = dgv_cabin.Lining (page, bvh, panes, rounded); dgv_cabin.shield (page, lin, None); bm.free ()
 
-# ---------------------------------------------------------------- the pages that fill the screen
+# ---------------------------------------------------------------- the other pages
 
-SIDE = 1000          # plain plate beyond the page's edges [px], for wide screens
 def full (key, *plates):
 	p = Page (key); page = rr (4, 0, 1916, 1080); p.C.loft (page, [(0, -14), (0, -13.9)], 'black', 'black')
-	# what lies beyond the page: groups of its own, which the 3D cockpit hides
-	Grp ('SideParts').loft (rr (-SIDE, -80, 1920 + SIDE, 1160), [(0, -14), (0, -13.9)], 'black', 'black', holes=[[(x, y, -13.9) for x, y in page (0)]])
-	for x0, x1 in ((-SIDE, 4), (1916, 1920 + SIDE)): p.plate (x0, -80, x1, 1160, 'slate').pre = 'Side'
 	for b in plates: p.plate (*b)
 	return p
 
@@ -334,9 +330,8 @@ def docking_page ():
 	p.finish (); return p
 
 def bar_page ():
-	"""the strip under every page: the keys that change the page"""
-	p = Page ('bar', 1084); p.foot = 1126; p.plate (-6, 1084, 1926, 1126, 'strip'); Grp ('SideParts')
-	for x0, x1 in ((-SIDE, -6), (1926, 1920 + SIDE)): p.plate (x0, 1084, x1, 1126, 'strip').pre = 'Side'          # (beyond the page: not in the 3D cockpit)
+	"""the strip under Main: the keys that turn the head to a page"""
+	p = Page ('bar', 1084); p.foot = 1126; p.plate (-6, 1084, 1926, 1126, 'strip')
 	for x in (14, 1906): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
 	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
 	p.key ('KeyChecklist', 1590, 1091, 150, 28, 'CHECKLIST', 12, KEYW)          # (the kneeboard: DgvKnee)
@@ -351,7 +346,7 @@ PAGES = [(main_page, 'main', 'dgvp', 'DgvPanel', 'dgvpanel'), (reactors_page, 'r
 	(bar_page, 'bar', 'dgvp_bar', 'DgvPanelBar', 'dgvbar'), (dgv_seat.seat_page, 'seat', 'dgvp_seat', 'DgvPanelSeat', 'dgvseat'), (dgv_lock.lock_page, 'lock', 'dgvp_lock', 'DgvPanelLock', 'dgvlock'),
 	(dgv_nose.nose_page, 'nose', 'dgvp_nose', 'DgvPanelNose', 'dgvnose')]          # (maker, key, mesh, header, namespace)
 def order ():
-	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10, 'Side': 11}          # (new ones at the end: the code and its tests count on the order)
+	k = {'Face': 0, 'Parts': 0, 'Surround': 1, 'Lit': 3, 'Lamp': 3, 'Mfd': 4, 'Displays': 5, 'Wear': 6, 'Ink': 7, 'Glass': 8, 'Hud': 9, 'Frost': 10}          # (new ones at the end: the code and its tests count on the order)
 	def rank (n):
 		if n.startswith ('Mfd') and not n.endswith ('Display'): return 2
 		return next ((v for q, v in k.items () if n.startswith (q)), 2)
@@ -577,8 +572,6 @@ def header (path, ns, mesh, page, D, texs):
 	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
 	if page.id == 'lock': o += ['', '// how the doors open: back into the chamber, then aside [m]'] + ['const VECTOR3 %s = %s;' % (n, f3 (v)) for n, v in dgv_lock.MOVES.items ()]
 	if page.id == 'nose': o += ['', '// the inner hatch turns about the x axis through HATCH_HINGE, up under the roof [rad]', 'const VECTOR3 HATCH_HINGE = %s;' % f3 (dgv_nose.HINGE), 'const double HATCH_TURN = %.5f;' % math.radians (-dgv_nose.TURN)]
-	side = [n for n in names if n.startswith ('Side')]
-	if side: o += ['', '// what lies beyond the page, for the flat view: hidden in the 3D cockpit', 'const UINT SIDE_GRP[] = {%s};' % ', '.join ('G_' + n for n in side), 'const int NSIDE_GRP = %d;' % len (side)]
 	o += ['', '} // namespace ' + ns, '', '#endif // !' + g_]; open (path, 'w').write ('\n'.join (o) + '\n')
 
 def tell (p, m): print ('%s: %d groups, %d triangles, most vertices %d, displays %s, ink %s' % (p.id, len (m.groups), sum (len (g.tri) for g in m.groups), max (len (g.vtx) for g in m.groups), p.dyn, p.inkn)); print (sorted (((len (g.tri), g.label) for g in m.groups), reverse=True)[:8])

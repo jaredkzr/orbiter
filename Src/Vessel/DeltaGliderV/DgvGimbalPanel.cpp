@@ -14,7 +14,7 @@ void DgvGimbalPanel::Display ()
 	if (oapiGetFocusObject () != ship.GetHandle ()) return;
 	// the tag belongs to the head-up display; the open panel stays, whatever the view
 	const int view = ship.CockpitView ();
-	const bool hud = oapiCameraInternal () && oapiGetHUDMode () != HUD_NONE && (view < 0 || view == DgvCockpit::MAIN || view == DgvCockpit::SEAT);
+	const bool hud = oapiCameraInternal () && oapiGetHUDMode () != HUD_NONE && (view < 0 || view == DgvCockpit::SEAT);
 	if (!open && !hud) return;
 	const ImVec2 screen = ImGui::GetIO ().DisplaySize;
 	const float u = screen.y / 1080;                         // (Unit () is known only in the window)

@@ -18,7 +18,7 @@ public:
 	void Create ();                                     // its meshes (clbkSetClassCaps)
 	void VisualCreated (VISHANDLE v) { visual = v, set = false; }
 	void VisualDestroyed () { visual = nullptr; }
-	void Show (bool seated);                            // in the 3D cockpit
+	void Show (bool on);                                // in the cockpit
 	struct Eye { VECTOR3 at, right, up, dir; double aperture; };   // aperture: half the view's height [rad]
 	// each frame; module: the living module's vessel, joined to the cabin (null: none). own: the pilot's time [s]
 	void Step (const person::Space *rooms, const Eye &eye, OBJHANDLE module, double own);

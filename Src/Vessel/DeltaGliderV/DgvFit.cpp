@@ -259,7 +259,7 @@ void DgvFit::Step (double dt, const VECTOR3 &eye, const VECTOR3 &dir)
 
 VECTOR3 DgvFit::EyeShift () const
 {
-	const double y = 1.170 - HINGE.y, z = 5.750 - HINGE.z, c = cos (seat[RECLINE]), s = sin (seat[RECLINE]);   // (the head leans back with it)
+	const double y = 1.210 - HINGE.y, z = 5.750 - HINGE.z, c = cos (seat[RECLINE]), s = sin (seat[RECLINE]);   // (the head leans back with it)
 	return _V(0, y * c + z * s - y, z * c - y * s - z) + SeatShift ();
 }
 

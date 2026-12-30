@@ -3,8 +3,8 @@
 # Licensed under the MIT License
 
 """Writes Tests/Input/DGVParity.input from the cockpit pages' headers (Src/Vessel/DeltaGliderV/DgvPanel*.h): every control of
-every page is clicked twice, on its flat page and from the pilot's seat in the 3D cockpit, and must be the one the click
-reaches both times (what it then does is the same code). Run it after the panel has been exported anew."""
+every page is clicked from the pilot's seat and must be the one the click reaches. Run it after the panel has been exported
+anew."""
 
 import math, os, re
 
@@ -23,15 +23,14 @@ def controls (s):
 main = text (''); ORIGIN, V, W = (num (re.search (n + r' = (\{[^}]*\})', main)[1]) for n in ('ORIGIN', 'V_AXIS', 'W_AXIS'))
 PLACE = {m[1]: num (m[2]) for m in re.finditer (r'^\t\{"(\w+)", (.*)\},$', text ('Seat')[text ('Seat').index ('PLACE[] ='):], re.M)}
 def seen (page, p):
-	"""where a point of a page is in the 3D cockpit (DgvCockpit::InPlace)"""
+	"""where a point of a page is in the cockpit (DgvCockpit::InPlace)"""
 	if page in ('main', 'bar'): return p
 	x, y, z, yaw, pitch, k = PLACE[page]; a, b = math.radians (yaw), math.radians (pitch); d = [p[i] - ORIGIN[i] for i in range (3)]; u = d[0], dot (d, V), dot (d, W)
 	ax = (math.cos (a), 0, -math.sin (a)), (math.sin (a) * math.sin (b), math.cos (b), math.cos (a) * math.sin (b)), (-math.sin (a) * math.cos (b), math.sin (b), -math.cos (a) * math.cos (b))
 	return [(x, y, z)[i] + k * sum (u[j] * ax[j][i] for j in range (3)) for i in range (3)]
 
 PAGES = (('main', '', 0), ('sys', 'Sys', 1), ('dock', 'Dock', 2), ('rx', 'Rx', 3), ('bar', 'Bar', 4))
-o = ['''# Every control of the DeltaGlider V's cockpit, on its flat page and from the seat in the 3D cockpit: a click reaches the same
-# one both times. Written by Utils/VesselKit/DeltaGliderV/parity_input.py; run that after exporting the panel anew.
+o = ['''# Every control of the DeltaGlider V's cockpit, from the pilot's seat: a click reaches it. Written by Utils/VesselKit/DeltaGliderV/parity_input.py; run that after exporting the panel anew.
 
 lua v = vessel.get_focusinterface ()
 lua v:set_channel ("dgv:touch_only", 1)
@@ -44,13 +43,12 @@ lua at = function (x, y, z) x, y, z = x - eye ("x"), y - eye ("y"), z - eye ("z"
 wait 10
 key F8
 wait 20''']
-for seat in (0, 1):
-	for key, hd, id in PAGES:
-		C = controls (text (hd)); view = 5 if seat else 0 if key == 'bar' else id; where = '%s_%s' % (key, 'seat' if seat else 'page'); base = 100 + (200 * id if seat or key == 'bar' else 0)
-		o += ['', '# %s, %s: %d controls' % (key, 'from the seat' if seat else 'the page', len (C)), 'lua oapi.set_panel (%d)' % view, 'wait 70']
-		for i, (n, p) in enumerate (C):
-			if seat: o += ['lua at (%.4f, %.4f, %.4f)' % tuple (seen (key, p)), 'wait 2']
-			o += ['click @vc.%d' % (base + i), 'wait 1', 'lua got ("%s", %d, "%s", %d)' % (where, id * 1000 + i, n, id * 1000 + next ((k for k, c in enumerate (C) if n[:3] == 'Tog' and c[0] == 'Guard' + n[3:]), i))]
-		o += ['lua all ("%s", %d)' % (where, len (C))]
+for key, hd, id in PAGES:
+	C = controls (text (hd)); base = 100 + 200 * id
+	o += ['', '# %s: %d controls' % (key, len (C)), 'wait 70']
+	for i, (n, p) in enumerate (C):
+		o += ['lua at (%.4f, %.4f, %.4f)' % tuple (seen (key, p)), 'wait 2', 'click @vc.%d' % (base + i), 'wait 1']
+		o += ['lua got ("%s", %d, "%s", %d)' % (key, id * 1000 + i, n, id * 1000 + next ((k for k, c in enumerate (C) if n[:3] == 'Tog' and c[0] == 'Guard' + n[3:]), i))]
+	o += ['lua all ("%s", %d)' % (key, len (C))]
 o += ['exit', '']
 open (os.path.join (ROOT, 'Tests', 'Input', 'DGVParity.input'), 'w').write ('\n'.join (o))

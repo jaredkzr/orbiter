@@ -44,9 +44,9 @@ inline std::vector<Piece> Pieces ()
 		add (p, m, g);
 	};
 	all (PANEL, MAIN, dgvpanel::NGRP, {dgvpanel::G_Hud, dgvpanel::G_Frost, dgvpanel::G_Wear, dgvpanel::G_Ink});
-	all (PAGE_SYS, SYS, dgvsys::NGRP, {dgvsys::SIDE_GRP[0], dgvsys::SIDE_GRP[1], dgvsys::G_Ink});
-	all (PAGE_DOCK, DOCK, dgvdock::NGRP, {dgvdock::SIDE_GRP[0], dgvdock::SIDE_GRP[1], dgvdock::G_Ink});
-	all (PAGE_RX, RX, dgvrx::NGRP, {dgvrx::SIDE_GRP[0], dgvrx::SIDE_GRP[1], dgvrx::G_Ink});
+	all (PAGE_SYS, SYS, dgvsys::NGRP, {dgvsys::G_Ink});
+	all (PAGE_DOCK, DOCK, dgvdock::NGRP, {dgvdock::G_Ink});
+	all (PAGE_RX, RX, dgvrx::NGRP, {dgvrx::G_Ink});
 	all (STRIP, BAR, dgvbar::NGRP, {dgvbar::G_Ink});
 	add (SHELL, SEAT, {dgvseat::G_SeatBody, dgvseat::G_SeatTrim, dgvseat::G_SeatPadsDark, dgvseat::G_SeatParts});   // (deck, walls, housings, the overhead pod)
 	add (PILOT, SEAT, {dgvseat::G_PilotSlideBody, dgvseat::G_PilotSlideTrim, dgvseat::G_PilotPanBody, dgvseat::G_PilotPanTrim, dgvseat::G_PilotPanPads, dgvseat::G_PilotPanPadsDark, dgvseat::G_PilotPanParts,

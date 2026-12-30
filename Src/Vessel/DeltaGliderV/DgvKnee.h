@@ -18,14 +18,12 @@ public:
 	DgvKnee (DeltaGliderV &ship, const DgvFit &fit, const DgvLoose &loose);
 	~DgvKnee ();
 	void Create ();                                     // its meshes (clbkSetClassCaps)
-	// how it is shown: not at all; on its arm by the seat; before the camera of a page of the panel (eye, its directions)
-	enum How { HIDDEN, ARM, PAGE };
-	void Show (How how, const VECTOR3 &eye, const VECTOR3 &right, const VECTOR3 &up, const VECTOR3 &dir);
+	void Show (bool on) { shown = on; }                 // on its arm by the seat
 	void VisualCreated (VISHANDLE vis) { visual = vis, set = false; }
 	void VisualDestroyed () { visual = nullptr; }
 	void Toggle ();                                     // out, at the list this moment of the flight calls for; or stowed
 	bool Open () const { return open; }
-	bool Usable () const { return how != HIDDEN && out > 0.9; }
+	bool Usable () const { return shown && out > 0.9; }
 	void Step (double dt);
 	void Draw (DgvFonts &fonts, bool power);            // its page, if anything on it has changed
 	void Quad (VECTOR3 q[4]) const;                     // the page, as seen: top left, top right, bottom left, bottom right
@@ -48,9 +46,8 @@ private:
 	int at = 0;
 	bool open = false, set = false;                     // set: the page's texture is on the mesh
 	double out = 0;                                     // 0 stowed .. 1 before the pilot
-	How how = HIDDEN;
+	bool shown = false;
 	VECTOR3 pos = {0, 0, 0}, X = {1, 0, 0}, Y = {0, 1, 0}, Z = {0, 0, 1};   // the board
-	VECTOR3 eye = {0, 0, 0}, right = {1, 0, 0}, up = {0, 1, 0}, dir = {0, 0, 1};
 	UINT mesh = 0, link[2] = {};
 	VISHANDLE visual = nullptr;
 	SURFHANDLE page = nullptr;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Vulkan.ViewerFrames: a vessel's outside camera (Scene::RenderView) is drawn
 every other frame, between the main view's lights and the main view itself, and
-must leave nothing behind in it. The DeltaGlider V at night, its docking page
-with the TAIL camera's picture: frames in a row show the same page. (The glass
+must leave nothing behind in it. The DeltaGlider V at night, its docking console
+with the TAIL camera's picture: frames in a row show the same. (The glass
 over the displays had kept the glow of a cabin's windows seen from outside, a
 grey veil in every other frame: a third of the page.)
     python3 ViewerFrames.py <dir for the pictures>
@@ -35,10 +35,10 @@ def main():
     pics = []
     try:
         run("wait", "30")
-        run("lua", 'v = vessel.get_focusinterface () oapi.set_cameramode ({mode = "cockpit", cockpitmode = "panel2d", pos = 0})')
-        run("lua", 'v:set_channel ("sys:ctrl:lt_cabin", 0) v:set_channel ("sys:ctrl:lt_strobe", 0) oapi.set_panel (2)')
+        run("lua", 'v = vessel.get_focusinterface () oapi.set_cameramode ({mode = "cockpit", cockpitmode = "vc", pos = 0})')
+        run("lua", 'v:set_channel ("sys:ctrl:lt_cabin", 0) v:set_channel ("sys:ctrl:lt_strobe", 0) oapi.set_panel (5) oapi.set_cameracockpitdir (math.rad (62), math.rad (-28))')
         run("wait", "60")
-        run("click", "@vc.108")
+        run("click", "@vc.508")
         run("wait", "240")
         cam, taken = run("eval", 'v:get_channel ("dgv:camera")'), run("eval", 'v:get_channel ("dgv:pictures")')
         for i in range(FRAMES):

@@ -19,7 +19,7 @@ public:
 	void Create ();                                     // meshes, animations, the flame's light (clbkSetClassCaps)
 	void VisualCreated (VISHANDLE v) { visual = v, set_ = false, look = ~0u; }
 	void VisualDestroyed () { visual = nullptr; }
-	void Show (bool seated);                            // in the 3D cockpit
+	void Show (bool on);                                // in the cockpit
 	void Ship (double simdt, double own);               // every step: the faults themselves
 	struct Eye { VECTOR3 at, right, up, dir; double tx, ty; };   // tx, ty: half the view, its tangents
 	void Step (const person::Space &rooms, const Eye &eye, const VECTOR3 &aim, OBJHANDLE module, bool floats, double own);   // aim: where the pointer points

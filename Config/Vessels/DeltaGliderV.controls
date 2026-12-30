@@ -23,6 +23,7 @@ payload_window | key Alt+P | state channel dgv:payload_window
 gimbals | key Alt+G | state channel dgv:gimbal_panel
 quick_start | key Alt+Q
 leave_seat | key Alt+W | state channel dgv:out
+checklist | action checklist | state channel dgv:knee:open
 walk_ahead | held W
 walk_back | held S
 walk_left | held A

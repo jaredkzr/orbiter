@@ -90,7 +90,7 @@ def bake (built, work, reach=.11, size=2048, samples=96):
 		if page not in ('main', 'seat', 'lock', 'nose'): continue
 		for name, g in D.items ():
 			mat = G_[name].mat
-			if name.startswith (('Wear', 'Ink', 'Glass', 'Hud', 'Frost', 'Side')): continue
+			if name.startswith (('Wear', 'Ink', 'Glass', 'Hud', 'Frost')): continue
 			k = CAB.index (mat) if mat in CAB else 2; u = g['uv'].copy () if k < 2 else np.zeros ((len (g['T']), 3, 2)); u[~g['first'] if k < 2 else slice (None)] -= 9; P.append (place (g['P'])[..., [0, 2, 1]]); nr.append (turn (g['N'])[..., [0, 2, 1]]); uv.append (u); mi.append (np.full (len (g['T']), k))
 	P, uv, mi, nr = map (np.concatenate, (P, uv, mi, nr)); n = len (P); sc = bpy.data.scenes.new ('bake'); bpy.context.window.scene = sc if bpy.context.window else None
 	me = bpy.data.meshes.new ('bake'); me.from_pydata (P.reshape (-1, 3).tolist (), [], np.arange (3 * n).reshape (-1, 3).tolist ()); ul = me.uv_layers.new (name='UVMap'); w = uv.reshape (-1, 2).copy (); w[:, 1] = 1 - w[:, 1]; ul.data.foreach_set ('uv', w.ravel ()); ims = []

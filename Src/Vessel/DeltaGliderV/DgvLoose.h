@@ -13,7 +13,7 @@ class DgvLoose {
 public:
 	explicit DgvLoose (VESSEL4 &ship);
 	void Create ();                                     // the meshes and the torch's light (clbkSetClassCaps)
-	void Show (bool on);                                // in the 3D cockpit only
+	void Show (bool on);                                // in the cockpit only
 	void Calm ();                                       // looked at anew after a while: nothing keeps its old speed
 	// the eye with its directions; own: the pilot's time [s]
 	void Step (const person::Space &rooms, const VECTOR3 &eye, const VECTOR3 &right, const VECTOR3 &up, const VECTOR3 &dir, double own, bool lit);

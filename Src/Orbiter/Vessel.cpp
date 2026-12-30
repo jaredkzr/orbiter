@@ -7550,9 +7550,9 @@ bool Vessel::LoadVC (int id) const
 		return false;
 }
 
-bool Vessel::CycleCockpit () const
+bool Vessel::PanelKey (int dir) const
 {
-	return modIntf.v && modIntf.v->Version() >= 2 && ((VESSEL3*)modIntf.v)->clbkGeneric (VMSG_COCKPITCYCLE, 0, 0) == 1;
+	return modIntf.v && modIntf.v->Version() >= 2 && ((VESSEL3*)modIntf.v)->clbkGeneric (VMSG_PANELKEY, dir, 0) == 1;
 }
 
 bool Vessel::VCRedrawEvent (int id, int event, SURFHANDLE surf) const

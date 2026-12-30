@@ -10,12 +10,10 @@ lua at = function (id) local p = vessel.get_interface ("DGV-1-" .. id); if not p
 wait 10
 key F8
 wait 20
-keydown Left Ctrl
-key Down
-keyup Left Ctrl
-wait 10
-waitfor @vc.121
-click @vc.121
+lua oapi.set_cameracockpitdir (math.rad (62), math.rad (-28))
+wait 5
+waitfor @vc.521
+click @vc.521
 waitfor "@ui:Bay from above"
 
 # a plan: nothing happens before Apply
