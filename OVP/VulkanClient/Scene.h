@@ -644,6 +644,8 @@ public:
 	bool InView () const { return inView; }
 	/// the camera sits in this vessel's cockpit, in the view being drawn
 	bool CockpitOf (OBJHANDLE hVessel) const;
+	/// the ship whose cockpit the camera is in (null: none)
+	OBJHANDLE OwnCockpit () const;
 	/// ... or it is attached to that one (a module in its bay): its cabin's inside belongs to the cockpit's cabin
 	bool CabinOf (const VESSEL *vessel) const;
 	/// A picture from a vessel's outside camera, to be drawn with one of the

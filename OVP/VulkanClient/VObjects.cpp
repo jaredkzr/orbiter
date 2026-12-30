@@ -1006,6 +1006,13 @@ void VVessel::Render (RenderPass pass)
 	if (pass == RenderPass::Transparent) RenderExhaust ();
 }
 
+bool VVessel::Carried (const VESSEL *v)
+{
+	for (DWORD i = 0, n = v->AttachmentCount (true); i < n; i++)
+		if (v->GetAttachmentStatus (v->GetAttachmentHandle (true, i))) return true;
+	return false;
+}
+
 bool VVessel::Sheath (SheathState &s) const
 {
 	// stagnation-point heat flux (Sutton-Graves, 1 m nose radius) [W/m^2]
@@ -1044,8 +1051,9 @@ void VVessel::DrawPlasma (PlasmaRenderer &pr)
 	}
 	if (reentryLegacy) return;
 	SheathState s;
-	if (!Sheath (s) || s.glow <= 0.0f) return; // (the hull hot, the gas dark)
+	if (!Sheath (s) || s.glow <= 0.0f || Carried (vessel)) return; // (the hull hot, the gas dark)
 	s.inside = scene->CockpitOf (hObj); // (the gas past its windows)
+	s.upView = scene->ViewDir (mul (grot, _V(0, 1, 0)));
 	Mat4 mv = scene->ModelView (gpos, grot);
 	int i = pr.AddSheath (s, size, mv.TransformPoint (_V(0, 0, 0)), this);
 	if (i < 0) return;
@@ -1212,7 +1220,7 @@ void VVessel::EmitWake (double dt)
 		reentryLegacy = plumes && plumes->config.ReentryLegacy (vessel) ? 1 : 0;
 	}
 	SheathState sh;
-	if (!sys || !sys->enabled || dt <= 0.0 || reentryLegacy == 1 || !Sheath (sh)) return;
+	if (!sys || !sys->enabled || dt <= 0.0 || reentryLegacy == 1 || !Sheath (sh) || Carried (vessel)) return;
 	// (an add-on's reentry streams decide when it starts: their amin/amax
 	// over the friction power; none: the heating alone)
 	double leg = LegacyReentry ();
@@ -1244,16 +1252,17 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 	// sparks: glowing bits shed by the hull as it heats, torn away by the
 	// flow and past the ship within a picture or two: bright lines (flakes of
 	// ice drifting by for seconds were round pebbles in a breeze)
+	// (none from its own cockpit: hard lines across the windows, where only the gas's glow is wanted)
+	if (scene->CockpitOf (hObj)) return;
 	ParticleSystem *sys = scene->Particles ();
 	double V = length (air);
 	VECTOR3 f = air / V;
-	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 1000.0;
+	const double D = std::min ((double)sys->density, 4.0), life = 0.05, rate = 500.0;
 	flecks.accum += rate * sh.glow * D * dt / std::max (1.0, oapiGetTimeAcceleration ());
 	uint32_t n = (uint32_t)flecks.accum;
 	flecks.accum -= n;
 	if (!n || !sys->Reserve (flecks, rate * D, life, ParticleSystem::Class::Spark, 0.0, scene->SparkTexture ()))
 		return;
-	const bool inside = scene->CockpitOf (hObj);
 	static std::minstd_rand rng (4242);
 	std::uniform_real_distribution<double> U (-1.0, 1.0);
 	for (uint32_t j = 0; j < n; j++) {
@@ -1267,8 +1276,7 @@ void VVessel::EmitFlecks (const SheathState &sh, const VECTOR3 &vel, const VECTO
 		ParticleSystem::Emission e{};
 		e.p1 = at, e.p0 = at - vel * dt;
 		e.vel = vel, e.dir = f, e.dt = dt; // (shed downstream)
-		// (seen from inside: those only just torn off, past the windows within a picture; at km/s they were gone before it)
-		e.v0 = (inside ? 0.1 : 0.2) * V, e.spread = 0.04 * e.v0;
+		e.v0 = 0.2 * V, e.spread = 0.04 * e.v0;
 		e.lifetime = life;
 		e.size = 0.022 + 0.010 * (U (rng) + 1.0), e.growth = 0.0;
 		e.alpha = 0.6 + 0.4 * U (rng);
@@ -3471,11 +3479,11 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	}
 
 	// the reentry plasma's gas, around the windward hull and streaming off
-	// it, lights the vessel and what is near it (seen at night, pink):
+	// it, lights the vessel and what is near it (seen at night, orange):
 	// an extended source as the plumes, the windward side's area, its mean
 	// radiance
 	SheathState sh;
-	if (engineLight && reentryLegacy != 1 && Sheath (sh)) {
+	if (engineLight && reentryLegacy != 1 && Sheath (sh) && !Carried (vessel)) {
 		float rgb[3];
 		SheathState::GasColour (sh.glow, rgb);
 		float L = sh.Radiance ();

@@ -3782,6 +3782,12 @@ bool Scene::CockpitOf (OBJHANDLE hVessel) const
 	return (!inView || viewCabin) && oapiCameraInternal () && oapiCameraTarget () == hVessel;
 }
 
+OBJHANDLE Scene::OwnCockpit () const
+{
+	OBJHANDLE h = oapiCameraTarget ();
+	return h && CockpitOf (h) ? h : nullptr;
+}
+
 bool Scene::RaysInCabin () const
 {
 	return rtl && rtl->Enabled () && !relOn;
@@ -4368,7 +4374,7 @@ void Scene::Render ()
 		ctx->BindScene (true);
 		ctx->GpuMark ("cloud layers");
 		// (a ship's trail high over the clouds, seen from below them)
-		if (reentryTrails && trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, false);
+		if (reentryTrails && trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, false, OwnCockpit ());
 		ComposeClouds ();
 	}
 
@@ -4420,7 +4426,7 @@ void Scene::Render ()
 	if (pl) pl->Draw ();
 	// their afterglows along their paths
 	if (trails) trails->Draw (FrameSet (), camPos, camRot);
-	if (reentryTrails && !trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, true);
+	if (reentryTrails && !trailsUnder) reentryTrails->Draw (FrameSet (), camPos, camRot, true, OwnCockpit ()); // (from a cockpit not its own trail: its streaks filled the windows, PlasmaRenderer's glow is there)
 	particles->DrawVolume (FrameSet ());
 	particles->DrawScreenSmoke (FrameSet ());
 	// (over the smoke volume behind them, dimmed by its smoke in front; the

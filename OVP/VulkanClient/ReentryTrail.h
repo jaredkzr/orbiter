@@ -36,7 +36,7 @@ public:
 	void Lay (PlumeConfig &cfg);
 	/// camPos, camRot: the camera (global); mask: drawn with the
 	/// reactive mask, over the clouds (without: under them - see Under)
-	void Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const MATRIX3 &camRot, bool mask);
+	void Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const MATRIX3 &camRot, bool mask, OBJHANDLE own = nullptr);
 	/// the camera's below the clouds: they are in front of the trails
 	static bool Under (const VECTOR3 &camPos);
 	uint32_t Count () const { return count; }   ///< points drawn the last frame
