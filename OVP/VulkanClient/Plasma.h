@@ -140,7 +140,6 @@ private:
 
 	VkDescriptorSet frameSet = VK_NULL_HANDLE;
 	float time = 0.0f;
-	uint32_t frameNo = 0;
 	double lastSimT = -1e30;
 	double stepDt = 0.0;     // the simulation's step this frame [s]
 	// each body's streaks' phase, moved on with its gas (key: AddSheath's)

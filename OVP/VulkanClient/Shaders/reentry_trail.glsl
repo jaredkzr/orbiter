@@ -78,6 +78,8 @@ void main ()
 	// (from the ship back it only gets fainter: orange looks brighter than
 	// the pink it comes from, so that its light falls fast at first)
 	float I = 0.3 * exp (-5.0 * x) + 0.22 * exp (-0.7 * x) + 0.45 * exp (-0.3 * x) + 0.36 * pow (left, 1.3);
+	// (most of it lost over the first kilometre or two: seen whole from some kilometres off it was an evenly bright bar)
+	I *= 0.25 + 0.75 * exp (-45.0 * x);
 
 	vec3 c = vec3 (0.0);
 	const float Z[3] = float[3] (-0.75, 0.0, 0.75);
