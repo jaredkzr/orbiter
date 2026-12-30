@@ -299,13 +299,28 @@ void RigidBody::Update (bool force)
 				s1->Set (*s0);
 				acc = acc0, arot = arot0;
 				rpos_add = rpos_add0, rvel_add = rvel_add0;
+				// (turning by more than a radian in a sub-step, all of them
+				// used up: a tumbling piece at a high time acceleration. The
+				// integration of the turning diverges there, and took the
+				// flight path with it. It turns on evenly instead, apart)
+				const bool freeSpin = s0->omega.length()*dt > 1.0;
+				if (freeSpin) s1->omega.Set (0,0,0), arot.Set (0,0,0);
 				for (i = 0; i < nPropSubsteps; i++) {
 					((*this).*(PropMode[PropLevel].propagator)) (dt, nPropSubsteps, i);
 					s1->pos = rpos_base + rpos_add;
 					s1->vel = rvel_base + rvel_add;
 					s1->R.Set (s1->Q);
 					GetIntermediateMoments (acc, tau, *s1, (i+1.0)/nPropSubsteps, dt);
-					arot.Set (EulerInv_full (tau, s1->omega));
+					if (freeSpin) s1->omega.Set (0,0,0), arot.Set (0,0,0);
+					else arot.Set (EulerInv_full (tau, s1->omega));
+				}
+				if (freeSpin) {
+					// (Quaternion::Rotate takes small angles: the whole turns left out, in parts)
+					const double w = s0->omega.length(), ang = fmod (w*td.SimDT, Pi2);
+					s1->Q.Set (s0->Q);
+					for (i = 0; i < 64; i++) s1->Q.Rotate (s0->omega * (ang / (64.0*w)));
+					s1->R.Set (s1->Q);
+					s1->omega.Set (s0->omega);
 				}
 			} while (!ValidateStateUpdate (s1));
 			// (a state gone non-finite in the propagation - a numerical runaway,
