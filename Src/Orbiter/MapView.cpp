@@ -791,11 +791,20 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 			}
 			ImGui::EndCombo ();
 		}
-		// the map's centre: the reference body or one of its parents
+		// the map's centre: the reference body and its parents, then what goes about each of them
 		ImGui::SetNextItemWidth (ImGui::GetFontSize() * 12.0f);
 		if (ImGui::BeginCombo ("Centre", mapRef ? mapRef->Name() : "-")) {
 			for (const CelestialBody *c = ref; c; c = c->Primary())
 				if (ImGui::Selectable (c->Name(), c == mapRef)) Centre (c);
+			for (const CelestialBody *c = ref, *from = nullptr; c; from = c, c = c->Primary()) {
+				bool head = false;
+				for (DWORD i = 0; i < c->nSecondary(); i++) {
+					const CelestialBody *s = c->Secondary (i);
+					if (s == from) continue; // (above)
+					if (!head) ImGui::SeparatorText (c->Name()), head = true;
+					if (ImGui::Selectable (s->Name(), s == mapRef)) Centre (s);
+				}
+			}
 			ImGui::EndCombo ();
 		}
 		uianchor::SetItem ("map.panel.centre");
