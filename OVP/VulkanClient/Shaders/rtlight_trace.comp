@@ -191,13 +191,14 @@ void Shared (ivec2 p, float z, vec3 N, vec3 P, vec3 o)
 {
 	vec4 u = Rand (p, 0u);
 	vec4 u2 = Rand (p, 7919u);
-	vec4 a = vec4 (1.0), lv = vec4 (1.0);
+	vec4 a = vec4 (NO_SUN), lv = vec4 (NO_SUN); // (what does not reach the surface: no samples)
 	// -1: the sun, 0: ambient occlusion, 1: planet, 2..: local lights
 	int sig[6], ns = 0;
 	uint use = 0u;
 	bool sunUp = dot (N, frame.sunDir.xyz) > -0.05;
 	if (sunUp) a.x = NO_SAMPLE, use |= 1u;
 	if (z < pc.aoMaxDist) a.y = NO_SAMPLE, use |= 2u, sig[ns++] = 0;
+	else a.y = 1.0;
 	if (frame.planetLight.w > 0.0 && dot (N, frame.planetDir.xyz) > -frame.planetDir.w) a.z = NO_SAMPLE, use |= 4u, sig[ns++] = 1;
 	int noisy = ns; // (these two are partly hidden nearly everywhere, a lamp seldom, at its shadows' edges: two turns to its one)
 	int nl = min (int (pc.nLights), int (frame.lightCount.x));

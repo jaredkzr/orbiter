@@ -154,11 +154,15 @@ void main ()
 	for (int c = 0; c < (LAMPS ? 7 : 3); c++) {
 		uint n = (had >> (4 * c)) & 15u;
 		bool s = c < 3 ? sa[c] : sl[c - 3];
+		// (a cabin's: light that does not reach the surface. What the history has of the face beside it is kept for that)
+		bool none = sharing && (c < 3 ? a[c] : l[c - 3]) > 1.5;
+		if (none) s = false;
 		if (s) n = min (n + 1u, 15u);
 		float w = s ? max (1.0 / float (n), c == 0 ? leastSun : c > 2 ? leastLamp : leastAmb) : 0.0;
 		if (s && sharing && n == 15u && c > 2 && c - 2 == int (pc.glow + 0.5) && leastLamp < 0.1) w = 1.0 / 45.0; // (the glow outside the windows, noisier than a lamp: a longer mean; the windows stand still in the cabin)
-		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : 1.0;
-		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : 1.0;
+		float without = none ? NO_SUN : 1.0;
+		if (c < 3) a[c] = n > 0u ? mix (ha[c], a[c], w) : without;
+		else l[c - 3] = n > 0u ? mix (hl[c - 3], l[c - 3], w) : without;
 		counts |= n << (4 * c);
 	}
 	if (!sharing && z > 0.0 && (counts & 15u) == 0u) a.x = NO_SUN;
