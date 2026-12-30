@@ -275,7 +275,7 @@ void DgvCockpit::DrawSystems (const std::string &name, DgvDraw &d)
 		const struct { const char *n, *node; double lo, hi, cold, hot; } q[5] = {{"CABIN", "cabin", 0, 40, 14, 30}, {"AVIONICS", "avionics", -10, 60, -10, 47},
 			{"HULL TOP", "hull_up", -120, 200, 0, 150}, {"HULL BELLY", "hull_low", -120, 200, 0, 150}, {"RADIATOR", "radiator", -100, 400, 0, 100}};
 		for (int i = 0; i < 5; i++) {
-			const double T = sys.Therm ().Temp (q[i].node) - 273.15, y = 46 + 42 * i;
+			const double T = sys.Therm ().Temp (q[i].node) - 273.15, y = 58 + (d.H - 66) / 5 * i;
 			const DWORD col = T < q[i].cold ? D::BLUE : T > q[i].hot ? ORANGE : D::GREEN;
 			d.Text (13, y, q[i].n, 11.5, D::WHITE, -1);
 			d.Text (d.W - 13, y, Fmt ("%.0f", T), 12, col, 1);
@@ -291,23 +291,35 @@ void DgvCockpit::DrawSystems (const std::string &name, DgvDraw &d)
 		d.Text (d.W / 2, 20, "CABIN ATMOSPHERE", 12.5, LINE);
 		const double p = air.Pressure ("cabin") / 1e3, o = air.PO2 ("cabin") / 1e3, c = air.PCO2 ("cabin") / 1e3;
 		// (the zones: the alerts' limits)
-		Gauge (d, 80, 100, 56, p / 120, {{55 / 120.0, D::RED}, {70 / 120.0, D::YELLOW}, {1, LINE}}, 5);
-		Gauge (d, 234, 100, 56, o / 32, {{16 / 32.0, D::RED}, {19 / 32.0, D::YELLOW}, {1, LINE}}, 5);
-		Gauge (d, 388, 100, 56, c / 1.5, {{0.7 / 1.5, LINE}, {1 / 1.5, D::YELLOW}, {1, D::RED}}, 5);
+		const double x[3] = {d.W / 6, d.W / 2, d.W * 5 / 6}, r = 38;
+		Gauge (d, x[0], 76, r, p / 120, {{55 / 120.0, D::RED}, {70 / 120.0, D::YELLOW}, {1, LINE}}, 4);
+		Gauge (d, x[1], 76, r, o / 32, {{16 / 32.0, D::RED}, {19 / 32.0, D::YELLOW}, {1, LINE}}, 4);
+		Gauge (d, x[2], 76, r, c / 1.5, {{0.7 / 1.5, LINE}, {1 / 1.5, D::YELLOW}, {1, D::RED}}, 4);
 		const DWORD G = D::GREEN;
-		d.Text (80, 131, Fmt ("%.0f kPa", p), 11.5, p < 70 ? D::AMBER : G); d.Text (234, 131, Fmt ("%.1f kPa", o), 11.5, o < 19 ? D::AMBER : G); d.Text (388, 131, Fmt ("%.2f kPa", c), 11.5, c > 0.7 ? D::AMBER : G);
-		d.Text (80, 168, "PRESSURE", 12.5, LINE); d.Text (234, 168, "O2 PARTIAL", 12.5, LINE); d.Text (388, 168, "CO2 PARTIAL", 12.5, LINE);
+		d.Text (x[0], 122, Fmt ("%.0f kPa", p), 11.5, p < 70 ? D::AMBER : G); d.Text (x[1], 122, Fmt ("%.1f kPa", o), 11.5, o < 19 ? D::AMBER : G); d.Text (x[2], 122, Fmt ("%.2f kPa", c), 11.5, c > 0.7 ? D::AMBER : G);
+		d.Text (x[0], 139, "PRESSURE", 11.5, LINE); d.Text (x[1], 139, "O2 PARTIAL", 11.5, LINE); d.Text (x[2], 139, "CO2 PARTIAL", 11.5, LINE);
 		for (int i = 0; i < 2; i++) {
 			const int k = sys.Store ().Find (i ? "n2" : "o2");
-			const double y = i ? 222 : 192;
-			d.Text (22, y, i ? "N2 STORE" : "O2 STORE", 12, D::WHITE, -1);
-			if (k >= 0) { d.Text (292, y, Fmt ("%.1f kg", sys.Store ().Mass (k)), 12, G, 1); Bar (d, 22, y + 4, 270, 10, sys.Store ().Mass (k) / std::max (1e-6, sys.Store ().Capacity (k)), G); }
+			const double y = 174 + 40 * i;
+			d.Text (16, y, i ? "N2 STORE" : "O2 STORE", 12, D::WHITE, -1);
+			if (k >= 0) { d.Text (d.W - 16, y, Fmt ("%.1f kg", sys.Store ().Mass (k)), 12, G, 1); Bar (d, 16, y + 5, d.W - 32, 12, sys.Store ().Mass (k) / std::max (1e-6, sys.Store ().Capacity (k)), G); }
 		}
+		const double days = ship.Supplies ();                 // (the bar: a fortnight)
+		d.Text (16, 254, "FOOD, WATER, OXYGEN", 12, D::WHITE, -1), d.Text (d.W - 16, 254, Fmt (days < 9.95 ? "%.1f d" : "%.0f d", days), 12, days < 2 ? D::AMBER : G, 1);
+		Bar (d, 16, 259, d.W - 32, 12, days / 14, days < 2 ? D::AMBER : G);
 		const osys::CrewStatus crew = sys.Warn ().Crew ();
-		d.Text (d.W - 16, 231, crew == osys::CrewStatus::Nominal ? "CREW NOMINAL" : crew == osys::CrewStatus::Impaired ? "CREW IMPAIRED" : "CREW LOST", 13.5, crew == osys::CrewStatus::Nominal ? G : D::RED, 1);
+		d.Text (d.W / 2, 305, crew == osys::CrewStatus::Nominal ? "CREW NOMINAL" : crew == osys::CrewStatus::Impaired ? "CREW IMPAIRED" : "CREW LOST", 14, crew == osys::CrewStatus::Nominal ? G : D::RED);
 	}
 	else if (name == "Caution") DrawCaution (d);
-	else if (name == "StartUp") DrawStartUp (d);
+	else if (name == "WinLockInner" || name == "WinLockOuter") {
+		const auto k = name == "WinLockInner" ? osys::Airlock::INNER : osys::Airlock::OUTER;
+		const double p = ship.Lock ().Pos (k);
+		const bool wait = p <= 0 && Sw (k == osys::Airlock::INNER ? "inner_valve" : "outer_valve") != 0;
+		Window (d, p >= 1 ? "OPEN" : wait ? "EQUALISE" : p <= 0 ? "CLOSED" : "MOVING", true, p >= 1 ? D::GREEN : p <= 0 && !wait ? D::WHITE : D::AMBER);
+	}
+	else if (name == "WinCabVent") { const bool on = Sw ("cab_vent") != 0; Window (d, on ? "OPEN" : "CLOSED", true, on ? D::AMBER : D::WHITE); }
+	else if (name == "ReadExt") { const double p = ship.GetAtmPressure () / 1e3; d.Text (d.W - 8, d.H / 2 + 6, Fmt (p < 9.95 ? "%.1f" : "%.0f", p), 16, p > 70 ? D::GREEN : D::AMBER, 1); }
+	else DrawDocking (name, d);                            // (the top hatch and the nose lock)
 }
 
 void DgvCockpit::DrawPropellant (DgvDraw &d)
@@ -363,41 +375,38 @@ void DgvCockpit::DrawCaution (DgvDraw &d)
 	if (Sw ("park_brk") != 0) adv.push_back ("PARKING BRAKE SET");
 	const char *head[3] = {"WARNING", "CAUTION", "ADVISORY"};
 	const DWORD col[3] = {D::RED, D::AMBER, D::GREEN};
-	double y = 34;
+	const double x[3] = {20, 470, 920}, wide = 450;        // a column for each kind, two for the advisories; what has no room is counted
+	const int rows = std::max (1, (int)((d.H - 40) / 25));
 	for (int i = 0; i < 3; i++) {
-		// each kind flows over its lines, two at most for the advisories; what has no room is counted
-		d.Text (16, y, head[i], 15, list[i].empty () ? D::GREEN : col[i], -1);
-		if (list[i].empty ()) { d.Text (150, y, "NONE", 15, D::GREEN, -1, false); y += 32; continue; }
-		const int cols = 2, rows = std::max (1, (int)((d.H - 8 - y) / 26) - (2 - i)), room = rows * cols;
-		const int n = (int)list[i].size (), show = n <= room ? n : room - 1;
-		for (int k = 0; k < show; k++) d.Text (150 + 360 * (k % cols), y + 26 * (k / cols), list[i][k], 15, col[i], -1, false);
-		if (show < n) d.Text (150 + 360 * (show % cols), y + 26 * (show / cols), Fmt ("AND %.0f MORE", n - show), 15, col[i], -1, false);
-		y += 26 * ((std::min (n, room) - 1) / cols) + 32;
+		d.Text (x[i], 27, head[i], 17, list[i].empty () ? D::GREEN : col[i], -1);
+		if (list[i].empty ()) { d.Text (x[i], 54, "NONE", 17, D::GREEN, -1, false); continue; }
+		const int room = rows * (i == 2 ? 2 : 1), n = (int)list[i].size (), show = n <= room ? n : room - 1;
+		for (int k = 0; k < std::min (n, room); k++) d.Text (x[i] + wide * (k / rows), 54 + 25 * (k % rows), k < show ? list[i][k] : Fmt ("AND %.0f MORE", n - show), 17, col[i], -1, false);
 	}
 }
 
-void DgvCockpit::DrawStartUp (DgvDraw &d)
+// a legend over the displays: red or amber with an alert of its kind, dark otherwise
+void DgvCockpit::DrawLegend (const std::string &name, DgvDraw &d)
 {
-	auto all = [&](std::initializer_list<const char*> c) { for (const char *i : c) if (Sw (i) == 0) return false; return true; };
-	const auto &el = ship.Host ().Sys ().Elec ();
-	const bool rx = el.ReactorState ("rx1") == Rx::On && el.ReactorState ("rx2") == Rx::On, starting = Sw ("rx1") != 0 && Sw ("rx2") != 0 && !rx;
-	const struct { const char *t; bool done; } step[6] = {
-		{"BATTERY ON, BUS TIES CLOSED", all ({"bat", "tie_ab", "tie_a_ess", "tie_b_ess"})},
-		{"AVIONICS, HUD, DISPLAYS ON", all ({"avionics", "hud", "mfd_l", "mfd_r"})},
-		{"O2 / N2 REGULATOR, SCRUBBER, CABIN PUMP, HEATER ON", all ({"o2_reg", "scrubber", "cab_pump", "cabin_heater"})},
-		{"REACTOR PUMP ON", all ({"rx_pump"})},
-		{starting ? "REACTORS 1 AND 2 TO AUTO: STARTING" : "REACTORS 1 AND 2 TO AUTO", rx},
-		{"ENGINE VALVES OPEN, HYDRAULIC PUMP ON", all ({"main_valves", "aux_valves", "rcs_valves", "hydraulics"})},
-	};
-	bool next = true;                                     // the first one missing: amber
-	for (int i = 0; i < 6; i++) {
-		const double y = 32 + 32 * i;
-		const DWORD col = step[i].done ? D::GREEN : next ? D::AMBER : D::WHITE;
-		if (!step[i].done) next = false;
-		if (step[i].done) d.Box (16, y - 14, 15, 15, D::GREEN); else d.Frame (16, y - 14, 15, 15, col, 1.6);
-		d.Text (52, y, Fmt ("%.0f", i + 1), 15, col, 0, false);
-		d.Text (74, y, step[i].t, 15, col, -1, false);
+	const std::string what = name.substr (4);
+	int level = 0;                                         // 1 amber, 2 red
+	if (ship.Host ().Active ()) for (auto &a : ship.Host ().Sys ().Warn ().Active ()) {
+		const std::string &c = a.code;
+		const auto has = [&](const char *w) { return c.find (w) != std::string::npos; };
+		const char *of = Starts (c.c_str (), "RX_") || Starts (c.c_str (), "NODE_HOT:rx") ? (has ("rx2") ? "Rx2" : "Rx1") : has ("hydraulic") ? "Hyd" : c == "WINDSHIELD_ICE" || has ("windshield") ? "Ice" : has ("H2_STORE") || has ("valves") ? "Prop"
+			: Starts (c.c_str (), "BUS_DEAD") || Starts (c.c_str (), "BAT_LOW") || Starts (c.c_str (), "LOAD_SHED") || Starts (c.c_str (), "FUSE") || Starts (c.c_str (), "NODE_HOT") ? "Elec" : "Cabin";
+		if (what == of) level = std::max (level, a.level == osys::AlertLevel::Warning ? 2 : 1);
 	}
+	auto &door = ship.door;
+	if (what == "Doors") for (int k : {DeltaGliderV::NOSE, DeltaGliderV::HATCH, DeltaGliderV::BAY, DeltaGliderV::RADIATOR}) if (door[k].pos > 0) level = 1;
+	if (what == "Doors" && (ship.Lock ().Open (osys::Airlock::OUTER) || ship.NoseHatch (osys::Airlock::OUTER) > 0)) level = 1;
+	if (what == "Elec" && ship.Host ().Active ()) for (auto &c : ship.Host ().Sys ().Desc ().controls) if (Starts (c.id.c_str (), "cb_") && Sw (c.id.c_str ()) == 0) level = std::max (level, 1);   // (a breaker open: a caution)
+	if (what == "Hyd" && !level && !Power ("hydraulics")) level = 1;
+	if (what == "Prop" && (ship.MainHydrogen () < 0.1 || ship.RcsPropellant () < 0.1)) level = std::max (level, 1);
+	if (AllLamps ()) level = 1;
+	static const std::map<std::string, const char*> TEXT = {{"Rx1", "RX 1"}, {"Rx2", "RX 2"}, {"Elec", "ELEC"}, {"Hyd", "HYD"}, {"Cabin", "CABIN"}, {"Doors", "DOORS"}, {"Ice", "ICE"}, {"Prop", "PROP"}};
+	if (level) d.Box (0, 0, d.W, d.H, level == 2 ? D::RED : D::AMBER);
+	d.Text (d.W / 2, d.H / 2 + 4.8, TEXT.at (what), 13, level == 2 ? D::WHITE : level ? D::BLACK : DIM);
 }
 
 // ==============================================================
@@ -406,7 +415,6 @@ void DgvCockpit::DrawStartUp (DgvDraw &d)
 void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 {
 	auto door = [&](int k) { const DgvDoor &q = ship.door[k]; Window (d, q.pos >= 1 ? "OPEN" : q.pos <= 0 ? "CLOSED" : "MOVING", true, q.pos >= 1 ? D::GREEN : q.pos <= 0 ? D::WHITE : D::AMBER); };
-	auto lamp = [&](int k) { const bool on = Power ("lights") && ship.door[k].pos > 0; Window (d, on ? "ON" : "AUTO", true, on ? D::WHITE : D::GREEN); };
 	if (name == "WinNosecone") door (DeltaGliderV::NOSE);
 	else if (name == "WinHatch") door (DeltaGliderV::HATCH);
 	else if (name == "WinBay") door (DeltaGliderV::BAY);
@@ -417,9 +425,6 @@ void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 	}
 	else if (name == "ReadNose") { const double p = ship.Host ().Active () ? ship.Host ().Sys ().Air ().Pressure ("nose") / 1e3 : 0; d.Text (d.W - 8, d.H / 2 + 6, Fmt (p < 9.95 ? "%.1f" : "%.0f", p), 16, p > 70 ? D::GREEN : D::AMBER, 1); }
 	else if (name == "WinSeal") { const bool s = ship.DockCount () && ship.DockingStatus (0); Window (d, s ? "SEALED" : "NO SEAL", true, s ? D::GREEN : D::WHITE); }
-	else if (name == "WinLtTunnel") lamp (DeltaGliderV::NOSE);
-	else if (name == "WinLtBay") lamp (DeltaGliderV::BAY);
-	else if (name == "WinLtWell") lamp (DeltaGliderV::GEAR);
 	else if (name == "WinBayPower") { const bool on = Power ("bay_power"); Window (d, on ? "1.5 kW" : "OFF", true, on ? D::GREEN : D::WHITE); }
 	else if (name == "ReadInterlock") { const double q = ship.GetDynPressure () / 1e3; d.Text (d.W - 8, d.H / 2 + 6, Fmt (q < 99.95 ? "%.1f" : "%.0f", q), 16, q > 5 ? D::AMBER : D::GREEN, 1); }
 	else if (Starts (name.c_str (), "WinCargo")) {          // what is in the slot, and how it is held
@@ -434,13 +439,12 @@ void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 		if (t && !armed && !t->systems.empty () && ship.Payload (ship.Bay ().Items ()[i].at) && oapiVesselChannel (ship.Payload (ship.Bay ().Items ()[i].at), "sys:bat:bat", &charge)) held += Fmt ("  BAT %.0f%%", 100 * charge);
 		if (t) d.Text (d.W / 2, 49, held, 12, ready ? D::GREEN : armed ? D::AMBER : D::WHITE);
 	}
-	else if (name == "Proximity") DrawProximity (d);
 }
 
-// the nearest free docking port within 10 km, as seen from the ship's own
+// the nearest free docking port within 10 km, as seen from the ship's own (in the compass's window while the HUD is on DOCK)
 void DgvCockpit::DrawProximity (DgvDraw &d)
 {
-	const double cx = d.W - 98, cy = d.H / 2, R = 74;
+	const double cx = d.W / 2, cy = d.H / 2, R = 38;
 	const DWORD dark = D::RGB_ (16, 110, 44);
 	d.Arc (cx, cy, R, 0, PI2, dark, 1.6); d.Arc (cx, cy, R / 2, 0, PI2, dark, 1.6);
 	d.Line (cx - R, cy, cx + R, cy, dark, 1.6); d.Line (cx, cy - R, cx, cy + R, dark, 1.6);
@@ -487,9 +491,12 @@ void DgvCockpit::DrawProximity (DgvDraw &d)
 			if (along < 0) col = D::AMBER;               // (behind the port)
 			// the port on the cross: the outer ring 4 m off, at its rim when farther
 			const double k = off > 4 ? R / off : R / 4, px = cx + x * k, py = cy - y * k;
-			d.Line (px - 10, py, px + 10, py, col, 2.6); d.Line (px, py - 10, px, py + 10, col, 2.6);
+			d.Line (px - 7, py, px + 7, py, col, 2.2); d.Line (px, py - 7, px, py + 7, col, 2.2);
 		}
 	}
-	const char *n[4] = {"RANGE", "CLOSURE", "OFFSET", "ALIGNMENT"};
-	for (int i = 0; i < 4; i++) { d.Text (17, 34 + 36 * i, n[i], 13.5, D::WHITE, -1); d.Text (262, 34 + 36 * i, val[i], 16, col, 1); }
+	const char *n[4] = {"RANGE", "CLOSURE", "OFFSET", "ALIGN"};
+	for (int i = 0; i < 4; i++) {                          // a number in each corner
+		const double x = i & 1 ? d.W - 3 : 3, y = i & 2 ? d.H - 17 : 11;
+		d.Text (x, y, n[i], 9.5, D::WHITE, i & 1 ? 1 : -1), d.Text (x, y + 13, val[i], 12, col, i & 1 ? 1 : -1);
+	}
 }

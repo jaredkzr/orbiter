@@ -25,23 +25,11 @@
 
 namespace dgvbar {
 
-const UINT NGRP = 16;
+const UINT NGRP = 4;
 const UINT G_Parts = 0;
 const UINT G_Face_strip = 1;
-const UINT G_KeyPageMain = 2;
-const UINT G_KeyPageSys = 3;
-const UINT G_KeyPageDock = 4;
-const UINT G_KeyPageRx = 5;
-const UINT G_KeyPageSeat = 6;
-const UINT G_KeyChecklist = 7;
-const UINT G_LitKeyPageMain = 8;
-const UINT G_LitKeyPageSys = 9;
-const UINT G_LitKeyPageDock = 10;
-const UINT G_LitKeyPageRx = 11;
-const UINT G_LitKeyPageSeat = 12;
-const UINT G_LitKeyChecklist = 13;
-const UINT G_Wear = 14;
-const UINT G_Ink = 15;
+const UINT G_Wear = 2;
+const UINT G_Ink = 3;
 
 // textures (1-based, as in the mesh file)
 const UINT T_Dyn = 0;     // (no displays)
@@ -53,14 +41,9 @@ const double SCALE = 0.800;     // of the page: its drawing's pixel is 0.62 mm t
 
 struct Control { const char *name; UINT group; VECTOR3 pivot, axis; double travel; VECTOR3 quad[4]; int stops; };
 const Control CONTROL[] = {
-	{"KeyPageMain", G_KeyPageMain, {-0.17062, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.20832, 0.69674, 6.40466}, {-0.13293, 0.69674, 6.40466}, {-0.20832, 0.68251, 6.40031}, {-0.13293, 0.68251, 6.40031}}, 0},
-	{"KeyPageSys", G_KeyPageSys, {-0.08531, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.12301, 0.69674, 6.40466}, {-0.04762, 0.69674, 6.40466}, {-0.12301, 0.68251, 6.40031}, {-0.04762, 0.68251, 6.40031}}, 0},
-	{"KeyPageDock", G_KeyPageDock, {0.00000, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{-0.03770, 0.69674, 6.40466}, {0.03770, 0.69674, 6.40466}, {-0.03770, 0.68251, 6.40031}, {0.03770, 0.68251, 6.40031}}, 0},
-	{"KeyPageRx", G_KeyPageRx, {0.08531, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.04762, 0.69674, 6.40466}, {0.12301, 0.69674, 6.40466}, {0.04762, 0.68251, 6.40031}, {0.12301, 0.68251, 6.40031}}, 0},
-	{"KeyPageSeat", G_KeyPageSeat, {0.17062, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.13293, 0.69674, 6.40466}, {0.20832, 0.69674, 6.40466}, {0.13293, 0.68251, 6.40031}, {0.20832, 0.68251, 6.40031}}, 0},
-	{"KeyChecklist", G_KeyChecklist, {0.31248, 0.68962, 6.40249}, {0.00000, -0.29237, 0.95630}, 0.00144, {{0.27478, 0.69674, 6.40466}, {0.35018, 0.69674, 6.40466}, {0.27478, 0.68251, 6.40031}, {0.35018, 0.68251, 6.40031}}, 0},
+	{0},     // (none)
 };
-const int NCONTROL = 6;
+const int NCONTROL = 0;
 
 struct Display { const char *name; UINT group; int x0, y0, x1, y1; };
 const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)
@@ -69,14 +52,9 @@ const int NDISPLAY = 0;
 // the lit parts: shown only while lit
 struct LitGroup { const char *name; UINT group; };
 const LitGroup LIT[] = {
-	{"LitKeyPageMain", G_LitKeyPageMain},
-	{"LitKeyPageSys", G_LitKeyPageSys},
-	{"LitKeyPageDock", G_LitKeyPageDock},
-	{"LitKeyPageRx", G_LitKeyPageRx},
-	{"LitKeyPageSeat", G_LitKeyPageSeat},
-	{"LitKeyChecklist", G_LitKeyChecklist},
+	{0, 0},     // (none)
 };
-const int NLIT = 6;
+const int NLIT = 0;
 
 } // namespace dgvbar
 

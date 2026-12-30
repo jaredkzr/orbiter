@@ -19,9 +19,9 @@ wait 20
 lua is ("f8_seat_again", ch ("dgv:view"), 5)
 
 # the kneeboard by its key, on its arm; an item of the pilot's own (the sixth line of LANDING), the next list, away again
-lua look (0.35, 0.80, 6.40)
-wait 5
-click @vc.905
+keydown Left Alt
+key T
+keyup Left Alt
 wait 60
 lua look (-0.297, 0.893, 6.036)
 wait 5

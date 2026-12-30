@@ -284,8 +284,7 @@ The guarded controls are not on the Systems MFD's list; they are on the panel's 
 The cabin seats a pilot, in the middle under the three-pane windscreen, and four passengers in two rows behind. F8 goes from
 the glass cockpit to the **pilot's seat** and back: **Main** ahead, **Docking and bay** on the left, **Reactors** on the right,
 **Systems** below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
-the headrest). The PAGE SELECT keys under Main turn the head to a console; the key of the one looked at is lit.
-So do Alt and the arrow keys (Orbiter layout: Ctrl): from Main left, right and down to the others, and back.
+the headrest). Alt and the arrow keys (Orbiter layout: Ctrl) turn the head: from Main left, right and down to the other consoles, and back.
 
 Alt+Left from Docking is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
 module aboard, Alt+Left leads on into it.
@@ -330,10 +329,10 @@ cabin gets darker as they close. From outside they hardly show behind the dark g
 **The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
 slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
 
-**The kneeboard** hangs by the seat on the left. Look down at it (Alt+Down from Systems) and click it; that, Alt+T or CHECKLIST, on the strip under Main, brings out an electronic page with thirteen checklists, from the start of the
+**The kneeboard** hangs by the seat on the left. Look down at it (Alt+Down from Systems) and click it; that, or Alt+T, brings out an electronic page with thirteen checklists, from the start of the
 reactors to a spacewalk, a fire and a leak, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
 a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
-CHECKLIST again: away. It is on an arm beside the seat.
+Alt+T again: away. It is on an arm beside the seat.
 
 They are saved with the flight (`SEAT`, `VISORS`, `SHADES`, `KNEE` lines). Channels, to read and set: `dgv:fit:seat:slide`, `:height` [m], `:recline`
 [rad], `dgv:fit:visor:L`, `:R`, `dgv:fit:shade:<L0, L1, L2, M, R2, R1, R0>` (0 up .. 1 down; 0 the rearmost), `dgv:knee:open`, `:list`; to read:
@@ -410,20 +409,32 @@ on a wheel brake both. Left, a wheel brake springs back.
 - The **gear** cannot be raised while the ship stands on its wheels.
 - When the **avionics** come on, all lamps light for a second and a half, and the screens test themselves one after another.
 - A **master light** goes out when pressed and comes on again with the next alert.
-- CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings).
+- **Legends** over the displays: RX 1, RX 2, ELEC, HYD, CABIN, DOORS, ICE, PROP. Dark while all is well, amber with a caution, red with a
+  warning of their kind (the text is on Systems). DOORS is amber while the nosecone, a hatch to the outside, the bay or the radiator is not shut.
+- LIGHTS: landing, navigation, strobe, the docking light, the wing and fin floodlights, the **area lights**, which light the ground 10 to
+  15 m about the parked ship (no key of their own; one can be set in the settings), and the cabin's.
+- THRUST VECTORING switches it on and off (gimbal control in AUTO; see Engines); GIMBAL PANEL opens the panel of the head-up display.
+- HOLD ATT holds the attitude as it is.
+- The attitude display also shows the dynamic pressure and the lower hull's temperature. The bars beside the compass: thrust of the main and
+  hover engines (the small mark: the lever), hydrogen, RCS propellant.
+- With the HUD on DOCK the compass gives way to the **proximity sensors**: the nearest free docking port within 10 km, its distance,
+  closing speed, sideways offset and the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the
+  port is behind.
+- APPROACH CAMERA shows the runway ahead on the right display (the APPROACH camera, see below); pressed again, what was there before.
 - EXT VIEWER shows the outside cameras on the right display; pressed again, what was there before. (Any display has the page:
   SEL, External Viewer.) In the air with the gear down it opens on the APPROACH camera.
 
 ### Systems
 
-Buses, battery, valves, pumps, thermal control, life support, the active alerts and the start-up steps as they stand.
+The active alerts across the top; buses, battery, valves, pumps, thermal control, life support (with the days that food, water and oxygen
+last for those aboard), and every hatch with the pressure on each side of it.
 
 - Red **guards** (also on the Reactors page): the first click lifts the guard, the next works the switch; the right button
   shuts the guard and switches back.
 - Sixteen **circuit breakers** (controls `cb_...`): one that is open cuts its loads whatever their switches say, and shows
   as a caution. LIGHTS is one breaker for all lights. AUTO START closes them all.
-- AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off, on the ground
-  or docked only. LAMP TEST lights every lamp while held.
+- AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN, under a guard, switches everything off, on the ground
+  or docked only. VOICE CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings). LAMP TEST lights every lamp while held.
 - PROPELLANT DUMP vents hydrogen while the auxiliary valves have power.
 - WINDSHIELD HEAT draws 1.2 kW and warms the windscreen by 45 K. A heated cabin keeps it clear, far
   out with a cold hull too; in a cold one the cabin's moisture ices it over in some four minutes and more, with the caution
@@ -438,22 +449,17 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - **SCRAM** stops the reactor. It stays stopped until it is switched OFF and has cooled below the restart interlock.
 - **EMERGENCY CORE COOLING** runs hydrogen through the core while held.
 - T-START counts down a start; T-LIMIT is the time until the core reaches its derating temperature.
-- **ENGINE GIMBAL** works the main engines' gimbals (see Engines; the panel on the head-up display does the same). GIMBAL CONTROL:
-  AUTO through the centre of mass, MANUAL as set. A pitch and a yaw wheel for each engine: a click turns it a tenth of a
-  degree, held it runs on at 5 degrees a second; the pitch wheels up on their upper half, the yaw wheels right on their right half.
-  ENGINES LINKED: a wheel moves both. CENTRE sets both straight. On the dials the dot is where the engine points (green in
-  AUTO, amber in MANUAL, red without hydraulics), the green circle the way through the centre of mass, the white one what is set.
+- **ENGINE GIMBAL**: GIMBAL CONTROL in AUTO points the thrust through the centre of mass; in MANUAL the engines stand as set on the gimbal
+  panel (see Engines). On the dials the dot is where the engine points (green in AUTO, amber in MANUAL, red without hydraulics), the green
+  circle the way through the centre of mass, the white one what is set.
   VECTORING between them: dark while thrust vectoring is off (in MANUAL and without hydraulics too), green while it is on, a lit box while the engines steer.
   The nozzles on the master systems display turn with the yaw, seen from above.
 - COUNT RATE AUDIO (`rx_count`): clicks in the cabin, faster with the stronger reactor's neutron flux.
 
 ### Docking and bay
 
-- The **proximity sensors** show the nearest free docking port within 10 km: distance, closing speed, sideways offset and
-  the angle between the ports. The cross is at the outer ring's rim from 4 m of offset on; amber: the port is behind.
-- **PULL TO UNDOCK** releases the nose port.
-- LIGHTS: the docking light, the wing and fin floodlights and the **area lights**, which light the ground 10 to 15 m about the
-  parked ship (no key of their own; one can be set in the settings).
+- **PULL TO UNDOCK** releases the nose port: hold it out for a second.
+- DYNAMIC PRESSURE: above 5 kPa the bay doors do not open.
 - The **external viewer** has five cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
   is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. APPROACH
   (APP on a display) looks ahead and 12 degrees down from under the nose: the runway, with the horizon and the point the
@@ -631,7 +637,7 @@ the round hatch behind the instrument panel, over the lowered deck at the pilot'
 way out is the docking port's own hatch: eight petals that open outwards, 0.7 m wide. Two lockers in its sides hold a soft suit each.
 
 1. Open the nosecone (K, or its lever on the Docking page) and wait until it is fully open.
-2. NOSE LOCK INNER (Docking page) opens the inner hatch: in; shut it again.
+2. NOSE LOCK INNER (Systems) opens the inner hatch: in; shut it again.
 3. NOSE LOCK OUTER, under its guard: the valve lets the chamber's air out, then the hatch opens.
 
 - The outer hatch is refused while a vessel is docked, the nosecone is not open, or the inner hatch is open to space or thin air. The

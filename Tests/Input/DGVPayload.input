@@ -12,8 +12,8 @@ key F8
 wait 20
 lua oapi.set_cameracockpitdir (math.rad (62), math.rad (-28))
 wait 5
-waitfor @vc.521
-click @vc.521
+waitfor @vc.511
+click @vc.511
 waitfor "@ui:Bay from above"
 
 # a plan: nothing happens before Apply

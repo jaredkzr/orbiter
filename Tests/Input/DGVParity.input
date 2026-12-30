@@ -12,7 +12,7 @@ wait 10
 key F8
 wait 20
 
-# main: 69 controls
+# main: 75 controls
 wait 70
 lua at (-0.4434, 0.9866, 6.4948)
 wait 2
@@ -24,712 +24,742 @@ wait 2
 click @vc.101
 wait 1
 lua got ("main", 1, "BtnMasterCaution", 1)
-lua at (-0.3432, 0.9844, 6.4936)
+lua at (-0.3442, 0.9844, 6.4936)
 wait 2
 click @vc.102
 wait 1
 lua got ("main", 2, "KeyHudOff", 2)
-lua at (-0.3095, 0.9844, 6.4936)
+lua at (-0.3110, 0.9844, 6.4936)
 wait 2
 click @vc.103
 wait 1
 lua got ("main", 3, "KeyHudOrbit", 3)
-lua at (-0.2758, 0.9844, 6.4936)
+lua at (-0.2778, 0.9844, 6.4936)
 wait 2
 click @vc.104
 wait 1
 lua got ("main", 4, "KeyHudSurf", 4)
-lua at (-0.2421, 0.9844, 6.4936)
+lua at (-0.2445, 0.9844, 6.4936)
 wait 2
 click @vc.105
 wait 1
 lua got ("main", 5, "KeyHudDock", 5)
-lua at (-0.2083, 0.9844, 6.4936)
+lua at (-0.2113, 0.9844, 6.4936)
 wait 2
 click @vc.106
 wait 1
 lua got ("main", 6, "KeyHudColour", 6)
-lua at (-0.1101, 0.9844, 6.4936)
+lua at (-0.1339, 0.9844, 6.4936)
 wait 2
 click @vc.107
 wait 1
 lua got ("main", 7, "KeyLanding", 7)
-lua at (-0.0665, 0.9844, 6.4936)
+lua at (-0.0997, 0.9844, 6.4936)
 wait 2
 click @vc.108
 wait 1
 lua got ("main", 8, "KeyNav", 8)
-lua at (-0.0228, 0.9844, 6.4936)
+lua at (-0.0655, 0.9844, 6.4936)
 wait 2
 click @vc.109
 wait 1
 lua got ("main", 9, "KeyStrobe", 9)
-lua at (0.0208, 0.9844, 6.4936)
+lua at (-0.0312, 0.9844, 6.4936)
 wait 2
 click @vc.110
 wait 1
-lua got ("main", 10, "KeyCabin", 10)
-lua at (-0.1676, 0.9872, 6.4911)
+lua got ("main", 10, "KeyDockLight", 10)
+lua at (0.0030, 0.9844, 6.4936)
 wait 2
 click @vc.111
 wait 1
-lua got ("main", 11, "KnobHudBrt", 11)
-lua at (0.0754, 0.9872, 6.4911)
+lua got ("main", 11, "KeyFlood", 11)
+lua at (0.0372, 0.9844, 6.4936)
 wait 2
 click @vc.112
 wait 1
-lua got ("main", 12, "KnobPanel", 12)
-lua at (0.3184, 0.9844, 6.4936)
+lua got ("main", 12, "KeyArea", 12)
+lua at (0.0714, 0.9844, 6.4936)
 wait 2
 click @vc.113
 wait 1
-lua got ("main", 13, "KeyStartStop", 13)
-lua at (0.3581, 0.9844, 6.4936)
+lua got ("main", 13, "KeyCabin", 13)
+lua at (-0.1736, 0.9872, 6.4911)
 wait 2
 click @vc.114
 wait 1
-lua got ("main", 14, "KeyReset", 14)
-lua at (0.4295, 0.9844, 6.4936)
+lua got ("main", 14, "KnobHudBrt", 14)
+lua at (0.1111, 0.9872, 6.4911)
 wait 2
 click @vc.115
 wait 1
-lua got ("main", 15, "KeyCallouts", 15)
-lua at (-0.4484, 0.8957, 6.4615)
+lua got ("main", 15, "KnobPanel", 15)
+lua at (0.3740, 0.9844, 6.4936)
 wait 2
 click @vc.116
 wait 1
-lua got ("main", 16, "LeverMainL", 16)
-lua at (-0.4355, 0.8957, 6.4615)
+lua got ("main", 16, "KeyStartStop", 16)
+lua at (0.4226, 0.9844, 6.4936)
 wait 2
 click @vc.117
 wait 1
-lua got ("main", 17, "LeverMainR", 17)
-lua at (-0.3918, 0.8957, 6.4615)
+lua got ("main", 17, "KeyReset", 17)
+lua at (-0.4484, 0.8957, 6.4615)
 wait 2
 click @vc.118
 wait 1
-lua got ("main", 18, "LeverHover", 18)
-lua at (-0.3343, 0.9137, 6.4670)
+lua got ("main", 18, "LeverMainL", 18)
+lua at (-0.4355, 0.8957, 6.4615)
 wait 2
 click @vc.119
 wait 1
-lua got ("main", 19, "TogRetro", 19)
-lua at (-0.4434, 0.7956, 6.4359)
+lua got ("main", 19, "LeverMainR", 19)
+lua at (-0.3918, 0.8957, 6.4615)
 wait 2
 click @vc.120
 wait 1
-lua got ("main", 20, "KeyLevel", 20)
-lua at (-0.3889, 0.7956, 6.4359)
+lua got ("main", 20, "LeverHover", 20)
+lua at (-0.3343, 0.9260, 6.4707)
 wait 2
 click @vc.121
 wait 1
-lua got ("main", 21, "KeyHoldVS", 21)
-lua at (-0.3343, 0.7956, 6.4359)
+lua got ("main", 21, "TogRetro", 21)
+lua at (-0.3343, 0.8663, 6.4575)
 wait 2
 click @vc.122
 wait 1
-lua got ("main", 22, "KeyHoldAlt", 22)
-lua at (-0.3432, 0.7562, 6.4239)
+lua got ("main", 22, "KeyVector", 22)
+lua at (-0.3343, 0.8407, 6.4497)
 wait 2
 click @vc.123
 wait 1
-lua got ("main", 23, "WheelVS", 23)
-lua at (-0.2907, 0.9393, 6.4798)
+lua got ("main", 23, "KeyGimbal", 23)
+lua at (-0.4434, 0.7956, 6.4359)
 wait 2
 click @vc.124
 wait 1
-lua got ("main", 24, "MfdLL1", 24)
-lua at (-0.2907, 0.9162, 6.4728)
+lua got ("main", 24, "KeyLevel", 24)
+lua at (-0.3889, 0.7956, 6.4359)
 wait 2
 click @vc.125
 wait 1
-lua got ("main", 25, "MfdLL2", 25)
-lua at (-0.2907, 0.8930, 6.4657)
+lua got ("main", 25, "KeyHoldVS", 25)
+lua at (-0.3343, 0.7956, 6.4359)
 wait 2
 click @vc.126
 wait 1
-lua got ("main", 26, "MfdLL3", 26)
-lua at (-0.2907, 0.8699, 6.4586)
+lua got ("main", 26, "KeyHoldAlt", 26)
+lua at (-0.3432, 0.7562, 6.4239)
 wait 2
 click @vc.127
 wait 1
-lua got ("main", 27, "MfdLL4", 27)
-lua at (-0.2907, 0.8467, 6.4515)
+lua got ("main", 27, "WheelVS", 27)
+lua at (-0.2907, 0.9251, 6.4755)
 wait 2
 click @vc.128
 wait 1
-lua got ("main", 28, "MfdLL5", 28)
-lua at (-0.2907, 0.8236, 6.4444)
+lua got ("main", 28, "MfdLL1", 28)
+lua at (-0.2907, 0.9019, 6.4684)
 wait 2
 click @vc.129
 wait 1
-lua got ("main", 29, "MfdLL6", 29)
-lua at (-0.0982, 0.9393, 6.4798)
+lua got ("main", 29, "MfdLL2", 29)
+lua at (-0.2907, 0.8788, 6.4613)
 wait 2
 click @vc.130
 wait 1
-lua got ("main", 30, "MfdLR1", 30)
-lua at (-0.0982, 0.9162, 6.4728)
+lua got ("main", 30, "MfdLL3", 30)
+lua at (-0.2907, 0.8556, 6.4542)
 wait 2
 click @vc.131
 wait 1
-lua got ("main", 31, "MfdLR2", 31)
-lua at (-0.0982, 0.8930, 6.4657)
+lua got ("main", 31, "MfdLL4", 31)
+lua at (-0.2907, 0.8325, 6.4472)
 wait 2
 click @vc.132
 wait 1
-lua got ("main", 32, "MfdLR3", 32)
-lua at (-0.0982, 0.8699, 6.4586)
+lua got ("main", 32, "MfdLL5", 32)
+lua at (-0.2907, 0.8093, 6.4401)
 wait 2
 click @vc.133
 wait 1
-lua got ("main", 33, "MfdLR4", 33)
-lua at (-0.0982, 0.8467, 6.4515)
+lua got ("main", 33, "MfdLL6", 33)
+lua at (-0.0982, 0.9251, 6.4755)
 wait 2
 click @vc.134
 wait 1
-lua got ("main", 34, "MfdLR5", 34)
-lua at (-0.0982, 0.8236, 6.4444)
+lua got ("main", 34, "MfdLR1", 34)
+lua at (-0.0982, 0.9019, 6.4684)
 wait 2
 click @vc.135
 wait 1
-lua got ("main", 35, "MfdLR6", 35)
-lua at (-0.2639, 0.7909, 6.4344)
+lua got ("main", 35, "MfdLR2", 35)
+lua at (-0.0982, 0.8788, 6.4613)
 wait 2
 click @vc.136
 wait 1
-lua got ("main", 36, "MfdLPwr", 36)
-lua at (-0.1448, 0.7909, 6.4344)
+lua got ("main", 36, "MfdLR3", 36)
+lua at (-0.0982, 0.8556, 6.4542)
 wait 2
 click @vc.137
 wait 1
-lua got ("main", 37, "MfdLSel", 37)
-lua at (-0.1240, 0.7909, 6.4344)
+lua got ("main", 37, "MfdLR4", 37)
+lua at (-0.0982, 0.8325, 6.4472)
 wait 2
 click @vc.138
 wait 1
-lua got ("main", 38, "MfdLMnu", 38)
-lua at (0.0992, 0.9393, 6.4798)
+lua got ("main", 38, "MfdLR5", 38)
+lua at (-0.0982, 0.8093, 6.4401)
 wait 2
 click @vc.139
 wait 1
-lua got ("main", 39, "MfdRL1", 39)
-lua at (0.0992, 0.9162, 6.4728)
+lua got ("main", 39, "MfdLR6", 39)
+lua at (-0.2639, 0.7766, 6.4301)
 wait 2
 click @vc.140
 wait 1
-lua got ("main", 40, "MfdRL2", 40)
-lua at (0.0992, 0.8930, 6.4657)
+lua got ("main", 40, "MfdLPwr", 40)
+lua at (-0.1448, 0.7766, 6.4301)
 wait 2
 click @vc.141
 wait 1
-lua got ("main", 41, "MfdRL3", 41)
-lua at (0.0992, 0.8699, 6.4586)
+lua got ("main", 41, "MfdLSel", 41)
+lua at (-0.1240, 0.7766, 6.4301)
 wait 2
 click @vc.142
 wait 1
-lua got ("main", 42, "MfdRL4", 42)
-lua at (0.0992, 0.8467, 6.4515)
+lua got ("main", 42, "MfdLMnu", 42)
+lua at (0.0992, 0.9251, 6.4755)
 wait 2
 click @vc.143
 wait 1
-lua got ("main", 43, "MfdRL5", 43)
-lua at (0.0992, 0.8236, 6.4444)
+lua got ("main", 43, "MfdRL1", 43)
+lua at (0.0992, 0.9019, 6.4684)
 wait 2
 click @vc.144
 wait 1
-lua got ("main", 44, "MfdRL6", 44)
-lua at (0.2916, 0.9393, 6.4798)
+lua got ("main", 44, "MfdRL2", 44)
+lua at (0.0992, 0.8788, 6.4613)
 wait 2
 click @vc.145
 wait 1
-lua got ("main", 45, "MfdRR1", 45)
-lua at (0.2916, 0.9162, 6.4728)
+lua got ("main", 45, "MfdRL3", 45)
+lua at (0.0992, 0.8556, 6.4542)
 wait 2
 click @vc.146
 wait 1
-lua got ("main", 46, "MfdRR2", 46)
-lua at (0.2916, 0.8930, 6.4657)
+lua got ("main", 46, "MfdRL4", 46)
+lua at (0.0992, 0.8325, 6.4472)
 wait 2
 click @vc.147
 wait 1
-lua got ("main", 47, "MfdRR3", 47)
-lua at (0.2916, 0.8699, 6.4586)
+lua got ("main", 47, "MfdRL5", 47)
+lua at (0.0992, 0.8093, 6.4401)
 wait 2
 click @vc.148
 wait 1
-lua got ("main", 48, "MfdRR4", 48)
-lua at (0.2916, 0.8467, 6.4515)
+lua got ("main", 48, "MfdRL6", 48)
+lua at (0.2916, 0.9251, 6.4755)
 wait 2
 click @vc.149
 wait 1
-lua got ("main", 49, "MfdRR5", 49)
-lua at (0.2916, 0.8236, 6.4444)
+lua got ("main", 49, "MfdRR1", 49)
+lua at (0.2916, 0.9019, 6.4684)
 wait 2
 click @vc.150
 wait 1
-lua got ("main", 50, "MfdRR6", 50)
-lua at (0.1260, 0.7909, 6.4344)
+lua got ("main", 50, "MfdRR2", 50)
+lua at (0.2916, 0.8788, 6.4613)
 wait 2
 click @vc.151
 wait 1
-lua got ("main", 51, "MfdRPwr", 51)
-lua at (0.2450, 0.7909, 6.4344)
+lua got ("main", 51, "MfdRR3", 51)
+lua at (0.2916, 0.8556, 6.4542)
 wait 2
 click @vc.152
 wait 1
-lua got ("main", 52, "MfdRSel", 52)
-lua at (0.2659, 0.7909, 6.4344)
+lua got ("main", 52, "MfdRR4", 52)
+lua at (0.2916, 0.8325, 6.4472)
 wait 2
 click @vc.153
 wait 1
-lua got ("main", 53, "MfdRMnu", 53)
-lua at (-0.2797, 0.7396, 6.4188)
+lua got ("main", 53, "MfdRR5", 53)
+lua at (0.2916, 0.8093, 6.4401)
 wait 2
 click @vc.154
 wait 1
-lua got ("main", 54, "KeyKillR", 54)
-lua at (-0.2458, 0.7396, 6.4188)
+lua got ("main", 54, "MfdRR6", 54)
+lua at (0.1260, 0.7766, 6.4301)
 wait 2
 click @vc.155
 wait 1
-lua got ("main", 55, "KeyHrlvl", 55)
-lua at (-0.2118, 0.7396, 6.4188)
+lua got ("main", 55, "MfdRPwr", 55)
+lua at (0.2450, 0.7766, 6.4301)
 wait 2
 click @vc.156
 wait 1
-lua got ("main", 56, "KeyProG", 56)
-lua at (-0.1778, 0.7396, 6.4188)
+lua got ("main", 56, "MfdRSel", 56)
+lua at (0.2659, 0.7766, 6.4301)
 wait 2
 click @vc.157
 wait 1
-lua got ("main", 57, "KeyRetG", 57)
-lua at (-0.1438, 0.7396, 6.4188)
+lua got ("main", 57, "MfdRMnu", 57)
+lua at (-0.2830, 0.7301, 6.4159)
 wait 2
 click @vc.158
 wait 1
-lua got ("main", 58, "KeyNmlP", 58)
-lua at (-0.1099, 0.7396, 6.4188)
+lua got ("main", 58, "KeyKillR", 58)
+lua at (-0.2535, 0.7301, 6.4159)
 wait 2
 click @vc.159
 wait 1
-lua got ("main", 59, "KeyNmlM", 59)
-lua at (0.1250, 0.7304, 6.4109)
+lua got ("main", 59, "KeyHoldAtt", 59)
+lua at (-0.2239, 0.7301, 6.4159)
 wait 2
 click @vc.160
 wait 1
-lua got ("main", 60, "RotRcsMode", 60)
-lua at (0.1905, 0.7304, 6.4109)
+lua got ("main", 60, "KeyHrlvl", 60)
+lua at (-0.1944, 0.7301, 6.4159)
 wait 2
 click @vc.161
 wait 1
-lua got ("main", 61, "RotAfCtrl", 61)
-lua at (0.2361, 0.7301, 6.4159)
+lua got ("main", 61, "KeyProG", 61)
+lua at (-0.1649, 0.7301, 6.4159)
 wait 2
 click @vc.162
 wait 1
-lua got ("main", 62, "KeyExtViewer", 62)
-lua at (0.3333, 0.8838, 6.4578)
+lua got ("main", 62, "KeyRetG", 62)
+lua at (-0.1354, 0.7301, 6.4159)
 wait 2
 click @vc.163
 wait 1
-lua got ("main", 63, "LeverGear", 63)
-lua at (0.3983, 0.9085, 6.4654)
+lua got ("main", 63, "KeyNmlP", 63)
+lua at (-0.1059, 0.7301, 6.4159)
 wait 2
 click @vc.164
 wait 1
-lua got ("main", 64, "LeverAirbrake", 64)
-lua at (0.4533, 0.9071, 6.4700)
+lua got ("main", 64, "KeyNmlM", 64)
+lua at (0.1220, 0.7237, 6.4089)
 wait 2
 click @vc.165
 wait 1
-lua got ("main", 65, "WheelTrim", 65)
-lua at (0.3502, 0.7662, 6.4219)
+lua got ("main", 65, "RotRcsMode", 65)
+lua at (0.1870, 0.7237, 6.4089)
 wait 2
 click @vc.166
 wait 1
-lua got ("main", 66, "LeverBrakeL", 66)
-lua at (0.3799, 0.7662, 6.4219)
+lua got ("main", 66, "RotAfCtrl", 66)
+lua at (0.2346, 0.7486, 6.4215)
 wait 2
 click @vc.167
 wait 1
-lua got ("main", 67, "LeverBrakeR", 67)
-lua at (0.4395, 0.7685, 6.4226)
+lua got ("main", 67, "KeyExtViewer", 67)
+lua at (0.2346, 0.7192, 6.4125)
 wait 2
 click @vc.168
 wait 1
-lua got ("main", 68, "TogParkBrk", 68)
-lua all ("main", 69)
+lua got ("main", 68, "KeyApproach", 68)
+lua at (0.3333, 0.8838, 6.4578)
+wait 2
+click @vc.169
+wait 1
+lua got ("main", 69, "LeverGear", 69)
+lua at (0.3983, 0.9085, 6.4654)
+wait 2
+click @vc.170
+wait 1
+lua got ("main", 70, "LeverAirbrake", 70)
+lua at (0.4533, 0.9071, 6.4700)
+wait 2
+click @vc.171
+wait 1
+lua got ("main", 71, "WheelTrim", 71)
+lua at (0.3502, 0.7662, 6.4219)
+wait 2
+click @vc.172
+wait 1
+lua got ("main", 72, "LeverBrakeL", 72)
+lua at (0.3799, 0.7662, 6.4219)
+wait 2
+click @vc.173
+wait 1
+lua got ("main", 73, "LeverBrakeR", 73)
+lua at (0.4395, 0.7685, 6.4226)
+wait 2
+click @vc.174
+wait 1
+lua got ("main", 74, "TogParkBrk", 74)
+lua all ("main", 75)
 
-# sys: 46 controls
+# sys: 52 controls
 wait 70
-lua at (-0.2815, 0.6627, 6.3345)
+lua at (-0.2815, 0.6440, 6.2647)
 wait 2
 click @vc.300
 wait 1
 lua got ("sys", 1000, "TogBattery", 1000)
-lua at (-0.1757, 0.6627, 6.3345)
+lua at (-0.1757, 0.6440, 6.2647)
 wait 2
 click @vc.301
 wait 1
 lua got ("sys", 1001, "TogTieAB", 1001)
-lua at (-0.0973, 0.6627, 6.3345)
+lua at (-0.0973, 0.6440, 6.2647)
 wait 2
 click @vc.302
 wait 1
 lua got ("sys", 1002, "TogTieBE", 1002)
-lua at (-0.0188, 0.6627, 6.3345)
+lua at (-0.0188, 0.6440, 6.2647)
 wait 2
 click @vc.303
 wait 1
 lua got ("sys", 1003, "TogTieAE", 1003)
-lua at (-0.3051, 0.6513, 6.2917)
+lua at (-0.3051, 0.6325, 6.2218)
 wait 2
 click @vc.304
 wait 1
 lua got ("sys", 1004, "TogAvionics", 1004)
-lua at (-0.2737, 0.6513, 6.2917)
+lua at (-0.2737, 0.6325, 6.2218)
 wait 2
 click @vc.305
 wait 1
 lua got ("sys", 1005, "TogHud", 1005)
-lua at (-0.2423, 0.6513, 6.2917)
+lua at (-0.2423, 0.6325, 6.2218)
 wait 2
 click @vc.306
 wait 1
 lua got ("sys", 1006, "TogDispL", 1006)
-lua at (-0.2109, 0.6513, 6.2917)
+lua at (-0.2109, 0.6325, 6.2218)
 wait 2
 click @vc.307
 wait 1
 lua got ("sys", 1007, "TogDispR", 1007)
-lua at (-0.1570, 0.6481, 6.2950)
+lua at (-0.1570, 0.6294, 6.2251)
 wait 2
 click @vc.308
 wait 1
 lua got ("sys", 1008, "BtnAutoStart", 1008)
-lua at (-0.1024, 0.6481, 6.2950)
+lua at (-0.1208, 0.6327, 6.2225)
 wait 2
 click @vc.309
 wait 1
-lua got ("sys", 1009, "BtnMasterShutdown", 1009)
-lua at (-0.0512, 0.6487, 6.2949)
+lua got ("sys", 1009, "TogShutdown", 1010)
+lua at (-0.1208, 0.6351, 6.2220)
 wait 2
 click @vc.310
 wait 1
-lua got ("sys", 1010, "KeyLampTest", 1010)
-lua at (-0.3071, 0.6413, 6.2633)
+lua got ("sys", 1010, "GuardShutdown", 1010)
+lua at (-0.0682, 0.6300, 6.2250)
 wait 2
 click @vc.311
 wait 1
-lua got ("sys", 1011, "BrkAvionics", 1011)
-lua at (-0.2836, 0.6413, 6.2633)
+lua got ("sys", 1011, "KeyLampTest", 1011)
+lua at (-0.0205, 0.6300, 6.2250)
 wait 2
 click @vc.312
 wait 1
-lua got ("sys", 1012, "BrkHud", 1012)
-lua at (-0.2600, 0.6413, 6.2633)
+lua got ("sys", 1012, "KeyCallouts", 1012)
+lua at (-0.3071, 0.6226, 6.1934)
 wait 2
 click @vc.313
 wait 1
-lua got ("sys", 1013, "BrkDispL", 1013)
-lua at (-0.2365, 0.6413, 6.2633)
+lua got ("sys", 1013, "BrkAvionics", 1013)
+lua at (-0.2836, 0.6226, 6.1934)
 wait 2
 click @vc.314
 wait 1
-lua got ("sys", 1014, "BrkDispR", 1014)
-lua at (-0.2129, 0.6413, 6.2633)
+lua got ("sys", 1014, "BrkHud", 1014)
+lua at (-0.2600, 0.6226, 6.1934)
 wait 2
 click @vc.315
 wait 1
-lua got ("sys", 1015, "BrkO2", 1015)
-lua at (-0.1894, 0.6413, 6.2633)
+lua got ("sys", 1015, "BrkDispL", 1015)
+lua at (-0.2365, 0.6226, 6.1934)
 wait 2
 click @vc.316
 wait 1
-lua got ("sys", 1016, "BrkScrubber", 1016)
-lua at (-0.1658, 0.6413, 6.2633)
+lua got ("sys", 1016, "BrkDispR", 1016)
+lua at (-0.2129, 0.6226, 6.1934)
 wait 2
 click @vc.317
 wait 1
-lua got ("sys", 1017, "BrkRcsV", 1017)
-lua at (-0.1423, 0.6413, 6.2633)
+lua got ("sys", 1017, "BrkO2", 1017)
+lua at (-0.1894, 0.6226, 6.1934)
 wait 2
 click @vc.318
 wait 1
-lua got ("sys", 1018, "BrkMainV", 1018)
-lua at (-0.1188, 0.6413, 6.2633)
+lua got ("sys", 1018, "BrkScrubber", 1018)
+lua at (-0.1658, 0.6226, 6.1934)
 wait 2
 click @vc.319
 wait 1
-lua got ("sys", 1019, "BrkRxPump", 1019)
-lua at (-0.0952, 0.6413, 6.2633)
+lua got ("sys", 1019, "BrkRcsV", 1019)
+lua at (-0.1423, 0.6226, 6.1934)
 wait 2
 click @vc.320
 wait 1
-lua got ("sys", 1020, "BrkBay", 1020)
-lua at (-0.0717, 0.6413, 6.2633)
+lua got ("sys", 1020, "BrkMainV", 1020)
+lua at (-0.1188, 0.6226, 6.1934)
 wait 2
 click @vc.321
 wait 1
-lua got ("sys", 1021, "BrkAuxV", 1021)
-lua at (-0.0481, 0.6413, 6.2633)
+lua got ("sys", 1021, "BrkRxPump", 1021)
+lua at (-0.0952, 0.6226, 6.1934)
 wait 2
 click @vc.322
 wait 1
-lua got ("sys", 1022, "BrkHydraulic", 1022)
-lua at (-0.0246, 0.6413, 6.2633)
+lua got ("sys", 1022, "BrkBay", 1022)
+lua at (-0.0717, 0.6226, 6.1934)
 wait 2
 click @vc.323
 wait 1
-lua got ("sys", 1023, "BrkCabinPump", 1023)
-lua at (-0.0010, 0.6413, 6.2633)
+lua got ("sys", 1023, "BrkAuxV", 1023)
+lua at (-0.0481, 0.6226, 6.1934)
 wait 2
 click @vc.324
 wait 1
-lua got ("sys", 1024, "BrkLights", 1024)
-lua at (0.0225, 0.6413, 6.2633)
+lua got ("sys", 1024, "BrkHydraulic", 1024)
+lua at (-0.0246, 0.6226, 6.1934)
 wait 2
 click @vc.325
 wait 1
-lua got ("sys", 1025, "BrkHeater", 1025)
-lua at (0.0461, 0.6413, 6.2633)
+lua got ("sys", 1025, "BrkCabinPump", 1025)
+lua at (-0.0010, 0.6226, 6.1934)
 wait 2
 click @vc.326
 wait 1
-lua got ("sys", 1026, "BrkWindshield", 1026)
-lua at (0.0887, 0.6663, 6.3477)
+lua got ("sys", 1026, "BrkLights", 1026)
+lua at (0.0225, 0.6226, 6.1934)
 wait 2
 click @vc.327
 wait 1
-lua got ("sys", 1027, "TogMainV", 1027)
-lua at (0.1256, 0.6663, 6.3477)
+lua got ("sys", 1027, "BrkHeater", 1027)
+lua at (0.0461, 0.6226, 6.1934)
 wait 2
 click @vc.328
 wait 1
-lua got ("sys", 1028, "TogHoverV", 1028)
-lua at (0.1624, 0.6663, 6.3477)
+lua got ("sys", 1028, "BrkWindshield", 1028)
+lua at (0.0908, 0.6475, 6.2779)
 wait 2
 click @vc.329
 wait 1
-lua got ("sys", 1029, "TogRcsV", 1029)
-lua at (0.1993, 0.6663, 6.3477)
+lua got ("sys", 1029, "TogMainV", 1029)
+lua at (0.1297, 0.6475, 6.2779)
 wait 2
 click @vc.330
 wait 1
-lua got ("sys", 1030, "TogHydraulic", 1030)
-lua at (0.2832, 0.6663, 6.3477)
+lua got ("sys", 1030, "TogHoverV", 1030)
+lua at (0.1686, 0.6475, 6.2779)
 wait 2
 click @vc.331
 wait 1
-lua got ("sys", 1031, "TogDump", 1032)
-lua at (0.2832, 0.6687, 6.3473)
+lua got ("sys", 1031, "TogRcsV", 1031)
+lua at (0.2075, 0.6475, 6.2779)
 wait 2
 click @vc.332
 wait 1
-lua got ("sys", 1032, "GuardDump", 1032)
-lua at (-0.3030, 0.6278, 6.2040)
+lua got ("sys", 1032, "TogHydraulic", 1032)
+lua at (0.2832, 0.6475, 6.2779)
 wait 2
 click @vc.333
 wait 1
-lua got ("sys", 1033, "TogRadiator", 1033)
-lua at (-0.2716, 0.6278, 6.2040)
+lua got ("sys", 1033, "TogDump", 1034)
+lua at (0.2832, 0.6500, 6.2774)
 wait 2
 click @vc.334
 wait 1
-lua got ("sys", 1034, "TogRxPump", 1034)
-lua at (-0.2402, 0.6278, 6.2040)
+lua got ("sys", 1034, "GuardDump", 1034)
+lua at (-0.3064, 0.6081, 6.1308)
 wait 2
 click @vc.335
 wait 1
-lua got ("sys", 1035, "TogCabinPump", 1035)
-lua at (-0.2088, 0.6278, 6.2040)
+lua got ("sys", 1035, "TogRadiator", 1035)
+lua at (-0.2764, 0.6081, 6.1308)
 wait 2
 click @vc.336
 wait 1
-lua got ("sys", 1036, "TogHeater", 1036)
-lua at (-0.1774, 0.6278, 6.2040)
+lua got ("sys", 1036, "TogRxPump", 1036)
+lua at (-0.2464, 0.6081, 6.1308)
 wait 2
 click @vc.337
 wait 1
-lua got ("sys", 1037, "TogWindshield", 1037)
-lua at (-0.1365, 0.6275, 6.2032)
+lua got ("sys", 1037, "TogCabinPump", 1037)
+lua at (-0.2164, 0.6081, 6.1308)
 wait 2
 click @vc.338
 wait 1
-lua got ("sys", 1038, "RotCabinTemp", 1038)
-lua at (0.0191, 0.6278, 6.2040)
+lua got ("sys", 1038, "TogHeater", 1038)
+lua at (-0.1863, 0.6081, 6.1308)
 wait 2
 click @vc.339
 wait 1
-lua got ("sys", 1039, "TogO2", 1039)
-lua at (0.0505, 0.6278, 6.2040)
+lua got ("sys", 1039, "TogWindshield", 1039)
+lua at (-0.1501, 0.6079, 6.1300)
 wait 2
 click @vc.340
 wait 1
-lua got ("sys", 1040, "TogScrubber", 1040)
-lua at (0.0805, 0.6278, 6.2040)
+lua got ("sys", 1040, "RotCabinTemp", 1040)
+lua at (-0.0321, 0.6081, 6.1308)
 wait 2
 click @vc.341
 wait 1
-lua got ("sys", 1041, "TogLockInner", 1041)
-lua at (0.1106, 0.6278, 6.2040)
+lua got ("sys", 1041, "TogO2", 1041)
+lua at (-0.0321, 0.5931, 6.0748)
 wait 2
 click @vc.342
 wait 1
-lua got ("sys", 1042, "TogLockOuter", 1043)
-lua at (0.1106, 0.6302, 6.2035)
+lua got ("sys", 1042, "TogScrubber", 1042)
+lua at (0.1174, 0.6081, 6.1308)
 wait 2
 click @vc.343
 wait 1
-lua got ("sys", 1043, "GuardLockOuter", 1043)
-lua at (0.1474, 0.6278, 6.2040)
+lua got ("sys", 1043, "TogLockInner", 1043)
+lua at (0.1549, 0.6081, 6.1308)
 wait 2
 click @vc.344
 wait 1
-lua got ("sys", 1044, "TogCabVent", 1045)
-lua at (0.1474, 0.6302, 6.2035)
+lua got ("sys", 1044, "TogLockOuter", 1045)
+lua at (0.1549, 0.6106, 6.1304)
 wait 2
 click @vc.345
 wait 1
-lua got ("sys", 1045, "GuardCabVent", 1045)
-lua all ("sys", 46)
+lua got ("sys", 1045, "GuardLockOuter", 1045)
+lua at (0.1925, 0.6081, 6.1308)
+wait 2
+click @vc.346
+wait 1
+lua got ("sys", 1046, "TogCabVent", 1047)
+lua at (0.1925, 0.6106, 6.1304)
+wait 2
+click @vc.347
+wait 1
+lua got ("sys", 1047, "GuardCabVent", 1047)
+lua at (0.2300, 0.6081, 6.1308)
+wait 2
+click @vc.348
+wait 1
+lua got ("sys", 1048, "TogHatch", 1048)
+lua at (0.2675, 0.6081, 6.1308)
+wait 2
+click @vc.349
+wait 1
+lua got ("sys", 1049, "TogNoseInner", 1049)
+lua at (0.3051, 0.6081, 6.1308)
+wait 2
+click @vc.350
+wait 1
+lua got ("sys", 1050, "TogNoseOuter", 1051)
+lua at (0.3051, 0.6106, 6.1304)
+wait 2
+click @vc.351
+wait 1
+lua got ("sys", 1051, "GuardNoseOuter", 1051)
+lua all ("sys", 52)
 
-# dock: 26 controls
+# dock: 20 controls
 wait 70
-lua at (-0.9524, 0.5692, 5.7161)
+lua at (-0.9147, 0.5374, 5.7189)
 wait 2
 click @vc.500
 wait 1
 lua got ("dock", 2000, "LeverNosecone", 2000)
-lua at (-0.9358, 0.5660, 5.7724)
+lua at (-0.8955, 0.5368, 5.7933)
 wait 2
 click @vc.501
 wait 1
 lua got ("dock", 2001, "LeverDockRelease", 2001)
-lua at (-0.9504, 0.5969, 5.8447)
+lua at (-0.8298, 0.6039, 6.2660)
 wait 2
 click @vc.502
 wait 1
-lua got ("dock", 2002, "KeyDockLight", 2002)
-lua at (-0.9339, 0.5813, 5.8397)
+lua got ("dock", 2002, "KeyCamOff", 2002)
+lua at (-0.8119, 0.5870, 6.2605)
 wait 2
 click @vc.503
 wait 1
-lua got ("dock", 2003, "KeyFlood", 2003)
-lua at (-0.8223, 0.5998, 6.2751)
+lua got ("dock", 2003, "KeyCamApproach", 2003)
+lua at (-0.7939, 0.5701, 6.2550)
 wait 2
 click @vc.504
 wait 1
-lua got ("dock", 2004, "KeyCamOff", 2004)
-lua at (-0.8048, 0.5834, 6.2698)
+lua got ("dock", 2004, "KeyCamNose", 2004)
+lua at (-0.7760, 0.5532, 6.2496)
 wait 2
 click @vc.505
 wait 1
-lua got ("dock", 2005, "KeyCamNose", 2005)
-lua at (-0.7873, 0.5669, 6.2645)
+lua got ("dock", 2005, "KeyCamBelly", 2005)
+lua at (-0.7580, 0.5363, 6.2441)
 wait 2
 click @vc.506
 wait 1
-lua got ("dock", 2006, "KeyCamBelly", 2006)
-lua at (-0.7699, 0.5505, 6.2591)
+lua got ("dock", 2006, "KeyCamBay", 2006)
+lua at (-0.7401, 0.5194, 6.2386)
 wait 2
 click @vc.507
 wait 1
-lua got ("dock", 2007, "KeyCamBay", 2007)
-lua at (-0.7524, 0.5341, 6.2538)
+lua got ("dock", 2007, "KeyCamTail", 2007)
+lua at (-0.7100, 0.4911, 6.2294)
 wait 2
 click @vc.508
 wait 1
-lua got ("dock", 2008, "KeyCamTail", 2008)
-lua at (-0.7253, 0.5085, 6.2455)
+lua got ("dock", 2008, "WheelZoom", 2008)
+lua at (-0.8121, 0.4418, 5.6911)
 wait 2
 click @vc.509
 wait 1
-lua got ("dock", 2009, "WheelZoom", 2009)
-lua at (-0.8195, 0.4431, 5.6720)
+lua got ("dock", 2009, "TogBay", 2009)
+lua at (-0.7891, 0.4418, 5.7661)
 wait 2
 click @vc.510
 wait 1
-lua got ("dock", 2010, "TogHatch", 2010)
-lua at (-0.7872, 0.4431, 5.7777)
+lua got ("dock", 2010, "TogBayPower", 2010)
+lua at (-0.6787, 0.4628, 6.2241)
 wait 2
 click @vc.511
 wait 1
-lua got ("dock", 2011, "TogBay", 2011)
-lua at (-0.7764, 0.4431, 5.8129)
+lua got ("dock", 2011, "KeyPayload", 2011)
+lua at (-0.7276, 0.4009, 5.8294)
 wait 2
 click @vc.512
 wait 1
-lua got ("dock", 2012, "TogBayPower", 2012)
-lua at (-0.7149, 0.3975, 5.8576)
+lua got ("dock", 2012, "KeyArm1", 2012)
+lua at (-0.7117, 0.4005, 5.8824)
 wait 2
 click @vc.513
 wait 1
-lua got ("dock", 2013, "KeyArm1", 2013)
-lua at (-0.7005, 0.3971, 5.9061)
+lua got ("dock", 2013, "BtnRelease1", 2013)
+lua at (-0.6926, 0.4009, 5.9436)
 wait 2
 click @vc.514
 wait 1
-lua got ("dock", 2014, "BtnRelease1", 2014)
-lua at (-0.6828, 0.3975, 5.9627)
+lua got ("dock", 2014, "KeyArm2", 2014)
+lua at (-0.6768, 0.4005, 5.9966)
 wait 2
 click @vc.515
 wait 1
-lua got ("dock", 2015, "KeyArm2", 2015)
-lua at (-0.6684, 0.3971, 6.0111)
+lua got ("dock", 2015, "BtnRelease2", 2015)
+lua at (-0.6577, 0.4009, 6.0578)
 wait 2
 click @vc.516
 wait 1
-lua got ("dock", 2016, "BtnRelease2", 2016)
-lua at (-0.6507, 0.3975, 6.0678)
+lua got ("dock", 2016, "KeyArm3", 2016)
+lua at (-0.6419, 0.4005, 6.1108)
 wait 2
 click @vc.517
 wait 1
-lua got ("dock", 2017, "KeyArm3", 2017)
-lua at (-0.6363, 0.3971, 6.1162)
+lua got ("dock", 2017, "BtnRelease3", 2017)
+lua at (-0.6228, 0.4009, 6.1720)
 wait 2
 click @vc.518
 wait 1
-lua got ("dock", 2018, "BtnRelease3", 2018)
-lua at (-0.6186, 0.3975, 6.1729)
+lua got ("dock", 2018, "KeyArm4", 2018)
+lua at (-0.6070, 0.4005, 6.2250)
 wait 2
 click @vc.519
 wait 1
-lua got ("dock", 2019, "KeyArm4", 2019)
-lua at (-0.6041, 0.3971, 6.2213)
-wait 2
-click @vc.520
-wait 1
-lua got ("dock", 2020, "BtnRelease4", 2020)
-lua at (-0.7153, 0.4569, 6.0819)
-wait 2
-click @vc.521
-wait 1
-lua got ("dock", 2021, "KeyPayload", 2021)
-lua at (-0.8088, 0.4431, 5.7072)
-wait 2
-click @vc.522
-wait 1
-lua got ("dock", 2022, "TogNoseInner", 2022)
-lua at (-0.7980, 0.4431, 5.7424)
-wait 2
-click @vc.523
-wait 1
-lua got ("dock", 2023, "TogNoseOuter", 2024)
-lua at (-0.7965, 0.4451, 5.7420)
-wait 2
-click @vc.524
-wait 1
-lua got ("dock", 2024, "GuardNoseOuter", 2024)
-lua at (-0.9174, 0.5658, 5.8346)
-wait 2
-click @vc.525
-wait 1
-lua got ("dock", 2025, "KeyArea", 2025)
-lua all ("dock", 26)
+lua got ("dock", 2019, "BtnRelease4", 2019)
+lua all ("dock", 20)
 
-# rx: 32 controls
+# rx: 24 controls
 wait 70
 lua at (0.7022, 0.4914, 6.2391)
 wait 2
@@ -831,99 +861,25 @@ wait 2
 click @vc.719
 wait 1
 lua got ("rx", 3019, "LeverRx2Drums", 3019)
-lua at (0.7269, 0.4555, 6.0219)
+lua at (0.7214, 0.4541, 6.0345)
 wait 2
 click @vc.720
 wait 1
 lua got ("rx", 3020, "TogXfeed", 3021)
-lua at (0.7254, 0.4574, 6.0214)
+lua at (0.7200, 0.4560, 6.0340)
 wait 2
 click @vc.721
 wait 1
 lua got ("rx", 3021, "GuardXfeed", 3021)
-lua at (0.7472, 0.4555, 5.9553)
+lua at (0.7674, 0.4516, 5.8915)
 wait 2
 click @vc.722
 wait 1
-lua got ("rx", 3022, "TogRxPump", 3022)
-lua at (0.7566, 0.4555, 5.9246)
+lua got ("rx", 3022, "KeyCountAudio", 3022)
+lua at (0.6710, 0.4066, 6.0191)
 wait 2
 click @vc.723
 wait 1
-lua got ("rx", 3023, "TogRadiator", 3023)
-lua at (0.7768, 0.4576, 5.8833)
-wait 2
-click @vc.724
-wait 1
-lua got ("rx", 3024, "KeyCountAudio", 3024)
-lua at (0.6647, 0.4071, 6.0414)
-wait 2
-click @vc.725
-wait 1
-lua got ("rx", 3025, "TogGimbalAuto", 3025)
-lua at (0.6790, 0.4071, 6.0115)
-wait 2
-click @vc.726
-wait 1
-lua got ("rx", 3026, "WheelGimbalLPitch", 3026)
-lua at (0.6589, 0.3882, 6.0054)
-wait 2
-click @vc.727
-wait 1
-lua got ("rx", 3027, "WheelGimbalLYaw", 3027)
-lua at (0.7173, 0.4071, 5.8862)
-wait 2
-click @vc.728
-wait 1
-lua got ("rx", 3028, "WheelGimbalRPitch", 3028)
-lua at (0.6972, 0.3882, 5.8801)
-wait 2
-click @vc.729
-wait 1
-lua got ("rx", 3029, "WheelGimbalRYaw", 3029)
-lua at (0.7253, 0.4102, 5.8551)
-wait 2
-click @vc.730
-wait 1
-lua got ("rx", 3030, "TogGimbalLink", 3030)
-lua at (0.7100, 0.3913, 5.8504)
-wait 2
-click @vc.731
-wait 1
-lua got ("rx", 3031, "KeyGimbalCentre", 3031)
-lua all ("rx", 32)
-
-# bar: 6 controls
-wait 70
-lua at (-0.1706, 0.6896, 6.4025)
-wait 2
-click @vc.900
-wait 1
-lua got ("bar", 4000, "KeyPageMain", 4000)
-lua at (-0.0853, 0.6896, 6.4025)
-wait 2
-click @vc.901
-wait 1
-lua got ("bar", 4001, "KeyPageSys", 4001)
-lua at (0.0000, 0.6896, 6.4025)
-wait 2
-click @vc.902
-wait 1
-lua got ("bar", 4002, "KeyPageDock", 4002)
-lua at (0.0853, 0.6896, 6.4025)
-wait 2
-click @vc.903
-wait 1
-lua got ("bar", 4003, "KeyPageRx", 4003)
-lua at (0.1706, 0.6896, 6.4025)
-wait 2
-click @vc.904
-wait 1
-lua got ("bar", 4004, "KeyPageSeat", 4004)
-lua at (0.3125, 0.6896, 6.4025)
-wait 2
-click @vc.905
-wait 1
-lua got ("bar", 4005, "KeyChecklist", 4005)
-lua all ("bar", 6)
+lua got ("rx", 3023, "TogGimbalAuto", 3023)
+lua all ("rx", 24)
 exit

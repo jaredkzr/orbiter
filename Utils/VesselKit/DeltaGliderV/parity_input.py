@@ -24,12 +24,12 @@ main = text (''); ORIGIN, V, W = (num (re.search (n + r' = (\{[^}]*\})', main)[1
 PLACE = {m[1]: num (m[2]) for m in re.finditer (r'^\t\{"(\w+)", (.*)\},$', text ('Seat')[text ('Seat').index ('PLACE[] ='):], re.M)}
 def seen (page, p):
 	"""where a point of a page is in the cockpit (DgvCockpit::InPlace)"""
-	if page in ('main', 'bar'): return p
+	if page == 'main': return p
 	x, y, z, yaw, pitch, k = PLACE[page]; a, b = math.radians (yaw), math.radians (pitch); d = [p[i] - ORIGIN[i] for i in range (3)]; u = d[0], dot (d, V), dot (d, W)
 	ax = (math.cos (a), 0, -math.sin (a)), (math.sin (a) * math.sin (b), math.cos (b), math.cos (a) * math.sin (b)), (-math.sin (a) * math.cos (b), math.sin (b), -math.cos (a) * math.cos (b))
 	return [(x, y, z)[i] + k * sum (u[j] * ax[j][i] for j in range (3)) for i in range (3)]
 
-PAGES = (('main', '', 0), ('sys', 'Sys', 1), ('dock', 'Dock', 2), ('rx', 'Rx', 3), ('bar', 'Bar', 4))
+PAGES = (('main', '', 0), ('sys', 'Sys', 1), ('dock', 'Dock', 2), ('rx', 'Rx', 3))
 o = ['''# Every control of the DeltaGlider V's cockpit, from the pilot's seat: a click reaches it. Written by Utils/VesselKit/DeltaGliderV/parity_input.py; run that after exporting the panel anew.
 
 lua v = vessel.get_focusinterface ()

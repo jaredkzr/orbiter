@@ -51,14 +51,14 @@ keydown W
 wait 36
 keyup W
 wait 50
-lua look (-0.8087, 0.4431, 5.7072)
+lua look (-0.7891, 0.4418, 5.7661)
 wait 5
 click @vc.98
 wait 5
-lua is ("switch", ch ("sys:ctrl:nose_in"), 1)
+lua is ("switch", ch ("sys:ctrl:bay_power"), 1)
 click @vc.98
 wait 5
-lua is ("switch_back", ch ("sys:ctrl:nose_in"), 0)
+lua is ("switch_back", ch ("sys:ctrl:bay_power"), 0)
 
 # nearer to the panel: the right button works a control as from the seat (it shuts a guard and switches back); beside one
 # it only turns the head
@@ -68,7 +68,7 @@ keydown W
 wait 22
 keyup W
 wait 50
-lua look (0.2832, 0.6687, 6.3473)
+lua look (0.2832, 0.6500, 6.2774)
 wait 5
 click @vc.98
 wait 5
