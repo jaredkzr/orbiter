@@ -121,7 +121,6 @@ template <class C, class D, class L> void DgvCockpit::Setup (Page &p, const C *c
 		const bool main = is ("LeverMain"), turns = is ("Wheel") || is ("Knob"), rot = turns || is ("Tog") || is ("Guard") || is ("Rot");
 		const double rest = main || turns ? 0.5 : 0, full = main ? 2 * q.travel : q.travel;
 		if (is ("LeverGear") || is ("LeverAirbrake") || is ("LeverNosecone")) q.rate = 4;
-		else if (is ("LeverDock")) q.rate = 8;
 		else if (is ("Lever") || turns) q.rate = 1e9;    // (a lever is where the hand is)
 		else if (is ("Guard")) q.rate = 5;
 		MGROUP_TRANSFORM *m = rot ? (MGROUP_TRANSFORM*)new MGROUP_ROTATE (p.mesh, grp.get (), ngrp, c[i].pivot, c[i].axis, (float)full)
@@ -547,7 +546,7 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "KeyPayload") { ship.PayloadWindow (); return; }
 	if (Starts (name.c_str (), "KeyArm")) { const int k = name[6] - '0'; ship.ArmCargo (k, !ship.CargoArmed (k)); return; }
 	if (Starts (name.c_str (), "BtnRelease")) { ship.ReleaseCargo (name[10] - '0'); return; }
-	if (name == "LeverDockRelease") { pulled = 0; return; }   // (a pull of a second: StepPage)
+	if (name == "LeverDockRelease") { drawing = true; return; }   // (it undocks at the end of its way: StepPage)
 	for (int i = 0; i < DgvCameras::NCAM; i++) if (name == CAMKEY[i]) { ship.cameras.at = i; return; }
 	if (name == "KeyExtViewer") { ViewerKey (); return; }
 	if (name == "KeyApproach") { ApproachKey (); return; }
@@ -1173,11 +1172,22 @@ void DgvCockpit::StepPage (double dt, bool power)
 	Want ("WheelZoom", zoomAt - std::floor (zoomAt));
 	Want ("TogRadiator", ship.door[DeltaGliderV::RADIATOR].target);
 	Want ("TogGimbalAuto", ship.GimbalAuto ());
-	if (at == DOCKING) {                                   // (the release: drawn out for a second)
-		if (held != "LeverDockRelease") pulled = -1;
-		else if (pulled >= 0 && (pulled += dt) >= 1) { pulled = -1; if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); }
+	if (const int i = Find ("LeverDockRelease"); i >= 0) {  // on a gas cylinder: a second's pull to the end of its way, where it undocks
+		Part &p = page[at].parts[i];
+		const bool out = held == p.name;
+		if (!out) drawing = false;
+		if (fresh) p.pos = drawSpeed = 0;
+		const double was = p.pos;
+		for (double left = dt; left > 0; left -= 0.005) {    // the cylinder sets the speed: slower as the gas is pressed; let go, the gas pushes it home
+			const double h = std::min (left, 0.005), v = out ? 1.48 * (1 - 0.45 * p.pos) : -(0.5 + 3 * p.pos);
+			drawSpeed += (v - drawSpeed) * (1 - std::exp (-h / 0.1));
+			p.pos += drawSpeed * h;
+			if (p.pos <= 0 || p.pos >= 1) p.pos = p.pos >= 1, drawSpeed = 0;
+		}
+		p.want = p.pos;
+		if (p.pos != was || fresh) ship.SetAnimation (p.anim, p.pos);
+		if (drawing && p.pos >= 1) { drawing = false; if (ship.DockCount () && ship.DockingStatus (0)) ship.Undock (0); }
 	}
-	Want ("LeverDockRelease", held == "LeverDockRelease" ? 1 : 0);
 	Want ("TogShutdown", 0), Want ("GuardShutdown", lifted.count ("Shutdown") ? 1 : 0);
 	for (auto &k : DOOR) { const double t = ship.door[k.door].target; Want (k.key, k.inverse ? 1 - t : t); }
 	for (auto &k : SWITCH) {

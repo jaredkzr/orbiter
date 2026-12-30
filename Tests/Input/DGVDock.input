@@ -20,7 +20,7 @@ move @vc.501
 down left
 wait 3
 lua is ("not_at_once", docked (), true)
-# (a second by the clock: enough frames for a fast computer)
+# (the handle takes a second by the clock to come out: enough frames for a fast computer)
 wait 600
 lua is ("held_pull_undocks", docked (), false)
 up left

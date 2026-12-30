@@ -458,7 +458,8 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 
 ### Docking and bay
 
-- **PULL TO UNDOCK** releases the nose port: hold it out for a second.
+- **PULL TO UNDOCK** releases the nose port: hold the mouse button and the handle comes out over a second; at the end of its way the ship
+  undocks. A gas cylinder sets its speed; let go before the end and it goes back in.
 - DYNAMIC PRESSURE: above 5 kPa the bay doors do not open.
 - The **external viewer** has five cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
   is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. APPROACH

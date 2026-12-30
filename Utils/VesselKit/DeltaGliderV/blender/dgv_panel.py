@@ -307,12 +307,13 @@ def systems_page ():
 def docking_page ():
 	p = full ('dock', (9, 9, 500, 661, 'slate', 6), (506, 9, 1911, 661), (9, 667, 500, 1071, 'slate', 6), (506, 667, 1911, 1071, 'slate', 6)); p.cap (36, 474, 38, 'DOCKING', 20)
 	gear (p, 84, 116, 500, 'NOSECONE', 'CL', 'OP', 'LeverNosecone', 18); p.t (130, 90, 'NOSECONE', 16); p.window ('WinNosecone', 93, 130, 167, 158); p.t (355, 90, 'DOCK SEAL', 16); p.window ('WinSeal', 290, 104, 420, 138); p.t (355, 610, 'HOLD 1 s', 14, DIM); p.t (355, 180, 'DOCK RELEASE', 16)
-	# the release: a red handle sunk in a striped surround, drawn out towards the pilot; room above it for the fingers
+	# the release: a red handle sunk in a striped surround, drawn out towards the pilot on a steel shank as long as its way; room above it for the fingers
 	X, Y = 355, 354; dx, dy = X - 262, Y - 290; at = lambda ps: [(a + dy, b) for a, b in ps]
 	p.hazard (X - 50, 192, X + 50, 584, X - 38, 204, X + 38, 572, 2.6); p.plates[-4].holes[-1] = (p.plates[-4].holes[-1][0], -20, .35); g = Grp ('LeverDockRelease'); g.ink = art (X, Y, [('v', X + 11, Y, 'PULL TO', 20, '#ffffff'), ('v', X - 13, Y, 'UNDOCK', 20, '#ffffff')])
-	g.loft (rr (X - 35.5, 264, X + 35.5, 570, 2.0, 5), [(0, -18), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)], 'guard', 'guard', edge=(2, 3, 4)); g.ink = 0
+	pr = [(4, -80), (4, -14), (0, -14), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)]
+	g.loft (rr (X - 35.5, 264, X + 35.5, 570, 2.0, 5), pr, ['steelb'] * 2 + ['guard'] * (len (pr) - 3), 'guard', edge=(4, 5, 6)); g.ink = 0
 	g.bar (at ([(201, -9), (201, 3.0), (203, 4.6), (212, 4.6), (213, 7.0), (210, 9.0), (196, 9.4), (191, 8.0), (190, 5.6), (193, 4.4), (195, 2.5), (195, -9)]), X - 33, X + 33, 'guard', .7, 3)          # (its lip, for the fingers)
-	p.control ('LeverDockRelease', O (X, Y, 5), (0, 0, 1), .022, rect (X - 39, 202, X + 39, 574, 5))
+	p.control ('LeverDockRelease', O (X, Y, 5), (0, 0, -1), .060, rect (X - 39, 202, X + 39, 574, 5))
 	p.cap (536, 1560, 36, 'EXTERNAL VIEWER', 20); [p.screw (*q) for q in ((518, 22, 7, 60), (1894, 28, 7, 20), (517, 651, 6, 100), (1894, 644, 7, 40))]; p.bezel (536, 64, 1560, 640); Grp ('ViewerDisplay', 'view').quad (536, 64, 1560, 640, -1.6)
 	for i, l in enumerate (('OFF', 'APPROACH', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 92 + i * 74; p.line (1573, y, 1622, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1736, y - 27, 210, 54, l, 18)
 	p.cap (1640, 1832, 540, 'ZOOM', 17); p.wheel ('WheelZoom', 1736, 586, 140, 38, 54.0, 90); p.t (1644, 594, '−', 24); p.t (1828, 594, '+', 24)
