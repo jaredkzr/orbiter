@@ -59,9 +59,9 @@ def slab (g, fr, w, h, z0, z1, cls, r=.01, b=.003, n=3, k=4, caps=(0, 1), low=Fa
 	else: n, k = min (n, 1 if b < .0026 else 2 if b < .0062 else 3), min (k, 1 if r < .0024 else 2 if r < .0062 else 3 if r < .013 else 4 if r < .04 else 9)
 	i = len (g.v); S.slab (g, fr, w, h, z0, z1, cls, r, b, n, k, caps, low); a, c = (fr.x, fr.y) if (grain or ('x' if abs (w) >= abs (h) else 'y')) == 'x' else (fr.y, fr.x); _mark (g, i, 'box', fr.o, a, c, fr.z)
 def _round (n, r): return n if n <= 6 else max (6, min (n, math.ceil (math.pi / math.acos (1 - min (.5, TOL[0] / max (r, 1e-6))) / 2) * 2))
-def turned (g, fr, pr, cls, n=24, caps=(0, 1)): n = _round (n, max (r for r, _ in pr)); i = len (g.v); S.turned (g, fr, pr, cls, n, caps); _mark (g, i, 'cyl', fr.o, fr.x, fr.y, fr.z, max (r for r, _ in pr))
+def turned (g, fr, pr, cls, n=24, caps=(0, 1), inside=False): n = _round (n, max (r for r, _ in pr)); i = len (g.v); S.turned (g, fr, pr, cls, n, caps, inside); _mark (g, i, 'cyl', fr.o, fr.x, fr.y, fr.z, max (r for r, _ in pr))
 def tube (g, P, r, cls, n=10, caps=(1, 1), closed=False): n = _round (n, max (r) if isinstance (r, (list, tuple)) else r); i = len (g.v); S.tube (g, P, r, cls, n, caps, closed); _mark (g, i, 'path', np.array (P, float), None)
-def solid (g, rings, cls, caps=(1, 1), closed=False, edge=()): i = len (g.v); S.solid (g, rings, cls, caps, closed, edge); _mark (g, i, 'free')
+def solid (g, rings, cls, caps=(1, 1), closed=False, edge=(), inside=False): i = len (g.v); S.solid (g, rings, cls, caps, closed, edge, inside); _mark (g, i, 'free')
 def grid (g, P, cls, to):
 	i = len (g.v); S.grid (g, P, cls, to); P = np.asarray (P, float); u = unit (P[:, -1].mean (0) - P[:, 0].mean (0)); v = P[-1].mean (0) - P[0].mean (0); v = unit (v - u * (u @ v)); _mark (g, i, 'box', P.mean ((0, 1)), u, v, np.cross (u, v))
 class Pad (S.Pad):
@@ -173,9 +173,9 @@ def lamp (M, o, n, w, h, part, up=Z, mat='lamp', out=.001): n = np.array (n, flo
 # ---------------------------------------------------------------- pieces that come again
 
 def profile (g, pts, z0, z1, b=.0, caps=(1, 1)): solid (g, [[A3 (x, y, z) for x, y in pts] for z in (z0, z1)], 'plate', caps)
-def hoop (g, f, w, h, r, prof, k=5):
+def hoop (g, f, w, h, r, prof, k=5, inside=False):
 	"""a band round a rectangle with round corners; prof: (how far in from its edge, height)"""
-	solid (g, [[f (x, y, z) for x, y in loop (w, h, r, k) (d)] for d, z in prof], 'plate', (0, 0))
+	solid (g, [[f (x, y, z) for x, y in loop (w, h, r, k) (d)] for d, z in prof], 'plate', (0, 0), inside=inside)
 def bar (g, a, b, h=.045, r=.011, n=None):
 	"""a grab rail from a to b, h off its wall (n: its normal)"""
 	a, b, n = np.array (a, float), np.array (b, float), np.array (n, float); d = unit (b - a); k = min (h * .55, .3 * np.linalg.norm (b - a)); q = lambda p, s: [p + n * (h - k), p + n * (h - k * .29) + d * s * k * .29, p + n * h + d * s * k]; tube (g, [a, *q (a, 1), *q (b, -1)[::-1], b], r, 'plate', 12)
@@ -206,9 +206,9 @@ def front (M, part, f, w, h, pull_=(0, .1), patches=(), latches=None, tag=None, 
 	x, y = pull_; piece (M, 'smudge%d' % (wear % 2), on (f, x + .02 * (wear % 3 - 1), y - .012, .0104, .3 * wear), min (.20, h * .9, w * .5), min (.16, h * .8), part=part, flip=bool (wear & 1))
 def drinkpouch (M, part, o, x, y, z, w, h, c, name=None, both=False):
 	"""a drink pouch lying at o (x across, y towards its straw, z up): laminated foil, welded edges, a label, a fitment with its clamp and straw"""
-	p = Pad (Fr (o, x, y, z), w - .010, h - .012, .026, m=3.6, e=2.0); p.make (M ('pouch', part), None, 11, 13); slab (M ('pouch', part), Fr (o, x, y, z), w, h, -.0005, .0009, 'plate', .008, .0004, 1, 4, low=True, caps=(1, 1))
-	n = {'orange': 'juice', 'olive': 'lemon', 'red': 'tea'}.get (c, 'coffee') if name is None else name; a, b, cc, d, _ = LABELS[n]; lw, lh = w * .60, w * .60 * d / cc; lh = min (lh, h * .74); lw = lh * cc / d; U, V = np.linspace (-.5, .5, 7), np.linspace (.5, -.5, 7)
-	sheet (M ('print', part), [[p.at (u * lw, v * lh - h * .02, .0008) for u in U] for v in V], [[((a + cc * (u + .5)) / LSW, (b + d * (.5 - v)) / LSH) for u in U] for v in V], z)
+	p = Pad (Fr (o, x, y, z), w - .010, h - .012, .026, m=3.6, e=2.0); p.make (M ('pouch', part), None, *((19, 23) if both else (11, 13))); slab (M ('pouch', part), Fr (o, x, y, z), w, h, -.0005, .0009, 'plate', .008, .0004, 1, 4, low=True, caps=(1, 1))
+	n = {'orange': 'juice', 'olive': 'lemon', 'red': 'tea'}.get (c, 'coffee') if name is None else name; a, b, cc, d, _ = LABELS[n]; lw, lh = w * .60, w * .60 * d / cc; lh = min (lh, h * .74); lw = lh * cc / d; k = 15 if both else 7; U, V = np.linspace (-.5, .5, k), np.linspace (.5, -.5, k); up = .0004 if both else .0008          # (one to take in the hand: its label lies close)
+	sheet (M ('print', part), [[p.at (u * lw, v * lh - h * .02, up) for u in U] for v in V], [[((a + cc * (u + .5)) / LSW, (b + d * (.5 - v)) / LSH) for u in U] for v in V], z)
 	e = Fr (o + y * (h / 2 - .003), x, y, z); slab (M ('polyw', part), e, .030, .016, -.0045, .0055, 'plate', .003, .0018, 2, 3, low=True, caps=(1, 1)); q = smooth ([o + y * (h / 2) + z * .0006, o + y * (h / 2 + .024) + z * .0010, o + y * (h / 2 + .046) + z * .008, o + y * (h / 2 + .066) + z * .024], 6); tube (M ('polyw', part), q, .0030, 'plate', 12, (1, 1))
 	s = Fr (o + y * (h / 2 + .021) + z * .001, x, y, z); slab (M ('orange', part), s, .021, .0075, -.0048, .0052, 'plate', .002, .0010, 2, 3, low=True, caps=(1, 1)); slab (M ('orange', part), Fr (s (.0135, 0, .0008), x, y, z), .010, .0062, -.0030, .0030, 'plate', .002, .0010, 1, 3, low=True, caps=(1, 1))
 def pouch (M, part, o, x, y, z, w, h, c): drinkpouch (M, part, o, x, y, z, w, h, c)
@@ -289,7 +289,7 @@ def extinguisher (M, f, part='Body'):
 	"""water mist: a red bottle along the frame's z, its middle at 0; the valve's nozzle to its y; the label faces y"""
 	at = lambda x, y, z, *a: Fr (f (x, y, z), *a); g, n = M ('red', part), 48; x, y, z = f.x, f.y, f.z
 	turned (g, f, [(.012, -.1465), (.030, -.1500), (.0385, -.1480), (.0428, -.1425), (.0445, -.134), (.0445, .066), (.0436, .0745), (.0405, .0825), (.0350, .0900), (.0270, .0960), (.0185, .0990)], 'plate', n, (1, 1)); [turned (g, f, [(.0444, c - .0012), (.0451, c - .0004), (.0451, c + .0004), (.0444, c + .0012)], 'plate', n, (0, 0)) for c in (-.1335, .0655)]          # (its weld beads)
-	turned (M ('rubber', part), f, [(.0446, -.1500), (.0466, -.1490), (.0468, -.1270), (.0458, -.1255), (.0446, -.1255)], 'plate', n, (0, 0)); wrap (M, 'exting', f, .0446, -.028, .076, part, math.pi / 2, 13); wrap (M, 'exting2', f, .0446, -.030, .052, part, -math.pi / 2, 9)
+	turned (M ('rubber', part), f, [(.0395, -.1462), (.0408, -.1497), (.0446, -.1500), (.0466, -.1490), (.0468, -.1270), (.0458, -.1255), (.0446, -.1255)], 'plate', n, (0, 0)); wrap (M, 'exting', f, .0446, -.028, .076, part, math.pi / 2, 13); wrap (M, 'exting2', f, .0446, -.030, .052, part, -math.pi / 2, 9)
 	v = M ('milled', part); turned (v, f, [(.0185, .0980), (.0185, .1010), (.0150, .1020), (.0150, .1080), (.0175, .1088), (.0175, .1230), (.0160, .1245)], 'plate', 32, (1, 1)); turned (M ('anodark', part), f, [(.0190, .1000), (.0196, .1006), (.0196, .1040), (.0190, .1046)], 'plate', 32, (1, 1))
 	slab (v, at (0, -.002, .128, x, y, z), .020, .038, -.012, .008, 'plate', .005, .0018, 2, 4, low=True, caps=(1, 1)); h = M ('dark', part)          # the valve's block; the carrying handle under the lever
 	solid (h, [[f (a, b, c + t) for a, t in ((-.0085, -.0030), (.0085, -.0030), (.0095, -.0010), (.0095, .0012), (.0080, .0028), (-.0080, .0028), (-.0095, .0012), (-.0095, -.0010))] for b, c in ((.016, .1295), (0, .1300), (-.020, .1285), (-.045, .1240), (-.064, .1195), (-.070, .1150))], 'plate')
