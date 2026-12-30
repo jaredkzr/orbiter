@@ -1662,6 +1662,12 @@ void Scene::UpdateRelativity ()
 	}
 }
 
+VECTOR3 Scene::AberratedDir (const VECTOR3 &n) const
+{
+	double g = 1.0 / std::sqrt (1.0 - dotp (relBeta, relBeta)), nb = dotp (n, relBeta);
+	return unit ((n + relBeta * (g * g / (g + 1.0) * nb + g)) / (g * (1.0 + nb)));
+}
+
 VkImageView Scene::PrepassView () const
 {
 	return ao ? ao->PrepassView () : VK_NULL_HANDLE;
@@ -2120,7 +2126,10 @@ void Scene::RenderShadows ()
 		for (int i = 0; i < 4; i++) if (prepMs[i] > 0.0) ctx->CpuAdd (names[i], prepMs[i]);
 	}
 	if (!hSun) return;
-	if (rtl && rtl->Enabled ()) return; // ray traced shadows instead (glass and probe faces are unshadowed)
+	// ray traced shadows instead (glass and probe faces are unshadowed); not in the
+	// relativistic view, which has no traced lighting (without the maps the sun shone
+	// through the ship: white dashes along its hinges and rims)
+	if (rtl && rtl->Enabled () && !relOn) return;
 	OBJHANDLE hTgt = oapiCameraTarget ();
 	VECTOR3 c = camPos;
 	double size = 0.0;
@@ -2130,13 +2139,16 @@ void Scene::RenderShadows ()
 	}
 	VECTOR3 sp = light.pos; // (the light: the Sun, or a star near the camera)
 	auto render = [&](int i, const VECTOR3 &centre, double radius) {
-		shadows[i]->Begin (centre, radius, unit (sp - centre));
+		VECTOR3 d = unit (sp - centre);
+		if (i == 0 && relOn && relSelf) d = AberratedDir (d); // (the camera's own vessel: lit in its frame)
+		shadows[i]->Begin (centre, radius, d);
 		for (auto &it : Visuals ()) it.second->RenderShadow (*shadows[i]);
 		shadows[i]->End ();
 		shadowValid[i] = true;
 	};
 	// around the camera target
 	double r = std::clamp (SHADOW_RANGE * length (camPos - c) + 2.0 * size, SHADOW_RADIUS_MIN, SHADOW_RADIUS_MAX);
+	if (relOn && relSelf) r = std::max (relSelfRad, 1.0); // (its own light, for it alone: as fine as it can be)
 	if (Sunlight (c) > 0.0) render (0, c, r); // else the region is in darkness anyway
 	// around the camera, for structures and terrain beyond the first map
 	if (Sunlight (camPos) <= 0.0) return;
@@ -3199,8 +3211,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	}
 	if (relOn) {
 		double b2 = dotp (relBeta, relBeta), g = 1.0 / std::sqrt (1.0 - b2), nb = dotp (sunDir, relBeta);
-		VECTOR3 n = (sunDir + relBeta * (g * g / (g + 1.0) * nb + g)) / (g * (1.0 + nb));
-		VECTOR3 nv = view.TransformPoint (unit (n));
+		VECTOR3 nv = view.TransformPoint (AberratedDir (sunDir));
 		for (int k = 0; k < 3; k++) fu.relSunDir[k] = (float)nv.data[k];
 		// (a black body of T seen at D: one of D T)
 		double D = g * (1.0 + nb);

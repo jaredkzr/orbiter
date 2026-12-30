@@ -930,6 +930,8 @@ private:
 	VECTOR3 camPos{};
 	MATRIX3 camRot{};     // camera frame -> global
 	void UpdateRelativity ();
+	/// The direction n of a light (global frame) as seen by the camera's own vessel: aberrated (relativistic view)
+	VECTOR3 AberratedDir (const VECTOR3 &n) const;
 	bool relOn = false;   // relativistic view
 	VECTOR3 relBeta{};    // the camera's velocity [c], global frame
 	VECTOR3 camVel{};     // the camera's velocity [m/s] the light-time is taken for (ObservedPos)
