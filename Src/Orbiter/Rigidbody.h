@@ -150,6 +150,12 @@ public:
 	inline bool Swallowed () const { return swallowed; }
 	struct RelSource; // a celestial body over a relativistic step (RelFlight.cpp)
 	inline double ClockOffset () const { return clockOfs; }
+	Vector ProperVel () const;
+	// proper velocity gamma v at the state s0. A relativistic step carries it
+	// along: near c the velocity alone rounds to c (from a Lorentz factor of
+	// some 1e7; a trip across the galaxy reaches 1e10)
+	inline void SetProperVel (const Vector &u) { relU = u, relUSet = true; }
+	// a saved state's, with the velocity saved beside it
 	inline void SetClockOffset (double ofs) { clockOfs = clockOfs1 = ofs; }
 	// the clock carried along: its time less the simulation time [s] (at
 	// the state s0; during the update phase the step computes clockOfs1,
@@ -306,6 +312,10 @@ protected:
 	bool relStep = false;   // this step was relativistic (its clock is updated)
 	double clockOfs = 0.0;  // the clock carried along less the simulation time [s] (state s0)
 	double clockOfs1 = 0.0; // the same at the end of the step (state s1)
+	Vector relU;            // the proper velocity carried along ...
+	mutable Vector relUV;   // ... and the velocity it belongs to (the body's another: set from elsewhere)
+	Vector relU1, relUV1;   // the same at the end of the step
+	mutable bool relUSet = false; // set from a saved state: not yet matched with the velocity
 
 private:
 	static void SetupPropagationModes ();

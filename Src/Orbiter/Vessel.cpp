@@ -8148,6 +8148,9 @@ void Vessel::WriteDefault (ostream &ofs) const
 		ofs << "  RELDRIVE " << setprecision(10) << reldrive.accel << (reldrive.on ? " ON" : "") << endl;
 	if (fabs (clockOfs) >= 1.0)
 		ofs << "  CLOCK " << setprecision(15) << clockOfs << endl;
+	// (near c: the velocity saved rounds to c, the proper velocity not)
+	if (Vector u (ProperVel ()); u.length2 () > 1e4 * relativity::C * relativity::C)
+		ofs << "  PROPERVEL " << setprecision(17) << u.x << ' ' << u.y << ' ' << u.z << endl;
 	if (reltrip && reltrip->HasTarget ()) {
 		const reltravel::Settings &rs = reltrip->settings;
 		// (a star: "star:" and its name, '_' for ' ')

@@ -149,6 +149,7 @@ namespace reltravel {
 		Plan preview, cur;
 		// (the current plan's first burn end [simulation time], and what it
 		// was solved for: held between solutions while these stay)
+		double nextTry = 0.0;      // no solution under way: the plan flown on until then [s]
 		double curBurnEnd = 0.0;
 		struct PlanKey {
 			const void *target = nullptr; int star = -1, arrival = 0;

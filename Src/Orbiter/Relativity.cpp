@@ -160,8 +160,29 @@ namespace relativity {
 
 	double ClockRateMinus1 (double v2, double phi)
 	{
-		double q = (2.0 * phi - v2) / C2;
-		return q / (std::sqrt (1.0 + q) + 1.0);
+		double b2 = std::min (v2 / C2, 1.0), p = std::max (2.0 * phi / C2, -1.0);
+		double m = -b2 / (std::sqrt (1.0 - b2) + 1.0), h = p / (std::sqrt (1.0 + p) + 1.0);
+		return m + h + m * h;
+	}
+
+	double ClockRateMinus1OfU (double u2, double phi)
+	{
+		double w2 = u2 / C2, g = std::sqrt (1.0 + w2), p = std::max (2.0 * phi / C2, -1.0);
+		double m = -w2 / (g * (g + 1.0)), h = p / (std::sqrt (1.0 + p) + 1.0);
+		return m + h + m * h;
+	}
+
+	Vector RelativeU (const Vector &v, const Vector &u)
+	{
+		double g = Gamma (v.length ());
+		return u + v * (BoostCoef (g) * dotp (v, u) - g * GammaOfU (u));
+	}
+
+	Vector FastFallURate (const Vector &g, const Vector &u)
+	{
+		double gam = GammaOfU (u);
+		Vector v = u / gam;
+		return (g * (1.0 + v.length2 () / C2) - v * (dotp (v, g) / C2)) * gam;
 	}
 
 	// ===================================================================
@@ -418,6 +439,35 @@ namespace relativity {
 			k.dir[0] = rhat;
 			k.tau[0] = std::max (tauGuess, 1e-3);
 		}
+		// (already fast towards the target: the rest of the flip-and-burn from
+		// rest that has come this far; the straight lines above add speeds as
+		// if slow. And a set time hardly after the soonest: that trip, the
+		// coast's share is lost in the rounding)
+		const double eta0 = std::asinh (dotp (s0.u, rhat) / C);
+		if (nb == 2 && d > 0.0 && (eta0 > 0.5 || fixedT)) {
+			double e0 = eta0 > 0.5 ? eta0 : 0.0, tau, Tn, vmax, Ts = (xt - x0).length () / C;
+			Vector way (xt - x0);
+			for (int it = 0; it < 12; it++) {
+				Vector xs, vs;
+				spec.target (s0.t + Ts, xs, vs);
+				way = xs - x0;
+				double sh = std::sinh (0.5 * e0);
+				FlipAndBurn (way.length () + 2.0 * C2 / a * sh * sh, a, tau, Tn, vmax);
+				Tn -= C / a * std::sinh (e0);
+				bool same = std::fabs (Tn - Ts) < 1e-12 * std::fabs (Tn);
+				Ts = Tn;
+				if (same) break;
+			}
+			if (0.5 * a * tau / C > e0 && (fixedT ? T - Ts < 1e-4 * T : true)) {
+				if (e0 > 0.0) {
+					// (across the way: the sideways speed taken out by the first burn)
+					Vector side (s0.u - way.unit () * dotp (s0.u, way.unit ()));
+					k.dir[0] = (way.unit () - side / (C * std::sinh (0.5 * a * tau / C))).unit (), k.dir[1] = -way.unit ();
+				}
+				k.tau[0] = std::max (0.5 * tau - C / a * e0, 1e-3), k.tau[1] = 0.5 * tau;
+				if (!fixedT) T = Ts;
+			}
+		}
 		// warm start: an earlier solution of the trip, on from where the
 		// start state is along it (a guess better than straight lines, above
 		// all with a velocity to cancel)
@@ -436,6 +486,16 @@ namespace relativity {
 		ev.L = std::max (d, (xt - x0).length ());
 		ev.L = std::max (ev.L, 1.0);
 		ev.Vs = ev.L / std::max (T, 1e-3);
+		// The second burn takes the first's proper velocity away again: what
+		// is left of it is known to the rounding of its peak only (1e-4 c for
+		// a peak Lorentz factor of 1e10, a trip across the galaxy at 1e6 g).
+		// The arrival's velocity is held to no more than that - else no such
+		// trip ever converged; the braking is guided to the arrival anyway
+		const double peak = std::asinh (s0.u.length () / C) + a * k.tau[0] / C; // (rapidity)
+		const double noise = nb == 2 ? 1e-14 * 0.5 * std::exp (std::min (peak, 100.0)) : 0.0;
+		const double soft = std::max (1.0, noise / 1e-9);
+		ev.Vs *= soft;
+		const double done = soft > 1.0 ? 3e-9 : 1e-12;
 		const int n = 3 * nb; // unknowns: 2 angles and a length per burn
 		double res[6], best;
 
@@ -446,7 +506,7 @@ namespace relativity {
 			int m = ev.Residual (k, res);
 			best = Norm (res, m);
 			trip.iterations = it;
-			if (best < 1e-12) break;
+			if (best < done) break;
 			// (lengths scaled by the trip's: a burn nearly done stays well conditioned)
 			double tsum = std::max (k.tau[0] + (nb == 2 ? k.tau[1] : 0.0), 1e-3);
 			double tauScale[2] = { std::max (k.tau[0], 1e-3 * tsum), std::max (k.tau[1], 1e-3 * tsum) };
@@ -503,14 +563,26 @@ namespace relativity {
 		}
 		trip.properDv = a * (k.tau[0] + (nb == 2 ? k.tau[1] : 0.0));
 		trip.ok = Norm (res, m) < 1e-8 && coast >= -1e-9 * std::max (T, 1.0) && k.tau[0] >= 0.0 && (nb == 1 || k.tau[1] >= 0.0);
-		// top speed: sampled along the burns
-		trip.vmax = v0.length ();
-		for (int i = 1; i <= 32; i++) {
-			State s = TripState (spec, trip, trip.tauArrive * i / 32.0);
-			trip.vmax = std::max (trip.vmax, s.V ().length ());
+		if (!trip.ok && fixedT && nb == 2 && !spec.warm) {
+			// (a set time, from no plan: from the soonest trip's)
+			TripSpec q (spec);
+			q.tArrive = 0.0;
+			Trip soon = SolveTrip (q);
+			if (soon.ok && soon.tArrive <= spec.tArrive) {
+				q.tArrive = spec.tArrive, q.warm = &soon, q.warmElapsed = 0.0;
+				return SolveTrip (q);
+			}
 		}
-		for (const Burn &b : trip.burns)
-			trip.vmax = std::max (trip.vmax, TripState (spec, trip, b.tau0 + b.dtau).V ().length ());
+		// top speed: sampled along the burns
+		// (its Lorentz factor from the proper velocity: near c the speed alone rounds to c)
+		trip.vmax = v0.length (), trip.gammaMax = s0.Gamma ();
+		auto top = [&](double tau) {
+			State s = TripState (spec, trip, tau);
+			trip.vmax = std::max (trip.vmax, s.V ().length ());
+			trip.gammaMax = std::max (trip.gammaMax, s.Gamma ());
+		};
+		for (int i = 1; i <= 32; i++) top (trip.tauArrive * i / 32.0);
+		for (const Burn &b : trip.burns) top (b.tau0 + b.dtau);
 		return trip;
 	}
 

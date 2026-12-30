@@ -94,8 +94,22 @@ namespace relativity {
 	/// (dv/dt: gravity) and proper acceleration alpha
 	Vector URate (const Vector &u, const Vector &a, const Vector &alpha);
 	/// Rate of a clock moving at speed^2 v2 in potential phi, less one:
-	/// dtau/dt - 1 = sqrt (1 + 2 phi/c^2 - v2/c^2) - 1 (accurate when small)
+	/// dtau/dt - 1 = sqrt (1 - v2/c^2) sqrt (1 + 2 phi/c^2) - 1 (accurate when
+	/// small; v the speed against a clock at rest there, so that the rate stays
+	/// above 0 as near c as it may be)
 	double ClockRateMinus1 (double v2, double phi);
+	/// the same from the proper velocity (squared): near c its speed rounds to c
+	double ClockRateMinus1OfU (double u2, double phi);
+
+	/// Proper velocity u (global frame) in the frame moving at v there
+	Vector RelativeU (const Vector &v, const Vector &u);
+
+	/// du/dt of a body falling with Newtonian acceleration g, near c: the first
+	/// order in the potential, all orders in the speed. (The post-Newtonian
+	/// acceleration PNAccel is of the coordinate speed: turned into du/dt it
+	/// grows as gamma^3, the faint pull of a star light years off then more
+	/// than any drive's thrust)
+	Vector FastFallURate (const Vector &g, const Vector &u);
 
 	// ===================================================================
 	// Motion
@@ -173,6 +187,7 @@ namespace relativity {
 		double tArrive = 0.0;       ///< coordinate time of arrival [s]
 		double tauArrive = 0.0;     ///< proper time of the trip [s]
 		double vmax = 0.0;          ///< top speed [m/s]
+		double gammaMax = 1.0;      ///< its Lorentz factor
 		double properDv = 0.0;      ///< the burns' total: accel x burn time [m/s] (rocket cost)
 		double missX = 0.0, missV = 0.0; ///< residual at arrival [m], [m/s]
 		int iterations = 0;

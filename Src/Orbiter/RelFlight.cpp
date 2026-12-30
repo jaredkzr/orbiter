@@ -49,6 +49,8 @@ namespace {
 	const double REL_SUBSTEP_DIST = 0.05;  // path of a substep, as a fraction of the distance to the nearest body
 	const double REL_SUBSTEP_ETA = 0.002;  // rapidity change of a substep
 	const int    REL_SUBSTEP_MAX = 5000;
+	const double REL_FAST = 10.0;           // Lorentz factor from which gravity acts as on the proper velocity (FastFallURate)
+	const double REL_VEL_GAMMA = 1e7;       // the velocity kept beside the proper velocity stays below c by this Lorentz factor's
 	const double REL_IMPACT_SPEED = 500.0; // [m/s] slower: the ground contacts take the touchdown
 
 	const double KERR_TOL = 1e-11;          // the Kerr flight's error per step (relative)
@@ -74,8 +76,8 @@ namespace {
 	typedef RigidBody::RelSource Source;
 
 	/// Gravity at x (velocity v) at fraction f of the step: post-Newtonian
-	/// coordinate acceleration and potential
-	Vector Gravity (const std::vector<Source> &src, double f, double dt, const Vector &x, const Vector &v, double &phi)
+	/// coordinate acceleration and potential (gN: the Newtonian one)
+	Vector Gravity (const std::vector<Source> &src, double f, double dt, const Vector &x, const Vector &v, double &phi, Vector &gN)
 	{
 		thread_local std::vector<Vector> g, vs;
 		g.resize (src.size()), vs.resize (src.size());
@@ -86,6 +88,7 @@ namespace {
 			Vector rel (p - x);
 			double d = std::max (rel.length(), 1.0);
 			g[i] = SingleGacc (rel, src[i].body);
+			gN += g[i];
 			phi -= src[i].gm / d;
 		}
 		Vector a;
@@ -105,12 +108,24 @@ void RigidBody::EndStateUpdate ()
 {
 	Body::EndStateUpdate ();
 	clockOfs = clockOfs1;
+	if (relStep) relU = relU1, relUV = relUV1;
 }
 
 void RigidBody::SyncStateBuffers ()
 {
 	Body::SyncStateBuffers ();
 	clockOfs1 = clockOfs;
+}
+
+Vector RigidBody::ProperVel () const
+{
+	using namespace relativity;
+	if (relUSet) {
+		relUSet = false;
+		if ((VelocityOfU (relU) - s0->vel).length() < 1e-6 * C) relUV = s0->vel;
+	}
+	const Vector &v = s0->vel;
+	return v.x == relUV.x && v.y == relUV.y && v.z == relUV.z ? relU : UOfVelocity (v);
 }
 
 double RigidBody::Potential (const Vector &gpos)
@@ -150,14 +165,15 @@ void RigidBody::RelativisticUpdate ()
 		}
 
 	// substeps: by the distance to the nearest body, the rapidity change
-	const Vector x0 (s0->pos), v0 (s0->vel);
+	const Vector x0 (s0->pos), v0 (s0->vel), u0 (ProperVel ());
 	double hmax = dt;
 	for (const Source &s : src) {
 		double d = x0.dist (s.p0), vr = (v0 - s.v0).length();
 		if (vr > 0.0) hmax = std::min (hmax, REL_SUBSTEP_DIST * d / vr);
 	}
 	double a0 = ProperAccel (*s0, td.SimT0).length();
-	if (a0 > 0.0) hmax = std::min (hmax, REL_SUBSTEP_ETA * C / a0);
+	// (on the vessel's own time: near c, its clock runs slow by the Lorentz factor)
+	if (a0 > 0.0) hmax = std::min (hmax, REL_SUBSTEP_ETA * C / a0 * GammaOfU (u0));
 	// (a substep boundary where the drive is cut off within the step)
 	double fcut = (DriveCutoff() - td.SimT0) / dt;
 	std::vector<double> fb (1, 0.0);
@@ -169,28 +185,28 @@ void RigidBody::RelativisticUpdate ()
 	}
 
 	// position as the change from x0 (precision), proper velocity
-	Vector d, u (UOfVelocity (v0));
+	Vector d, u (u0);
 	for (size_t k = 0; k + 1 < fb.size(); k++) {
 		double f0 = fb[k], f1 = fb[k+1], fh = 0.5 * (f0 + f1), h = (f1 - f0) * dt;
 		Vector alpha (ProperAccel (*s1, td.SimT0 + f0 * dt)); // (with the attitude at the substep's start)
 		auto rate = [&](double f, const Vector &dd, const Vector &uu, Vector &ddot, double *pphi = nullptr) {
 			Vector v (VelocityOfU (uu));
 			double ph;
-			Vector a (Gravity (src, f, dt, x0 + dd, v, ph));
-			if (pphi) *pphi = ph;
+			Vector gN, a (Gravity (src, f, dt, x0 + dd, v, ph, gN));
+			if (pphi) *pphi = ClockRateMinus1OfU (uu.length2(), ph);
 			ddot = v;
+			if (uu.length2() > REL_FAST * REL_FAST * C * C) return URate (uu, Vector (), alpha) + FastFallURate (gN, uu);
 			return URate (uu, a, alpha);
 		};
 		Vector k1d, k2d, k3d, k4d;
-		double p1, p2, p3, p4; // (the potential at each stage: the clock's rate)
+		double p1, p2, p3, p4; // (the clock's rate at each stage, less one)
 		Vector k1u = rate (f0, d, u, k1d, &p1);
 		Vector k2u = rate (fh, d + k1d * (0.5 * h), u + k1u * (0.5 * h), k2d, &p2);
 		Vector k3u = rate (fh, d + k2d * (0.5 * h), u + k2u * (0.5 * h), k3d, &p3);
 		Vector k4u = rate (f1, d + k3d * h, u + k3u * h, k4d, &p4);
 		Vector dPrev (d);
 		double g0 = GammaOfU (u);
-		clockOfs1 += (ClockRateMinus1 (k1d.length2(), p1) + 2.0 * ClockRateMinus1 (k2d.length2(), p2) +
-			2.0 * ClockRateMinus1 (k3d.length2(), p3) + ClockRateMinus1 (k4d.length2(), p4)) * (h / 6.0);
+		clockOfs1 += (p1 + 2.0 * p2 + 2.0 * p3 + p4) * (h / 6.0);
 		d += (k1d + k2d * 2.0 + k3d * 2.0 + k4d) * (h / 6.0);
 		u += (k1u + k2u * 2.0 + k3u * 2.0 + k4u) * (h / 6.0);
 		if (!std::isfinite (d.x + d.y + d.z + u.x + u.y + u.z)) {
@@ -237,6 +253,8 @@ void RigidBody::RelativisticUpdate ()
 	// accumulated over a trip, the increments would grow to parsecs, each
 	// step's change rounded to metres there, a drift of hundreds of m/s)
 	Vector v1 (VelocityOfU (u));
+	if (GammaOfU (u) > REL_VEL_GAMMA) v1 = u.unit () * (C * (1.0 - 0.5 / (REL_VEL_GAMMA * REL_VEL_GAMMA)));
+	relU1 = u, relUV1 = v1;
 	s1->pos = x0 + d;
 	s1->vel = v1;
 	rpos_base = s1->pos, rpos_add.Set (0, 0, 0);

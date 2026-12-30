@@ -712,7 +712,9 @@ DLLEXPORT bool oapiGetRelState (OBJHANDLE hVessel, RELSTATE *state)
 	if (v->Swallowed ()) state->flags |= RELSTATE_SWALLOWED;
 	state->accel = d.accel;
 	state->speed = v->GVel ().length ();
-	state->gamma = relativity::Gamma (state->speed);
+	const Vector u (v->ProperVel ());
+	state->gamma = relativity::GammaOfU (u);
+	if (!state->hole) state->clockRate = 1.0 + relativity::ClockRateMinus1OfU (u.length2 (), RigidBody::Potential (v->GPos ()));
 	state->clockOfs = v->ClockOffset ();
 	state->shipMJD = td.MJD0 + state->clockOfs / 86400.0;
 	return true;

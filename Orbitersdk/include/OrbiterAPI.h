@@ -3871,7 +3871,7 @@ typedef struct {
 	// in a black hole's strong field (RELSTATE_STRONGFIELD; else 0):
 	OBJHANDLE hole;  ///< the black hole
 	double holeR;    ///< the vessel's spheroidal radius r about it [m] (the horizon: r+ = its size)
-	double clockRate;///< rate of the vessel's clock against the simulation's (gravity and motion)
+	double clockRate;///< rate of the vessel's clock against the simulation's (gravity and motion; anywhere)
 	double tidal;    ///< tidal acceleration across the vessel (its size), about [m/s^2]
 	double hover;    ///< proper acceleration needed to stay at rest there [m/s^2] (0: none can, within the ergosphere)
 	double speedStatic; ///< speed relative to an observer at rest there [m/s] (0: within the ergosphere)

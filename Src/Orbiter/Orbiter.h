@@ -195,6 +195,7 @@ public:
 	// numerically unstable (a vessel tumbles up to the spin limit and, with
 	// damage on, breaks up). The limit (infinite if nothing flies there).
 	double AtmWarpLimit () const;
+	double ShipClockLimit () const; // Orbiter's clock at most, under a ship-time warp
 	static constexpr double ATM_WARP_LIMIT = 10.0;   ///< time acceleration in the air
 	std::string relaunch;                            // (a scenario to launch as the session closes)
 	std::string rootScenario, relaunchRoot;          // (the scenario the player chose; a quicksave of it keeps it)

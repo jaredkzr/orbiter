@@ -36,6 +36,9 @@ namespace reltravel {
 		const int MAX_FAILS = 100;             // steps without a trip before giving up
 		const double EVENT_FRAMES = 30.0;      // time warp lowered when a burn's end is fewer steps ahead
 		const double REPLAN_FRAC = 0.01;       // first burn: solved again once this part of its remaining time passed
+		const double REPLAN_ETA = 0.2;         // ... or this rapidity: near c the first small part lasts nearly the whole burn on board
+		const double FIX_GAMMA = 100.0;        // the soonest arrival is held to as a set time up to this Lorentz factor
+		const double ALIGN_REPLAN = 5.0;       // [s] turning to the departure: solved again after this
 		const double RESTORE_FRAMES = 100.0;   // a ship-time warp lowered for an event raised back when the next is more steps ahead (x10)
 		const double IDEAL_TURN_RATE = 5.0 * RAD; // [rad/s] turns without attitude thrusters
 		const double HOLD_TURN_RATE = 30.0 * RAD; // [rad/s] holding (falling while it turns)
@@ -258,7 +261,7 @@ namespace reltravel {
 		const int star = settings.star;
 		relativity::State &s = p.spec.start;
 		s.t = td.SimT0, s.tau = 0.0;
-		s.x = vessel->GPos(), s.u = UOfVelocity (vessel->GVel());
+		s.x = vessel->GPos(), s.u = vessel->ProperVel ();
 		p.spec.accel = settings.accel;
 		p.spec.mode = settings.arrival == ARRIVE_FLYBY ? TRIP_FLYBY : TRIP_RENDEZVOUS;
 		p.spec.tArrive = tArr;
@@ -314,7 +317,7 @@ namespace reltravel {
 		if (Engaged () && guided) {
 			if (settings.arrival == ARRIVE_FLYBY) {
 				tSolar = tArrive - now;
-				tShip = tSolar / Gamma (vessel->GVel().length());
+				tShip = tSolar / GammaOfU (vessel->ProperVel ());
 				return true;
 			}
 			// (coasting, then braking at a from proper speed u: u/a, on board (c/a) asinh (u/c))
@@ -351,6 +354,7 @@ namespace reltravel {
 		phase = PH_ALIGN;
 		aligned = guided = stopped = trimming = holdSet = false;
 		fails = replans = 0;
+		cur = Plan (), nextTry = 0.0, attErr = Pi;
 		tFinal = 0.0;
 		message = "Engaged";
 		LOGOUT ("Relativistic travel: %s to %s, %.4g g, %s", vessel->Name(), TargetName ().c_str(),
@@ -401,7 +405,7 @@ namespace reltravel {
 		// (holding by a black hole, the drive's thousands of g want the
 		// attitude exact: a hundredth of a degree off pushes sideways at tens
 		// of m/s^2)
-		double shipStep = td.SimDT / Gamma (vessel->GVel().length());
+		double shipStep = td.SimDT / GammaOfU (vessel->ProperVel ());
 		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || phase == PH_HOLD;
 	}
 
@@ -517,9 +521,15 @@ namespace reltravel {
 		// remaining time has passed, every step over its last steps. A
 		// solution costs some 10^4 integration steps: every step, it was
 		// most of an interstellar cruise's frame time)
-		bool hold = aligned && cur.ok && curKey == Key (tArr)
+		// (while it turns to the departure, too, for a few seconds at a time:
+		// the way there hardly changes; solved again as the drive starts)
+		const double replan = std::min (REPLAN_FRAC * (curBurnEnd - now), REPLAN_ETA * C / settings.accel * GammaOfU (vessel->ProperVel ()));
+		bool hold = cur.ok && curKey == Key (tArr)
 			&& curBurnEnd - now > EVENT_FRAMES * td.SimDT
-			&& now - cur.planned < REPLAN_FRAC * (curBurnEnd - now);
+			&& now - cur.planned < std::min (replan, aligned ? 1e30 : ALIGN_REPLAN);
+		if (hold && !aligned && attErr <= ALIGN_LIMIT) hold = now - cur.planned < 0.1;
+		// (no solution the last time: the plan goes on until the next try)
+		if (!hold && aligned && cur.ok && curKey == Key (tArr) && now < nextTry && curBurnEnd - now > EVENT_FRAMES * td.SimDT) hold = true;
 		if (!hold) {
 			Plan p;
 			if (!Solve (p, tArr, &cur) && !(tArr > 0.0 && Solve (p, 0.0, &cur))) {
@@ -530,6 +540,14 @@ namespace reltravel {
 					Guide ();
 					return;
 				}
+				// (under way: on by the plan it has, and another try once a part
+				// of the burn has passed. After the burn it is guided, against
+				// where it is then: near c, a set arrival time asks for a coast
+				// lost in the rounding, no reason to give up a trip of years)
+				if (aligned && cur.ok && curKey == Key (tArr) && curBurnEnd > now) {
+					nextTry = now + replan;
+					goto fly;
+				}
 				vessel->SetRelDrive (settings.accel, false);
 				if (++fails > MAX_FAILS) Stop (PH_FAILED, "No trip found");
 				return;
@@ -539,6 +557,7 @@ namespace reltravel {
 			curBurnEnd = TripState (cur.spec, cur.trip, cur.trip.burns[0].dtau).t;
 			curKey = Key (tArr);
 		}
+	fly:
 		const Trip &tr = cur.trip;
 		Vector dir (tr.burns[0].dir);
 		double tEnd = curBurnEnd;
@@ -560,8 +579,13 @@ namespace reltravel {
 			aligned = true;
 			message = "Under way";
 			// (a rendezvous: the soonest arrival, and a margin, fixed; a flyby
-			// at full drive has no slack: solved as soon as possible throughout)
-			if (settings.fastest && tr.burns.size() > 1) tArrive = tr.tArrive + FlipMargin (tr.tArrive - now);
+			// at full drive has no slack: solved as soon as possible throughout.
+			// Nor one far beyond a Lorentz factor of 100: half a second later
+			// there is a coast over most of the way, days more on board)
+			if (settings.fastest && tr.burns.size() > 1) {
+				if (tr.gammaMax < FIX_GAMMA) tArrive = tr.tArrive + FlipMargin (tr.tArrive - now);
+				else if (tArrive > 0.0) { tArrive = 0.0; return; } // (a saved flight's: solved anew)
+			}
 		}
 		phase = PH_BURN1;
 		Drive (alpha, tEnd);
@@ -636,7 +660,7 @@ namespace reltravel {
 		} else {
 			// (the arrival point, moving with the arrival velocity: where it is now)
 			Vector r (xt - vt * tgo - x);
-			Vector u (UOfVelocity (AddVelocity (-vt, v))); // (relative: the arrival frame)
+			Vector u (RelativeU (vt, vessel->ProperVel ())); // (relative: the arrival frame)
 			double us = u.length(), gm1 = GammaMinus1OfU (u), gam = 1.0 + gm1;
 			// braking against the velocity (its direction then stays: a steady
 			// attitude), the miss across it taken out before the last seconds
