@@ -347,6 +347,7 @@ void DgvCockpit::DrawCaution (DgvDraw &d)
 	}
 	auto &adv = list[2];
 	if (ship.door[DeltaGliderV::RADIATOR].pos > 0) adv.push_back (ship.door[DeltaGliderV::RADIATOR].pos < 1 ? "RADIATOR MOVING" : "RADIATOR EXTENDED");
+	if (const auto &b = ship.door[DeltaGliderV::BRAKE]; b.target > 0.5 && b.pos < 0.99 && ship.GetDynPressure () > 25e3) adv.push_back ("AIRBRAKE HELD BY AIR LOAD");
 	if (ship.door[DeltaGliderV::BAY].pos > 0) adv.push_back ("BAY DOORS OPEN");
 	if (ship.Lock ().Open (osys::Airlock::INNER)) adv.push_back ("AIRLOCK INNER OPEN");
 	if (ship.Lock ().Open (osys::Airlock::OUTER)) adv.push_back ("AIRLOCK OUTER OPEN");

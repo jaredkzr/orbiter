@@ -1,0 +1,333 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: far out, cold</h1>
+Two ships 20,000 km out, their hulls at 190 K: a heated cabin and a cold one. Then the airbrake at speed, and Palmdale's runway end.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61404.0516388889
+  Script Tests/DGVColdSoakTest
+END_ENVIRONMENT
+BEGIN_FOCUS
+  Ship A1
+END_FOCUS
+BEGIN_SHIPS
+A1:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 3854580.506 23742296.570 -10886845.609
+  RVEL 334.2075 -996.5578 -2238.5048
+  AROT 23.950 7.774 98.213
+  VROT -0.0019 0.0137 -0.0008
+  AFCMODE 7
+  PRPLEVEL 0:0.462501 1:0.945590
+  NAVFREQ 0 0 0 0
+  XPDR 0
+  GEAR 0.000000 0
+  NOSECONE 0.000000 0
+  HATCH 0.000000 0
+  RCOVER 0.000000 0
+  RADIATOR 0.000000 0
+  AIRBRAKE 0.000000 0
+  BAY 0.000000 0
+  HOVERDOOR 0.000000 0
+  CLOCK 61403.83329244 0.00 -1.00000000
+  SYS CTRL bat 1
+  SYS CTRL rx1 1
+  SYS CTRL rx2 1
+  SYS CTRL tie_ab 1
+  SYS CTRL tie_a_ess 1
+  SYS CTRL tie_b_ess 1
+  SYS CTRL avionics 1
+  SYS CTRL lights 1
+  SYS CTRL lt_land 0
+  SYS CTRL lt_dock 0
+  SYS CTRL lt_flood 0
+  SYS CTRL lt_area 0
+  SYS CTRL lt_cabin 1
+  SYS CTRL mod_night 0
+  SYS CTRL mod_light 1
+  SYS CTRL mod_emer 0
+  SYS CTRL bay_power 0
+  SYS CTRL rx_pump 1
+  SYS CTRL cab_pump 1
+  SYS CTRL cabin_heater 1
+  SYS CTRL o2_reg 1
+  SYS CTRL scrubber 1
+  SYS CTRL rad_switch 0
+  SYS CTRL inner_valve 0
+  SYS CTRL outer_valve 0
+  SYS CTRL cabin_temp_set 294
+  SYS CTRL rad_deployed 0
+  SYS CTRL rad_lost 0
+  SYS CTRL rx1_lost 0
+  SYS CTRL rx2_lost 0
+  SYS CTRL main_valves 1
+  SYS CTRL aux_valves 1
+  SYS CTRL rcs_valves 1
+  SYS CTRL hydraulics 1
+  SYS CTRL hud 1
+  SYS CTRL mfd_l 1
+  SYS CTRL mfd_r 1
+  SYS CTRL rx1_mode 1
+  SYS CTRL rx1_scram 0
+  SYS CTRL rx1_manual 0
+  SYS CTRL rx1_drums 0.5
+  SYS CTRL rx1_mstart 0
+  SYS CTRL rx1_inhibit 0
+  SYS CTRL rx1_cool 0
+  SYS CTRL rx2_mode 1
+  SYS CTRL rx2_scram 0
+  SYS CTRL rx2_manual 0
+  SYS CTRL rx2_drums 0.5
+  SYS CTRL rx2_mstart 0
+  SYS CTRL rx2_inhibit 0
+  SYS CTRL rx2_cool 0
+  SYS CTRL x_feed 0
+  SYS CTRL h2_dump 0
+  SYS CTRL lt_strobe 1
+  SYS CTRL park_brk 0
+  SYS CTRL hov_level 0
+  SYS CTRL hov_vs 0
+  SYS CTRL hov_set 0
+  SYS CTRL gimbal_auto 1
+  SYS CTRL gimbal_vector 1
+  SYS CTRL gimbal_l_pitch 0
+  SYS CTRL gimbal_l_yaw 0
+  SYS CTRL gimbal_r_pitch 0
+  SYS CTRL gimbal_r_yaw 0
+  SYS CTRL windshield 0
+  SYS CTRL callouts 1
+  SYS CTRL rx_count 0
+  SYS CTRL cb_avionics 1
+  SYS CTRL cb_hud 1
+  SYS CTRL cb_mfd_l 1
+  SYS CTRL cb_mfd_r 1
+  SYS CTRL cb_o2 1
+  SYS CTRL cb_scrubber 1
+  SYS CTRL cb_rcs 1
+  SYS CTRL cb_main 1
+  SYS CTRL cb_rx_pump 1
+  SYS CTRL cb_bay 1
+  SYS CTRL cb_aux 1
+  SYS CTRL cb_hydraulics 1
+  SYS CTRL cb_cab_pump 1
+  SYS CTRL cb_heater 1
+  SYS CTRL cb_windshield 1
+  SYS CTRL cb_lights 1
+  SYS CTRL module 0
+  SYS CTRL lock_vent 0
+  SYS CTRL lock_mod 0
+  SYS CTRL open_in 0
+  SYS CTRL open_out 0
+  SYS CTRL open_mod 0
+  SYS CTRL open_through 0
+  SYS CTRL nose_in 0
+  SYS CTRL nose_out 0
+  SYS CTRL nose_vent 0
+  SYS CTRL nose_in_open 0
+  SYS CTRL nose_out_open 0
+  SYS CTRL cab_vent 0
+  SYS CTRL suited 0
+  SYS CTRL cargo_arm1 0
+  SYS CTRL cargo_arm2 0
+  SYS CTRL cargo_arm3 0
+  SYS CTRL cargo_arm4 0
+  SYS CTRL sat_feed1 0
+  SYS CTRL sat_feed2 0
+  SYS CTRL fuse_lamps 1
+  SYS CTRL fuse_fan 1
+  SYS CTRL fuse_heater 1
+  SYS CTRL fuse_gas 1
+  SYS CTRL fuse_module 1
+  SYS CTRL fuse_display 1
+  SYS CTRL fire_at 0
+  SYS CTRL leak 0
+  SYS CTRL mask_drop 0
+  SYS CTRL masks 0
+  SYS CTRL fire_cab 0
+  SYS CTRL fire_mod 0
+  SYS CTRL leak_cab 0
+  SYS CTRL leak_mod 0
+  SYS CTRL patched 0
+  SYS STORE o2 59.81166923729166
+  SYS STORE food 3.781361111113918
+  SYS STORE n2 32
+  SYS BAT bat 36000000
+  SYS RX rx1 2 240 4839.9999999999991 18890.399999996353 0 0 0.029999999999999999 1
+  SYS RX rx2 2 240 4839.9999999999991 18890.399999996353 0 0 0.029999999999999999 1
+  SYS NODE cabin 294.05426790956341
+  SYS NODE avionics 294.72339277231873
+  SYS NODE rx1_core 446.10833064040349
+  SYS NODE rx2_core 445.84219624253319
+  SYS NODE radiator 445.20595262729609
+  SYS NODE cab_radiator 217.99647823863057
+  SYS NODE hull_up 190.02158197667191
+  SYS NODE hull_low 197.79160684680585
+  SYS HEATER cabin_heater 0
+  SYS GAS cabin 74.726889607775632 0 284.11784658476148 294.05426790956341
+  SYS GAS airlock 25.772649425268199 0.049090760810034662 98.181521620069319 294.05426790956341
+  SYS GAS module 72.163418390750948 0.13745413026809705 274.90826053619412 294.05426790956341
+  SYS GAS nose 22.33629616856577 0.042545326035363373 85.090652070726748 294.05426790956341
+  SYS CREW 1 0 0 0 0
+  TRIM 0.4000
+  ATTPROG 3
+END
+A2:DeltaGliderV
+  STATUS Orbiting Earth
+  RPOS 3857580.506 23742296.570 -10886845.609
+  RVEL 334.2075 -996.5578 -2238.5048
+  AROT 23.950 7.774 98.213
+  VROT -0.0019 0.0137 -0.0008
+  AFCMODE 7
+  PRPLEVEL 0:0.462501 1:0.945590
+  NAVFREQ 0 0 0 0
+  XPDR 0
+  GEAR 0.000000 0
+  NOSECONE 0.000000 0
+  HATCH 0.000000 0
+  RCOVER 0.000000 0
+  RADIATOR 0.000000 0
+  AIRBRAKE 0.000000 0
+  BAY 0.000000 0
+  HOVERDOOR 0.000000 0
+  CLOCK 61403.83329244 0.00 -1.00000000
+  SYS CTRL bat 1
+  SYS CTRL rx1 1
+  SYS CTRL rx2 1
+  SYS CTRL tie_ab 1
+  SYS CTRL tie_a_ess 1
+  SYS CTRL tie_b_ess 1
+  SYS CTRL avionics 1
+  SYS CTRL lights 1
+  SYS CTRL lt_land 0
+  SYS CTRL lt_dock 0
+  SYS CTRL lt_flood 0
+  SYS CTRL lt_area 0
+  SYS CTRL lt_cabin 1
+  SYS CTRL mod_night 0
+  SYS CTRL mod_light 1
+  SYS CTRL mod_emer 0
+  SYS CTRL bay_power 0
+  SYS CTRL rx_pump 1
+  SYS CTRL cab_pump 1
+  SYS CTRL cabin_heater 0
+  SYS CTRL o2_reg 1
+  SYS CTRL scrubber 1
+  SYS CTRL rad_switch 0
+  SYS CTRL inner_valve 0
+  SYS CTRL outer_valve 0
+  SYS CTRL cabin_temp_set 294
+  SYS CTRL rad_deployed 0
+  SYS CTRL rad_lost 0
+  SYS CTRL rx1_lost 0
+  SYS CTRL rx2_lost 0
+  SYS CTRL main_valves 1
+  SYS CTRL aux_valves 1
+  SYS CTRL rcs_valves 1
+  SYS CTRL hydraulics 1
+  SYS CTRL hud 1
+  SYS CTRL mfd_l 1
+  SYS CTRL mfd_r 1
+  SYS CTRL rx1_mode 1
+  SYS CTRL rx1_scram 0
+  SYS CTRL rx1_manual 0
+  SYS CTRL rx1_drums 0.5
+  SYS CTRL rx1_mstart 0
+  SYS CTRL rx1_inhibit 0
+  SYS CTRL rx1_cool 0
+  SYS CTRL rx2_mode 1
+  SYS CTRL rx2_scram 0
+  SYS CTRL rx2_manual 0
+  SYS CTRL rx2_drums 0.5
+  SYS CTRL rx2_mstart 0
+  SYS CTRL rx2_inhibit 0
+  SYS CTRL rx2_cool 0
+  SYS CTRL x_feed 0
+  SYS CTRL h2_dump 0
+  SYS CTRL lt_strobe 1
+  SYS CTRL park_brk 0
+  SYS CTRL hov_level 0
+  SYS CTRL hov_vs 0
+  SYS CTRL hov_set 0
+  SYS CTRL gimbal_auto 1
+  SYS CTRL gimbal_vector 1
+  SYS CTRL gimbal_l_pitch 0
+  SYS CTRL gimbal_l_yaw 0
+  SYS CTRL gimbal_r_pitch 0
+  SYS CTRL gimbal_r_yaw 0
+  SYS CTRL windshield 0
+  SYS CTRL callouts 1
+  SYS CTRL rx_count 0
+  SYS CTRL cb_avionics 1
+  SYS CTRL cb_hud 1
+  SYS CTRL cb_mfd_l 1
+  SYS CTRL cb_mfd_r 1
+  SYS CTRL cb_o2 1
+  SYS CTRL cb_scrubber 1
+  SYS CTRL cb_rcs 1
+  SYS CTRL cb_main 1
+  SYS CTRL cb_rx_pump 1
+  SYS CTRL cb_bay 1
+  SYS CTRL cb_aux 1
+  SYS CTRL cb_hydraulics 1
+  SYS CTRL cb_cab_pump 1
+  SYS CTRL cb_heater 1
+  SYS CTRL cb_windshield 1
+  SYS CTRL cb_lights 1
+  SYS CTRL module 0
+  SYS CTRL lock_vent 0
+  SYS CTRL lock_mod 0
+  SYS CTRL open_in 0
+  SYS CTRL open_out 0
+  SYS CTRL open_mod 0
+  SYS CTRL open_through 0
+  SYS CTRL nose_in 0
+  SYS CTRL nose_out 0
+  SYS CTRL nose_vent 0
+  SYS CTRL nose_in_open 0
+  SYS CTRL nose_out_open 0
+  SYS CTRL cab_vent 0
+  SYS CTRL suited 0
+  SYS CTRL cargo_arm1 0
+  SYS CTRL cargo_arm2 0
+  SYS CTRL cargo_arm3 0
+  SYS CTRL cargo_arm4 0
+  SYS CTRL sat_feed1 0
+  SYS CTRL sat_feed2 0
+  SYS CTRL fuse_lamps 1
+  SYS CTRL fuse_fan 1
+  SYS CTRL fuse_heater 1
+  SYS CTRL fuse_gas 1
+  SYS CTRL fuse_module 1
+  SYS CTRL fuse_display 1
+  SYS CTRL fire_at 0
+  SYS CTRL leak 0
+  SYS CTRL mask_drop 0
+  SYS CTRL masks 0
+  SYS CTRL fire_cab 0
+  SYS CTRL fire_mod 0
+  SYS CTRL leak_cab 0
+  SYS CTRL leak_mod 0
+  SYS CTRL patched 0
+  SYS STORE o2 59.81166923729166
+  SYS STORE food 3.781361111113918
+  SYS STORE n2 32
+  SYS BAT bat 36000000
+  SYS RX rx1 2 240 4839.9999999999991 18890.399999996353 0 0 0.029999999999999999 1
+  SYS RX rx2 2 240 4839.9999999999991 18890.399999996353 0 0 0.029999999999999999 1
+  SYS NODE cabin 255
+  SYS NODE avionics 294.72339277231873
+  SYS NODE rx1_core 446.10833064040349
+  SYS NODE rx2_core 445.84219624253319
+  SYS NODE radiator 445.20595262729609
+  SYS NODE cab_radiator 217.99647823863057
+  SYS NODE hull_up 190.02158197667191
+  SYS NODE hull_low 197.79160684680585
+  SYS HEATER cabin_heater 0
+  SYS GAS cabin 74.726889607775632 0 284.11784658476148 294.05426790956341
+  SYS GAS airlock 25.772649425268199 0.049090760810034662 98.181521620069319 294.05426790956341
+  SYS GAS module 72.163418390750948 0.13745413026809705 274.90826053619412 294.05426790956341
+  SYS GAS nose 22.33629616856577 0.042545326035363373 85.090652070726748 294.05426790956341
+  SYS CREW 1 0 0 0 0
+END
+END_SHIPS
