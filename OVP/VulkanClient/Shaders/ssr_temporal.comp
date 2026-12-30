@@ -44,5 +44,6 @@ void main ()
 		h = clamp (h, m1 - 1.25 * sd, m1 + 1.25 * sd);
 		res = mix (h, cur, 0.12);
 	}
+	if (any (isnan (res)) || any (isinf (res))) res = vec4 (0.0); // (it would stay in the history)
 	imageStore (histOut, p, res);
 }
