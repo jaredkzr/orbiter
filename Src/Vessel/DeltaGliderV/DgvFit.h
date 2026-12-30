@@ -12,7 +12,7 @@ class DgvFit {
 public:
 	explicit DgvFit (VESSEL4 &ship) : ship (ship) {}
 	void Create (UINT seatMesh);                        // meshes and animations (clbkSetClassCaps)
-	void Show (bool on);                                // in the 3D cockpit; shades that are down are seen from outside too
+	void Show (bool on);                                // in the cockpit; shades that are down are seen from outside too
 	void VisualCreated (VISHANDLE vis) { visual = vis; Cloths (true); }
 	void VisualDestroyed () { visual = nullptr; }
 

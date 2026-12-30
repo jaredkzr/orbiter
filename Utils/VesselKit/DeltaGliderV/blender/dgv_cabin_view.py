@@ -74,7 +74,7 @@ for mf in MESH:
 	if only and mf not in only.split ('+'): continue
 	q = os.path.join (MDIR, mf + '.msh'); q = q if MDIR and os.path.exists (q) else os.path.join (ROOT, 'Meshes', 'DeltaGliderV', mf + '.msh'); M = om.read_msh (q); pl = next ((P for P in PLACE if mf == 'dgvp_' + P[0]), None)
 	for g in M.groups:
-		if g.label.startswith (('Side', 'Hud', 'Frost', 'Wear', 'Lit', 'Lamp', 'Bad', 'Dead', 'L0_', 'L1_', 'L2_', 'M_', 'R0_', 'R1_', 'R2_')) and g.label not in ('LampCabin', 'LampLock', 'LampNose', 'LitKeyNav', 'LitKeyHudOrbit', 'LitKeyLanding') and 'all' not in a[2:]:
+		if g.label.startswith (('Hud', 'Frost', 'Wear', 'Lit', 'Lamp', 'Bad', 'Dead', 'L0_', 'L1_', 'L2_', 'M_', 'R0_', 'R1_', 'R2_')) and g.label not in ('LampCabin', 'LampLock', 'LampNose', 'LitKeyNav', 'LitKeyHudOrbit', 'LitKeyLanding') and 'all' not in a[2:]:
 			if not (mf == 'dgvp_lockers' or g.label.startswith ('LampL_') or g.label.startswith ('LampR_')): continue
 		if not g.tri: continue
 		V = np.array ([v[:3] for v in g.vtx]); N = np.array ([v[3:6] for v in g.vtx]); uv = np.array ([v[6:8] for v in g.vtx]) if len (g.vtx[0]) > 6 else None

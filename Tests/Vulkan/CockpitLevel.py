@@ -14,7 +14,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ORBCTL = [sys.executable, os.path.join(ROOT, "Utils", "Playtest", "orbctl.py"), "--session", "cockpitlevel"]
-TAIL, NOSE = "@vc.108", "@vc.105"
+TAIL, NOSE = "@vc.508", "@vc.505"
 STEP, SAME = 0.1, 0.5  # a frame [s]; levels that far apart are the same [stops]
 
 
@@ -45,8 +45,8 @@ def main():
     run("start", os.path.join(ROOT, "Scenarios", "Tests", "Vulkan", "ViewerFrames.scn"), "--size", "1280x720", "--step", str(STEP))
     try:
         run("wait", "5")
-        run("lua", 'v = vessel.get_focusinterface () oapi.set_cameramode ({mode = "cockpit", cockpitmode = "panel2d", pos = 0})')
-        run("lua", 'v:set_channel ("sys:ctrl:lt_cabin", 0) v:set_channel ("sys:ctrl:lt_strobe", 0) oapi.set_panel (2)')
+        run("lua", 'v = vessel.get_focusinterface () oapi.set_cameramode ({mode = "cockpit", cockpitmode = "vc", pos = 0})')
+        run("lua", 'v:set_channel ("sys:ctrl:lt_cabin", 0) v:set_channel ("sys:ctrl:lt_strobe", 0) oapi.set_panel (5) oapi.set_cameracockpitdir (math.rad (62), math.rad (-28))')
         run("wait", "20")
         level = [look(TAIL, 30), look(NOSE, 15), look(NOSE, 15), look(TAIL, 2)]
     finally:

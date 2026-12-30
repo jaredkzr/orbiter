@@ -1,6 +1,6 @@
 // The DG-V's cockpit panel as real parts (Meshes/DeltaGliderV/dgvp.msh, DgvPanel.h), shown in the virtual cockpit
-// mode: its switches, keys, levers and screens, and the clicks on them. Two ways to see it: a page at a time by a camera
-// squarely in front of it, or all of them in their places round the pilot's seat (the same meshes, moved there).
+// mode: its switches, keys, levers and screens, and the clicks on them. Its pages - each a mesh, all modelled in Main's place -
+// stand round the pilot's seat.
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvDraw.h"
@@ -22,13 +22,13 @@ class DgvCockpit {
 public:
 	explicit DgvCockpit (DeltaGliderV &ship);
 	~DgvCockpit ();
-	// The pages, and the virtual cockpit positions they are: Systems above Main, Docking below, Reactors to the right;
-	// BAR: the strip of page keys under every one of them (no position). SEAT: the position in the pilot's seat, to its left;
-	// PASSENGER: in a passenger's, further to the left: to look, nothing there is in reach; MODULE: standing in the living
+	// The pages: Main ahead, Systems below it, Docking to the left, Reactors to the right; BAR: the strip of keys under Main.
+	// Then the virtual cockpit positions. SEAT: the pilot's (also for a page's number: old flights and scripts);
+	// PASSENGER: a passenger's, to its left: to look, nothing there is in reach; MODULE: standing in the living
 	// module, if it is aboard, further on; FREE: out of the seat, in the cabin. From both the pilot moves about (DgvRoam)
 	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE, FREE };
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
-	void InitSeat (UINT mesh) { seat = mesh, fit.Create (mesh), knee.Create (), comfort.Create (); }   // the 3D cockpit's shell: seat, housings
+	void InitSeat (UINT mesh) { seat = mesh, fit.Create (mesh), knee.Create (), comfort.Create (); }   // the cabin's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
 	void Leave ();                                      // another view: the hull's own console again
 	bool Mouse (int id, int event, const VECTOR3 &p);
@@ -44,7 +44,6 @@ public:
 	void Step (double dt);                              // the parts follow the ship's state
 	bool Free () const { return shown && view >= MODULE; }   // out of the seats
 	bool Keys (char *state);                            // held keys: the way to go
-	bool Cycle ();                                      // F8: from a page of the panel to the pilot's seat (false: on to the next cockpit mode)
 	void GetUp ();                                      // out of the seat, or back into it
 	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
 	std::string Under (double x, double y);
@@ -60,7 +59,7 @@ public:
 	DgvKnee &Knee () { return knee; }
 	DgvComfort &Comfort () { return comfort; }
 	DgvSafety &Safety () { return safety; }
-	bool Points () const { return shown && view >= SEAT; }   // in the 3D cockpit: things to click on
+	bool Points () const { return shown; }   // things to click on
 	double FreeFor () const { return oapiGetSysTime () - freeAt; }
 	bool Walks () const { return roam.Walks (); }
 	OBJHANDLE LivingModule () const { return roam.Module (); }
@@ -77,17 +76,18 @@ private:
 		std::vector<Glass> glass;
 		std::vector<std::pair<std::string, UINT>> lit;  // Lit.. and Lamp.. groups
 		std::vector<int> shown;                         // each: -1 not set yet, 0 hidden, 1 shown
-		std::vector<UINT> side;                         // the plain plate beyond its edges, for the page view on wide screens
 		SURFHANDLE dyn = nullptr;
 	};
 	Page page[NPAGE];
-	int view = MAIN;                                    // the cockpit position: a page, or SEAT
-	int at = MAIN;                                      // the page being worked on: one of those in view
+	int view = SEAT;                                    // the cockpit position
+	int at = MAIN;                                      // the page being worked on
 	UINT seat = 0;
-	bool Seated () const { return view >= SEAT; }       // in the 3D cockpit, all pages in their places
-	bool InView (int p) const { return p == BAR || Seated () || p == view; }
-	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands in this view
+	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands
 	void Place (int p) const;                           // the page's mesh to its place
+	void Look (int p);                                  // the head turns to a page (PAGE SELECT)
+	int LookedAt () const;                              // the page the head is turned to, -1: none
+	int lookedAt = -1;
+	double turning = 0, turnFrom[2] = {0, 0}, turnTo[2] = {0, 0};   // [1 .. 0] what is left of that turn; yaw (right), pitch (up) [rad]
 	void Lean ();                                       // seated, looking back: the head goes round its own headrest
 	VECTOR3 EyeAt () const;                      // the eye of this view, before it leans
 	bool HasModule () const;

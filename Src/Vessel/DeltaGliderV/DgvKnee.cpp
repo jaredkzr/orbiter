@@ -122,42 +122,27 @@ void DgvKnee::Toggle ()
 	oapiAudioClick (1);
 }
 
-void DgvKnee::Show (How h, const VECTOR3 &e, const VECTOR3 &r, const VECTOR3 &u, const VECTOR3 &d)
-{
-	if (h != how) {
-		if (h == PAGE || how == PAGE) out = open ? 1 : 0;
-		how = h;
-	}
-	eye = e, right = r, up = u, dir = d;
-}
-
 void DgvKnee::Step (double dt)
 {
 	const double goal = open ? 1 : 0;
-	out = how == PAGE ? goal : out + std::clamp (goal - out, -dt / 0.9, dt / 0.9);
-	const bool see = how == ARM || (how == PAGE && open);
-	ship.SetMeshVisibilityMode (mesh, see ? MESHVIS_VC : MESHVIS_NEVER);
-	for (UINT l : link) ship.SetMeshVisibilityMode (l, how == ARM ? MESHVIS_VC : MESHVIS_NEVER);
+	out += std::clamp (goal - out, -dt / 0.9, dt / 0.9);
+	ship.SetMeshVisibilityMode (mesh, shown ? MESHVIS_VC : MESHVIS_NEVER);
+	for (UINT l : link) ship.SetMeshVisibilityMode (l, shown ? MESHVIS_VC : MESHVIS_NEVER);
 	for (List &l : list) if (&l == &list[at]) for (size_t i = 0; i < l.items.size (); i++) if (l.items[i].once && open && l.items[i].ship ()) l.ticks |= 1u << i;
-	if (!see) return;
-	if (how == PAGE) {                                       // at the lower left of the view
-		pos = eye + dir * 0.55 - right * 0.235 - up * 0.045;
-		X = right, Y = up, Z = dir;
-	} else {
-		const double s = out * out * (3 - 2 * out), a = YAW[0] + (YAW[1] - YAW[0]) * s, b = PITCH[0] + (PITCH[1] - PITCH[0]) * s;
-		pos = STOWED + (OUT - STOWED) * s + _V(-0.05, 0.05, 0.03) * (4 * s * (1 - s)) + fit.SeatShift ();
-		X = _V(cos (a), 0, -sin (a)), Z = _V(sin (a) * cos (b), sin (b), cos (a) * cos (b)), Y = crossp (Z, X);
-		// the arm: two links from the seat to the board's back, the elbow outboard and down
-		const VECTOR3 foot = BASE + fit.SeatShift (), tip = pos + Z * KNEE_BACK, way = tip - foot;
-		const double d = std::clamp (length (way), 0.02, 2 * KNEE_LINK - 1e-4), h = std::sqrt (KNEE_LINK * KNEE_LINK - d * d / 4);
-		const VECTOR3 w = way / std::max (1e-6, length (way));
-		VECTOR3 side = _V(-1, -0.4, 0.5);
-		side = unit (side - w * dotp (side, w));
-		const VECTOR3 elbow = foot + way * 0.5 + side * h, from[2] = {foot, elbow}, to[2] = {elbow, tip};
-		for (int i = 0; i < 2; i++) {
-			const VECTOR3 z = unit (to[i] - from[i]), x = unit (crossp (_V(0.3, 1, 0.1), z));
-			ship.SetMeshTransform (link[i], from[i], Axes (x, crossp (z, x), z));
-		}
+	if (!shown) return;
+	const double s = out * out * (3 - 2 * out), a = YAW[0] + (YAW[1] - YAW[0]) * s, b = PITCH[0] + (PITCH[1] - PITCH[0]) * s;
+	pos = STOWED + (OUT - STOWED) * s + _V(-0.05, 0.05, 0.03) * (4 * s * (1 - s)) + fit.SeatShift ();
+	X = _V(cos (a), 0, -sin (a)), Z = _V(sin (a) * cos (b), sin (b), cos (a) * cos (b)), Y = crossp (Z, X);
+	// the arm: two links from the seat to the board's back, the elbow outboard and down
+	const VECTOR3 foot = BASE + fit.SeatShift (), tip = pos + Z * KNEE_BACK, way = tip - foot;
+	const double d = std::clamp (length (way), 0.02, 2 * KNEE_LINK - 1e-4), h = std::sqrt (KNEE_LINK * KNEE_LINK - d * d / 4);
+	const VECTOR3 w = way / std::max (1e-6, length (way));
+	VECTOR3 side = _V(-1, -0.4, 0.5);
+	side = unit (side - w * dotp (side, w));
+	const VECTOR3 elbow = foot + way * 0.5 + side * h, from[2] = {foot, elbow}, to[2] = {elbow, tip};
+	for (int i = 0; i < 2; i++) {
+		const VECTOR3 z = unit (to[i] - from[i]), x = unit (crossp (_V(0.3, 1, 0.1), z));
+		ship.SetMeshTransform (link[i], from[i], Axes (x, crossp (z, x), z));
 	}
 	ship.SetMeshTransform (mesh, pos, Axes (X, Y, Z));
 }
@@ -190,7 +175,7 @@ void DgvKnee::Click (double u, double v)
 void DgvKnee::Draw (DgvFonts &fonts, bool power)
 {
 	const DEVMESHHANDLE dev = visual ? ship.GetDevMesh (visual, mesh) : nullptr;
-	if (!dev || how == HIDDEN || (!open && out <= 0 && set)) return;
+	if (!dev || !shown || (!open && out <= 0 && set)) return;
 	const List &l = list[at];
 	std::string now = std::to_string (at) + (power ? "+" : "-");
 	int done = 0;

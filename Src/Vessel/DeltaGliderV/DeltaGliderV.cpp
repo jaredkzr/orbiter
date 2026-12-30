@@ -2220,7 +2220,6 @@ void DeltaGliderV::PartsLost (bool any)
 int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 {
 	if (msgid == VMSG_PARTLOST) { PartsLost (); return 0; }
-	if (msgid == VMSG_COCKPITCYCLE) return cockpit->Cycle () ? 1 : 0;
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
 		std::string name = c->name;

@@ -3,7 +3,7 @@
 
 """Pictures of the modelled panel with its painted textures (Cycles):
     blender -b dgv_panel.blend -P dgv_panel_view.py -- <work dir> <out.png> <view> [<width> <height> <samples>] [page=<main, rx, sys, dock, bar, seat; joined by +>] [frost=<opacity>]
-views: seat (the 3D cockpit from the eye: `yaw=` `pitch=` `fov=` [degrees], `eye=x,y,z`), front (the pilot's), strip (the same with the strip below: page=main+bar), cabin (as it is placed, from the game's camera; `yaw=<degrees>` looks aside), angle, or px,py,span,yaw,pitch (a close-up round a place of the drawing); `sides` as the last
+views: seat (the cockpit from the eye: `yaw=` `pitch=` `fov=` [degrees], `eye=x,y,z`), front (the pilot's), strip (the same with the strip below: page=main+bar), cabin (as it is placed, from the game's camera; `yaw=<degrees>` looks aside), angle, or px,py,span,yaw,pitch (a close-up round a place of the drawing); `sides` as the last
 word paints faces seen from behind red."""
 
 import math, os, sys
@@ -49,7 +49,7 @@ for o in bpy.data.objects:
 	pg, _, n = o.name.partition (':')
 	if pg not in PAGE.split ('+'): o.hide_render = True; continue
 	if view == 'seat':          # (the pages where the 3D cockpit has them)
-		if n.startswith (('Side', 'Hud') + (('Wear', 'Ink', 'Glass') if sides else ())): o.hide_render = True; continue
+		if n.startswith (('Hud',) + (('Wear', 'Ink', 'Glass') if sides else ())): o.hide_render = True; continue
 		for key, mid, yaw, pit, sc_ in PLACE:
 			if key == pg and pg != 'main':
 				B = lambda v: (v[0], v[2], v[1]); X, V, Wp = (np.array (v) * sc_ for v in axes (yaw, pit)); t = np.array (mid) - V * 1.17 + Wp * FACE; X, Y, Z, t = B (X), B (-Wp), B (V), B (t); o.matrix_world = Matrix ([(X[i], Y[i], Z[i], t[i]) for i in range (3)] + [(0, 0, 0, 1)])

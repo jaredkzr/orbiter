@@ -167,7 +167,7 @@ ship fast enough within about three seconds to tear the wings off; the panel sho
 turn rate from 30 degrees a second.
 
 The gimbal panel is on the head-up display: the tag GIMBAL AUTO (or MAN) at the
-upper left, on the Main page and from the seat. A click, or Alt+G in any view, opens
+upper left, from the pilot's seat. A click, or Alt+G in any view, opens
 it: Auto and Manual, and a dial for each engine (left, right). The ring is the
 travel, the dot where the engine points, the green circle where the thrust would
 pass through the centre of mass. In Manual drag the dots, both together or each
@@ -281,16 +281,12 @@ The guarded controls are not on the Systems MFD's list; they are on the panel's 
 
 ## The cockpit (F8)
 
-The cabin seats a pilot, in the middle under the three-pane windscreen, and four passengers in two rows behind. Two ways
-to see the panels; F8 goes from the glass cockpit to the first, then to the second, then to the glass cockpit again:
+The cabin seats a pilot, in the middle under the three-pane windscreen, and four passengers in two rows behind. F8 goes from
+the glass cockpit to the **pilot's seat** and back: **Main** ahead, **Docking and bay** on the left, **Reactors** on the right,
+**Systems** below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
+the headrest). The PAGE SELECT keys under Main turn the head to a console; the key of the one looked at is lit.
 
-- **A page at a time**, filling the screen: **Main**, **Systems**, **Docking and bay**, **Reactors**. The PAGE SELECT keys under
-  every page change them, or Alt and the arrow keys: from Main, up is Systems, down is Docking, right is Reactors.
-- **From the pilot's seat** (the SEAT key, or Alt+Left): Main ahead, Docking on the left, Reactors on the right, Systems
-  below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
-  the headrest). Everything works there as on its page. The page keys under Main lead back.
-
-Alt+Left once more is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
+Alt+Left is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
 module aboard, Alt+Left leads on into it.
 
 **Out of the seat** (O, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
@@ -333,10 +329,10 @@ cabin gets darker as they close. From outside they hardly show behind the dark g
 **The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
 slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
 
-**The kneeboard**: CHECKLIST, on the strip under every page, brings out an electronic page with thirteen checklists, from the start of the
+**The kneeboard**: CHECKLIST, on the strip under Main, brings out an electronic page with thirteen checklists, from the start of the
 reactors to a spacewalk, a fire and a leak, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
 a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
-CHECKLIST again: away. In the 3D cockpit it is on an arm beside the seat, on the flat pages at the lower left.
+CHECKLIST again: away. It is on an arm beside the seat.
 
 They are saved with the flight (`SEAT`, `VISORS`, `SHADES`, `KNEE` lines). Channels, to read and set: `dgv:fit:seat:slide`, `:height` [m], `:recline`
 [rad], `dgv:fit:visor:L`, `:R`, `dgv:fit:shade:<L0, L1, L2, M, R2, R1, R0>` (0 up .. 1 down; 0 the rearmost), `dgv:knee:open`, `:list`; to read:
@@ -469,8 +465,8 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
 with the cabin's air (`Audio.DGVCabin`).
 
-Tests: `Input.DGVPanel` (a control's click target is `vc.<100 + its place in the page's CONTROL table>`,
-the page keys' from `vc.900` on; from the seat Systems counts from 300, Docking from 500, Reactors from 700).
+Tests: `Input.DGVPanel` (a control's click target is `vc.<its place in the page's CONTROL table>`, counted
+from 100 on Main, 300 on Systems, 500 on Docking, 700 on Reactors, 900 on the strip of page keys).
 
 ## Hover stabilisation
 
@@ -507,7 +503,7 @@ them in flight. Everything here has its switch on the panel too: rest the pointe
 | Alt+1 to Alt+5 | Ctrl+N, Ctrl+Y, Alt+L, Ctrl+Alt+L, Alt+K | navigation lights, strobes, docking light, floodlights, cabin light |
 | Alt+P | Alt+P | payload window |
 | Alt+G | Alt+G | gimbal panel |
-| O | Alt+W | out of the seat, and back (3D cockpit) |
+| O | Alt+W | out of the seat, and back (from the pilot's seat) |
 | Alt+Q | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every

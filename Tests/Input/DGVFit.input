@@ -1,5 +1,4 @@
-# The DeltaGlider V's fittings (DgvFit.h, DgvKnee.h): F8 from the glass cockpit to the panel's pages, to the pilot's seat and on
-# round; shades and visors clicked and drawn; the seat moved by its rockers, the eye with it, and back; the kneeboard's lists.
+# The DeltaGlider V's fittings (DgvFit.h, DgvKnee.h): F8 from the glass cockpit to the pilot's seat and back; shades and visors clicked and drawn; the seat moved by its rockers, the eye with it, and back; the kneeboard's lists.
 
 lua v = vessel.get_focusinterface ()
 lua ch = function (c) return v:get_channel (c) end
@@ -11,20 +10,21 @@ wait 10
 lua is ("glass", ch ("dgv:view"), -1)
 key F8
 wait 20
-lua is ("f8_pages", ch ("dgv:view"), 0)
-key F8
-wait 20
 lua is ("f8_seat", ch ("dgv:view"), 5)
 key F8
 wait 20
 lua is ("f8_glass", ch ("dgv:view"), -1)
 key F8
 wait 20
-lua is ("f8_pages_again", ch ("dgv:view"), 0)
+lua is ("f8_seat_again", ch ("dgv:view"), 5)
 
-# on a page: the kneeboard by its key; an item of the pilot's own (the sixth line of LANDING), the next list, away again
+# the kneeboard by its key, on its arm; an item of the pilot's own (the sixth line of LANDING), the next list, away again
+lua look (0.35, 0.80, 6.40)
+wait 5
 click @vc.905
-wait 20
+wait 60
+lua look (-0.297, 0.893, 6.036)
+wait 5
 lua is ("board_out", ch ("dgv:knee:open"), 1)
 lua is ("board_list", ch ("dgv:knee:list"), 3)
 lua v:set_channel ("dgv:knee:list", 7)
@@ -33,26 +33,25 @@ lua is ("runway_open", ch ("dgv:knee:tick:5"), 0)
 click @vc.1290
 wait 5
 lua is ("runway_ticked", ch ("dgv:knee:tick:5"), 1)
-click @vc.1290+0,-0.0806h
+click @vc.1290+0,-0.106h
 wait 5
 lua is ("not_by_hand", ch ("dgv:knee:tick:3"), 0)
 lua is ("light_off", ch ("sys:ctrl:lt_land"), 0)
 lua v:set_channel ("sys:ctrl:lt_land", 1)
 wait 5
 lua is ("light_ticks_itself", ch ("dgv:knee:tick:3"), 1)
-click @vc.1290+0.1472,0.2537h
+click @vc.1290+0.196,0.343h
 wait 5
 lua is ("next_list", ch ("dgv:knee:list"), 8)
-click @vc.1290+-0.1472,0.2537h
+click @vc.1290+-0.198,0.343h
 wait 5
 lua is ("back_a_list", ch ("dgv:knee:list"), 7)
-click @vc.1290+0.0491,0.2537h
+click @vc.1290+0.065,0.343h
 wait 20
 lua is ("board_stowed", ch ("dgv:knee:open"), 0)
 
-# in the seat: a shade by a click, and drawn half way; a visor
-key F8
-wait 60
+# a shade by a click, and drawn half way; a visor
+wait 40
 lua look (0, 1.24, 6.45)
 wait 10
 click @vc.1203
