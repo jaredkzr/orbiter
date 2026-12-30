@@ -279,7 +279,8 @@ vec3 FloorLight (vec3 N, vec3 up)
 // under a sky still bright
 float FloorInAir (float mu)
 {
-	return smoothstep(0.06, -0.03, mu) * mix(0.5, 0.12, smoothstep(-0.08, -0.25, mu));
+	// (seen from the air by night as at dusk, so that coasts and the land show: skyBodyDir.w, 1 near the ground)
+	return smoothstep(0.06, -0.03, mu) * mix(0.5, mix(0.5, 0.12, frame.skyBodyDir.w), smoothstep(-0.08, -0.25, mu));
 }
 // light of the planet nearby on a surface with normal N (a large source:
 // it reaches around the terminator of the surface)
