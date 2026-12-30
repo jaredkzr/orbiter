@@ -1420,7 +1420,7 @@ void DgvCockpit::DrawAttitude (DgvDraw &d)
 	box (d.W - 72, d.H - 27, Fmt ("%.1f", gLoad), "G", d.H - 32);
 	const double q = ship.GetDynPressure () / 1e3;
 	box (78, d.H - 27, air ? Fmt (q < 99.95 ? "%.1f" : "%.0f", q) : "- - -", "Q kPa", d.H - 32);
-	if (ship.Host ().Active ()) box (150, d.H - 27, Fmt ("%.0f", ship.SkinTemp (0) - 273.15), "HULL °C", d.H - 32);
+	if (ship.Host ().Active ()) box (150, d.H - 27, Fmt ("%.0f", ship.SkinHottest () - 273.15), "HULL °C", d.H - 32);
 }
 
 // a white tape running behind a fixed reading; 23.6 pixels a step

@@ -259,6 +259,7 @@ void Interpreter::LoadVesselAPI ()
 		{"get_collisionhullcount", v_get_collisionhullcount},
 		{"get_partcount", v_get_partcount},
 		{"get_partinfo", v_get_partinfo},
+		{"get_heatpoints", v_get_heatpoints},
 		{"get_waterstate", v_get_waterstate},
 		{"get_controlsurfacecount", v_get_controlsurfacecount},
 		{"get_controlsurfaceinfo", v_get_controlsurfaceinfo},
@@ -2102,6 +2103,37 @@ int Interpreter::v_get_partinfo (lua_State *L)
 	lua_pushinteger(L, info.flags);         lua_setfield(L, -2, "flags");
 	lua_pushnumber(L, info.load);           lua_setfield(L, -2, "load");
 	lua_pushnumber(L, info.temp);           lua_setfield(L, -2, "temp");
+	return 1;
+}
+
+/***
+The points of the vessel's skin whose temperature is followed.
+
+A table by the points' names, each with fields pos, normal (vessel frame),
+temp [K] (0: not known yet), maxtemp [K] and flags (1: in the flow,
+2: burnt through, 4: lost with its part, 8: covered while the vessel is
+whole and shut).
+
+@function get_heatpoints
+@treturn table the points (empty for a class that has none)
+@see vessel:get_partinfo
+*/
+int Interpreter::v_get_heatpoints (lua_State *L)
+{
+	static const char *funcname = "get_heatpoints";
+	AssertMtdMinPrmCount(L, 1, funcname);
+	VESSEL *v = lua_tovessel_safe(L, 1, funcname);
+	lua_newtable(L);
+	HEATPOINTINFO h;
+	for (DWORD i = 0; v->GetHeatPoint(i, &h); i++) {
+		lua_newtable(L);
+		lua_pushvector(L, h.pos);     lua_setfield(L, -2, "pos");
+		lua_pushvector(L, h.normal);  lua_setfield(L, -2, "normal");
+		lua_pushnumber(L, h.temp);    lua_setfield(L, -2, "temp");
+		lua_pushnumber(L, h.maxtemp); lua_setfield(L, -2, "maxtemp");
+		lua_pushinteger(L, h.flags);  lua_setfield(L, -2, "flags");
+		lua_setfield(L, -2, h.name);
+	}
 	return 1;
 }
 

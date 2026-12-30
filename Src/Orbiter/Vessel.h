@@ -1456,9 +1456,13 @@ private:
 	void FollowWreck ();
 	float PartLoad (int part) const { return part >= 0 && part < (int)part_load.size() ? part_load[part] : 0.0f; }
 	// load of a part's joint / its strength in the last step
+	heatpoints::Points &HeatPoints () const;
+	// the points of its skin whose temperature is followed (Config/Damage/<class>.cfg; none for most classes)
 	double PartTemp (int part) const { return part >= 0 && part < (int)part_temp.size() ? part_temp[part] : 0.0; }
 	// [K] temperature of a part (damage model on; 0: not known)
 	void UpdateHeating ();
+	void UpdateHeatPoints ();
+	void BurnOff (int part, double temp, const char *where);
 	// after the step: aerodynamic heating and radiative cooling of the
 	// parts; parts too hot fail
 	bool PortLost (DWORD i) const { return !part_lost.empty() && ElementLost (dock[i], dock[i]->ref); }
@@ -2024,6 +2028,8 @@ private:
 	std::vector<float> part_load;                // load / strength of each part's joint in the last step
 	float tidal_load = 0.0f;                     // a black hole's tides on the core / what tears it, last step
 	std::vector<double> part_temp;               // [K] temperature of each part
+	mutable heatpoints::Points heat_points;
+	mutable bool heat_read = false;              // (its class's configuration read)
 	bool destroyed = false;
 	double prop_spilt = 0.0;                     // (0..1) the share of its propellant that burned with parts torn off (Destroy: the rest)
 	double destroyed_t = 0.0;                    // [s] simulation time when it was destroyed

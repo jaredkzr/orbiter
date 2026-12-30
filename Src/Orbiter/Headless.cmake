@@ -93,6 +93,7 @@ set(headless_src
 	ConvexDecomposition.cpp
 	VesselCollision.cpp
 	Structure.cpp
+	HeatPoints.cpp
 	Debris.cpp
 	PiecePrep.cpp
 	GroundCull.cpp

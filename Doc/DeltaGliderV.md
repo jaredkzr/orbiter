@@ -518,7 +518,19 @@ them in flight. Everything here has its switch on the panel too: rest the pointe
 | Alt+arrows | Ctrl+arrows | look at a console |
 | Alt+Q | Alt+Q | quick start (every system on, reactors on at once) |
 
-The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
+**The hull's heat.** The skin is followed at 15 points (nose caps, belly, windscreen, top, wing and fin edges, elevons), each by how it
+faces the flow and how sharp the hull is there. The outside stands a re-entry from low orbit or a high one: the nose caps and
+edges to 2600 °C, the belly to 1800. What lies behind it does not: the docking port, the nose's and the cabin's bulkheads, the gear wells,
+the payload bay, the wing roots (650 to 900 °C). They are in the flow when what covers them is gone or a door is open. So a nose petal lost, or
+the nosecone open, at entry speed: the docking port burns through in about half a minute, then the nose comes off, then the cabin goes, and the ship with
+it (damage model on). Below some Mach 5 it holds.
+HULL TEMPERATURE on the Systems page shows the points from above (a square: something behind the skin, in the flow; a cross: gone or burnt through) and
+the one nearest its limit; the Systems MFD's HULL page has them all; HULL °C beside the Mach number is the hottest of the outside. HULL
+TEMPERATURE is the caution at 82 % of a limit [K], HULL OVERHEAT the warning at 93 %, and the ICE legend over the right display says HULL.
+The points and their limits: `Config/Damage/DeltaGliderV.cfg` (from `dgv_struct.py`); in Lua `v:get_heatpoints()`.
+Test: `Damage.DGVHeatTest`.
+
+The Systems MFD (mode key E): pages POWER, HEAT, HULL, AIR and ALERTS: POWER (reactors, battery, buses and every
 switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
 pressure, O2, CO2, temperature, O2 store, crew, passengers), ALERTS. Buttons: PG next
 page, UP/DN cursor (on AIR: passengers aboard, 0 to 4, on the ground or docked only), TGL toggle the switch under the cursor, QS quick start,

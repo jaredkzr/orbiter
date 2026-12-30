@@ -6266,7 +6266,7 @@ double Vessel::HeatFraction () const
 	double hot = 0.0;
 	for (size_t j = 0; j < part_temp.size() && j < sm.Parts().size(); j++)
 		if (!PartLost ((int)j) && sm.MaxTemp ((int)j) > 0.0) hot = std::max (hot, part_temp[j] / sm.MaxTemp ((int)j)); // ([parts] each its own)
-	return hot;
+	return std::max (hot, HeatPoints().Fraction ());
 }
 
 void Vessel::UpdateHeating ()
@@ -6293,9 +6293,20 @@ void Vessel::UpdateHeating ()
 		q = KSG * sqrt (sp.atmrho) * pow (sp.airspd, 3.0);
 		d = sp.airvel_ship / sp.airspd;
 	}
+	heatpoints::Points &hp = HeatPoints ();
+	auto followed = [&](size_t j) { // (a part with points on it is as hot as they are, and fails by them: UpdateHeatPoints)
+		double T = 0.0;
+		for (size_t i = 0; i < hp.Count(); i++)
+			for (const std::string &n : hp.At (i).on) if (n == parts[j].name) T = std::max (T, hp.Now (i).temp);
+		return T;
+	};
 	int hottest = -1;
 	for (size_t j = 0; j < np; j++) {
 		if (PartLost ((int)j)) continue;
+		if (!hp.Empty ()) {
+			double Tp = followed (j);
+			if (Tp > 0.0) { part_temp[j] = Tp; continue; }
+		}
 		const structure::Part &p = parts[j];
 		double A = std::max (p.area, 1e-3);
 		double C = A * SKIN_HEAT;
@@ -6306,27 +6317,81 @@ void Vessel::UpdateHeating ()
 		part_temp[j] = std::max (T + dT, std::min (Ta, T));
 		if (part_temp[j] > sm.MaxTemp ((int)j) && (hottest < 0 || part_temp[j] > part_temp[hottest])) hottest = (int)j;
 	}
-	if (hottest < 0) return;
-	char cbuf[256];
-	if (hottest == 0) {
-		sprintf (cbuf, "burned up (%0.0f K)", part_temp[0]);
+	if (hottest >= 0) BurnOff (hottest, part_temp[hottest], nullptr);
+}
+
+void Vessel::BurnOff (int part, double temp, const char *where)
+{
+	// a part fails by heat (where: at this point of its skin)
+	const std::vector<structure::Part> &parts = Structure().Parts();
+	char cbuf[256], title[128];
+	if (part == 0) {
+		if (where) snprintf (cbuf, sizeof (cbuf), "burned up (%s, %0.0f K)", where, temp);
+		else snprintf (cbuf, sizeof (cbuf), "burned up (%0.0f K)", temp);
 		Destroy (cbuf);
-	} else {
-		sprintf (cbuf, "%s: %s burned off (%0.0f K)", name.c_str(), parts[hottest].name.c_str(), part_temp[hottest]);
+		return;
+	}
+	if (this == g_focusobj) {
+		snprintf (title, sizeof (title), "%s burned off", parts[part].name.c_str());
+		title[0] = (char)toupper ((unsigned char)title[0]);
+		snprintf (cbuf, sizeof (cbuf), "%s, at %0.0f K", name.c_str(), temp);
+		flightevent::Post (flightevent::WARNING, title, cbuf);
+		if (audio::System *as = g_pOrbiter->Audio ()) as->Event (this, audio::Callouts::EV_HEAT_DAMAGE);
+	} else LOGOUT ("%s: %s burned off (%0.0f K)", name.c_str(), parts[part].name.c_str(), temp);
+	last_debris = nullptr;
+	BreakPart (part, 0.5);
+	if (last_debris) {
+		last_debris->SetTemp (temp);
+		last_debris->Ignite (0.0, 3.0);
+	}
+}
+
+heatpoints::Points &Vessel::HeatPoints () const
+{
+	if (!heat_read) {
+		heat_read = true;
+		heat_points.Set (structure::ReadClassConfig (classname).heat);
+	}
+	return heat_points;
+}
+
+void Vessel::UpdateHeatPoints ()
+{
+	heatpoints::Points &hp = HeatPoints ();
+	if (hp.Empty () || td.SimDT <= 0.0) return;
+	heatpoints::Flow f;
+	if (sp.is_in_atm) {
+		f.rho = std::max (sp.atmrho, 0.0), f.atmTemp = std::max (sp.atmT, 0.0), f.speed = sp.airspd;
+		if (sp.airspd > 1.0) f.dir = sp.airvel_ship / sp.airspd;
+	}
+	bool any = false;
+	for (char l : part_lost) any = any || l;
+	const bool burns = structure::DamageEnabled () && !supervessel && !attach;
+	auto part = [&](const std::string &n) {
+		const std::vector<structure::Part> &parts = Structure().Parts();
+		for (size_t j = 0; j < parts.size(); j++) if (parts[j].name == n) return (int)j;
+		return -1;
+	};
+	int i = hp.Step (td.SimDT, f, [&](const std::string &n) { return any && PartLost (part (n)); }, burns);
+	if (i < 0) return;
+	const heatpoints::Point p = hp.At (i);
+	const double T = hp.Now (i).temp;
+	LOGOUT ("%s: %s burnt through (%0.0f K)", name.c_str(), p.name.c_str(), T);
+	if (p.on.empty ()) {
 		if (this == g_focusobj) {
-			char title[128];
-			snprintf (title, sizeof (title), "%s burned off", parts[hottest].name.c_str());
+			char title[128], cbuf[256];
+			snprintf (title, sizeof (title), "%s burnt through", p.name.c_str());
 			title[0] = (char)toupper ((unsigned char)title[0]);
-			snprintf (cbuf, sizeof (cbuf), "%s, at %0.0f K", name.c_str(), part_temp[hottest]);
+			snprintf (cbuf, sizeof (cbuf), "%s, at %0.0f K", name.c_str(), T);
 			flightevent::Post (flightevent::WARNING, title, cbuf);
 			if (audio::System *as = g_pOrbiter->Audio ()) as->Event (this, audio::Callouts::EV_HEAT_DAMAGE);
-		} else LOGOUT ("%s", cbuf);
-		last_debris = nullptr;
-		BreakPart (hottest, 0.5);
-		if (last_debris) {
-			last_debris->SetTemp (part_temp[hottest]);
-			last_debris->Ignite (0.0, 3.0);
 		}
+		return;
+	}
+	for (const std::string &n : p.on) {
+		int j = part (n);
+		if (j < 0 || destroyed || PartLost (j)) continue;
+		BurnOff (j, T, p.name.c_str());
 	}
 }
 
@@ -6856,6 +6921,7 @@ void Vessel::PostUpdate ()
 		UpdateStructuralLoads ();
 		if (!destroyed) UpdateHeating ();
 	}
+	if (!destroyed) UpdateHeatPoints (); // (its skin's temperatures are there to read with the damage model off too)
 	if (destroyed) return;
 	// (parts broke off in the water: what is left needs its water model in the
 	// next step, made while this one's frame is drawn)
@@ -8102,6 +8168,7 @@ void Vessel::WriteDefault (ostream &ofs) const
 			if (part_lost[j]) ofs << ' ' << j;
 		ofs << endl;
 	}
+	if (!destroyed && !heat_points.Empty () && heat_points.Now (0).temp > 0.0) ofs << "  SKINTEMP " << heat_points.Text () << endl;
 	if (destroyed) ofs << "  DESTROYED" << endl;
 
 	// (a definition's vessel writes these by id: GenericVessel)
@@ -9612,6 +9679,33 @@ bool VESSEL::GetPartInfo (DWORD idx, PARTINFO *info) const
 	info->load = vessel->PartLoad ((int)idx);
 	info->temp = vessel->PartTemp ((int)idx);
 	return true;
+}
+
+DWORD VESSEL::GetHeatPointCount () const
+{
+	return (DWORD)vessel->HeatPoints().Count ();
+}
+
+bool VESSEL::GetHeatPoint (DWORD idx, HEATPOINTINFO *info) const
+{
+	const heatpoints::Points &hp = vessel->HeatPoints ();
+	if (idx >= hp.Count () || !info) return false;
+	const heatpoints::Point &p = hp.At (idx);
+	const heatpoints::State &s = hp.Now (idx);
+	memset (info, 0, sizeof (HEATPOINTINFO));
+	strncpy (info->name, p.name.c_str(), sizeof (info->name) - 1);
+	info->pos = _V(p.pos.x, p.pos.y, p.pos.z);
+	info->normal = _V(p.normal.x, p.normal.y, p.normal.z);
+	info->temp = s.temp, info->maxtemp = p.maxTemp;
+	info->flags = (s.exposed ? HEATPOINT_EXPOSED : 0) | (s.burnt ? HEATPOINT_BURNT : 0) | (s.lost ? HEATPOINT_LOST : 0) | (p.behind.empty () ? 0 : HEATPOINT_COVERED);
+	return true;
+}
+
+bool VESSEL::OpenHeatPoint (const char *name, bool open) const
+{
+	heatpoints::Points &hp = vessel->HeatPoints ();
+	for (size_t i = 0; i < hp.Count (); i++) if (name && hp.At (i).name == name) { hp.Now (i).open = open; return true; }
+	return false;
 }
 
 int VESSEL::GetPartAt (const VECTOR3 &pos) const

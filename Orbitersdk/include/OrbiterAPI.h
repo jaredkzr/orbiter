@@ -2418,6 +2418,24 @@ typedef struct {
 	DWORD flags;       ///< state flags (PART_LOST, PART_HIDDEN)
 } PARTINFO;
 
+#define HEATPOINT_EXPOSED 1 ///< in the flow (a point that is covered: its cover is lost or open)
+#define HEATPOINT_BURNT   2 ///< burnt through
+#define HEATPOINT_LOST    4 ///< gone with the part it was on
+#define HEATPOINT_COVERED 8 ///< there is something in front of it while the vessel is whole and shut
+
+/**
+ * \brief A point of a vessel's skin whose temperature is followed
+ *   (VESSEL::GetHeatPoint; HEATPOINT in Config/Damage/<class>.cfg)
+ */
+typedef struct {
+	char name[64];     ///< name
+	VECTOR3 pos;       ///< where [m] (vessel frame)
+	VECTOR3 normal;    ///< the way it faces
+	double temp;       ///< temperature [K] (0: not known yet)
+	double maxtemp;    ///< it burns through at this temperature [K] (damage model on)
+	DWORD flags;       ///< HEATPOINT_xxx
+} HEATPOINTINFO;
+
 /**
  * \brief A vessel in the water (VESSEL::GetWaterState; core: Src/Orbiter/Hydro.h)
  */

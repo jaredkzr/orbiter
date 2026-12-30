@@ -6,7 +6,7 @@
 #include <algorithm>
 
 namespace {
-const char *PAGES[4] = {"POWER", "HEAT", "AIR", "ALERTS"};
+const char *PAGES[5] = {"POWER", "HEAT", "HULL", "AIR", "ALERTS"};
 const char *RXSTATE[4] = {"OFF", "START", "ON", "SCRAM"};
 const char *CREW[3] = {"nominal", "IMPAIRED", "INCAPACITATED"};
 const DWORD WHITE = 0xFFFFFF, GREEN = 0x00FF00, AMBER = 0x00C0FF, RED = 0x4040FF, GREY = 0x909090; // (BGR)
@@ -37,7 +37,7 @@ std::vector<std::string> SystemsMfd::Switches (const DeltaGliderV *dg)
 	DeltaGliderV *d = const_cast<DeltaGliderV*>(dg);
 	if (!d->Host().Active ()) return out;
 	for (auto &c : d->Host().Sys().Desc().controls)
-		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id != "nose_vent" && c.id != "nose_in_open" && c.id != "nose_out_open" && c.id != "suited" && c.id != "mask_drop" && c.id.compare (0, 9, "cargo_arm") && c.id.compare (0, 8, "sat_feed") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
+		if (c.positions == 2 && c.id != "rad_deployed" && c.id != "module" && c.id.compare (0, 4, "mod_") && c.id.compare (0, 5, "open_") && c.id.compare (0, 5, "lock_") && c.id != "nose_vent" && c.id != "nose_in_open" && c.id != "nose_out_open" && c.id != "suited" && c.id != "mask_drop" && c.id != "hull_hot" && c.id != "hull_over" && c.id.compare (0, 9, "cargo_arm") && c.id.compare (0, 8, "sat_feed") && c.id != "h2_dump" && c.id != "rx_count" && c.id.compare (0, 3, "cb_") && c.id.compare (0, 4, "rx1_") && c.id.compare (0, 4, "rx2_")) // (the guarded ones and the breakers: on the panel)
 			out.push_back (c.id);
 	return out;
 }
@@ -102,7 +102,18 @@ bool SystemsMfd::Update (oapi::Sketchpad *skp)
 			s.Control ("rad_deployed") ? "deployed" : dg->door[DeltaGliderV::RADIATOR].pos > 0 ? "moving" : "stowed");
 		Line (skp, row++, buf);
 		break; }
-	case 2: { // AIR
+	case 2:   // HULL: each point's temperature and what it stands; those behind a cover only when they are in the flow, or hot
+		for (int pass = 0; pass < 2; pass++) for (auto &q : dg->Skin ()) {
+			const bool behind = (q.flags & HEATPOINT_COVERED) != 0;
+			if (behind != (pass == 0) || (behind && !(q.flags & (HEATPOINT_EXPOSED | HEATPOINT_BURNT)))) continue;
+			const char *state = q.flags & HEATPOINT_LOST ? "LOST" : q.flags & HEATPOINT_BURNT ? "BURNT" : 0;
+			const double f = q.temp / q.maxtemp;
+			if (state) std::snprintf (buf, sizeof buf, "%-18s %5s", q.name, state);
+			else std::snprintf (buf, sizeof buf, "%-18s %5.0f/%4.0f C", q.name, q.temp - 273.15, q.maxtemp - 273.15);
+			Line (skp, row++, buf, state || f > 0.93 ? RED : f > 0.82 || behind ? AMBER : GREEN);
+		}
+		break;
+	case 3: { // AIR
 		const std::string vol = s.Desc().crew.volume;
 		std::snprintf (buf, sizeof buf, "Cabin %6.1f kPa", s.Air().Pressure (vol) / 1e3); Line (skp, row++, buf);
 		std::snprintf (buf, sizeof buf, "pO2   %6.1f kPa", s.Air().PO2 (vol) / 1e3); Line (skp, row++, buf);
@@ -120,7 +131,7 @@ bool SystemsMfd::Update (oapi::Sketchpad *skp)
 		Line (skp, row++, buf);
 		if (dg->GroundContact () || dg->DockingStatus (0)) Line (skp, row++, "UP / DN: passengers aboard", GREY);
 		break; }
-	case 3: { // ALERTS
+	case 4: { // ALERTS
 		auto &a = s.Warn().Active ();
 		if (a.empty ()) Line (skp, row++, "No alerts");
 		for (auto &x : a) {
@@ -154,9 +165,9 @@ bool SystemsMfd::ConsumeKeyBuffered (DWORD key)
 	SystemsHost &h = dg->Host ();
 	auto sw = Switches (dg);
 	switch (key) {
-	case OAPI_KEY_P: page = (page + 1) % 4; InvalidateDisplay (); return true;
-	case OAPI_KEY_U: if (page == 2) dg->Board (dg->Passengers () + 1); else if (cursor > 0) cursor--; InvalidateDisplay (); return true;
-	case OAPI_KEY_N: if (page == 2) dg->Board (dg->Passengers () - 1); else if (cursor + 1 < (int)sw.size ()) cursor++; InvalidateDisplay (); return true;
+	case OAPI_KEY_P: page = (page + 1) % 5; InvalidateDisplay (); return true;
+	case OAPI_KEY_U: if (page == 3) dg->Board (dg->Passengers () + 1); else if (cursor > 0) cursor--; InvalidateDisplay (); return true;
+	case OAPI_KEY_N: if (page == 3) dg->Board (dg->Passengers () - 1); else if (cursor + 1 < (int)sw.size ()) cursor++; InvalidateDisplay (); return true;
 	case OAPI_KEY_T:
 		if (page == 0 && cursor < (int)sw.size ()) {
 			if (sw[cursor] == "rad_switch") dg->ToggleRadiator ();

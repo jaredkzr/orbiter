@@ -1668,19 +1668,32 @@ void DeltaGliderV::Frost (double dt)
 	if (sys.Control ("ws_ice") != ice) host.SetDerived ("ws_ice", ice);
 }
 
-// The outermost millimetres of the hull, what a reentry heats: as the core reckons a part's skin (Vessel::UpdateHeating, which
-// breaks it at 1800 K), over the structure under it, which the systems' thermal model has and which stays cool behind it
-void DeltaGliderV::SkinTemps (double dt)
+// The skin's temperatures are the core's (HEATPOINT, Config/Damage/DeltaGliderV.cfg): what the crew reads is what burns
+// through. The doors that open behind the heat shield, and the alerts: near what a point stands, or burnt through already
+void DeltaGliderV::SkinTemps ()
 {
-	const double SHARE[2] = {0.3, 0.06}, HEAT = 7.5e3, EPS = 0.8 * 5.670374e-8;   // (belly, top: of the stagnation point's flux; [J/(m^2 K)]; [W/(m^2 K^4)])
-	const double V = GetAirspeed (), rho = GetAtmDensity (), q = rho > 0 ? 1.7415e-4 * std::sqrt (rho) * V * V * V : 0, air = GetAtmTemperature () + 0.85 * V * V / 2010;   // (air: what it is brought to at the hull [K]: it heats nothing hotter)
-	for (int i = 0; i < 2; i++) {
-		const double Tn = Host ().Active () ? Host ().Sys ().Therm ().Temp (i ? "hull_up" : "hull_low") : 285, most = SHARE[i] * q, k = most / std::max (air, 1.0);
-		double &T = skinTemp[i];
-		auto step = [&](double h) { T += h * (std::max (most - k * T, 0.0) + EPS * (std::pow (Tn, 4) - std::pow (T, 4))) / HEAT / (1 + h * (k + 4 * EPS * T * T * T) / HEAT); };
-		if (T <= 0) { T = Tn; for (int n = 0; n < 40; n++) step (60); }   // (the first step: as if it had flown so for long)
-		else step (dt);
+	OpenHeatPoint ("docking port", door[NOSE].pos > 0.02);
+	OpenHeatPoint ("gear wells", door[GEAR].pos > 0.02);
+	OpenHeatPoint ("payload bay", door[BAY].pos > 0.02);
+	const DWORD n = GetHeatPointCount ();
+	skin.resize (n);
+	double worst = 0, belly = 0;
+	bool burnt = false;
+	for (DWORD i = 0; i < n; i++) {
+		HEATPOINTINFO &h = skin[i];
+		GetHeatPoint (i, &h);
+		if (h.flags & HEATPOINT_LOST) continue;
+		if (h.flags & HEATPOINT_BURNT) { burnt = true; continue; }
+		worst = std::max (worst, h.temp / h.maxtemp);
+		if (!(h.flags & HEATPOINT_COVERED)) belly = std::max (belly, h.temp);
 	}
+	skinWorst = worst, skinHottest = belly;
+	if (!host.Active ()) return;
+	auto &sys = host.Sys ();
+	auto set = [&](const char *id, bool on) { if ((sys.Control (id) != 0) != on) host.SetDerived (id, on ? 1 : 0); };
+	const bool over = burnt || worst > (sys.Control ("hull_over") != 0 ? 0.90 : 0.93);
+	set ("hull_over", over);
+	set ("hull_hot", !over && worst > (sys.Control ("hull_hot") != 0 ? 0.78 : 0.82));
 }
 
 // What the cabin sounds like follows the systems: the air handling is the cabin pump's and the scrubber's fans, running up and
@@ -1748,7 +1761,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	const bool park = host.Active () && host.Sys ().Control ("park_brk") != 0; // (mechanical: it holds without power)
 	if (park || parked) SetWheelbrakeLevel (park ? 1 : 0);
 	parked = park;
-	SkinTemps (simdt);
+	SkinTemps ();
 	Lights (simdt);
 	CabinSound (simdt);
 	Frost (simdt);

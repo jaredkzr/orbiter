@@ -832,6 +832,7 @@ protected:
 	static int v_get_collisionhullcount (lua_State *L);
 	static int v_get_partcount (lua_State *L);
 	static int v_get_partinfo (lua_State *L);
+	static int v_get_heatpoints (lua_State *L);
 	static int v_get_waterstate (lua_State *L);
 	static int v_get_controlsurfacecount (lua_State *L);
 	static int v_get_controlsurfaceinfo (lua_State *L);

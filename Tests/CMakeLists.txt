@@ -287,6 +287,14 @@ set_target_properties(Water.Volume PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITE
 add_test(NAME Water.Volume COMMAND $<TARGET_FILE:Water.Volume>)
 set_tests_properties(Water.Volume PROPERTIES TIMEOUT 60)
 
+# The temperatures of a hull's skin
+add_executable(HeatPoints HeatPoints.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/HeatPoints.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(HeatPoints PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(HeatPoints Catch2::Catch2WithMain)
+set_target_properties(HeatPoints PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME HeatPoints COMMAND $<TARGET_FILE:HeatPoints>)
+set_tests_properties(HeatPoints PROPERTIES TIMEOUT 60)
+
 # The water's forces and a body's motion in it
 add_executable(Water.Hydro Water.Hydro.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Hydro.cpp

@@ -58,6 +58,36 @@ def part_list ():
 	p += _lr ('outer_wing', (X_WING, -BIG, Z_TE), (X_FIN, BIG, Z_FWD), mass=300)
 	return p
 
+def heat_points ():
+	"""the points of the skin whose temperature the game follows (HEATPOINT, Config/Damage/README.txt): name, position,
+	the way it faces, radius of curvature [m], what it stands [K], heat capacity [J/(m2 K)], the parts it is on, what covers it.
+	The outside is ceramic, carbon at the edges; what is behind it is titanium and aluminium, which does not stand the flow.
+	The cabin burnt through is the end of the ship: centre_body, the core part"""
+	p = []
+	def lr (name, pos, n, r, T, c, on, behind=()):
+		for s, side in ((1, 'right_'), (-1, 'left_')):
+			p.append ((side + name, (s * pos[0],) + pos[1:], (s * n[0],) + n[1:], r, T, c, [o if o == 'centre_body' else side + o for o in on], [side + o for o in behind]))
+	lr ('nose_cap', (0.25, -0.45, 10.6), (0.25, -0.25, 1), 0.4, 2900, 1.2e4, ['nose_petal'])
+	p.append (('forward_belly', (0, -1.33, 5.8), (0, -1, 0.08), 2.0, 2100, 1.0e4, ['centre_body', 'cockpit'], []))
+	p.append (('mid_belly', (0, -1.32, 0.6), (0, -1, 0), 3.0, 2100, 1.0e4, ['centre_body'], []))
+	p.append (('aft_belly', (0, -1.15, -5.0), (0, -1, 0), 3.0, 2100, 1.0e4, ['aft_body'], []))
+	p.append (('windscreen', (0, 1.55, 6.3), (0, 0.88, 0.47), 1.5, 1900, 1.6e4, ['centre_body', 'cockpit'], []))
+	p.append (('upper_body', (0, 1.92, 0.4), (0, 1, 0), 2.0, 1500, 7.5e3, ['right_bay_door', 'left_bay_door'], []))
+	lr ('wing_edge', (5.6, -0.4, -0.7), (0.6, -0.1, 0.8), 0.35, 2900, 1.2e4, ['outer_wing'])
+	lr ('wing_belly', (5.6, -0.75, -4.0), (0, -1, 0), 2.0, 2100, 1.0e4, ['outer_wing'])
+	lr ('elevon_belly', (6.2, -0.6, -6.6), (0, -1, 0), 1.0, 2100, 1.0e4, ['elevon'])
+	lr ('fin_edge', (8.8, 1.2, -5.2), (0.3, 0.3, 0.9), 0.35, 2900, 1.2e4, ['fin'])
+	# behind the skin: in the flow only when what covers it is gone, or a door is open (DeltaGliderV::SkinTemps)
+	p.append (('docking_port', (0, -0.385, 9.89), (0, 0, 1), 0.5, 1150, 1.8e4, [], ['right_nose_petal', 'left_nose_petal']))
+	p.append (('nose_bulkhead', (0, -0.3, 8.7), (0, 0, 1), 0.8, 1000, 1.4e4, ['nose_section'], ['docking_port']))
+	p.append (('cabin_bulkhead', (0, 0, 7.0), (0, 0, 1), 1.0, 950, 1.4e4, ['centre_body', 'cockpit'], ['nose_section']))
+	p.append (('forward_spar', (0, 0, 3.4), (0, 0, 1), 1.0, 950, 1.4e4, ['centre_body'], ['cockpit']))
+	p.append (('gear_wells', (0, -0.6, -0.6), (0, -1, 0.1), 1.0, 1150, 1.6e4, ['centre_body'], ['right_main_gear', 'left_main_gear']))
+	p.append (('payload_bay', (0, 0.3, 0.4), (0, 1, 0), 2.0, 1050, 1.2e4, ['centre_body'], ['right_bay_door', 'left_bay_door']))
+	lr ('wing_spar', (4.7, -0.3, -1.5), (0.6, -0.1, 0.8), 0.5, 1150, 1.6e4, ['inner_wing'], ['outer_wing'])
+	lr ('body_side', (2.8, -0.3, 0.5), (0.6, 0, 0.8), 0.8, 1050, 1.6e4, ['centre_body'], ['inner_wing'])
+	return p
+
 # ---------------------------------------------------------------- where nothing may be: the wells
 
 def keepouts (deck):
@@ -482,5 +512,11 @@ def damage_cfg (group_index, header):
 		if 'strength' in kw: s += ' STRENGTH %g' % kw['strength']
 		if 'mass' in kw: s += ' MASS %g' % kw['mass']
 		if kw.get ('leaf'): s += ' LEAF'
+		out.append (s)
+	out.append ('; the skin, and what lies behind it: in the flow only when what it is BEHIND is gone, or a door is open')
+	for name, pos, n, r, T, c, on, behind in heat_points ():
+		s = 'HEATPOINT %s POS %s  NORMAL %s  RADIUS %g MAXTEMP %g SKIN %g' % (name, ' '.join ('%g' % v for v in pos), ' '.join ('%g' % v for v in n), r, T, c)
+		if on: s += ' ON ' + ' '.join (on)
+		if behind: s += ' BEHIND ' + ' '.join (behind)
 		out.append (s)
 	return '\n'.join (out) + '\n'

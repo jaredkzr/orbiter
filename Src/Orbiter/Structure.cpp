@@ -62,6 +62,26 @@ namespace structure {
 			else if (tok == "INDESTRUCTIBLE") cfg.indestructible = true;
 			else if (tok == "CRUSHPRESSURE") ss >> cfg.crushPressure;
 			else if (tok == "MAXTEMP") ss >> cfg.maxTemp;
+			else if (tok == "HEATPOINT") {
+				// HEATPOINT <name> POS x y z NORMAL x y z [RADIUS m] [MAXTEMP K] [SKIN J/(m2 K)] [ON part ...] [BEHIND part|point ...]
+				auto word = [](std::string s) { std::replace (s.begin(), s.end(), '_', ' '); return s; };
+				heatpoints::Point hp;
+				ss >> hp.name;
+				hp.name = word (hp.name);
+				std::string kw;
+				std::vector<std::string> *list = nullptr;
+				while (ss >> kw) {
+					if (kw == "POS") ss >> hp.pos.x >> hp.pos.y >> hp.pos.z, list = nullptr;
+					else if (kw == "NORMAL") ss >> hp.normal.x >> hp.normal.y >> hp.normal.z, list = nullptr;
+					else if (kw == "RADIUS") ss >> hp.radius, list = nullptr;
+					else if (kw == "MAXTEMP") ss >> hp.maxTemp, list = nullptr;
+					else if (kw == "SKIN") ss >> hp.skin, list = nullptr;
+					else if (kw == "ON") list = &hp.on;
+					else if (kw == "BEHIND") list = &hp.behind;
+					else if (list) list->push_back (word (kw));
+				}
+				if (!hp.name.empty() && hp.normal.length() > 0.0 && hp.maxTemp > 0.0 && hp.skin > 0.0) cfg.heat.push_back (hp);
+			}
 			else if (tok == "PART") {
 				// PART <name> BOX x0 y0 z0 x1 y1 z1 [LOADFACTOR g] [STRENGTH N] [MASS kg] [LEAF]
 				// PART <name> GROUPS m:g m:g ... [LOADFACTOR g] [STRENGTH N] [MASS kg] [LEAF]

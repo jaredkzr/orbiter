@@ -31,6 +31,7 @@
 
 #include "Vecmat.h"
 #include "ConvexGeometry.h"
+#include "HeatPoints.h"
 #include <string>
 #include <memory>
 #include <vector>
@@ -114,6 +115,7 @@ namespace structure {
 			bool leaf = false;           ///< nothing hangs from it (an array wing between modules)
 		};
 		std::vector<Named> parts;
+		std::vector<heatpoints::Point> heat; ///< points of its skin whose temperature is followed
 		bool found = false;
 	};
 

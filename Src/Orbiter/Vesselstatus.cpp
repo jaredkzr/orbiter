@@ -391,6 +391,9 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 		int j;
 		while (ss >> j) saved_lost.push_back (j);
 		return true;
+	} else if (!_strnicmp (line, "SKINTEMP", 8)) { // the skin's points: how many, then the temperature of each [K] (below 0: burnt through)
+		HeatPoints ().Read (line+8);
+		return true;
 	} else if (!_strnicmp (line, "RELDRIVE", 8)) { // ideal drive: proper acceleration [m/s^2] [ON]
 		double a = 0.0;
 		char flag[16] = "";

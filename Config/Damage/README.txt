@@ -118,6 +118,27 @@ each joint and each part's temperature). VESSEL::BreakPart breaks a part
 off (vessel:break_part); the module is told of parts lost by
 VMSG_PARTLOST (clbkGeneric).
 
+The skin
+--------
+
+Points of the skin can be followed one by one, by the way they face the
+flow and how sharp the hull is there:
+
+    HEATPOINT nose_cap POS 0 0 5  NORMAL 0 0 1  RADIUS 0.4 MAXTEMP 2900 SKIN 1.2e4 ON nose
+    HEATPOINT bulkhead POS 0 0 4  NORMAL 0 0 1  RADIUS 0.8 MAXTEMP 1150 SKIN 1.6e4 ON body BEHIND nose
+
+RADIUS: of curvature [m] (default 1); MAXTEMP: it burns through [K]
+(default 1800); SKIN: its heat capacity [J/(m2 K)] (default 7500); ON:
+the parts it is on, which are lost as it burns through (none: only what
+is behind it is uncovered) and which fail by their points alone, not by
+the class's MAXTEMP; BEHIND: the parts or points that cover it (they are
+given before it): the flow does not reach it until one of them is lost or
+burnt through, or the vessel's module opens it (VESSEL::OpenHeatPoint).
+So a hull that has lost a piece of its heat shield burns through from
+there inwards; when a point on the core part does, the vessel is
+destroyed. VESSEL::GetHeatPoint (Lua: vessel:get_heatpoints) reads them;
+a scenario keeps their temperatures (SKINTEMP).
+
 Scenarios
 ---------
 
