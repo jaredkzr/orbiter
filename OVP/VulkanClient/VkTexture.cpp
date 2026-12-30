@@ -586,7 +586,7 @@ bool TextureManager::ParseDDS (const uint8_t *file, size_t fileSize, DDSImage &i
 	img.ofs.clear();
 
 	if (hdr.pf.flags & DDPF_FOURCC) {
-		uint32_t blockBytes;
+		uint32_t blockBytes, dx10[5];
 		switch (hdr.pf.fourCC) {
 		case FourCC('D','X','T','1'): img.fmt = linear ? VK_FORMAT_BC1_RGBA_UNORM_BLOCK : VK_FORMAT_BC1_RGBA_SRGB_BLOCK; blockBytes = 8;  break;
 		case FourCC('D','X','T','2'):
@@ -595,6 +595,12 @@ bool TextureManager::ParseDDS (const uint8_t *file, size_t fileSize, DDSImage &i
 		case FourCC('D','X','T','5'): img.fmt = linear ? VK_FORMAT_BC3_UNORM_BLOCK : VK_FORMAT_BC3_SRGB_BLOCK; blockBytes = 16; break;
 		case FourCC('A','T','I','2'):
 		case FourCC('B','C','5','U'): img.fmt = VK_FORMAT_BC5_UNORM_BLOCK; blockBytes = 16; break; // (two channels: normal maps)
+		case FourCC('D','X','1','0'): // (BC7: colour without BC1's green and purple patches on plain greys)
+			if (dataSize < sizeof(dx10)) return false;
+			memcpy (dx10, data, sizeof(dx10));
+			if (dx10[0] < 97 || dx10[0] > 99 || dx10[1] != 3 || dx10[3] != 1) return false; // (DXGI_FORMAT_BC7_*; a 2D texture, one of them)
+			data += sizeof(dx10), dataSize -= sizeof(dx10);
+			img.fmt = linear ? VK_FORMAT_BC7_UNORM_BLOCK : VK_FORMAT_BC7_SRGB_BLOCK; blockBytes = 16; break;
 		default: return false;
 		}
 		if (!ctx->deviceFeatures.textureCompressionBC) return false;
