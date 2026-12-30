@@ -79,6 +79,7 @@ namespace {
 		float nearHaze[4];    // C4 (T4): haze near the ground: extinction at the surface [1/m] (rgb), scale height [m] (w; 0: none)
 		float saltFlat[SALT_MAX][4]; // playa salt flats (pass 2, P1): planet-frame centre direction (xyz), angular radius [rad]; playaPrm.y of them
 		float polarAlb[4];    // PlanetSurface::PolarColour
+		float nightPrm[4];    // the night's air (x), the disc held back (y)
 		float lampGlow[4][4]; // a lit base's lamps in the air (Scene::LampLight)
 	};
 	static_assert (sizeof (AtmUniforms) % 16 == 0, "std140");
@@ -1527,6 +1528,7 @@ void Atmosphere::Update ()
 		u.shorePrm[0] = wfoam.shoreW, u.shorePrm[1] = wfoam.shoreL, u.shorePrm[2] = (float)ph, u.shorePrm[3] = wfoam.shoreOn;
 	}
 	if (WaterFx *wf = scene->Water ()) if (camR - radius < 50e3) wf->Pack (hPlanet, cam, u.waterFx, u.waterFxSrc);
+	u.nightPrm[0] = present ? scene->NightAir () : 0.0f, u.nightPrm[1] = scene->DiscHeld (hPlanet) - 1.0f;
 	u.waterFx[1] = scene->airglowShown - 1.0f;
 	u.waterFx[2] = scene->SunsetShare (hPlanet), u.waterFx[3] = scene->SunsetRich (hPlanet);
 	memcpy (u.mieLobe, mieLobe, sizeof(mieLobe));

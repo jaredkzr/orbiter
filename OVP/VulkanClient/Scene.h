@@ -413,6 +413,14 @@ public:
 	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
 	float bandShown = 1.0f, airglowShown = 1.0f;
 	float sunsets = 0.0f; ///< PostFX::Look::sunsets
+	/// how far the balanced picture holds (PostFX::balance, set each frame)
+	float balanced = 0.0f;
+	/// by night: the radiance [scene units] the air is shown to have through its depth (atmosphere.glsl nightPrm)
+	float NightAir () const;
+	/// a sunlit body small in a night sky - the Moon, thousands of times white with the exposure open for the night - is
+	/// held to a little under white, so that its markings show: the share of its light that is drawn. All of it by day, and
+	/// for one that fills a few degrees (the Earth from the Moon), which the local exposure brings in
+	float DiscHeld (OBJHANDLE hBody) const;
 	/// how far the picture style's sunrise and sunset hold at the camera (0: not at all, away from them and from Earth)
 	float SunsetShare (OBJHANDLE planet) const { return std::min (sunsets, 1.0f) * SunsetTime (planet); }
 	/// ... and what they have beyond that: a richer evening (1), a blazing one (2); none from orbit
@@ -664,6 +672,8 @@ public:
 	vkc::Context *Ctx () const { return ctx; }
 	/// Render one face of the environment probe around the focus vessel
 	/// (after the prepass, outside rendering scopes)
+	/// whether h is attached to hShip, or to something that is
+	static bool Carries (OBJHANDLE hShip, OBJHANDLE h);
 	void RenderProbe ();
 	/// screen pixels per radian at the view centre
 	double PixPerRad () const { return 0.5 * viewH / tanAperture; }

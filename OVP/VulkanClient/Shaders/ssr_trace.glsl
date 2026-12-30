@@ -215,5 +215,12 @@ void main ()
 	}
 	imageStore (hitOut, p, hit ? vec4 (q, pdf) : vec4 (L, -pdf));
 	imageStore (colOut, p, col);
-	imageStore (plumeOut, p, vec4 (PreExpCap (plume * pc.preExp), 0.0));
+	// (by night's exposure a flame is thousands of times white: the few rays of a dull surface that met it were gold
+	// specks all over its dark side. Held to a few times white, that their mean is seen; by day as it is)
+	plume *= pc.preExp;
+	const float MOST = 0.5; // (white is 0.25: Scene::PRE_EXP_WHITE)
+	float pm = max (plume.r, max (plume.g, plume.b)), nightP = smoothstep (1.0, 16.0, pc.preExp);
+	if (pm > MOST) plume *= pow (pm / MOST, -0.9 * nightP);
+	if (any (isnan (plume)) || any (isinf (plume))) plume = vec3 (0.0);
+	imageStore (plumeOut, p, vec4 (PreExpCap (plume), 0.0));
 }

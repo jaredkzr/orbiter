@@ -641,7 +641,7 @@ void VulkanClient::CameraExposure ()
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
 	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
 	scene->fillLight = postfx->look.fill;
-	scene->floorLight = look.floorLight * bal;
+	scene->floorLight = look.floorLight * bal, scene->balanced = bal;
 	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
 	scene->sunsets = look.sunsets;
 	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;

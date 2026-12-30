@@ -61,8 +61,31 @@ void Shared (ivec2 p, ivec2 sz, vec4 d)
 		}
 	}
 	// (no sample anywhere near: lit)
-	imageStore (outA, p, vec4 (mix (vec3 (1.0), sa / wa, step (vec3 (1e-3), wa)), 1.0));
-	imageStore (outL, p, mix (vec4 (1.0), sl / wl, step (vec4 (1e-3), wl)));
+	vec3 ra = mix (vec3 (1.0), sa / wa, step (vec3 (1e-3), wa));
+	vec4 rl = mix (vec4 (1.0), sl / wl, step (vec4 (1e-3), wl));
+	// What is left of the samples' chance, a hundredth or two, was a mottle on
+	// a bare wall near by (the washroom's): the mean from farther about, where
+	// it is as good as the same - an edge of a shadow differs by more, and
+	// stays. (Not where the lamps' and the ambient light are plain anyway.)
+	if (any (lessThan (rl, vec4 (0.996))) || ra.y < 0.996) {
+		vec3 fa = vec3 (0.0);
+		vec4 fl = vec4 (0.0);
+		float fw = 0.0;
+		for (int i = 2; i < 9; i++) {
+			ivec2 q = clamp (p + ivec2 (round (SPIRAL[i] * 28.0)), ivec2 (0), sz - 1);
+			vec4 aq = imageLoad (accA, q);
+			if (abs (aq.w - d.w) > 0.03 * d.w + 0.02 || aq.w <= 0.0) continue;
+			if (dot (UnpackNormal (imageLoad (accN, q).y), d.xyz) < 0.995) continue;
+			fa += aq.xyz, fl += imageLoad (accL, q), fw += 1.0;
+		}
+		if (fw > 4.5) { // (seen from all sides: not at the edge of a surface)
+			fa = (fa + ra) / (fw + 1.0), fl = (fl + rl) / (fw + 1.0);
+			ra.yz = mix (fa.yz, ra.yz, smoothstep (vec2 (0.05), vec2 (0.12), abs (fa.yz - ra.yz)));
+			rl = mix (fl, rl, smoothstep (vec4 (0.05), vec4 (0.12), abs (fl - rl)));
+		}
+	}
+	imageStore (outA, p, vec4 (ra, 1.0));
+	imageStore (outL, p, rl);
 }
 
 void main ()

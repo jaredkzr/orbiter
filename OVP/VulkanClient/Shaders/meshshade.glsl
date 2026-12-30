@@ -166,6 +166,8 @@ vec3 SurfaceLight (vec3 base, Material mat, out vec3 sun, out bool debug)
 	amb = (onGround ? amb * ambientShare + SkyAmbient(N) * frame.skyBodyDir.w : (amb + SkyAmbient(N)) * ambientShare) * outside;
 	amb += duskSky * outside;
 	amb += FloorLight(N, frame.down.w > 0.5 ? -frame.down.xyz : V) * (outside * floorShare * (onGround && frame.down.w > 1.5 ? 2.0 * FloorInAir(dot(-frame.down.xyz, frame.sunDir.xyz)) : 1.0));
+	// (a ship by night, where no sunlight gets to it: its dark side was a black hole in the stars)
+	if (!onGround && !cabin) amb += vec3(3.2, 3.8, 4.7) * (frame.skyBodyLight.w * floorShare * (1.0 - smoothstep(0.0, 1e-4, dot(SunColorAt(vPosView) * sunAtm, vec3(1.0)))));
 	vec3 R = reflect(-V, N);
 	R = normalize(mix(R, N, rough * rough)); // rough surfaces: towards the normal
 	// (an old cockpit's panes: lit by its lamp they were a white film over the night)
