@@ -49,12 +49,11 @@ vec4 Field (vec2 xy)
 }
 
 // the gas's colour by its place in the layer: 0 at the hull (white-yellow),
-// orange, red-pink through most of it, 1 at its outer edge (magenta-violet:
-// thin and faint) - as Starship's onboard views show it
+// orange through most of it, 1 at its outer edge (a dull rose: thin and faint)
 vec3 Ramp (float c)
 {
-	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.62, 0.22), vec3 (1.00, 0.20, 0.07), vec3 (1.00, 0.10, 0.14),
-		vec3 (0.95, 0.07, 0.26), vec3 (0.45, 0.08, 0.50));
+	const vec3 A[5] = vec3[5] (vec3 (1.00, 0.62, 0.22), vec3 (1.00, 0.30, 0.08), vec3 (1.00, 0.18, 0.07),
+		vec3 (0.85, 0.12, 0.09), vec3 (0.50, 0.09, 0.14));
 	c = clamp (c, 0.0, 1.0) * 4.0;
 	int i = min (int (c), 3);
 	return mix (A[i], A[i + 1], c - float (i));
@@ -150,32 +149,13 @@ vec3 Emit (vec3 q)
 // The gas past the windows of the ship the camera is in. Marched as from
 // outside it is there in every direction, one even veil over the view: of the
 // march only how much gas lies that way is taken (gas), and its light drawn as
-// it streams past - wisps rising from where the flow meets the hull, below and
-// ahead, parting round the ship, with clear gaps between them; brightest
-// low, where they come from, thin above, the horizon and the head-up display
-// readable through it. Red-pink, the thick of it orange to yellow.
-// At Mach 20 no part of it can be followed by eye (Layer): broad bands (e),
-// streaks (a) and fine ones (b), each whole from the hull to the window's edge
-// and gone after a few pictures, and bursts of brighter gas through all the
-// window for one or two of them.
-vec3 PastWindows (vec3 nd, float s0, float gas)
+// a soft glow without a pattern, orange low, where the flow meets the hull,
+// a thin dull red above: the horizon and the head-up display readable through it
+vec3 PastWindows (vec3 nd, float gas)
 {
-	float r = max (length (nd.xy), 0.05);
-	vec2 u = nd.xy / r, t = vec2 (-u.y, u.x);
-	float x = s0 + nd.z / r; // (along the flow, at a distance of 1 from its axis)
-	// (all but the fine ones less themselves a streak or so to the side: single
-	// streaks flicker, but over the window it cancels)
-	float e = Layer (u * 1.4, x, 3.0) - Layer ((u + t * 0.25) * 1.4, x, 3.0);
-	float a = Layer (u * 5.0 + 0.37, x, 7.0) - Layer ((u + t * 0.10) * 5.0 + 0.37, x, 7.0);
-	float b = Layer (u * 9.0 + 0.13, x, 11.0) - MEAN;
-	// (where the gas comes from straight ahead, the nose into the flow, they all meet: finer than a pixel, a grainy spot)
-	float meet = smoothstep (0.05, 0.22, length (nd.xy));
-	e *= meet, a *= meet, b *= meet;
-	float g = smoothstep (0.58, 0.76, Layer (u * 3.0 + 0.71, x, 5.0)) * pc.look.x * 0.6 * meet;
-	float wisp = smoothstep (0.36, 0.74, MEAN + 0.25 * e + 0.45 * a + 0.30 * b + 0.12 * g) * clamp (0.9 + 3.0 * b, 0.3, 1.4) * (1.0 + g);
-	float low = 0.18 + min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.31), 1.0);
-	float B = gas * low * (0.25 + wisp) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
-	return Ramp (min (0.65 - 0.6 * min (wisp, 0.85) * min (low, 1.0) + 0.3 * (1.0 - pc.look.x), 0.7)) * (1.3 * B);
+	float low = min (exp ((0.35 - acos (clamp (-nd.z, -1.0, 1.0))) / 0.45), 1.0);
+	float B = gas * (0.10 + 0.55 * low) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
+	return Ramp (0.62 - 0.45 * low * (0.4 + 0.6 * pc.look.x)) * B;
 }
 
 void main ()
@@ -248,7 +228,7 @@ void main ()
 	// optically thin gas would add up to tens of times its face-on light -
 	// the exposure taken down to it, all else black)
 	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 0.05);
-	if (INSIDE) L = PastWindows (normalize (dq), o.z, lumL / (lumL + 0.15 * pc.misc.w)) * pc.misc.w;
+	if (INSIDE) L = PastWindows (normalize (dq), lumL / (lumL + 0.15 * pc.misc.w)) * pc.misc.w;
 	else L *= 1.0 / (1.0 + lumL / cap);
 	L *= GasHold (frame.camera.y * 4.0, pc.look.x);
 	L = GasHue (L, frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
@@ -258,6 +238,5 @@ void main ()
 	float shown = max (L.r, max (L.g, L.b)) * frame.camera.y * 4.0;
 	float cover = z > 0.0 && z / dir.z < tOut ? 0.0 : 0.8 * shown / (0.35 + shown) * (1.0 - smoothstep (3.0, 7.0, log2 (max (frame.camera.y * 4.0, 1.0))));
 	outColor = vec4 (PreExp (L), cover); // (the camera: pre-exposed, M3)
-	if (INSIDE) lum *= 2.5; // (no trace of the last pictures: it smeared the streaks to a haze)
 	outReactive = clamp (lum / (1.0 + lum), 0.0, 0.9);
 }

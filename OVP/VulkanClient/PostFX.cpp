@@ -652,7 +652,8 @@ void PostFX::Meter ()
 	// 2^-33) or a sensor's range below the image's brightest part
 	ap.key = look.key;
 	ap.arithmetic = 1.0f;
-	ap.speedUp = ap.speedDown = 1.5f;
+	// (the balanced picture: 90 % in half a second - the eye is not kept waiting at each turn of the view)
+	ap.speedUp = ap.speedDown = 1.5f + 3.5f * (look.balanced ? balance : 0.0f);
 	ap.strength = adaptStrength;
 	ap.darkLogLum = -33.0f;
 	ap.logLumMin = -40.0f, ap.logLumRange = 68.0f;

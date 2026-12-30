@@ -255,7 +255,7 @@ void main ()
 	if (pc.balance > 0.0) {
 		float d = target - state.s.slow;
 		state.s.since = abs (d) > 0.25 ? min (state.s.since + pc.dt, 2.0) : max (state.s.since - 4.0 * pc.dt, 0.0);
-		float rate = abs (d) > 6.0 ? 40.0 : mix (1.0, 10.0, smoothstep (0.3, 0.8, state.s.since));
+		float rate = abs (d) > 6.0 ? 40.0 : mix (2.0, 30.0, smoothstep (0.1, 0.3, state.s.since));
 		state.s.slow += clamp (d, -rate * pc.dt, rate * pc.dt);
 		target = mix (target, state.s.slow, pc.balance);
 	} else state.s.slow = target, state.s.since = 0.0;
@@ -269,7 +269,7 @@ void main ()
 	// - and setting out gently: what is drawn as bright as the exposure asks (stars, displays) is drawn for the one
 	// of some frames ago, carried on (PostFX::ShownLogExposure)
 	if (pc.openRate > 0.0) {
-		adapt = min (adapt, min (pc.openRate, state.s.opening + 8.0 * pc.dt) * pc.dt);
+		adapt = min (adapt, min (pc.openRate, state.s.opening + 60.0 * pc.dt) * pc.dt);
 		state.s.opening = max (adapt, 0.0) / max (pc.dt, 1e-4);
 	} else state.s.opening = 0.0;
 	state.s.logExposure = cur + adapt;
