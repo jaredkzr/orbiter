@@ -1,5 +1,6 @@
 # [start] A player's only ship flown into the runway in the world: the crash is
-# seen, then the map comes by itself, with "Put a ship" (WorldShell::Step).
+# watched for as long as the player likes: no map by itself (WorldShell::Step),
+# no way back into the cockpit, no throttle; the map from the Esc menu, with "Put a ship".
 # Not registered (it needs the damage model): ORBITER_DAMAGE=1 and Player.input's environment.
 timeout 200
 waitfor @shell.stepin
@@ -12,6 +13,18 @@ wait 60
 lua oapi.write_log (string.format ("CrashLost: in the air %.0f m", A:get_altitude ()))
 wait 400
 lua oapi.write_log (string.format ("CrashLost: %d pieces, simt %.1f", oapi.get_debriscount (), oapi.get_simtime ()))
+lua T = oapi.get_simtime (); check ("wreck in view", string.find (oapi.get_objname (oapi.get_cameratarget ()), A:get_name (), 1, true) and oapi.get_objname (oapi.get_cameratarget ()) ~= A:get_name (), oapi.get_objname (oapi.get_cameratarget ()))
+key C
+keydown Left Shift
+wait 60
+keyup Left Shift
+lua check ("no cockpit", oapi.get_objname (oapi.get_cameratarget ()) ~= A:get_name (), oapi.get_objname (oapi.get_cameratarget ()))
+lua check ("no throttle", A:get_thrustergrouplevel (THGROUP.MAIN) == 0, tostring (A:get_thrustergrouplevel (THGROUP.MAIN)))
+wait 700
+lua check ("no map by itself", oapi.get_simtime () - T > 14, string.format ("%.1f s on", oapi.get_simtime () - T))
+key Escape
+wait 10
+click "@ui:World map"
 waitfor @shell.dock.put
 wait 30
 lua oapi.write_log (string.format ("CrashLost: the map at simt %.1f", oapi.get_simtime ()))
