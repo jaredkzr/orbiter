@@ -61,6 +61,19 @@ for k in range (SEG):
 path = os.path.join (ROOT, 'Meshes', 'DeltaGliderV', 'loose_capybara.msh'); m = om.read_msh (path)
 toy = m.groups[0]; s = [np.sign (np.dot (np.cross (np.subtract (toy.vtx[y][:3], toy.vtx[x][:3]), np.subtract (toy.vtx[z][:3], toy.vtx[x][:3])), toy.vtx[x][3:6])) for x, y, z in toy.tri[::37]]
 if np.mean (s) < 0: g.tri = [(x, z, y) for x, y, z in g.tri]
+def shut (toy, x0=.037, tol=.0006):
+	"""the discs at the helmet's pivots have no backs, seen past the bubble's edge: a fan over each open rim there"""
+	key = lambda i: tuple (round (float (c) / 2e-5) for c in toy.vtx[i][:3]); E = {}
+	for t in toy.tri:
+		for a_, b_ in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])): E.setdefault (frozenset ((key (a_), key (b_))), []).append ((a_, b_))
+	rim = [e[0] for e in E.values () if len (e) == 1 and all (abs (abs (toy.vtx[i][0]) - x0) < tol for i in e[0])]; n = 0
+	for s_ in (1, -1):
+		r_ = [e for e in rim if toy.vtx[e[0]][0] * s_ > 0]
+		if len (r_) < 8: continue
+		v = np.array ([toy.vtx[i] for e in r_ for i in e], float); q_ = toy.vtx[r_[0][0]]; nrm = (-s_, 0, 0); first = len (toy.vtx); toy.vtx.append ((*(float (c) for c in v[:, :3].mean (0)), *nrm, *q_[6:8]))
+		for a_, b_ in r_: k = len (toy.vtx); toy.vtx += [(*toy.vtx[i][:3], *nrm, *q_[6:8]) for i in (b_, a_)]; toy.tri.append ((first, k, k + 1)); n += 1
+	return n
+print ('pivots shut with', shut (toy), 'triangles')
 g.mat, g.tex = 1, 1
 q = om.Material ('visor'); q.diffuse = q.ambient = [1, 1, 1, .99]; q.specular = [1, 1, 1, 1]; q.power = 80; q.emissive = [0, 0, 0, 1]
 m.materials = [m.materials[0], q]; m.textures = [m.textures[0], ('DeltaGliderV/dgvl_visor.dds', '')]; m.groups = [toy, g]; om.write_msh (path, m)

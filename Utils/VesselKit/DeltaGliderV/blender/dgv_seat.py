@@ -24,8 +24,9 @@ def emit (g, m, ps, cls, edge=0):
 		i = g._i (m, unplace (p + AT))
 		if i not in q: q.append (i)
 	if len (q) > 2: g.f.append ((q, CLS[cls], edge, 0))
-def solid (g, rings, cls, caps=(1, 1), closed=False, edge=()):
-	"""rings of points, skinned, its faces turned outwards by the volume; caps: which ends are shut (fans: convex ends); closed: the last ring joins the first"""
+def solid (g, rings, cls, caps=(1, 1), closed=False, edge=(), inside=False):
+	"""rings of points, skinned, its faces turned outwards by the volume; caps: which ends are shut (fans: convex ends); closed: the last ring joins the first;
+	inside: an open skin seen from within (a bore, a mouth), which its volume alone would turn outwards"""
 	R = [np.asarray (r, float) for r in rings]; N = len (R[0]); c0 = np.mean ([r.mean (0) for r in R], 0); F = []; K = len (R)
 	cl = cls if isinstance (cls, (list, tuple)) else [cls] * K
 	for k in range (K if closed else K - 1):
@@ -34,7 +35,7 @@ def solid (g, rings, cls, caps=(1, 1), closed=False, edge=()):
 		for r, s, on, c in ((R[0], 1, caps[0], cl[0]), (R[-1], -1, caps[1], cl[-1])): m = r.mean (0); F += [((m, r[i], r[(i + 1) % N])[::s], c, 0, on) for i in range (N)]
 	vol = sum (np.dot (p[0] - c0, np.cross (p[k] - c0, p[k + 1] - c0)) for p, *_ in F for k in range (1, len (p) - 1)); m = {}
 	for p, c, e, on in F:
-		if on: emit (g, m, p if vol < 0 else p[::-1], c, e)
+		if on: emit (g, m, p if (vol < 0) != inside else p[::-1], c, e)
 class Fr:
 	"""a frame: a point and three directions"""
 	def __init__ (s, o, x=(1, 0, 0), y=(0, 1, 0), z=(0, 0, 1)): s.o, s.x, s.y, s.z = (np.array (v, float) for v in (o, x, y, z))
@@ -47,7 +48,7 @@ def loop (w, h, r, n=4):
 def slab (g, fr, w, h, z0, z1, cls, r=.01, b=.003, n=3, k=4, caps=(0, 1), low=False):
 	"""a plate or box from z0 to z1, the edges of its far end rounded (low: of the near one too)"""
 	pr = [(b * (1 - math.cos (math.pi / 2 * i / n)), z1 - b + b * math.sin (math.pi / 2 * i / n)) for i in range (n + 1)]; pr = ([(d, z0 + z1 - z) for d, z in pr[::-1]] if low else [(0, z0)]) + pr; f = loop (w, h, r, k); solid (g, [[fr (x, y, z) for x, y in f (d)] for d, z in pr], cls, caps)
-def turned (g, fr, pr, cls, n=24, caps=(0, 1)): solid (g, [[fr (r * math.cos (a), r * math.sin (a), z) for a in np.arange (n) * 2 * math.pi / n] for r, z in pr], cls, caps)
+def turned (g, fr, pr, cls, n=24, caps=(0, 1), inside=False): solid (g, [[fr (r * math.cos (a), r * math.sin (a), z) for a in np.arange (n) * 2 * math.pi / n] for r, z in pr], cls, caps, inside=inside)
 def smooth (P, k=6):
 	"""a curve through the points"""
 	P = [np.array (p, float) for p in P]; out = []
