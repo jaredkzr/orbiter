@@ -43,10 +43,8 @@ void DgvFit::Create (UINT seatMesh)
 	auto add = [&](const char *name) { const UINT m = ship.AddMesh (oapiLoadMeshGlobal (name)); ship.SetMeshVisibilityMode (m, MESHVIS_NEVER); return m; };
 	shades = add ("DeltaGliderV\\dgvp_shades"), fit = add ("DeltaGliderV\\dgvp_fit");
 	for (int i = 0; i < NSHADE; i++) Measure (i);
-	for (int i = 0; i < 2; i++) {
-		turns.emplace_back (new MGROUP_ROTATE (fit, i ? VisorR : VisorL, i ? NVisorR : NVisorL, VISOR_HINGE, ACROSS, (float)VISOR_TURN));
-		animVisor[i] = ship.CreateAnimation (0), ship.AddAnimationComponent (animVisor[i], 0, 1, turns.back ().get ());
-	}
+	turns.emplace_back (new MGROUP_ROTATE (fit, dgvfit::Visor, NVisor, VISOR_HINGE, ACROSS, (float)VISOR_TURN));
+	animVisor = ship.CreateAnimation (0), ship.AddAnimationComponent (animVisor, 0, 1, turns.back ().get ());
 	// the seat: its slides on the rails, the pan on them, the back on that
 	using namespace dgvseat;
 	static UINT base[] = {G_PilotSlideBody, G_PilotSlideTrim}, pan[] = {G_PilotPanBody, G_PilotPanTrim, G_PilotPanPads, G_PilotPanPadsDark, G_PilotPanBelts, G_PilotPanParts},
@@ -142,19 +140,19 @@ double DgvFit::Closed () const
 
 void DgvFit::Quad (int i, VECTOR3 q[4]) const
 {
-	if (i < VISORS) {                                       // from its case to its bar and tab
+	if (i < VISOR) {                                       // from its case to its bar and tab
 		const dgvfit::Shade &s = SHADE[i];
 		const double t = Roll (i) + 0.03 / length (s.at[2] - s.at[0]);
 		for (int k = 0; k < 4; k++) q[k] = On (s, k & 1, k & 2 ? t : -0.10) + s.in * 0.04;
 	} else if (i < ROCKERS) {
-		const double a = visor[i - VISORS] * VISOR_TURN, x0 = i == VISORS ? -VISOR_X1 : VISOR_X0, x1 = i == VISORS ? -VISOR_X0 : VISOR_X1;
+		const double a = visor * VISOR_TURN, x0 = -VISOR_X, x1 = VISOR_X;
 		const VECTOR3 d = _V(0, VISOR_STOWED.y * cos (a) - VISOR_STOWED.z * sin (a), VISOR_STOWED.z * cos (a) + VISOR_STOWED.y * sin (a)), o = VISOR_HINGE, e = o + d * VISOR_H;
 		q[0] = o + _V(x0, 0, 0), q[1] = o + _V(x1, 0, 0), q[2] = e + _V(x0, 0, 0), q[3] = e + _V(x1, 0, 0);
 	} else {
 		const bool rest = i == REST;
 		const int k = (i - ROCKERS) / 2;
-		const double x = rest ? 0 : ROCKER_X[k], w = rest ? 0.008 : 0.6 * ROCKER_W, y0 = rest ? REST_Y - 0.006 : i & 1 ? 0 : -0.55 * ROCKER_H, y1 = rest ? REST_Y + 0.006 : i & 1 ? 0.55 * ROCKER_H : 0;
-		static_assert (ROCKERS % 2 == 1, "the halves' order");   // (odd: the upper half)
+		const bool upper = !((i - ROCKERS) & 1);
+		const double x = rest ? 0 : ROCKER_X[k], w = rest ? 0.008 : 0.6 * ROCKER_W, y0 = rest ? REST_Y - 0.006 : upper ? 0 : -0.55 * ROCKER_H, y1 = rest ? REST_Y + 0.006 : upper ? 0.55 * ROCKER_H : 0;
 		const VECTOR3 c = PANEL + PANEL_Z * 0.006 + PANEL_X * x;
 		for (int n = 0; n < 4; n++) q[n] = c + PANEL_X * (n & 1 ? w : -w) + PANEL_Y * (n & 2 ? y0 : y1);
 	}
@@ -182,8 +180,8 @@ int DgvFit::Look (const VECTOR3 &eye, const VECTOR3 &dir, double &dist) const
 std::string DgvFit::Words (int i) const
 {
 	if (i < 0 || i >= NTHING) return "";
-	if (i < VISORS) return shadeTo[i] > 0.5 ? "Raise the shade (hold: draw it)" : "Lower the shade (hold: draw it)";
-	if (i < ROCKERS) return visorTo[i - VISORS] > 0.4 ? "Stow the visor (hold: tilt it)" : "Lower the visor (hold: tilt it)";
+	if (i < VISOR) return shadeTo[i] > 0.5 ? "Raise the shade (hold: draw it)" : "Lower the shade (hold: draw it)";
+	if (i < ROCKERS) return visorTo > 0.4 ? "Stow the visor (hold: tilt it)" : "Lower the visor (hold: tilt it)";
 	static const char *const W[6] = {"Seat ahead", "Seat aft", "Seat up", "Seat down", "Back upright", "Lean back"};
 	return i == REST ? "Seat to neutral" : W[i - ROCKERS];
 }
@@ -201,8 +199,8 @@ bool DgvFit::Meets (int i, const VECTOR3 &eye, const VECTOR3 &dir, VECTOR3 &at, 
 void DgvFit::LetGo ()
 {
 	if (hand >= 0 && hand < ROCKERS && handFor < 0.3) {
-		if (hand < VISORS) shadeTo[hand] = shadeTo[hand] > 0.5 ? 0 : 1;
-		else visorTo[hand - VISORS] = visorTo[hand - VISORS] > 0.4 ? 0 : 1;
+		if (hand < VISOR) shadeTo[hand] = shadeTo[hand] > 0.5 ? 0 : 1;
+		else visorTo = visorTo > 0.4 ? 0 : 1;
 		oapiAudioClick (1);
 	}
 	if (hand == REST) resting = true;
@@ -226,15 +224,13 @@ void DgvFit::Step (double dt, const VECTOR3 &eye, const VECTOR3 &dir)
 		some |= shade[i] != drawn[i];
 	}
 	if (some) Cloths (false), Show (true);
-	for (int i = 0; i < 2; i++) {
-		const double was = visor[i];
-		if (hand == VISORS + i && holds) {                  // it points where the pointer meets the plane it turns in: up or down before the eye
-			const double y = eye.y + (VISOR_HINGE.z - eye.z) * dir.y / std::max (0.2, dir.z) - VISOR_HINGE.y;
-			visorTo[i] = std::clamp (0.35 - y / 0.15 * 0.65, 0.0, 1.0);
-		}
-		to (visor[i], visorTo[i], dt * (hand == VISORS + i && holds ? 3 : 1.6));
-		if (visor[i] != was) ship.SetAnimation (animVisor[i], visor[i]);
+	const double was = visor;
+	if (hand == VISOR && holds) {                           // it points where the pointer meets the plane it turns in: up or down before the eye
+		const double y = eye.y + (VISOR_HINGE.z - eye.z) * dir.y / std::max (0.2, dir.z) - VISOR_HINGE.y;
+		visorTo = std::clamp (0.35 - y / 0.15 * 0.65, 0.0, 1.0);
 	}
+	to (visor, visorTo, dt * (hand == VISOR && holds ? 3 : 1.6));
+	if (visor != was) ship.SetAnimation (animVisor, visor);
 	// the seat
 	bool moves = false;
 	const int k = hand >= ROCKERS && hand < REST ? (hand - ROCKERS) / 2 : -1;
@@ -268,7 +264,7 @@ VECTOR3 DgvFit::EyeShift () const
 bool DgvFit::Set (const std::string &name, double v)
 {
 	for (int i = 0; i < NSHADE; i++) if (name == std::string ("shade:") + SHADE[i].id) { shade[i] = shadeTo[i] = std::clamp (v, 0.0, 1.0); Cloths (false); Show (shown); return true; }
-	for (int i = 0; i < 2; i++) if (name == (i ? "visor:R" : "visor:L")) { visor[i] = visorTo[i] = std::clamp (v, 0.0, 1.0); ship.SetAnimation (animVisor[i], visor[i]); return true; }
+	if (name == "visor") { visor = visorTo = std::clamp (v, 0.0, 1.0); ship.SetAnimation (animVisor, visor); return true; }
 	const char *S[3] = {"seat:slide", "seat:height", "seat:recline"};
 	for (int i = 0; i < 3; i++) if (name == S[i]) { seat[i] = std::clamp (v, LO[i], HI[i]); ship.SetAnimation (animSeat[i], (seat[i] - LO[i]) / (HI[i] - LO[i])); return true; }
 	return false;
@@ -277,7 +273,7 @@ bool DgvFit::Set (const std::string &name, double v)
 bool DgvFit::Get (const std::string &name, double &v) const
 {
 	for (int i = 0; i < NSHADE; i++) if (name == std::string ("shade:") + SHADE[i].id) { v = shade[i]; return true; }
-	for (int i = 0; i < 2; i++) if (name == (i ? "visor:R" : "visor:L")) { v = visor[i]; return true; }
+	if (name == "visor") { v = visor; return true; }
 	const char *S[3] = {"seat:slide", "seat:height", "seat:recline"};
 	for (int i = 0; i < 3; i++) if (name == S[i]) { v = seat[i]; return true; }
 	return false;
@@ -287,7 +283,7 @@ void DgvFit::Save (FILEHANDLE scn) const
 {
 	char b[160];
 	if (seat[0] || seat[1] || seat[2]) std::snprintf (b, sizeof b, "%.4f %.4f %.4f", seat[0], seat[1], seat[2]), oapiWriteScenario_string (scn, (char*)"SEAT", b);
-	if (visorTo[0] > 0 || visorTo[1] > 0) std::snprintf (b, sizeof b, "%.3f %.3f", visorTo[0], visorTo[1]), oapiWriteScenario_string (scn, (char*)"VISORS", b);
+	if (visorTo > 0) std::snprintf (b, sizeof b, "%.3f", visorTo), oapiWriteScenario_string (scn, (char*)"VISOR", b);
 	std::string s;
 	bool any = false;
 	for (double d : shadeTo) std::snprintf (b, sizeof b, "%s%.3f", s.empty () ? "" : " ", d), s += b, any |= d > 0;
@@ -296,8 +292,8 @@ void DgvFit::Save (FILEHANDLE scn) const
 
 bool DgvFit::ParseLine (const char *line)
 {
-	const struct { const char *tag; int n; } L[3] = {{"SEAT ", 3}, {"VISORS ", 2}, {"SHADES ", NSHADE}};
-	for (int k = 0; k < 3; k++) if (!std::strncmp (line, L[k].tag, std::strlen (L[k].tag))) {
+	const struct { const char *tag; int n; } L[4] = {{"SEAT ", 3}, {"VISOR ", 1}, {"SHADES ", NSHADE}, {"VISORS ", 2}};   // (VISORS: from when there were two)
+	for (int k = 0; k < 4; k++) if (!std::strncmp (line, L[k].tag, std::strlen (L[k].tag))) {
 		double v[NSHADE];
 		const char *s = line + std::strlen (L[k].tag);
 		for (int i = 0; i < L[k].n; i++) {
@@ -307,7 +303,8 @@ bool DgvFit::ParseLine (const char *line)
 			s = e;
 		}
 		static const char *const N[3] = {"seat:slide", "seat:height", "seat:recline"};
-		for (int i = 0; i < L[k].n; i++) Set (k == 0 ? N[i] : k == 1 ? (i ? "visor:R" : "visor:L") : std::string ("shade:") + SHADE[i].id, v[i]);
+		if (k == 3) Set ("visor", std::max (v[0], v[1]));
+		else for (int i = 0; i < L[k].n; i++) Set (k == 0 ? N[i] : k == 1 ? "visor" : std::string ("shade:") + SHADE[i].id, v[i]);
 		return true;
 	}
 	return false;

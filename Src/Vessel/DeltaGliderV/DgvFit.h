@@ -1,4 +1,4 @@
-// The cabin's fittings (dgvp_shades.msh, dgvp_fit.msh; DgvFitMesh.h): a pleated shade in every window, two tinted visors over
+// The cabin's fittings (dgvp_shades.msh, dgvp_fit.msh; DgvFitMesh.h): a pleated shade in every window, a tinted visor over
 // the panel, and the pilot's seat, which slides, rises and leans back by the rockers of its panel, the eye with it.
 #pragma once
 #include "Orbitersdk.h"
@@ -16,8 +16,8 @@ public:
 	void VisualCreated (VISHANDLE vis) { visual = vis; Cloths (true); }
 	void VisualDestroyed () { visual = nullptr; }
 
-	// what can be taken hold of. Numbers: the shades, the visors, the rockers' halves (forward/up/upright, then the other), the button
-	enum { SHADES = 0, VISORS = dgvfit::NSHADE, ROCKERS = VISORS + 2, REST = ROCKERS + 6, NTHING };
+	// what can be taken hold of. Numbers: the shades, the visor, the rockers' halves (forward/up/upright, then the other), the button
+	enum { SHADES = 0, VISOR = dgvfit::NSHADE, ROCKERS = VISOR + 1, REST = ROCKERS + 6, NTHING };
 	void Quad (int i, VECTOR3 q[4]) const;              // where it is now: top left, top right, bottom left, bottom right
 	int Look (const VECTOR3 &eye, const VECTOR3 &dir, double &dist) const;   // the thing a ray meets first, within dist (-1: none)
 	bool Near (int i, const VECTOR3 &eye) const;        // within an arm's length
@@ -33,12 +33,12 @@ public:
 	VECTOR3 SeatShift () const { return _V(0, seat[HEIGHT], seat[SLIDE]); }   // of its pan and arms
 	VECTOR3 EyeShift () const;                          // of the pilot's eye
 	double Shade (int i) const { return shade[i]; }     // 0 up .. 1 down
-	double Visor (int i) const { return visor[i]; }     // 0 stowed .. 1 hanging straight down
+	double Visor () const { return visor; }     // 0 stowed .. 1 hanging straight down
 	double Closed () const;                             // the windows' share that the shades close
-	bool Set (const std::string &name, double value);   // (scripts: shade:L0, visor:L, seat:slide)
+	bool Set (const std::string &name, double value);   // (scripts: shade:L0, visor, seat:slide)
 	bool Get (const std::string &name, double &value) const;
 
-	void Save (FILEHANDLE scn) const;                   // SEAT, VISORS, SHADES; nothing where all is as built
+	void Save (FILEHANDLE scn) const;                   // SEAT, VISOR, SHADES; nothing where all is as built
 	bool ParseLine (const char *line);
 
 private:
@@ -54,11 +54,11 @@ private:
 	VISHANDLE visual = nullptr;
 	std::vector<Cloth> cloth[dgvfit::NSHADE];
 	double shade[dgvfit::NSHADE] = {}, shadeTo[dgvfit::NSHADE] = {}, drawn[dgvfit::NSHADE] = {};
-	double visor[2] = {}, visorTo[2] = {}, seat[3] = {}, tilt[3] = {};
+	double visor = 0, visorTo = 0, seat[3] = {}, tilt[3] = {};
 	bool resting = false, shown = false;                // the seat on its way back to how it was built
 	int hand = -1, motor = 0;
 	double handFor = 0, hum = 0;
-	UINT animVisor[2] = {}, animSeat[3] = {}, animRock[3] = {}, animRest = 0;
+	UINT animVisor = 0, animSeat[3] = {}, animRock[3] = {}, animRest = 0;
 	std::vector<std::unique_ptr<MGROUP_ROTATE>> turns;
 	std::vector<std::unique_ptr<MGROUP_TRANSLATE>> slides;
 };
