@@ -23,6 +23,9 @@ public:
 	void VisualDestroyed () { visual = nullptr; }
 	void Toggle ();                                     // out, at the list this moment of the flight calls for; or stowed
 	bool Open () const { return open; }
+	VECTOR3 Middle (bool settled = false) const;        // of the board; settled: where it is going
+	bool Stows (double u, double v) const;              // its STOW key
+	bool Stowed () const { return shown && !open && out <= 0; }
 	bool Usable () const { return shown && out > 0.9; }
 	void Step (double dt);
 	void Draw (DgvFonts &fonts, bool power);            // its page, if anything on it has changed

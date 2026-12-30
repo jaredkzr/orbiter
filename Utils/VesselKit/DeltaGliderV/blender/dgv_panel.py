@@ -34,40 +34,43 @@ def main_page ():
 	p = Page ('main', 436); C = p.C
 	C.loft (rr (1, 434, 1919, 1083), [(0, -14), (0, -13.9)], 'black', 'black');
 	p.plate (1, 441, 1919, 513.5, 'strip')
-	for b in ((3, 517, 352, 1083), (355, 517, 781, 906), (355, 909, 781, 1083), (784, 517, 1138, 1083), (1141, 517, 1565, 906), (1141, 909, 1565, 1083), (1568, 517, 1917, 1083)): p.plate (*b)
-	for i, (x, y) in enumerate (((340, 529), (12, 1066), (340, 1066), (367, 1065), (769, 1065), (795, 1072), (1127, 1072), (1153, 1065), (1553, 1065), (1905, 529), (1580, 1072), (1905, 1066))): p.screw (x, y, 5.0, (25, 60, 110, 155)[i % 4])
+	for b in ((3, 517, 352, 1083), (355, 517, 781, 940), (355, 943, 781, 1083), (784, 517, 1138, 1083), (1141, 517, 1565, 940), (1141, 943, 1565, 1083), (1568, 517, 1917, 1083)): p.plate (*b)
+	for i, (x, y) in enumerate (((340, 529), (12, 1066), (340, 1066), (367, 1070), (769, 1070), (795, 1072), (1127, 1072), (1153, 1070), (1155, 955), (1905, 529), (1580, 1072), (1905, 1066))): p.screw (x, y, 5.0, (25, 60, 110, 155)[i % 4])
 	# the strip: alarms, head-up display, lights, clocks
 	p.alarm ('BtnMasterWarning', 66, 456, 'MASTER|WARNING', 92, 44, 'lampr', 'warning', '#b98a86'); p.alarm ('BtnMasterCaution', 172, 456, 'MASTER|CAUTION', 92, 44, 'lampa', 'caution', '#b9a076')
-	p.cap (238, 612, 449, 'HUD', 13); p.cap (700, 1056, 449, 'EXTERIOR / CABIN LIGHTS', 13); p.cap (1180, 1890, 449, 'CHRONOMETER', 13)
-	for i, (n, l) in enumerate ((('Off', 'OFF'), ('Orbit', 'ORBIT'), ('Surf', 'SURF'), ('Dock', 'DOCK'), ('Colour', 'COLOUR'))): p.key ('KeyHud' + n, 268 + i * 68, 463, 57, 40, l, 11.5, KEYW)
-	for i, (n, l) in enumerate ((('Landing', 'LANDING'), ('Nav', 'NAV'), ('Strobe', 'STROBE'), ('Cabin', 'CABIN'))): p.key ('Key' + n, 738 + i * 88, 463, 76, 40, l, 11.5, KEYW)
-	for n, x, l in (('KnobHudBrt', 622, 'BRT'), ('KnobPanel', 1112, 'PANEL')): p.knob (n, x, 479, 17.0, ticks=5); p.t (x, 511.5, l, 10.5)
-	p.t (1184, 488, 'MET', 12, an='l'); p.window ('ClockMet', 1222, 464, 1338, 498); p.t (1372, 488, 'ELAPSED', 12, an='l'); p.window ('ClockElapsed', 1442, 464, 1546, 498)
-	for n, x, w, l in (('StartStop', 1602, 66, 'START|STOP'), ('Reset', 1682, 66, 'RESET'), ('Callouts', 1826, 92, 'CALLOUTS')): p.key ('Key' + n, x, 463, w, 40, l, 11 if w < 90 else 11.5, KEYW)
+	p.cap (238, 570, 449, 'HUD', 13); p.cap (660, 1128, 449, 'LIGHTS', 13); p.cap (1262, 1890, 449, 'CHRONOMETER', 13)
+	for i, (n, l) in enumerate ((('Off', 'OFF'), ('Orbit', 'ORBIT'), ('Surf', 'SURF'), ('Dock', 'DOCK'), ('Colour', 'COLOUR'))): p.key ('KeyHud' + n, 266 + i * 67, 463, 56, 40, l, 11.5, KEYW)
+	for i, (n, l) in enumerate ((('Landing', 'LANDING'), ('Nav', 'NAV'), ('Strobe', 'STROBE'), ('DockLight', 'DOCKING'), ('Flood', 'FLOOD'), ('Area', 'AREA'), ('Cabin', 'CABIN'))): p.key ('Key' + n, 690 + i * 69, 463, 58, 40, l, 10.5, KEYW)
+	for n, x, l in (('KnobHudBrt', 610, 'BRT'), ('KnobPanel', 1184, 'PANEL')): p.knob (n, x, 479, 17.0, ticks=5); p.t (x, 511.5, l, 10.5)
+	p.t (1266, 488, 'MET', 12, an='l'); p.window ('ClockMet', 1304, 464, 1420, 498); p.t (1462, 488, 'ELAPSED', 12, an='l'); p.window ('ClockElapsed', 1532, 464, 1636, 498)
+	for n, x, w, l in (('StartStop', 1714, 72, 'START|STOP'), ('Reset', 1812, 72, 'RESET')): p.key ('Key' + n, x, 463, w, 40, l, 11, KEYW)
 	# engines
 	for x, s, g in ((18, 'MAIN LEFT', 19), (86, 'MAIN RIGHT', 17.5)): p.placard (x, 540, x + 34, 729.4, stack (x + 17, 635, s, 15, g)); p.placard (x, 730.6, x + 34, 806, stack (x + 17, 768, 'RET', 15, 21, c='#f0ece6'), 'red')
 	p.placard (140, 540, 154, 806); p.placard (186, 540, 220, 806, stack (203, 673, 'HOVER', 16, 34)); p.slot (57, 541, 81, 805); p.slot (158, 541, 182, 805)
 	p.lever ('LeverMainL', 43.5, 68.4, 730, 168, (43.5, 540, 68.4, 806), stem=(62, 67.5), ops=lines (56, 744, 'L', 9.5)); p.lever ('LeverMainR', 69.6, 94.5, 730, 168, (69.6, 540, 94.5, 806), stem=(70.5, 76), ops=lines (82, 744, 'R', 9.5)); p.lever ('LeverHover', 148, 192, 784, 222, (148, 540, 192, 806))
-	p.toggle ('TogRetro', 286, 634, 'RETRO|DOORS', 'OPEN', 'CLOSE'); p.window ('WinRetro', 244, 706, 328, 730)
+	p.toggle ('TogRetro', 286, 608, 'RETRO|DOORS', 'OPEN', 'CLOSE'); p.window ('WinRetro', 244, 666, 328, 690)
+	for y, n, l in ((710, 'Vector', 'THRUST|VECTORING'), (764, 'Gimbal', 'GIMBAL|PANEL')): p.key ('Key' + n, 286, y, 84, 44, l, 11, KEYW)
 	# hover stabilisation
 	p.cap (18, 334, 836, 'HOVER STABILISATION')
 	for i, (n, l) in enumerate ((('Level', 'LEVEL'), ('HoldVS', 'HOLD|V/S'), ('HoldAlt', 'HOLD|ALT'))): p.key ('Key' + n, 66 + i * 110, 858, 92, 46, l)
-	p.line (66, 912, 66, 926, 176, 926, 176, 912); p.line (121, 926, 121, 939); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '−   SET   +', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
+	p.line (176, 912, 176, 927, 122, 927, 122, 939); p.line (330, 912, 330, 1016, 208, 1016); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '−   SET   +', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
 	p.window ('ReadVS', 64, 946, 180, 978); p.window ('ReadAlt', 64, 1000, 180, 1032); p.wheel ('WheelVS', 268, 964, 104, 26)
 	# displays, attitude
-	p.mfd ('L', 402, 534); p.mfd ('R', 1188, 534); p.cap (374, 760, 935, 'ATTITUDE PROGRAM')
-	for i, (n, l) in enumerate ((('KillR', 'KILL-R'), ('Hrlvl', 'HRLVL'), ('ProG', 'PRO-G'), ('RetG', 'RET-G'), ('NmlP', 'NML +'), ('NmlM', 'NML −'))): p.key ('Key' + n, 396 + i * 68.5, 976, 59, 46, l, 11)
+	p.mfd ('L', 402, 564); p.mfd ('R', 1188, 564); p.cap (374, 760, 962, 'ATTITUDE PROGRAM')
+	# what is wrong, at a glance: legends over the displays, dark while all is well
+	for i, n in enumerate (('Rx1', 'Rx2', 'Elec', 'Hyd', 'Cabin', 'Doors', 'Ice', 'Prop')): x = (366, 1152)[i > 3] + i % 4 * 102; p.window ('Warn' + n, x, 526, x + 96, 548)
+	for i, (n, l) in enumerate ((('KillR', 'KILL-R'), ('HoldAtt', 'HOLD|ATT'), ('Hrlvl', 'HRLVL'), ('ProG', 'PRO-G'), ('RetG', 'RET-G'), ('NmlP', 'NML +'), ('NmlM', 'NML −'))): p.key ('Key' + n, 389.5 + i * 59.5, 996, 50, 46, l, 11)
 	# instruments
 	p.steel (788, 520, 344, 250, 812, 540, 296, 210, 'Attitude'); 
 	for x, l, u in ((804, 'AOA', 'deg'), (978, 'VS', 'm/s')): p.ink += [(*o, 3.55) for o in stack (x, 845, l, 13, 22, False, INK) + lines (x + 128, 881, u, 11.5, False)]          # (just over the frames' faces)
 	p.steel (788, 774, 170, 142, 819, 786, 90, 118, 'TapeAoa'); p.steel (962, 774, 170, 142, 993, 786, 90, 118, 'TapeVs')
 	p.steel (788, 920, 170, 146, 800, 932, 146, 122, 'Compass'); p.window ('Engines', 968, 926, 1128, 1062)
 	# control
-	p.rotary ('RotRcsMode', 1212, 1022, ((-40, 'OFF'), (0, 'ROT'), (40, 'LIN')), l='RCS MODE', ty=940); p.rotary ('RotAfCtrl', 1344, 1022, ((-40, 'OFF'), (40, 'ON')), l='AF CTRL', ty=940)
-	p.key ('KeyExtViewer', 1436, 996, 60, 46, 'EXT|VIEWER', 11); p.window ('Surfaces', 1478, 922, 1546, 1066)
+	p.rotary ('RotRcsMode', 1206, 1036, ((-40, 'OFF'), (0, 'ROT'), (40, 'LIN')), l='RCS MODE', ty=970); p.rotary ('RotAfCtrl', 1337, 1036, ((-30, 'OFF'), (30, 'ON')), l='SURFACES', ty=970)
+	p.key ('KeyExtViewer', 1433, 958, 66, 44, 'EXT|VIEWER', 11); p.key ('KeyApproach', 1433, 1020, 66, 44, 'APPROACH|CAMERA', 10.5); p.window ('Surfaces', 1480, 956, 1550, 1068)
 	# gear, airbrake, trim, brakes
 	gear (p, 1586, 532, 276, 'GEAR', 'UP', 'DN', 'LeverGear'); p.window (None, 1604, 544, 1660, 584); [p.jewel (n, 1632 + dx, 564 + dy) for n, dx, dy in (('GearNose', 0, -9), ('GearLeft', -15, 8), ('GearRight', 15, 8))]
-	p.t (1746, 548, 'AIRBRAKE', 13); w = '#17181a'; p.placard (1712, 560, 1749.6, 732, updn (1731, 572, 720, 'RET', 'EXT')); p.placard (1776.4, 560, 1784, 732); p.slot (1752, 566, 1774, 726); p.lever ('LeverAirbrake', 1744, 1782, 588, 118, (1744, 566, 1782, 726), w2=15, way=-1)
+	p.t (1746, 548, 'AIRBRAKE', 13); w = '#17181a'; p.placard (1712, 560, 1749.6, 732, updn (1731, 572, 720, 'IN', 'OUT')); p.placard (1776.4, 560, 1784, 732); p.slot (1752, 566, 1774, 726); p.lever ('LeverAirbrake', 1744, 1782, 588, 118, (1744, 566, 1782, 726), w2=15, way=-1)
 	p.t (1858, 548, 'ELEV TRIM', 13); p.placard (1824, 560, 1856, 732, [*lines (1840, 582, 'DN', 11, c=w), *lines (1840, 722, 'UP', 11, c=w), ('r', 1832, 644, 1850, 648, w)]); p.wheel ('WheelTrim', 1874, 646, 24, 152, 62.0, 100)
 	p.frame (1586, 830, 176, 232); p.placard (1594, 838, 1626, 1054, stack (1610, 946, 'WHEEL BRK', 15, 22))
 	for n, x, l in (('LeverBrakeL', 1642, 'LEFT'), ('LeverBrakeR', 1702, 'RIGHT')): p.slot (x + 13, 838, x + 35, 1054); p.lever (n, x, x + 48, 888, 116, (x, 838, x + 48, 1054), w2=42, H=16, ops=stack (x + 24, 888, l, 11, 14, c=KEYW), way=-1, ribs=0)
@@ -77,9 +80,9 @@ def main_page ():
 def updn (x, y0, y1, a, b, c='#17181a'):
 	"""two ends and an arrow between them"""
 	u, d = y0 + 16, y1 - 15; return [*lines (x, y0 + 10, a, 11, c=c), *lines (x, y1 - 2, b, 11, c=c), *(('l', *q, 1.8, c) for q in ((x, u, x, d), (x - 4, u + 7, x, u), (x, u, x + 4, u + 7), (x - 4, d - 7, x, d), (x, d, x + 4, d - 7)))]
-def gear (p, x, y, h, l, a, b, name):
+def gear (p, x, y, h, l, a, b, name, z=14):
 	"""a big lever in its frame between two placards, modelled at its lower end"""
-	p.frame (x, y, 92, h); y0, hh = y + 64, h - 72; p.placard (x + 6, y0, x + 31, y0 + hh, stack (x + 18.5, y0 + hh / 2, l, 14)); p.placard (x + 61, y0, x + 86, y0 + hh, updn (x + 73.5, y0 + 6, y0 + hh - 6, a, b)); p.slot (x + 34, y0 + 1, x + 58, y0 + hh - 1)
+	p.frame (x, y, 92, h); y0, hh = y + 64, h - 72; p.placard (x + 6, y0, x + 31, y0 + hh, stack (x + 18.5, y0 + hh / 2, l, z)); p.placard (x + 61, y0, x + 86, y0 + hh, updn (x + 73.5, y0 + 6, y0 + hh - 6, a, b)); p.slot (x + 34, y0 + 1, x + 58, y0 + hh - 1)
 	p.lever (name, x + 29, x + 63, y0 + hh - 24, hh - 48, (x + 29, y0, x + 63, y0 + hh), w2=20)
 
 HUD = (420, 24, 1500, 404)          # the head-up display's place in the pilot's picture (1920 x 1080, 40 degrees high)
@@ -265,79 +268,70 @@ def reactors_page ():
 		p.slot (x + 217, 737, x + 239, 1031); p.lever ('Lever%sDrums' % r, x + 206, x + 250, 1018, 268, (x + 206, 736, x + 250, 1036), w2=20)
 		p.window ('Win%sManual' % r, x + 306, 884, x + 398, 908); p.window ('Win%sInhibited' % r, x + 306, 924, x + 398, 948); p.window ('Integrity' + r, x + 424, 736, x + 552, 1032)
 	p.cap (680, 1240, 34, 'MASTER SYSTEMS DISPLAY', 16); [p.screw (x, y, 9, a) for x, y, a in ((642, 30, 60), (1278, 30, 20), (642, 602, 100), (1278, 602, 40))]; p.bezel (656, 62, 1264, 580); p.display ('MasterSystems', 656, 62, 1264, 580, -1.6)
-	p.cap (656, 1264, 654, 'REACTOR PLANT', 16); y = 752; p.box (676, y, 'RX 1', 54); p.box (884, y, 'RX 2', 54); p.line (703, y, 756, y); p.line (804, y, 857, y); p.toggle ('TogXfeed', 780, y, 'THERMAL|CROSS-FEED', 'X-FEED', 'ISOLATE', True); p.window ('WinXfeed', 734, 811, 826, 833)
-	p.line (930, 678, 930, 830); p.toggle ('TogRxPump', 984, y, 'REACTOR|PUMP'); p.toggle ('TogRadiator', 1078, y, '|RADIATOR', 'EXTEND', 'RETRACT'); p.window ('WinRadiator', 1032, 811, 1124, 833); p.window ('WinRadRequired', 1134, 811, 1268, 833)
-	p.key ('KeyCountAudio', 1211, 706, 120, 54, 'COUNT RATE|AUDIO')
-	# the main engines' gimbals: a pitch and a yaw wheel an engine, their dials between them
-	p.cap (656, 1264, 876, 'ENGINE GIMBAL', 16); p.toggle ('TogGimbalAuto', 672, 964, 'GIMBAL|CONTROL', 'AUTO', 'MANUAL'); p.window ('WinGimbal', 636, 1018, 708, 1040); p.window ('Gimbals', 822, 897, 1098, 1051)
-	for x, n, l in ((768, 'L', 'LEFT'), (1152, 'R', 'RIGHT')):
-		p.t (x, 904, l + ' PITCH', 11); p.wheel ('WheelGimbal%sPitch' % n, x, 954, 24, 84, 40.0, 68); p.t (x - 20, 926, 'UP', 10.5, DIM, 'r'); p.t (x - 20, 994, 'DN', 10.5, DIM, 'r')
-		p.t (x, 1017, 'YAW', 11); p.wheel ('WheelGimbal%sYaw' % n, x, 1037, 66, 22, 40.0, 68); p.t (x - 39, 1041, 'L', 10.5, DIM, 'r'); p.t (x + 39, 1041, 'R', 10.5, DIM, 'l')
-	p.toggle ('TogGimbalLink', 1246, 950, 'ENGINES', 'LINKED', 'SEPARATE'); p.key ('KeyGimbalCentre', 1246, 1006, 66, 34, 'CENTRE', 11); p.finish (); return p
+	p.cap (656, 1264, 654, 'REACTOR PLANT', 18); p.toggle ('TogXfeed', 740, 758, 'THERMAL|CROSS-FEED', 'X-FEED', 'ISOLATE', True, z=15); p.window ('WinXfeed', 672, 816, 808, 840)
+	p.t (962, 706, 'RADIATOR', 15); p.window ('WinRadiator', 872, 718, 1052, 750); p.window ('WinRadRequired', 872, 768, 1052, 800); p.key ('KeyCountAudio', 1180, 720, 146, 78, 'COUNT RATE|AUDIO', 15)
+	# the main engines' gimbals: AUTO or by hand (on the gimbal panel), and where they stand
+	p.cap (656, 1264, 876, 'ENGINE GIMBAL', 18); p.toggle ('TogGimbalAuto', 740, 966, 'GIMBAL|CONTROL', 'AUTO', 'MANUAL', z=15); p.window ('WinGimbal', 676, 1026, 804, 1054); p.window ('Gimbals', 872, 894, 1190, 1060); p.finish (); return p
 
 def systems_page ():
-	p = full ('sys', *((*b, 'slate', 6) for b in ((9, 9, 1149, 435), (1155, 9, 1911, 435), (9, 441, 951, 777), (957, 441, 1911, 777), (9, 783, 951, 1071), (957, 783, 1911, 1071))))
-	p.cap (40, 1118, 34, 'ELECTRICAL POWER DISTRIBUTION', 16); p.line (330, 57, 330, 50, 905, 50, 905, 110); p.line (330, 88, 330, 102, 905, 102)
-	for x in (560, 790): p.line (x, 88, x, 102)
-	for x in (445, 675): p.line (x, 102, x, 107)
-	p.window ('Battery', 60, 60, 210, 84); [p.window (n, x - 55, 60, x + 55, 84) for n, x in (('WinBusA', 330), ('WinBusB', 560), ('WinBusEss', 790))]; p.window ('ReactorOutput', 972, 70, 1128, 196)
-	p.toggle ('TogBattery', 135, 172, 'BATTERY'); [p.toggle (n, x, 172, l, 'CLOSE', 'OPEN') for n, x, l in (('TogTieAB', 445, 'TIE A - B'), ('TogTieBE', 675, 'TIE B - ESS'), ('TogTieAE', 905, 'TIE A - ESS'))]
-	for i, (n, l) in enumerate ((('Avionics', 'AVIONICS'), ('Hud', 'HUD'), ('DispL', 'DISPLAY|LEFT'), ('DispR', 'DISPLAY|RIGHT'))): p.toggle ('Tog' + n, 66 + i * 92, 302, l)
-	p.line (400, 236, 400, 344); p.gkey ('BtnAutoStart', 500, 270, 'AUTO|START'); p.gkey ('BtnMasterShutdown', 660, 270, 'MASTER|SHUTDOWN'); p.key ('KeyLampTest', 810, 270, 104, 52, 'LAMP|TEST'); p.cap (30, 1126, 362, 'CIRCUIT BREAKERS', 13)
-	for i, (n, l) in enumerate ((('Avionics', 'AVION'), ('Hud', 'HUD'), ('DispL', 'DISP L'), ('DispR', 'DISP R'), ('O2', 'O2'), ('Scrubber', 'SCRUB'), ('RcsV', 'RCS V'), ('MainV', 'MAIN V'), ('RxPump', 'RX PMP'), ('Bay', 'BAY'), ('AuxV', 'AUX V'), ('Hydraulic', 'HYDR'), ('CabinPump', 'CAB PMP'), ('Lights', 'LIGHTS'), ('Heater', 'HEATER'), ('Windshield', 'WINDSH'))): p.breaker ('Brk' + n, 60 + i * 69, 391, l)
-	p.cap (1186, 1880, 34, 'PROPULSION AND HYDRAULICS', 16)
-	for i, (n, l, u, d) in enumerate ((('MainV', 'MAIN ENGINE|VALVES', 'OPEN', 'CLOSE'), ('HoverV', 'HOVER/RETRO|VALVES', 'OPEN', 'CLOSE'), ('RcsV', 'RCS|VALVES', 'OPEN', 'CLOSE'), ('Hydraulic', 'HYDRAULIC|PUMP', 'ON', 'OFF'))): p.toggle ('Tog' + n, 1220 + i * 108, 132, l, u, d)
-	p.toggle ('TogDump', 1790, 132, 'PROPELLANT|DUMP', 'DUMP', 'CLOSE', True); p.window ('WinDump', 1744, 196, 1836, 220); p.line (1662, 262, 1726, 262); p.line (1742, 262, 1790, 262, 1790, 246); p.valve (1734, 262); p.t (1734, 288, 'DORSAL VENT', 11); p.window ('Propellant', 1186, 206, 1656, 418)
-	p.cap (40, 920, 466, 'THERMAL CONTROL', 16)
-	for i, (n, l, u, d) in enumerate ((('Radiator', '|RADIATOR', 'EXTEND', 'RETRACT'), ('RxPump', 'REACTOR|PUMP', 'ON', 'OFF'), ('CabinPump', 'CABIN|PUMP', 'ON', 'OFF'), ('Heater', 'CABIN|HEATER', 'ON', 'OFF'), ('Windshield', 'WINDSHIELD|HEAT', 'ON', 'OFF'))): p.toggle ('Tog' + n, 72 + i * 92, 568, l, u, d)
-	p.rotary ('RotCabinTemp', 560, 572, ((-110, '12'), (-55, '16'), (0, '20'), (55, '24'), (110, '27')), l='CABIN TEMP', ty=498); y = 690
-	for x, l, w in ((80, 'REACTORS', 96), (300, 'RADIATOR', 112), (500, 'CABIN', 72), (612, 'AVIONICS', 76)): p.box (x, y, l, w)
-	for a, b in ((128, 176), (192, 244), (356, 408), (424, 464), (536, 574)): p.line (a, y, b, y)
-	for x in (184, 416): p.valve (x, y); p.t (x, y - 14, 'PUMP', 10.5, DIM)
-	p.window ('WinRadiator', 254, 724, 346, 748); p.window ('Temperatures', 672, 496, 924, 746); p.cap (988, 1880, 466, 'LIFE SUPPORT', 16)
-	p.toggle ('TogO2', 1016, 568, 'O2 / N2|REGULATOR', 'OPEN', 'CLOSE'); p.toggle ('TogScrubber', 1108, 568, 'CO2|SCRUBBER'); p.toggle ('TogLockInner', 1196, 568, 'AIRLOCK|INNER', 'OPEN', 'CLOSE'); p.toggle ('TogLockOuter', 1284, 568, 'AIRLOCK|OUTER', 'OPEN', 'CLOSE', True)
-	for x, l, w in ((1004, 'O2', 40), (1130, 'CABIN', 84), (1262, 'AIRLOCK', 80)): p.box (x, y, l, w)
-	for a, b in ((1024, 1046), (1062, 1088), (1172, 1190), (1206, 1222), (1302, 1322), (1338, 1366)): p.line (a, y, b, y)
-	for x in (1054, 1198, 1330): p.valve (x, y)
-	p.line (1360, y - 5, 1366, y, 1360, y + 5); p.t (1386, y + 4, 'EXT', 11.5); p.window ('ReadCabin', 1095, 722, 1165, 750); p.window ('ReadLock', 1227, 722, 1297, 750); p.t (1310, 741, 'kPa', 11.5, an='l'); p.window ('Atmosphere', 1424, 496, 1880, 746)
-	p.cap (40, 920, 806, 'CAUTION AND WARNING', 16); p.window ('Caution', 40, 830, 918, 1046); p.cap (988, 1880, 806, 'START-UP SEQUENCE', 16); p.window ('StartUp', 988, 830, 1878, 1046); p.toggle ('TogCabVent', 1392, 568, 'CABIN|VENT', 'OPEN', 'CLOSE', True); p.finish (); return p
+	p = full ('sys', *((*b, 'slate', 6) for b in ((9, 9, 1911, 215), (9, 221, 1149, 647), (1155, 221, 1911, 647), (9, 653, 800, 1071), (806, 653, 1240, 1071), (1246, 653, 1911, 1071))))
+	p.cap (40, 1880, 34, 'CAUTION AND WARNING', 16); p.window ('Caution', 40, 56, 1880, 200, k=1.1); D = 212          # (first: nearest the look ahead)
+	p.cap (40, 1118, 34 + D, 'ELECTRICAL POWER DISTRIBUTION', 16); p.line (330, 57 + D, 330, 50 + D, 905, 50 + D, 905, 110 + D); p.line (330, 88 + D, 330, 102 + D, 905, 102 + D)
+	for x in (560, 790): p.line (x, 88 + D, x, 102 + D)
+	for x in (445, 675): p.line (x, 102 + D, x, 107 + D)
+	p.window ('Battery', 60, 60 + D, 210, 84 + D); [p.window (n, x - 55, 60 + D, x + 55, 84 + D) for n, x in (('WinBusA', 330), ('WinBusB', 560), ('WinBusEss', 790))]; p.window ('ReactorOutput', 972, 70 + D, 1128, 196 + D)
+	p.toggle ('TogBattery', 135, 172 + D, 'BATTERY'); [p.toggle (n, x, 172 + D, l, 'CLOSE', 'OPEN') for n, x, l in (('TogTieAB', 445, 'TIE A - B'), ('TogTieBE', 675, 'TIE B - ESS'), ('TogTieAE', 905, 'TIE A - ESS'))]
+	for i, (n, l) in enumerate ((('Avionics', 'AVIONICS'), ('Hud', 'HUD'), ('DispL', 'DISPLAY|LEFT'), ('DispR', 'DISPLAY|RIGHT'))): p.toggle ('Tog' + n, 66 + i * 92, 302 + D, l)
+	p.line (400, 236 + D, 400, 344 + D); p.gkey ('BtnAutoStart', 500, 270 + D, 'AUTO|START'); p.toggle ('TogShutdown', 606, 300 + D, 'MASTER|SHUTDOWN', 'SHUT DOWN', 'NORMAL', True)
+	for n, x, l in (('LampTest', 760, 'LAMP|TEST'), ('Callouts', 900, 'VOICE|CALLOUTS')): p.key ('Key' + n, x, 270 + D, 104, 52, l)
+	p.cap (30, 1126, 362 + D, 'CIRCUIT BREAKERS', 13)
+	for i, (n, l) in enumerate ((('Avionics', 'AVION'), ('Hud', 'HUD'), ('DispL', 'DISP L'), ('DispR', 'DISP R'), ('O2', 'O2'), ('Scrubber', 'SCRUB'), ('RcsV', 'RCS V'), ('MainV', 'MAIN V'), ('RxPump', 'RX PMP'), ('Bay', 'BAY'), ('AuxV', 'AUX V'), ('Hydraulic', 'HYDR'), ('CabinPump', 'CAB PMP'), ('Lights', 'LIGHTS'), ('Heater', 'HEATER'), ('Windshield', 'WINDSH'))): p.breaker ('Brk' + n, 60 + i * 69, 391 + D, l)
+	p.cap (1186, 1880, 34 + D, 'PROPULSION AND HYDRAULICS', 16)
+	for i, (n, l, u, d) in enumerate ((('MainV', 'MAIN ENGINE|VALVES', 'OPEN', 'CLOSE'), ('HoverV', 'HOVER/RETRO|VALVES', 'OPEN', 'CLOSE'), ('RcsV', 'RCS|VALVES', 'OPEN', 'CLOSE'), ('Hydraulic', 'HYDRAULIC|PUMP', 'ON', 'OFF'))): p.toggle ('Tog' + n, 1226 + i * 114, 132 + D, l, u, d)
+	p.toggle ('TogDump', 1790, 132 + D, 'PROPELLANT|DUMP', 'DUMP', 'CLOSE', True); p.window ('WinDump', 1744, 196 + D, 1836, 220 + D); p.line (1662, 262 + D, 1726, 262 + D); p.line (1742, 262 + D, 1790, 262 + D, 1790, 246 + D); p.valve (1734, 262 + D); p.t (1734, 288 + D, 'DORSAL VENT', 11); p.window ('Propellant', 1186, 206 + D, 1656, 418 + D)
+	p.cap (36, 776, 678, 'THERMAL CONTROL', 16); K = 790; y = 930
+	for i, (n, l, u, d) in enumerate ((('Radiator', '|RADIATOR', 'EXTEND', 'RETRACT'), ('RxPump', 'REACTOR|PUMP', 'ON', 'OFF'), ('CabinPump', 'CABIN|PUMP', 'ON', 'OFF'), ('Heater', 'CABIN|HEATER', 'ON', 'OFF'), ('Windshield', 'WINDSHIELD|HEAT', 'ON', 'OFF'))): p.toggle ('Tog' + n, 62 + i * 88, K, l, u, d)
+	p.rotary ('RotCabinTemp', 520, K + 4, ((-110, '12'), (-55, '16'), (0, '20'), (55, '24'), (110, '27')), l='CABIN TEMP', ty=720)
+	for x, l, w in ((78, 'REACTORS', 96), (254, 'RADIATOR', 100), (412, 'CABIN', 72), (532, 'AVIONICS', 80)): p.box (x, y, l, w)
+	for a, b in ((126, 157), (173, 204), (304, 332), (348, 376), (448, 492)): p.line (a, y, b, y)
+	for x in (165, 340): p.valve (x, y); p.t (x, y - 14, 'PUMP', 10.5, DIM)
+	p.window ('WinRadiator', 208, 964, 300, 988); p.window ('Temperatures', 600, 712, 776, 1040)
+	p.cap (832, 1214, 678, 'LIFE SUPPORT', 16); p.toggle ('TogO2', 866, K, 'O2 / N2|REGULATOR', 'OPEN', 'CLOSE'); p.toggle ('TogScrubber', 866, K + 170, 'CO2|SCRUBBER'); p.window ('Atmosphere', 926, 712, 1218, 1040)
+	# every way out of the cabin, and the pressure on each side of it
+	p.cap (1272, 1884, 678, 'HATCHES', 16)
+	for i, (n, l, g) in enumerate ((('LockInner', 'AIRLOCK|INNER', False), ('LockOuter', 'AIRLOCK|OUTER', True), ('CabVent', 'CABIN|VENT', True), ('Hatch', 'TOP|HATCH', False), ('NoseInner', 'NOSE LOCK|INNER', False), ('NoseOuter', 'NOSE LOCK|OUTER', True))):
+		x = 1304 + i * 110; p.toggle ('Tog' + n, x, K, l, 'OPEN', 'CLOSE', g); p.window ('Win' + n, x - 46, 862, x + 46, 886)
+	for i, (n, l) in enumerate ((('ReadCabin', 'CABIN'), ('ReadLock', 'AIRLOCK'), ('ReadNose', 'NOSE LOCK'), ('ReadExt', 'OUTSIDE'))): x = 1326 + i * 152; p.t (x, 958, l, 13); p.window (n, x - 42, 970, x + 42, 1000); p.t (x + 49, 990, 'kPa', 11.5, an='l')
+	p.finish (); return p
 
 def docking_page ():
-	p = full ('dock', (9, 9, 583, 661, 'slate', 6), (589, 9, 1911, 661), (9, 667, 583, 1071, 'slate', 6), (589, 667, 1911, 1071, 'slate', 6)); p.cap (40, 552, 34, 'DOCKING', 16)
-	gear (p, 44, 62, 330, 'NOSECONE', 'CL', 'OP', 'LeverNosecone'); p.window ('WinNosecone', 62, 74, 118, 114); p.t (262, 74, 'DOCK SEAL', 13); p.window ('WinSeal', 220, 84, 304, 108); p.vt (196, 262, 'DOCK RELEASE', 13, 20); p.t (262, 410, 'GUARDED', 10.5, DIM)
+	p = full ('dock', (9, 9, 500, 661, 'slate', 6), (506, 9, 1911, 661), (9, 667, 500, 1071, 'slate', 6), (506, 667, 1911, 1071, 'slate', 6)); p.cap (36, 474, 38, 'DOCKING', 20)
+	gear (p, 84, 116, 500, 'NOSECONE', 'CL', 'OP', 'LeverNosecone', 18); p.t (130, 90, 'NOSECONE', 16); p.window ('WinNosecone', 93, 130, 167, 158); p.t (355, 90, 'DOCK SEAL', 16); p.window ('WinSeal', 290, 104, 420, 138); p.t (355, 610, 'HOLD 1 s', 14, DIM); p.t (355, 180, 'DOCK RELEASE', 16)
 	# the release: a red handle sunk in a striped surround, drawn out towards the pilot; room above it for the fingers
-	p.hazard (218, 128, 306, 392, 228.5, 138.5, 295.5, 381.5, 2.6); p.plates[-4].holes[-1] = (p.plates[-4].holes[-1][0], -20, .35); g = Grp ('LeverDockRelease'); g.ink = art (262, 290, [('v', 272, 290, 'PULL TO', 17, '#ffffff'), ('v', 251, 290, 'UNDOCK', 17, '#ffffff')])
-	g.loft (rr (231, 200, 293, 379, 2.0, 5), [(0, -18), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)], 'guard', 'guard', edge=(2, 3, 4)); g.ink = 0
-	g.bar ([(201, -9), (201, 3.0), (203, 4.6), (212, 4.6), (213, 7.0), (210, 9.0), (196, 9.4), (191, 8.0), (190, 5.6), (193, 4.4), (195, 2.5), (195, -9)], 233, 291, 'guard', .7, 3)          # (its lip, for the fingers)
-	p.control ('LeverDockRelease', O (262, 290, 5), (0, 0, 1), .022, rect (228, 138, 296, 382, 5))
-	p.cap (344, 560, 78, 'LIGHTS', 14); p.key ('KeyDockLight', 452, 98, 150, 50, 'DOCKING'); p.key ('KeyFlood', 452, 166, 150, 50, 'WING / FIN|FLOODLIGHTS'); p.line (377, 308, 366, 308, 366, 412, 377, 412)
-	for i, (n, l) in enumerate ((('WinLtTunnel', 'TUNNEL'), ('WinLtBay', 'BAY'), ('WinLtWell', 'WHEEL WELL'))): p.t (396, 330 + i * 34, l, 12, an='l'); p.window (n, 490, 314 + i * 34, 550, 338 + i * 34)
-	p.cap (40, 552, 440, 'PROXIMITY SENSORS'); p.window ('Proximity', 40, 462, 546, 628)
-	p.cap (650, 1630, 34, 'EXTERNAL VIEWER', 16); [p.screw (*q) for q in ((612, 32, 9, 60), (1888, 32, 9, 20), (612, 638, 9, 100), (1888, 638, 9, 40))]; p.bezel (632, 62, 1648, 632); Grp ('ViewerDisplay', 'view').quad (632, 62, 1648, 632, -1.6)
-	for i, l in enumerate (('OFF', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 110 + i * 72; p.line (1661, y, 1682, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1768, y - 25, 160, 50, l, 14)
-	p.cap (1690, 1848, 470, 'ZOOM', 14); p.wheel ('WheelZoom', 1768, 510, 120, 34, 54.0, 90); p.t (1692, 517, '−', 20); p.t (1845, 517, '+', 20)
-	p.cap (40, 552, 692, 'HATCH AND BAY', 16)
-	for x, n, l, u, d in ((80, 'Hatch', 'TOP|HATCH', 'OPEN', 'CLOSE'), (404, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (512, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 806, l, u, d); p.window ('Win' + n, x - 46, 872, x + 46, 896)
-	p.line (404, 900, 404, 930); p.line (292, 930, 516, 930); p.t (404, 956, 'DOOR AND RADIATOR INTERLOCK', 12); p.window ('ReadInterlock', 330, 972, 420, 1002); p.t (431, 992, 'kPa    MAX 5', 12, an='l'); p.cap (640, 1860, 692, 'CARGO', 16)
+	X, Y = 355, 354; dx, dy = X - 262, Y - 290; at = lambda ps: [(a + dy, b) for a, b in ps]
+	p.hazard (X - 50, 192, X + 50, 584, X - 38, 204, X + 38, 572, 2.6); p.plates[-4].holes[-1] = (p.plates[-4].holes[-1][0], -20, .35); g = Grp ('LeverDockRelease'); g.ink = art (X, Y, [('v', X + 11, Y, 'PULL TO', 20, '#ffffff'), ('v', X - 13, Y, 'UNDOCK', 20, '#ffffff')])
+	g.loft (rr (X - 35.5, 264, X + 35.5, 570, 2.0, 5), [(0, -18), (0, 1.0)] + [(.4 + a, b) for a, b in bev (0, 4.6, 1.2, 4)], 'guard', 'guard', edge=(2, 3, 4)); g.ink = 0
+	g.bar (at ([(201, -9), (201, 3.0), (203, 4.6), (212, 4.6), (213, 7.0), (210, 9.0), (196, 9.4), (191, 8.0), (190, 5.6), (193, 4.4), (195, 2.5), (195, -9)]), X - 33, X + 33, 'guard', .7, 3)          # (its lip, for the fingers)
+	p.control ('LeverDockRelease', O (X, Y, 5), (0, 0, 1), .022, rect (X - 39, 202, X + 39, 574, 5))
+	p.cap (536, 1560, 36, 'EXTERNAL VIEWER', 20); [p.screw (*q) for q in ((518, 22, 7, 60), (1894, 28, 7, 20), (517, 651, 6, 100), (1894, 644, 7, 40))]; p.bezel (536, 64, 1560, 640); Grp ('ViewerDisplay', 'view').quad (536, 64, 1560, 640, -1.6)
+	for i, l in enumerate (('OFF', 'APPROACH', 'NOSE', 'BELLY', 'BAY', 'TAIL')): y = 92 + i * 74; p.line (1573, y, 1622, y, w=2.5); p.key ('KeyCam' + l.capitalize (), 1736, y - 27, 210, 54, l, 18)
+	p.cap (1640, 1832, 540, 'ZOOM', 17); p.wheel ('WheelZoom', 1736, 586, 140, 38, 54.0, 90); p.t (1644, 594, '−', 24); p.t (1828, 594, '+', 24)
+	p.cap (36, 474, 696, 'CARGO BAY', 20)
+	for x, n, l, u, d in ((140, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (370, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 812, l, u, d, z=17); p.window ('Win' + n, x - 62, 876, x + 62, 908)
+	p.line (140, 913, 140, 936); p.t (140, 958, 'DYNAMIC PRESSURE', 15); p.window ('ReadInterlock', 80, 972, 200, 1012); p.t (212, 999, 'kPa    DOORS MAX 5', 15, an='l')
+	p.cap (536, 1580, 696, 'CARGO', 20); p.key ('KeyPayload', 1748, 684, 230, 52, 'PAYLOAD WINDOW', 17)
 	for i in range (4):
-		x = 616 + i * 322; p.t (x + 150, 790, 'SLOT %d' % (i + 1), 15); p.window ('WinCargo%d' % (i + 1), x + 40, 806, x + 260, 870)          # (a taller window finds no room on the atlas)
-		p.key ('KeyArm%d' % (i + 1), x + 74, 970, 110, 52, 'ARM'); p.gkey ('BtnRelease%d' % (i + 1), x + 222, 970, 'RELEASE', 110)
-	p.t (1222, 742, 'PAYLOAD', 15, an='r'); p.key ('KeyPayload', 1318, 711, 160, 50, 'BAY', 14)          # (the viewer's key again: the atlas is full; last: the clicks in the tests count the controls)
-	# the airlock in the nose: its two hatches, and the chamber's pressure
-	for x, n, l, q in ((188, 'NoseInner', 'NOSE LOCK|INNER', False), (296, 'NoseOuter', 'NOSE LOCK|OUTER', True)): p.toggle ('Tog' + n, x, 806, l, 'OPEN', 'CLOSE', q); p.window ('Win' + n, x - 46, 872, x + 46, 896)
-	p.t (150, 956, 'NOSE AIRLOCK', 12); p.window ('ReadNose', 80, 972, 170, 1002); p.t (181, 992, 'kPa', 12, an='l')
-	p.key ('KeyArea', 452, 234, 150, 50, 'AREA|LIGHTS')          # (its room on the atlas: the plain black behind the pages' edges has a smaller place in dgv_panel_atlas.npz)
+		x = 682 + i * 350; p.t (x, 788, 'SLOT %d' % (i + 1), 19); p.window ('WinCargo%d' % (i + 1), x - 146, 804, x + 146, 890)
+		p.key ('KeyArm%d' % (i + 1), x - 82, 950, 128, 62, 'ARM', 17); p.gkey ('BtnRelease%d' % (i + 1), x + 80, 950, 'RELEASE', 118, 62, z=16)
 	p.finish (); return p
 
 def bar_page ():
-	"""the strip under Main: the keys that turn the head to a page"""
+	"""the trim under Main, over the gap before Systems: a name plate, no controls"""
 	p = Page ('bar', 1084); p.foot = 1126; p.plate (-6, 1084, 1926, 1126, 'strip')
 	for x in (14, 1906): p.screw (x, 1105, 5.0, (25, 60, 110, 155)[x // 7 % 4])
-	for i, (n, l) in enumerate ((('Main', 'MAIN'), ('Sys', 'SYSTEMS'), ('Dock', 'DOCKING'), ('Rx', 'REACTORS'), ('Seat', 'SEAT'))): p.key ('KeyPage' + n, 960 + (i - 2) * 172, 1091, 150, 28, l, 12, KEYW)
-	p.key ('KeyChecklist', 1590, 1091, 150, 28, 'CHECKLIST', 12, KEYW)          # (the kneeboard: DgvKnee)
-	p.t (508, 1109.2, 'PAGE SELECT', 12, an='r'); p.finish ()
+	p.t (960, 1109.6, 'DELTAGLIDER  V', 13, DIM); p.finish ()
 	for g in p.groups.values (): g.v = [(x, y, h + BAR_H) for x, y, h in g.v]
-	up = lambda q: (q[0], q[1], q[2] - BAR_H * 1e-3); p.controls = [(n, g, up (v), a, t, [up (c) for c in q], st) for n, g, v, a, t, q, st in p.controls]; return p
+	return p
 BAR_H = 1.2          # it stands out of the pages' face [mm]
 
 # ---------------------------------------------------------------- the pages, their groups' order, materials
@@ -568,7 +562,7 @@ def header (path, ns, mesh, page, D, texs):
 	o += ['const double STEP_%s = %.6f;     // one tooth of the wheel [rad]' % s for s in getattr (page, 'steps', {}).items ()]
 	if page.places: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {'] + ['\t{"%s", G_Displays, %d, %d, %d, %d},' % q for q in page.places] + ['};', 'const int NDISPLAY = %d;' % len (page.places)]
 	else: o += ['', 'struct Display { const char *name; UINT group; int x0, y0, x1, y1; };', 'const Display DISPLAY[] = {{0, 0, 0, 0, 0, 0}};     // (none)', 'const int NDISPLAY = 0;']
-	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ['};', 'const int NLIT = %d;' % len (lit)]
+	lit = [n for n in names if n.startswith (('Lit', 'Lamp'))]; o += ['', '// the lit parts: shown only while lit', 'struct LitGroup { const char *name; UINT group; };', 'const LitGroup LIT[] = {'] + ['\t{"%s", G_%s},' % (n, n) for n in lit] + ([] if lit else ['\t{0, 0},     // (none)']) + ['};', 'const int NLIT = %d;' % len (lit)]
 	if page.id == 'seat': o += ['', '// where the pages stand (whole meshes, about the page\'s middle on its face): middle [m], yaw, pitch [degrees], scale (to the mesh as it is); Main\'s is its own place', 'struct Place { const char *page; VECTOR3 middle; double yaw, pitch, scale; };', 'const Place PLACE[] = {'] + ['\t{"%s", %s, %.1f, %.1f, %.3f},' % (k, f3 (c), a, b, z / PS) for k, c, a, b, z in PLACE] + ['};', 'const int NPLACE = %d;' % len (PLACE)]
 	if page.id == 'lock': o += ['', '// how the doors open: back into the chamber, then aside [m]'] + ['const VECTOR3 %s = %s;' % (n, f3 (v)) for n, v in dgv_lock.MOVES.items ()]
 	if page.id == 'nose': o += ['', '// the inner hatch turns about the x axis through HATCH_HINGE, up under the roof [rad]', 'const VECTOR3 HATCH_HINGE = %s;' % f3 (dgv_nose.HINGE), 'const double HATCH_TURN = %.5f;' % math.radians (-dgv_nose.TURN)]

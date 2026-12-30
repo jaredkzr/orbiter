@@ -93,6 +93,18 @@ def unplace (q):
 	"""a point of the vessel's frame in the page's terms (x, y [px], h [mm])"""
 	d = (np.asarray (q, float) - ORIGIN) / PS; return (d[0] * 1e3 / S + 960, 540 - float (d @ np.array (V_AXIS)) * 1e3 / S, float (d @ np.array (W_AXIS)) * 1e3)
 
+def filled (ps):
+	"""tessellate_polygon, checked: with many holes it can leave most of the face out; turned a little it does not"""
+	area = lambda l: abs (sum (l[i - 1].x * l[i].y - l[i].x * l[i - 1].y for i in range (len (l)))) / 2
+	want = area (ps[0]) - sum (area (l) for l in ps[1:]); flat = [p for l in ps for p in l]; best = None
+	for a in (0, .3, .7, 1.1, 1.9, 2.4):
+		c, s = math.cos (a), math.sin (a); T = tessellate_polygon ([[Vector ((c * p.x - s * p.y, s * p.x + c * p.y, 0)) for p in l] for l in ps] if a else ps)
+		off = abs (sum (area ([flat[i] for i in t]) for t in T) - want) / max (want, 1e-9)
+		if best is None or off < best[0]: best = off, T
+		if off < .002: break
+	if best[0] > .02 and want > 2000: raise ValueError ('a face with %d holes cannot be filled (%.0f, %.0f): %.0f %% off' % (len (ps) - 1, ps[0][0].x, ps[0][0].y, best[0] * 100))
+	return best[1]
+
 class Grp:
 	"""a group of the mesh; its faces: (corners, class, does its edge wear, what is lettered on it: the number of an Art or 0)"""
 	all = {}
@@ -118,7 +130,7 @@ class Grp:
 				if len (q) > 2: self.f.append ((q, CLS[cl[k]], int (k in edge), self.ink))
 		def face (ls, c, up):
 			ps = [[Vector ((x, y, 0)) for x, y, h in l] for l in ls]; flat = [p for l in ls for p in l]
-			for t in tessellate_polygon (ps):
+			for t in filled (ps):
 				a, b, c2 = (flat[i] for i in t); s = (b[0] - a[0]) * (c2[1] - a[1]) - (b[1] - a[1]) * (c2[0] - a[0])
 				if abs (s) < 1e-9: continue
 				if (s > 0) == up: t = (t[0], t[2], t[1])
@@ -269,11 +281,12 @@ class Page:
 	def nut (self, x, y, r=17):
 		C = self.C; C.loft (ci (x, y, r, 40), [(0, -.1), (0, .35), (.15, .5), (3, .5)], 'steel', None, edge=(1,))          # the lock washer
 		C.loft (ng (x, y, r - 1.8, 6, 12), [(0, .5), (0, 2.0), (.12, 2.35), (.75, 2.6), (3.6, 2.6)], 'chrome', None, edge=(1, 2))
-	def toggle (self, name, x, y, l='', up='ON', dn='OFF', guard=False):
+	def toggle (self, name, x, y, l='', up='ON', dn='OFF', guard=False, z=13):
 		"""a chromed bat in its nut, modelled down; guard: under a red cover hinged at its upper edge, modelled shut"""
 		tilt = 45.0; n = l.count ('|'); gu = guard
-		if l: self.t (x, y - (56 if gu else 51) - n * 14, l, 13)
-		self.t (x, y - (39 if gu else 32), up, 11, DIM); self.t (x, y + (51 if gu else 42), dn, 11, DIM)
+		e = z - 13; q = z * 11 / 13          # (z: its lettering)
+		if l: self.t (x, y - (64 if gu else 51) - e - n * (z + 1), l, z)
+		self.t (x, y - (47 if gu else 32), up, q, DIM); self.t (x, y + (51 if gu else 42) + .8 * e, dn, q, DIM)
 		self.nut (x, y, 15 if gu else 17); C = self.C; pr = [(0, 2.4)]
 		for k in range (3): pr += [(0, 2.75 + k * .6), (.28, 3.05 + k * .6)]          # (its thread)
 		C.loft (ci (x, y, 9.2, 36), pr + [(.3, 4.7), (1.2, 4.9), (1.6, 4.2), (1.9, 2.0)], 'chrome', 'black', edge=(7,))
@@ -312,11 +325,11 @@ class Page:
 	def hazard (self, x0, y0, x1, y1, ix0, iy0, ix1, iy1, h=1.6):
 		"""a striped surround"""
 		self.C.loft ([rr (x0, y0, x1, y1, 2.0, 5)] * 4 + [rr (ix0, iy0, ix1, iy1, 1.4, 5)] * 3, [(0, -.1)] + bev (0, h, .4, 2) + [(-.4, h), (0, h - .4), (0, -4)], ['hazard'] * 5 + ['dark'], None, edge=(1, 2, 4)); self.hole (ix0 - .3, iy0 - .3, ix1 + .3, iy1 + .3, 1.2)
-	def gkey (self, name, cx, y, l, w=104, hh=52, lamp=None):
+	def gkey (self, name, cx, y, l, w=104, hh=52, lamp=None, z=12):
 		"""a key that must not be pushed by chance: dark red, sunk in a striped and railed surround"""
 		x0, y0, x1, y1 = cx - w / 2, y, cx + w / 2, y + hh; self.hazard (x0 - 8, y0 - 8, x1 + 8, y1 + 8, x0 - 1.4, y0 - 1.4, x1 + 1.4, y1 + 1.4)
 		self.C.loft ([rr (x0 - 2.6, y0 - 2.6, x1 + 2.6, y1 + 2.6, 1.8, 5)] * 4 + [rr (x0 - .9, y0 - .9, x1 + .9, y1 + .9, 1.3, 5)] * 2, [(0, 1.5)] + bev (0, 5.2, .3, 2) + [(-.2, 5.2), (0, -2)], 'redh', None, edge=(1, 2, 4))
-		self.cap_ (name, x0, y0, x1, y1, l, 'gkey', 12, 3.0, '#e6d9b8', lamp)
+		self.cap_ (name, x0, y0, x1, y1, l, 'gkey', z, 3.0, '#e6d9b8', lamp)
 	def cap_ (self, name, x0, y0, x1, y1, l, cls, z, h, c, lamp=None, ribs=0):
 		"""a lens cap or a plain one, and what shows it lit: a quad with its place on the lamps' texture"""
 		cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; n = l.count ('|'); ops = lines (cx, cy + z * .36 - n * (z + 1) / 2, l, z, True, c)

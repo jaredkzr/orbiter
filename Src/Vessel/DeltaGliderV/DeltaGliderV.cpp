@@ -1785,6 +1785,22 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 	return 0;
 }
 
+double DeltaGliderV::HoverThrust () const
+{
+	double now = 0, full = 0;
+	for (int i = 0; i < 3; i++) now += GetThrusterLevel (th_hover[i]) * GetThrusterMax0 (th_hover[i]), full += hoverMax[i];
+	return full > 0 ? now / full : 0;
+}
+
+double DeltaGliderV::Supplies () const
+{
+	auto kg = [&](const char *id) { double x = 0; host.Channel (std::string ("sys:store:") + id, x); return x; };
+	return bay->SupplyDays (1 + Passengers (), kg ("food"), kg ("o2"));
+}
+
+void DeltaGliderV::GimbalWindow () { if (gimbalPanel) gimbalPanel->Toggle (); }
+bool DeltaGliderV::GimbalWindowOpen () const { return gimbalPanel && gimbalPanel->Open (); }
+
 bool DeltaGliderV::MasterShutdown ()
 {
 	if (host.CrewLocked ()) { Message (host.LockMessage ()); return false; }
@@ -2257,8 +2273,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:elevons") { c->value = 0.5 * (surf.elevon[0] + surf.elevon[1]); return 1; } // (trailing edges down +)
 			if (name == "dgv:payload") { c->value = bay->Mass (); return 1; }
 			if (name == "dgv:supplies") {                          // [days] food, water and oxygen last for those aboard
-				auto kg = [&](const char *id) { double x = 0; host.Channel (std::string ("sys:store:") + id, x); return x; };
-				c->value = bay->SupplyDays (1 + Passengers (), kg ("food"), kg ("o2"));
+				c->value = Supplies ();
 				return 1;
 			}
 			for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) if (name == std::string ("dgv:gimbal_") + (i ? "r" : "l") + (k ? "_yaw" : "_pitch")) { c->value = k ? gimbal[i].yaw : gimbal[i].pitch; return 1; }

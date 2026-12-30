@@ -1,0 +1,29 @@
+# The DeltaGlider V docked (Tests/Input/DGVDock.scn), from the pilot's seat: a short pull at DOCK RELEASE does nothing, one held for a
+# second undocks; Main's legends follow the alerts and the proximity display takes the compass's place (both drawn, no refusal in the log).
+# The controls' numbers: see DGVPanel.input.
+lua v = vessel.get_focusinterface ()
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua docked = function () return v:get_dockstatus (v:get_dockhandle (0)) ~= nil end
+wait 10
+key F8
+wait 40
+lua is ("docked", docked (), true)
+keydown Left Ctrl
+key Left
+keyup Left Ctrl
+wait 40
+waitfor @vc.501
+click @vc.501
+wait 60
+lua is ("short_pull_holds", docked (), true)
+move @vc.501
+down left
+wait 3
+lua is ("not_at_once", docked (), true)
+# (a second by the clock: enough frames for a fast computer)
+wait 600
+lua is ("held_pull_undocks", docked (), false)
+up left
+wait 200
+lua is ("stays_undocked", docked (), false)
+exit

@@ -14,7 +14,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ORBCTL = [sys.executable, os.path.join(ROOT, "Utils", "Playtest", "orbctl.py"), "--session", "cockpitlevel"]
-TAIL, NOSE = "@vc.508", "@vc.505"
+TAIL, NOSE = "@vc.507", "@vc.504"
 STEP, SAME = 0.1, 0.5  # a frame [s]; levels that far apart are the same [stops]
 
 

@@ -147,6 +147,9 @@ void DgvKnee::Step (double dt)
 	ship.SetMeshTransform (mesh, pos, Axes (X, Y, Z));
 }
 
+VECTOR3 DgvKnee::Middle (bool settled) const { return settled ? (open ? OUT : STOWED) + fit.SeatShift () : pos; }
+bool DgvKnee::Stows (double u, double v) const { return Usable () && v * TH / SCALE > FOOT && (int)(u * TW / SCALE / 100) == 2; }
+
 void DgvKnee::Quad (VECTOR3 q[4]) const
 {
 	const VECTOR3 c = pos + Y * KNEE_Y - Z * 0.003;

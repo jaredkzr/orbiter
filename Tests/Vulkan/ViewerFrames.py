@@ -38,7 +38,7 @@ def main():
         run("lua", 'v = vessel.get_focusinterface () oapi.set_cameramode ({mode = "cockpit", cockpitmode = "vc", pos = 0})')
         run("lua", 'v:set_channel ("sys:ctrl:lt_cabin", 0) v:set_channel ("sys:ctrl:lt_strobe", 0) oapi.set_panel (5) oapi.set_cameracockpitdir (math.rad (62), math.rad (-28))')
         run("wait", "60")
-        run("click", "@vc.508")
+        run("click", "@vc.507")
         run("wait", "240")
         cam, taken = run("eval", 'v:get_channel ("dgv:camera")'), run("eval", 'v:get_channel ("dgv:pictures")')
         for i in range(FRAMES):

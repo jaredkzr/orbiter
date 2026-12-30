@@ -147,6 +147,10 @@ public:
 
 	DgvCameras cameras {*this};                                 // the outside cameras
 	double MainThrust (int i) const { return GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax; }   // of full
+	double HoverThrust () const;                        // of full
+	double Supplies () const;                           // [days] food, water and oxygen last for those aboard
+	void GimbalWindow ();                               // the gimbal panel, opened or shut
+	bool GimbalWindowOpen () const;
 	int CameraMode () const { return cameraMode; }              // the displays' External Viewer page
 private:
 	int cameraMode = -1;
