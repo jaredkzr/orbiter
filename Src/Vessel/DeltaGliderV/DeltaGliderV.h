@@ -149,6 +149,7 @@ public:
 	double MainThrust (int i) const { return GetThrusterLevel (th_main[i]) * GetThrusterMax0 (th_main[i]) / mainMax; }   // of full
 	double HoverThrust () const;                        // of full
 	double Supplies () const;                           // [days] food, water and oxygen last for those aboard
+	double SkinTemp (int i) const { return skinTemp[i]; }  // [K] 0: the belly's, 1: the top's
 	void GimbalWindow ();                               // the gimbal panel, opened or shut
 	bool GimbalWindowOpen () const;
 	int CameraMode () const { return cameraMode; }              // the displays' External Viewer page
@@ -257,6 +258,8 @@ private:
 	void MakeLights ();
 	void Lights (double simdt);                                 // lamps on or off, the bells' heat
 	void CabinSound (double dt);
+	void SkinTemps (double dt);
+	double skinTemp[2] = {0, 0};                        // [K] the hull's skin: belly, top (0: not reckoned yet)
 	void Frost (double dt);
 	double fans = 1, tuned[3] = {-1, -1, -1}, countIn = -1; // the cabin fans' speed [0..1]; as last given to the sound; time to the next count [s]
 	unsigned countRng = 1;

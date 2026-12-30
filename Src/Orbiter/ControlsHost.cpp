@@ -388,7 +388,12 @@ void Orbiter::FlightMenu ()
 bool Orbiter::DoFunction (const std::string &id, bool always)
 {
 	const bool running = bRunning || always;
-	if (running && m_controls->Tell (id, g_focusobj)) return true;
+	if (g_focusobj && g_focusobj->Destroyed ()) {     // (nothing left to control; the camera, the time, the windows work on)
+		static const char *const SHIP[] = {"rcs", "rcs_mode", "throttle_full", "throttle_cut", "stage", "hold_attitude", "stop_rotation", "level",
+			"prograde", "retrograde", "normal", "antinormal", "hold_altitude", "trim_zero", "surfaces", "clearance", "undock", "cockpit_mode", "view"};
+		if (std::any_of (std::begin (SHIP), std::end (SHIP), [&](const char *s) { return id == s; })) return true;
+	}
+	else if (running && m_controls->Tell (id, g_focusobj)) return true;
 
 	typedef Orbiter O;
 	auto nav = [](int mode) { return Does {[mode](O*) { g_focusobj->TglNavMode (mode); }, true}; };
@@ -601,7 +606,7 @@ void Orbiter::KeysHeld (char *real, char *sim, bool running)
 	c.overlay = is ("overlay");
 	QuickLoad (is ("load"));
 	CameraKeys (is);
-	if (!running) return;
+	if (!running || g_focusobj->Destroyed ()) return;
 
 	// ---- the ship: what it is told by held keys
 	for (const controls::Function *f : held) {

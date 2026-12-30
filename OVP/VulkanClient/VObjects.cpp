@@ -988,6 +988,10 @@ void VVessel::Render (RenderPass pass)
 		for (const MeshRec::Shell *sh : { &rec.walls, &rec.torn }) {
 			if (!sh->mesh) continue;
 			WallTransforms (rec, sh->group);
+			// (what is hidden from the cockpit, its walls and torn edges too: a lost nose petal's stood black in the windscreen)
+			if (internal)
+				for (size_t i = 0; i < sh->group.size (); i++)
+					if (sh->group[i] < rec.mesh->nGroup () && (rec.mesh->GetGroup (sh->group[i]).usrFlag & VkMesh::GRP_OUTSIDE)) wallVis[i] = false;
 			scene->DrawMesh (sh->mesh.get(), meshMv, pass, &wallTf, &wallVis, nullptr, &wallPrevTf);
 		}
 		if (moved) SetMotion (), scene->SetMoved (nullptr, nullptr);
@@ -3291,6 +3295,16 @@ namespace {
 		if (!bs->active || !bs->pos || !bs->col) return false;
 		return bs->period <= 0.0 || fmod (simt + bs->tofs, bs->period) <= bs->duration;
 	}
+
+	// A lamp of a vessel (at pos, its frame) went with the part it was on: the
+	// navigation lights of a ship broken up flew on in formation without it
+	bool LampLost (const VESSEL *v, const VECTOR3 &pos)
+	{
+		if (!oapiGetVesselDamageVersion (v->GetHandle ())) return false;
+		const int part = v->GetPartAt (pos);
+		PARTINFO pi;
+		return part >= 0 && v->GetPartInfo ((DWORD)part, &pi) && (pi.flags & PART_HIDDEN);
+	}
 }
 
 double VVessel::LightExit (const LightEmitter *le)
@@ -3318,7 +3332,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		for (const MeshRec &rec : meshes) cabin = cabin || (rec.mesh && rec.mesh->IsCabin ());
 	for (DWORD i = 0; i < vessel->LightEmitterCount(); i++) {
 		const LightEmitter *le = vessel->GetLightEmitter (i);
-		if (!le || !le->IsActive()) continue;
+		if (!le || !le->IsActive() || LampLost (vessel, le->GetPosition ())) continue;
 		int vis = le->GetVisibility();
 		// Interior lights seen from outside spill through the windows: a weaker
 		// light reaching further, and a glow of the vessel's glass.
@@ -3503,7 +3517,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 	for (DWORD i = 0; ; i++) {
 		const BEACONLIGHTSPEC *bs = vessel->GetBeacon (i);
 		if (!bs) break;
-		if (!BeaconLit (bs, simt)) continue;
+		if (!BeaconLit (bs, simt) || LampLost (vessel, *bs->pos)) continue;
 		LightSource l{};
 		l.owner = id;
 		l.pos = gpos + mul (grot, *bs->pos);
@@ -4257,7 +4271,7 @@ void VVessel::RenderExhaust ()
 	for (DWORD i = 0; ; i++) {
 		const BEACONLIGHTSPEC *bs = vessel->GetBeacon (i);
 		if (!bs) break;
-		if (!BeaconLit (bs, simt)) continue;
+		if (!BeaconLit (bs, simt) || LampLost (vessel, *bs->pos)) continue;
 		VECTOR3 vp = scene->ViewPos (gpos + mul (grot, *bs->pos));
 		// keep a minimum apparent size, so that beacons stay visible from afar
 		float h = (float)std::max (bs->size, vp.z * 0.002);

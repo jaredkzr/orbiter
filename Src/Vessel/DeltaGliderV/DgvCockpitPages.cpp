@@ -273,9 +273,9 @@ void DgvCockpit::DrawSystems (const std::string &name, DgvDraw &d)
 	else if (name == "Temperatures") {
 		d.Text (d.W / 2, 20, "TEMPERATURES [°C]", 12.5, LINE);
 		const struct { const char *n, *node; double lo, hi, cold, hot; } q[5] = {{"CABIN", "cabin", 0, 40, 14, 30}, {"AVIONICS", "avionics", -10, 60, -10, 47},
-			{"HULL TOP", "hull_up", -120, 200, 0, 150}, {"HULL BELLY", "hull_low", -120, 200, 0, 150}, {"RADIATOR", "radiator", -100, 400, 0, 100}};
+			{"HULL TOP", "hull_up", -120, 1530, -120, 1250}, {"HULL BELLY", "hull_low", -120, 1530, -120, 1250}, {"RADIATOR", "radiator", -100, 400, 0, 100}};
 		for (int i = 0; i < 5; i++) {
-			const double T = sys.Therm ().Temp (q[i].node) - 273.15, y = 58 + (d.H - 66) / 5 * i;
+			const double T = (i == 2 || i == 3 ? ship.SkinTemp (3 - i) : sys.Therm ().Temp (q[i].node)) - 273.15, y = 58 + (d.H - 66) / 5 * i;
 			const DWORD col = T < q[i].cold ? D::BLUE : T > q[i].hot ? ORANGE : D::GREEN;
 			d.Text (13, y, q[i].n, 11.5, D::WHITE, -1);
 			d.Text (d.W - 13, y, Fmt ("%.0f", T), 12, col, 1);

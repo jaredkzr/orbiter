@@ -2785,7 +2785,7 @@ HRESULT Orbiter::UserInput ()
 	DIJOYSTATE2 js;
 	if (pDI->PollJoystick (&js)) {
 		UserJoyInput_System (&js);                  // general joystick functions
-		if (bRunning) UserJoyInput_OnRunning (&js); // joystick vessel control functions
+		if (bRunning && !g_focusobj->Destroyed ()) UserJoyInput_OnRunning (&js); // joystick vessel control functions
 		for (i = 0; i < 15; i++) ctrlTotal[i] += ctrlJoystick[i]; // update thrust requests
 	}
 

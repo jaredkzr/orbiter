@@ -4183,6 +4183,7 @@ double Vessel::GetSpec (VesselSpec which)
 
 int Vessel::ConsumeDirectKey (char *buffer)
 {
+	if (destroyed) return 0; // (nothing left to control)
 	if (modIntf.v->Version() >= 1) {
 		return ((VESSEL2*)modIntf.v)->clbkConsumeDirectKey (buffer);
 	} else {
@@ -4193,6 +4194,7 @@ int Vessel::ConsumeDirectKey (char *buffer)
 int Vessel::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 {
 	// (only the module: what the keys do otherwise is in ControlsHost.cpp)
+	if (destroyed) return 0;
 	return modIntf.v->Version() >= 1 ? ((VESSEL2*)modIntf.v)->clbkConsumeBufferedKey (key, down, kstate) : 0;
 }
 
@@ -6842,6 +6844,8 @@ void Vessel::PostUpdate ()
 			enablefocus = false; // (not offered as a focus vessel)
 			if (!KillPending() && (!rp || rp->Start() > destroyed_t)) RequestDestruct ();
 		}
+		// (nobody left in its cockpit: no wreck found as it broke up, or read from a scenario so)
+		else if (g_camera->IsInternal () && g_camera->Target () == this && !(rp && rp->Active ())) g_pOrbiter->SetView (this, 0);
 		return;
 	}
 

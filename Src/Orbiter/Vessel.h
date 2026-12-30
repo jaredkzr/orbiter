@@ -1318,6 +1318,7 @@ public:
 	size_t PartsLost () const { size_t n = 0; for (char c : part_lost) n += c != 0; return n; }
 	size_t GroundHulls () const { return part_lost.empty () || destroyed || fstatus != FLIGHTSTATUS_FREEFLIGHT ? 0 : Hulls ().size (); }
 	bool Destroyed () const { return destroyed; }
+	Debris *Wreck () const { return wreck; } // the largest piece of it, destroyed (null: none)
 	double DestroyedT () const { return destroyed_t; }           ///< [s] simulation time it was destroyed
 	const std::string &DestroyReason () const { return destroy_reason; }
 	// destroyed: a hidden ghost that follows the largest piece of its wreck
@@ -1452,7 +1453,6 @@ private:
 	// [impl13] why it broke up, in words: "hit the ground at 5500 m/s (3165 g)", a blow's closing
 	// speed, or the load (part: the joint that gave, nullptr none; over: its load / strength)
 	// breaks up: every part becomes a piece of debris, the vessel is deleted
-	Debris *Wreck () const { return wreck; }
 	void FollowWreck ();
 	float PartLoad (int part) const { return part >= 0 && part < (int)part_load.size() ? part_load[part] : 0.0f; }
 	// load of a part's joint / its strength in the last step

@@ -160,12 +160,13 @@ void WorldShell::Open (bool start)
 
 void WorldShell::Step ()
 {
-	// (the last ship lost: the crash plays on a while, then the map, for another one)
+	// (the last ship gone, nothing left to see: the map, for another one. Not when it was destroyed: its
+	// wreck is watched for as long as the player likes, Esc has the map)
 	if (!orbiter->LastShipLost ()) lostAt = 0.0;
 	else if (!on && !wantOn && lostAt >= 0.0) {
 		const double now = ImGui::GetTime ();
-		if (lostAt == 0.0) lostAt = now;
-		else if (now - lostAt > (g_focusobj->Destroyed () ? 8.0 : 0.5)) lostAt = -1.0, Open (); // (once a loss)
+		if (lostAt == 0.0 || g_focusobj->Destroyed ()) lostAt = now;
+		else if (now - lostAt > 0.5) lostAt = -1.0, Open (); // (once a loss)
 	}
 	if (wantOn && !on && g_focusobj && g_camera) {
 		wantOn = false;
