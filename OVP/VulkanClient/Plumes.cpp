@@ -1189,7 +1189,7 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 
 	// bounding box (view space)
 	Entry en{ owner, index, p.tint, length (p.pos), {} };
-	en.pos = p.pos, en.dir = ez, en.re = re, en.cockpit = p.cockpit;
+	en.pos = p.pos, en.dir = ez, en.re = re, en.cockpit = p.cockpit, en.jet = attitude;
 	static const int faces[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
 	VECTOR3 corner[8];
 	for (int i = 0; i < 8; i++) {
@@ -1257,7 +1257,8 @@ void PlumeRenderer::DrawList (VkDescriptorSet frameSet, VkDescriptorSet atmSet, 
 		vkCmdBindVertexBuffers (cmd, 0, 1, &vb.buffer, &vb.offset);
 		struct { uint32_t index, scale; float exposure, lift, most, veil, colour, throatZ, throatR; } pc{ en->index, scale, exposure, 1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f };
 		static const DayLook look = DayLook::Get ();
-		if (en->cockpit) pc.lift = 0.0f, pc.most = 0.12f;   // (at night the camera is open far: a jet by the windscreen filled it with white)
+		if (en->cockpit) pc.lift = 0.0f, pc.most = en->jet ? 0.008f : 0.12f;   // (at night the camera is open far: a jet by the windscreen filled it with white;
+			// the attitude jets, which fire all the way down, hardly more than a shimmer: two pale columns in the windscreen)
 		else if (dayShow > 0.0f && en->faint > 0.0f && look.flame > 0.0f) {
 			// (as bright on the screen as asked for, whatever the exposure; nothing where it is that already)
 			const float lift = std::pow (std::max (look.flame / std::max (en->faint * exposure, 1e-12f), 1.0f), dayShow);

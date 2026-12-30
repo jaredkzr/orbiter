@@ -77,6 +77,25 @@ void main ()
 	// (half a texel either side of the outline: continuous across it)
 	float d = cov ? -(dist + 0.5) * px : (dist - 0.5) * px;
 	vec2 at = cov ? fb : (s != NONE ? texelFetch (flowMap, org + sp, 0).rg : vec2 (0.0));
+	if (!cov && dist < 48.0) { // (farther out there is no gas)
+		// (their mean over a few texels: along a slanting edge the nearest texel
+		// of the outline goes by steps, and the gas leaving it had stairs)
+		float n = 1.0;
+		vec3 sum = vec3 (d, at);
+		float near = 1.0 - smoothstep (28.0, 48.0, dist);
+		for (int j = -2; j <= 2; j++)
+			for (int i = -2; i <= 2; i++) {
+				ivec2 q = p + 2 * ivec2 (i, j);
+				if ((i == 0 && j == 0) || !In (q)) continue;
+				uint t = Load (q, fromA);
+				if (t == NONE) continue;
+				ivec2 tp = Unpack (t);
+				vec2 a = texelFetch (flowMap, org + tp, 0).rg;
+				float l = length (vec2 (q - tp)), w = near * (1.0 - smoothstep (0.15, 0.35, abs (a.x - at.x))); // (0: another part of the ship)
+				sum += w * vec3 ((Covered (q) ? -(l + 0.5) : l - 0.5) * px, a), n += w;
+			}
+		d = sum.x / n, at = sum.yz / n;
+	}
 	float ci = 0.0;
 	if (cov) {
 		// the windward surface's slope (central differences where its
