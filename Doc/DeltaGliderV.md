@@ -330,7 +330,7 @@ cabin gets darker as they close. From outside they hardly show behind the dark g
 **The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
 slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
 
-**The kneeboard**: CHECKLIST, on the strip under Main, or Alt+T, brings out an electronic page with thirteen checklists, from the start of the
+**The kneeboard** hangs by the seat on the left. Look down at it (Alt+Down from Systems) and click it; that, Alt+T or CHECKLIST, on the strip under Main, brings out an electronic page with thirteen checklists, from the start of the
 reactors to a spacewalk, a fire and a leak, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
 a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
 CHECKLIST again: away. It is on an arm beside the seat.

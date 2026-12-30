@@ -27,6 +27,7 @@ public:
 	// PASSENGER: a passenger's, to its left: to look, nothing there is in reach; MODULE: standing in the living
 	// module, if it is aboard, further on; FREE: out of the seat, in the cabin. From both the pilot moves about (DgvRoam)
 	enum PageId { MAIN, SYSTEMS, DOCKING, REACTORS, BAR, NPAGE, SEAT = NPAGE, PASSENGER, MODULE, FREE };
+	static const int BOARD = BAR;                        // to look at: the kneeboard (the strip is never looked at by itself)
 	void Init (int page, UINT mesh);                    // a page's mesh index: its animations (clbkSetClassCaps)
 	void InitSeat (UINT mesh) { seat = mesh, fit.Create (mesh), knee.Create (), comfort.Create (); }   // the cabin's shell: seat, housings
 	bool Load (int id);                                 // clbkLoadVC
@@ -87,6 +88,8 @@ private:
 	VECTOR3 InPlace (int p, const VECTOR3 &q) const;    // a point of a page's mesh, where the mesh stands
 	void Place (int p) const;                           // the page's mesh to its place
 	void Look (int p);                                  // the head turns to a page (PAGE SELECT)
+	void Turn (const VECTOR3 &to, int p);
+	bool AtBoard (int page) const;                      // the pilot looks at the kneeboard rather than at that page
 	int LookedAt () const;                              // the page the head is turned to, -1: none
 	int lookedAt = -1, turnsTo = MAIN;
 	double turning = 0, turnFrom[2] = {0, 0}, turnTo[2] = {0, 0};   // [1 .. 0] what is left of that turn; yaw (right), pitch (up) [rad]

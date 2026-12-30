@@ -19,6 +19,7 @@ namespace {
 // it drawn to SCALE in the vessel)
 const double SCALE = dgvpanel::SCALE, DISTANCE = 0.961 * SCALE, LOWER = 24 * 0.62e-3 * SCALE;
 VECTOR3 Eye () { return dgvpanel::ORIGIN + dgvpanel::W_AXIS * DISTANCE - dgvpanel::V_AXIS * LOWER + _V(0, 0.040, 0); }   // (4 cm up: the runway in sight over the glare shield at 10 degrees nose up)
+const double BOARD_R = 0.11;                               // [m] the stowed kneeboard, to the pointer
 const double LEVEL_LOOK = -16 * RAD;                       // the look ahead: all of Main and the windscreen
 const VECTOR3 PASSENGER_EYE = _V(-0.62, 1.12, 4.78);         // in the front left one of the four seats (dgv_seat.py PASSENGERS)
 VECTOR3 OnPanel (double x, double v, double w) { return dgvpanel::ORIGIN + (_V(x, 0, 0) + dgvpanel::V_AXIS * v + dgvpanel::W_AXIS * w) * SCALE; }
@@ -276,7 +277,12 @@ void DgvCockpit::Top () const
 void DgvCockpit::Look (int p)
 {
 	if (!oapiCameraInternal ()) return;
-	const VECTOR3 way[2] = {Camera ().dir, p == MAIN && view == SEAT ? _V(0, sin (LEVEL_LOOK), cos (LEVEL_LOOK)) : unit (StandOf (p).middle - EyeAt ())};   // (Main: as when one sits down)
+	Turn (p == MAIN && view == SEAT ? _V(0, sin (LEVEL_LOOK), cos (LEVEL_LOOK)) : unit ((p == BOARD ? knee.Middle (true) : StandOf (p).middle) - EyeAt ()), p);   // (Main: as when one sits down)
+}
+
+void DgvCockpit::Turn (const VECTOR3 &to, int p)
+{
+	const VECTOR3 way[2] = {Camera ().dir, to};
 	double yaw[2], pitch[2];
 	for (int i = 0; i < 2; i++) yaw[i] = std::atan2 (way[i].x, way[i].z), pitch[i] = std::asin (std::clamp (way[i].y, -1.0, 1.0));
 	if (view >= MODULE) yaw[1] = yaw[0] + std::remainder (yaw[1] - yaw[0], 2 * PI);   // (the short way round; in the seat past the windscreen)
@@ -287,8 +293,10 @@ bool DgvCockpit::PanelKey (int dir)
 {
 	if (!shown || view != SEAT || !oapiCameraInternal () || dir < 0 || dir > 3) return false;
 	// from a console to the one to the left, right, above, below; -1: on to the neighbour position (the passenger's seat)
-	static const int TO[4][4] = {{DOCKING, REACTORS, -1, SYSTEMS}, {DOCKING, REACTORS, MAIN, -1}, {-1, MAIN, MAIN, SYSTEMS}, {MAIN, -1, MAIN, SYSTEMS}};
-	const int on = turning > 0 ? turnsTo : LookedAt (), to = TO[on < 0 ? MAIN : on][dir];
+	static const int TO[5][4] = {{DOCKING, REACTORS, -1, SYSTEMS}, {DOCKING, REACTORS, MAIN, BOARD}, {-1, MAIN, MAIN, SYSTEMS}, {MAIN, -1, MAIN, SYSTEMS}, {DOCKING, MAIN, SYSTEMS, -1}};
+	int on = turning > 0 ? turnsTo : LookedAt ();
+	if (turning <= 0 && AtBoard (on)) on = BOARD;
+	const int to = TO[on < 0 ? MAIN : on][dir];
 	if (to < 0) return on >= 0 && dir != 0;
 	Look (to);
 	return true;
@@ -297,8 +305,18 @@ bool DgvCockpit::PanelKey (int dir)
 bool DgvCockpit::Checklist ()
 {
 	if (!shown || view >= PASSENGER) return false;
+	const bool there = AtBoard (LookedAt ());
 	knee.Toggle ();
+	if (view == SEAT && (knee.Open () || there)) Look (knee.Open () ? BOARD : MAIN);   // (the eyes go with it, and ahead again)
 	return true;
+}
+
+bool DgvCockpit::AtBoard (int page) const
+{
+	if (view != SEAT || !oapiCameraInternal ()) return false;
+	const VECTOR3 dir = Camera ().dir, eye = EyeAt ();
+	const double c = dotp (dir, unit (knee.Middle () - eye));
+	return c > cos (20 * RAD) && (page < 0 || c > dotp (dir, unit (StandOf (page).middle - eye)));
 }
 
 int DgvCockpit::LookedAt () const
@@ -557,7 +575,7 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 		return true;
 	}
 	if (fit.Hand () >= 0 && (event & PANEL_MOUSE_LBUP)) { fit.LetGo (); return true; }
-	if (id == AID_KNEE) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) knee.Click (m.x, m.y); return true; }
+	if (id == AID_KNEE) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) { if (knee.Stowed () || knee.Stows (m.x, m.y)) Checklist (); else if (knee.Usable ()) knee.Click (m.x, m.y); } return true; }
 	if (id >= AID_FIT && id < AID_FIT + DgvFit::NTHING) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) fit.Grab (id - AID_FIT); return true; }
 	if (id >= AID_CABIN && id < AID_VIEW) {                // from the pilot's seat: the mascot, the pod
 		if (ship.Host ().CrewLocked () || !(event & PANEL_MOUSE_LBDOWN)) return false;
@@ -836,6 +854,7 @@ std::string DgvCockpit::Under (double x, double y)
 			if (safety.Worn () ? y < -0.62 && std::fabs (x) * s.tx < 0.5 * s.ty : safety.MaskOut (4) && over (safety.MaskPlace (4), 0.06)) return safety.Words (safety.Worn () ? DgvSafety::WORN : DgvSafety::MASK + 4);
 			if (over (MASK_BOX, 0.07)) return safety.Words (DgvSafety::BOXES);
 			if (over (loose.At (loose.Count () - 1), 0.05)) return loose.Words (loose.Count () - 1);
+			if (knee.Stowed () && over (knee.Middle (), BOARD_R)) return "Take the kneeboard";
 			if (VECTOR3 q[4]; knee.Usable ()) {
 				knee.Quad (q);
 				if (over ((q[1] + q[2]) * 0.5, 0.12)) return "";
@@ -929,7 +948,14 @@ void DgvCockpit::Fittings (double own)
 		else oapiVCSetAreaClickmode_Quadrilateral (id, o, o + s.right * 0.001, o - s.up * 0.001, o + (s.right - s.up) * 0.001);
 	};
 	VECTOR3 q[4];
-	if (view < PASSENGER) knee.Quad (q), lay (AID_KNEE, knee.Usable () ? q : nullptr);
+	if (view < PASSENGER) {
+		knee.Quad (q);
+		if (knee.Stowed ()) {                                // (by the seat it is seen along its face: a square towards the eye)
+			const VECTOR3 c = knee.Middle ();
+			for (int i = 0; i < 4; i++) q[i] = c + s.right * (i & 1 ? BOARD_R : -BOARD_R) + s.up * (i & 2 ? -BOARD_R : BOARD_R);
+		}
+		lay (AID_KNEE, knee.Usable () || knee.Stowed () ? q : nullptr);
+	}
 	fit.Step (own, s.eye, unit (s.dir + s.right * (pointX * s.tx) + s.up * (pointY * s.ty)));
 	if (view < MODULE) for (int i = 0; i < DgvFit::NTHING; i++) fit.Quad (i, q), lay (AID_FIT + i, fit.Near (i, s.eye) ? q : nullptr);
 }

@@ -49,6 +49,17 @@ lua is ("back_a_list", ch ("dgv:knee:list"), 7)
 click @vc.1290+0.065,0.343h
 wait 20
 lua is ("board_stowed", ch ("dgv:knee:open"), 0)
+wait 60
+# taken by a click on it where it hangs by the seat, under Systems; its STOW key puts it back
+lua look (-0.425, 0.360, 5.700)
+wait 5
+click @vc.1290
+wait 70
+lua is ("board_taken", ch ("dgv:knee:open"), 1)
+click @vc.1290+0.065,0.343h
+wait 60
+lua is ("board_back", ch ("dgv:knee:open"), 0)
+lua v:set_channel ("dgv:knee:list", 7)
 
 # a shade by a click, and drawn half way; a visor
 wait 40
