@@ -148,13 +148,11 @@ vec3 Emit (vec3 q)
 		+ vec3 (1.00, 0.27, 0.12) * (0.055 * N * eW);
 }
 
-// The gas past the windows of the ship the camera is in. Marched as from
-// outside it is there in every direction, one even veil over the view: of the
-// march only how much gas lies that way is taken (gas), and its light drawn as
-// a soft glow without a pattern, orange low, at the belly and where the flow
-// meets the hull, a thin dull red above, waxing and waning a little here and
-// there: the horizon and the head-up display readable through it
-vec3 PastWindows (vec3 nd, float gas)
+// The gas past the windows of the ship the camera is in: a soft glow without
+// a pattern, orange low, at the belly and where the flow meets the hull, a
+// thin dull red above, waxing and waning a little here and there: the horizon
+// and the head-up display readable through it
+vec3 PastWindows (vec3 nd)
 {
 	// (by the ship's own up - the flow's frame has it in its y, z plane, y towards the
 	// belly - so that it fades up the windscreen however the ship meets the flow;
@@ -163,7 +161,7 @@ vec3 PastWindows (vec3 nd, float gas)
 	float low = exp (-7.0 * dot (nd, up));
 	low = low / (1.0 + 0.25 * low) * (0.9 - 0.5 * nd.z);
 	float wane = 1.0 + 1.6 * (textureLod (detailNoise, nd * 0.11 + vec3 (0.0, 0.0, 2.0 * pc.box.w), 0.0).r - MEAN);
-	float B = gas * (0.015 + 0.13 * low * wane) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
+	float B = 0.85 * (0.015 + 0.13 * low * wane) * (0.3 + 0.7 * smoothstep (0.0, 0.7, pc.look.x)); // (it creeps in)
 	low = min (0.3 * low, 1.0);
 	return Ramp (0.62 - 0.45 * low * (0.4 + 0.6 * pc.look.x)) * B;
 }
@@ -196,6 +194,17 @@ void main ()
 		// through it. By the distance from the ship's middle, not by its outline seen along the flow: nose
 		// on, much of a cabin lies beside that, and the streaks ran over the window frames and the panel)
 		if (length (o + dq * t1) < 1.6) discard;
+	}
+
+	if (INSIDE) {
+		// (not marched: the gas lies all round, and how much of it lies one way had the hull's outline in it,
+		// in steps across the windscreen)
+		vec3 G = PastWindows (normalize (dq)) * pc.misc.w * GasHold (frame.camera.y * 4.0, pc.look.x);
+		G = GasHue (G, frame.camera.y * 4.0);
+		float lumG = dot (G, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0);
+		outColor = vec4 (PreExp (G), 0.0);
+		outReactive = clamp (lumG / (1.0 + lumG), 0.0, 0.9);
+		return;
 	}
 
 	// the near part (s below the split: the vessel, its shock layer and
@@ -241,8 +250,7 @@ void main ()
 	// optically thin gas would add up to tens of times its face-on light -
 	// the exposure taken down to it, all else black)
 	float lumL = dot (L, vec3 (0.2126, 0.7152, 0.0722)), cap = HULL_CAP * max (pc.misc.w, 1e-5); // (by its own strength: a faint gas's had been capped far above it, and shown as bright as a strong one's)
-	if (INSIDE) L = PastWindows (normalize (dq), lumL / (lumL + 0.15 * pc.misc.w)) * pc.misc.w;
-	else L *= 1.0 / (1.0 + lumL / cap);
+	L *= 1.0 / (1.0 + lumL / cap);
 	L *= GasHold (frame.camera.y * 4.0, pc.look.x);
 	L = GasHue (L, frame.camera.y * 4.0); // (the pre-exposure is a quarter of the display's, Scene.h)
 	float lum = dot (L, vec3 (0.2126, 0.7152, 0.0722)) * max (frame.camera.y * 4.0, 1.0); // (as shown: held at night, its own light is tiny)
