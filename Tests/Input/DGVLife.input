@@ -47,6 +47,7 @@ lua sw ()
 wait 5
 lua sw ()
 lua check ("capybara_swings", swing > 0.01 and swing < 0.25, string.format ("%.3f m", swing))
+lua is ("not_the_shade_behind", ch ("dgv:fit:shade:M"), 0)
 
 # up; the tape, by a click through its ring, and thrown (the button held)
 lua oapi.set_panel (8)

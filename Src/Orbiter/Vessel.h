@@ -1358,6 +1358,7 @@ public:
 	bool LoadVC (int id) const;
 	// Load virtual cockpit if available
 
+	bool PanelKey (int dir) const; // a panel key in the virtual cockpit: true if the vessel did it itself
 	bool VCRedrawEvent (int id, int event, SURFHANDLE surf) const;
 	// pass an area redraw request to the vessel's virtual cockpit redraw method
 

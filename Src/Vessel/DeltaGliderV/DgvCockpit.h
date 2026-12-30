@@ -44,6 +44,8 @@ public:
 	void Step (double dt);                              // the parts follow the ship's state
 	bool Free () const { return shown && view >= MODULE; }   // out of the seats
 	bool Keys (char *state);                            // held keys: the way to go
+	bool PanelKey (int dir);                            // Alt and an arrow in the seat: the head turns to the console there (false: on to the next seat)
+	bool Checklist ();                                  // the kneeboard out or away
 	void GetUp ();                                      // out of the seat, or back into it
 	// what the pointer is over [the view: -1..1, up +]: what a click does there (empty: nothing); help: how long ago it got up [s]
 	std::string Under (double x, double y);
@@ -86,7 +88,7 @@ private:
 	void Place (int p) const;                           // the page's mesh to its place
 	void Look (int p);                                  // the head turns to a page (PAGE SELECT)
 	int LookedAt () const;                              // the page the head is turned to, -1: none
-	int lookedAt = -1;
+	int lookedAt = -1, turnsTo = MAIN;
 	double turning = 0, turnFrom[2] = {0, 0}, turnTo[2] = {0, 0};   // [1 .. 0] what is left of that turn; yaw (right), pitch (up) [rad]
 	void Lean ();                                       // seated, looking back: the head goes round its own headrest
 	VECTOR3 EyeAt () const;                      // the eye of this view, before it leans

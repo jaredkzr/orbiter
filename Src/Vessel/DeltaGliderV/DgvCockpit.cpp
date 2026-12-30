@@ -18,7 +18,8 @@ namespace {
 // The pilot's eye: squarely before Main and the strip of keys under it (1080 + 48 px x 0.62 mm fill 40 degrees at 0.961 m; all of
 // it drawn to SCALE in the vessel)
 const double SCALE = dgvpanel::SCALE, DISTANCE = 0.961 * SCALE, LOWER = 24 * 0.62e-3 * SCALE;
-VECTOR3 Eye () { return dgvpanel::ORIGIN + dgvpanel::W_AXIS * DISTANCE - dgvpanel::V_AXIS * LOWER; }
+VECTOR3 Eye () { return dgvpanel::ORIGIN + dgvpanel::W_AXIS * DISTANCE - dgvpanel::V_AXIS * LOWER + _V(0, 0.040, 0); }   // (4 cm up: the runway in sight over the glare shield at 10 degrees nose up)
+const double LEVEL_LOOK = -16 * RAD;                       // the look ahead: all of Main and the windscreen
 const VECTOR3 PASSENGER_EYE = _V(-0.62, 1.12, 4.78);         // in the front left one of the four seats (dgv_seat.py PASSENGERS)
 VECTOR3 OnPanel (double x, double v, double w) { return dgvpanel::ORIGIN + (_V(x, 0, 0) + dgvpanel::V_AXIS * v + dgvpanel::W_AXIS * w) * SCALE; }
 // click areas: the pages' controls from AID_CONTROL on, AID_PAGE for each page
@@ -275,11 +276,29 @@ void DgvCockpit::Top () const
 void DgvCockpit::Look (int p)
 {
 	if (!oapiCameraInternal ()) return;
-	const VECTOR3 way[2] = {Camera ().dir, p == MAIN && view == SEAT ? _V(0, -sin (10 * RAD), cos (10 * RAD)) : unit (StandOf (p).middle - EyeAt ())};   // (Main: as when one sits down)
+	const VECTOR3 way[2] = {Camera ().dir, p == MAIN && view == SEAT ? _V(0, sin (LEVEL_LOOK), cos (LEVEL_LOOK)) : unit (StandOf (p).middle - EyeAt ())};   // (Main: as when one sits down)
 	double yaw[2], pitch[2];
 	for (int i = 0; i < 2; i++) yaw[i] = std::atan2 (way[i].x, way[i].z), pitch[i] = std::asin (std::clamp (way[i].y, -1.0, 1.0));
 	if (view >= MODULE) yaw[1] = yaw[0] + std::remainder (yaw[1] - yaw[0], 2 * PI);   // (the short way round; in the seat past the windscreen)
-	turnFrom[0] = yaw[0], turnFrom[1] = pitch[0], turnTo[0] = yaw[1], turnTo[1] = pitch[1], turning = 1;
+	turnFrom[0] = yaw[0], turnFrom[1] = pitch[0], turnTo[0] = yaw[1], turnTo[1] = pitch[1], turning = 1, turnsTo = p;
+}
+
+bool DgvCockpit::PanelKey (int dir)
+{
+	if (!shown || view != SEAT || !oapiCameraInternal () || dir < 0 || dir > 3) return false;
+	// from a console to the one to the left, right, above, below; -1: on to the neighbour position (the passenger's seat)
+	static const int TO[4][4] = {{DOCKING, REACTORS, -1, SYSTEMS}, {DOCKING, REACTORS, MAIN, -1}, {-1, MAIN, MAIN, SYSTEMS}, {MAIN, -1, MAIN, SYSTEMS}};
+	const int on = turning > 0 ? turnsTo : LookedAt (), to = TO[on < 0 ? MAIN : on][dir];
+	if (to < 0) return on >= 0 && dir != 0;
+	Look (to);
+	return true;
+}
+
+bool DgvCockpit::Checklist ()
+{
+	if (!shown || view >= PASSENGER) return false;
+	knee.Toggle ();
+	return true;
 }
 
 int DgvCockpit::LookedAt () const
@@ -350,6 +369,8 @@ bool DgvCockpit::Load (int id)
 	oapiVCRegisterMFD (MFD_RIGHT, &mfd[1]);
 	if (hud.size > 0 && view < PASSENGER) oapiVCRegisterHUD (&hud);
 	oapiVCRegisterArea (AID_TOP, PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE);   // (first, so that a control on it is found over it)
+	auto fitting = [](int i) { oapiVCRegisterArea (AID_FIT + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP); };
+	if (view == SEAT || view == PASSENGER) for (int i = 0; i < DgvFit::VISORS; i++) fitting (i);   // (the shades: at the windows, behind all else)
 	if (view == SEAT) for (int i = 0; i < 7; i++) oapiVCRegisterArea (AID_CABIN + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP);
 	Top ();
 	for (int p = 0; p < NPAGE; p++) if (view < PASSENGER) {   // (out of a passenger's reach)
@@ -362,7 +383,7 @@ bool DgvCockpit::Load (int id)
 			oapiVCSetAreaClickmode_Quadrilateral (aid, q[0], q[1], q[2], q[3]);
 		}
 	}
-	if (view == SEAT || view == PASSENGER) for (int i = 0; i < DgvFit::NTHING; i++) oapiVCRegisterArea (AID_FIT + i, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP);
+	if (view == SEAT || view == PASSENGER) for (int i = DgvFit::VISORS; i < DgvFit::NTHING; i++) fitting (i);
 	if (view < PASSENGER) oapiVCRegisterArea (AID_KNEE, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN);
 	if (view >= MODULE) {
 		oapiVCRegisterArea (AID_VIEW, PANEL_REDRAW_NEVER, PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_LBUP);
@@ -506,7 +527,7 @@ void DgvCockpit::Press (const std::string &name)
 		return;
 	}
 	if (name == "BtnAutoStart") { ship.Host ().QuickStart (); return; }
-	if (name == "BtnMasterShutdown") { ship.Host ().ColdDark (); return; }
+	if (name == "BtnMasterShutdown") { ship.MasterShutdown (); return; }
 	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
 	if (name == "BtnRx1Hold" || name == "BtnRx2Hold") { ship.Host ().SetControl (name[5] == '2' ? "rx2_cool" : "rx1_cool", 1); return; }
 	if (name == "KeyPayload") { ship.PayloadWindow (); return; }
@@ -516,7 +537,7 @@ void DgvCockpit::Press (const std::string &name)
 	for (int i = 0; i < 5; i++) if (name == CAMKEY[i]) { ship.cameras.at = i; return; }
 	for (auto &k : PAGEKEY) if (name == k.key) { Look (k.page); return; }
 	if (name == "KeyPageSeat") { if (view == SEAT) GetUp (); else oapiSetPanel (SEAT); return; }
-	if (name == "KeyChecklist") { knee.Toggle (); return; }
+	if (name == "KeyChecklist") { Checklist (); return; }
 	if (name == "KeyExtViewer") { ViewerKey (); return; }
 	if (Starts (name.c_str (), "Mfd")) {
 		const int mfd = name[3] == 'R' ? MFD_RIGHT : MFD_LEFT;
@@ -814,6 +835,7 @@ std::string DgvCockpit::Under (double x, double y)
 			}
 			if (safety.Worn () ? y < -0.62 && std::fabs (x) * s.tx < 0.5 * s.ty : safety.MaskOut (4) && over (safety.MaskPlace (4), 0.06)) return safety.Words (safety.Worn () ? DgvSafety::WORN : DgvSafety::MASK + 4);
 			if (over (MASK_BOX, 0.07)) return safety.Words (DgvSafety::BOXES);
+			if (over (loose.At (loose.Count () - 1), 0.05)) return loose.Words (loose.Count () - 1);
 			if (VECTOR3 q[4]; knee.Usable ()) {
 				knee.Quad (q);
 				if (over ((q[1] + q[2]) * 0.5, 0.12)) return "";
@@ -871,7 +893,7 @@ void DgvCockpit::Small (double own)
 		const double d = rooms.Ray (dgvcabin::V (s.eye), dgvcabin::V (dir), 3);
 		if (d > 0) ship.pod.aim[grab] = s.eye + dir * d, ship.pod.lamp[grab] = true;
 	}
-	const bool power = Power ("avionics"), air = ship.Blows ();
+	const bool power = ship.Host ().Active () && ship.Host ().Sys ().Elec ().BatterySoc ("bat") > 0, air = ship.Blows ();   // (the reading lamps: straight off the battery, to find the switches by)
 	int show = 0;
 	for (int i = 0; i < 2; i++) {
 		const bool on = power && ship.pod.lamp[i];
@@ -942,6 +964,8 @@ DgvCockpit::Keyed DgvCockpit::ControlUnder (double x, double y) const
 		{"LeverHover", {"Hover engines", {"hover_up", "hover_down"}}}, {"WheelTrim", {"Trim", {"trim_down", "trim_up"}}},
 		{"RotRcsMode", {"RCS", {"rcs"}}}, {"RotAfCtrl", {"Control surfaces", {"surfaces"}}}, {"KeyHudColour", {"HUD colour", {"hud_colour"}}},
 		{"LeverDockRelease", {"Undock", {"undock"}}}, {"KeyPayload", {"Payload", {"payload_window"}}},
+		{"KeyChecklist", {"Checklist", {"checklist"}}}, {"KeyPageMain", {"Look at Main", {"panel_up"}}}, {"KeyPageSys", {"Look at Systems", {"panel_down"}}},
+		{"KeyPageDock", {"Look at Docking", {"panel_left"}}}, {"KeyPageRx", {"Look at Reactors", {"panel_right"}}},
 	};
 	if (!shown || view >= PASSENGER) return {};
 	const Sight s = Camera ();
@@ -1025,7 +1049,7 @@ void DgvCockpit::Step (double dt)
 	if (power && !powered && !fresh) upAt = oapiGetSysTime ();   // (not on coming into the cockpit of a running ship)
 	powered = power;
 	if (fresh) lightShown = -1, frostShown = -1, drawnAt = -1;
-	if (seated) oapiCameraSetCockpitDir (view == MODULE ? PI : 0, (view == SEAT || view >= MODULE ? -10 : -4) * RAD);   // (the first look: the panel's upper half and the windscreen)
+	if (seated) oapiCameraSetCockpitDir (view == MODULE ? PI : 0, view == SEAT ? LEVEL_LOOK : (view >= MODULE ? -10 : -4) * RAD);   // (the first look)
 	seated = false;
 	const double own = oapiGetTimeAcceleration () == 1 ? oapiGetSimStep () : dt;   // (the pilot moves in real time; the same but for fixed steps: tests)
 	if (Free ()) {
@@ -1422,7 +1446,7 @@ void DgvCockpit::DrawCompass (DgvDraw &d)
 
 void DgvCockpit::DrawEngines (DgvDraw &d)
 {
-	const double lvl[4] = {ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_MAIN, 0)), ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_MAIN, 1)), ship.MainHydrogen (), ship.RcsPropellant ()};
+	const double lvl[4] = {ship.MainThrust (0), ship.MainThrust (1), ship.MainHydrogen (), ship.RcsPropellant ()};
 	const char *name[4] = {"THR L", "THR R", "H2", "RCS"};
 	const double u = d.W / 4, top = 8, h = d.H - 62;
 	for (int i = 0; i < 4; i++) {
@@ -1430,6 +1454,10 @@ void DgvCockpit::DrawEngines (DgvDraw &d)
 		const DWORD col = i < 2 ? DgvDraw::GREEN : v < 0.1 ? DgvDraw::RED : i == 2 ? DgvDraw::BLUE : DgvDraw::YELLOW;
 		d.Box (x - 6, top + 2 + (h - 4) * (1 - v), 12, (h - 4) * v, col);
 		d.Frame (x - 8, top, 16, h, DgvDraw::RGB_ (205, 208, 212), 1.3);
+		if (i < 2) {                                         // (the lever's place: apart from the bar when the engine does not follow)
+			const double y = top + 2 + (h - 4) * (1 - std::clamp (ship.GetThrusterLevel (ship.GetGroupThruster (THGROUP_MAIN, i)), 0.0, 1.0));
+			d.Line (x - 11, y, x + 11, y, DgvDraw::WHITE, 1.5);
+		}
 		d.Text (x, top + h + 13, name[i], 10.5, DgvDraw::WHITE);
 	}
 	const auto &c = ship.Controls ();

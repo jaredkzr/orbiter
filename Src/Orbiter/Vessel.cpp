@@ -7550,6 +7550,11 @@ bool Vessel::LoadVC (int id) const
 		return false;
 }
 
+bool Vessel::PanelKey (int dir) const
+{
+	return modIntf.v && modIntf.v->Version() >= 2 && ((VESSEL3*)modIntf.v)->clbkGeneric (VMSG_PANELKEY, dir, 0) == 1;
+}
+
 bool Vessel::VCRedrawEvent (int id, int event, SURFHANDLE surf) const
 {
 	if (modIntf.v && modIntf.v->Version() >= 1)

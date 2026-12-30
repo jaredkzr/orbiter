@@ -285,8 +285,9 @@ The cabin seats a pilot, in the middle under the three-pane windscreen, and four
 the glass cockpit to the **pilot's seat** and back: **Main** ahead, **Docking and bay** on the left, **Reactors** on the right,
 **Systems** below Main, and free look (drag with the right mouse button, or the arrow keys; looking back, the head leans round
 the headrest). The PAGE SELECT keys under Main turn the head to a console; the key of the one looked at is lit.
+So do Alt and the arrow keys (Orbiter layout: Ctrl): from Main left, right and down to the others, and back.
 
-Alt+Left is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
+Alt+Left from Docking is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
 module aboard, Alt+Left leads on into it.
 
 **Out of the seat** (O, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
@@ -318,7 +319,7 @@ Things do not touch each other. They are saved with the flight (`LOOSE` lines), 
 The **capybara** in its space helmet hangs from the ceiling by the windscreen. It goes by the real motion of the ship at its hook, the attitude jets' small pushes too: it floats in free fall, hangs back under thrust, lags behind and leans out in a turn, and hangs straight down while the brakes hold the ship against the engines. A click gives it a nudge.
 
 The **overhead pod** has two reading lamps and two air outlets, also within the pilot's reach from the seat. A click on a lamp
-switches it; with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2
+switches it, also with the ship shut down (they hang on the battery); with the button held its light follows the pointer. A click on an outlet opens or shuts it: open, it hisses while the CO2
 SCRUBBER's fan runs, and helps clear a frosted windscreen (`POD` line).
 
 **Shades and visors.** Each of the seven windows has a pleated shade, and two tinted visors hang above the panel. A click draws one
@@ -329,7 +330,7 @@ cabin gets darker as they close. From outside they hardly show behind the dark g
 **The pilot's seat** slides 10 cm back and 5 cm ahead, rises 4 cm and sinks 5, and leans back to 24 degrees: three rockers on the SEAT panel, on the
 slanted plate to the right of Main; hold them. The eye goes with it. The round button puts it back.
 
-**The kneeboard**: CHECKLIST, on the strip under Main, brings out an electronic page with thirteen checklists, from the start of the
+**The kneeboard**: CHECKLIST, on the strip under Main, or Alt+T, brings out an electronic page with thirteen checklists, from the start of the
 reactors to a spacewalk, a fire and a leak, and opens it at the one that fits the moment. An item with a ring ticks itself when the ship is so; one with
 a box is the pilot's, with a click. The next one due is marked. PREV, NEXT: other lists; RESET: this list's ticks off; STOW, or
 CHECKLIST again: away. It is on an arm beside the seat.
@@ -411,7 +412,7 @@ on a wheel brake both. Left, a wheel brake springs back.
 - A **master light** goes out when pressed and comes on again with the next alert.
 - CALLOUTS switches the crew's voice off for this ship (`callouts`; the voice's general switch is in Orbiter's settings).
 - EXT VIEWER shows the outside cameras on the right display; pressed again, what was there before. (Any display has the page:
-  SEL, External Viewer.)
+  SEL, External Viewer.) In the air with the gear down it opens on the APPROACH camera.
 
 ### Systems
 
@@ -421,7 +422,8 @@ Buses, battery, valves, pumps, thermal control, life support, the active alerts 
   shuts the guard and switches back.
 - Sixteen **circuit breakers** (controls `cb_...`): one that is open cuts its loads whatever their switches say, and shows
   as a caution. LIGHTS is one breaker for all lights. AUTO START closes them all.
-- AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off. LAMP TEST lights every lamp while held.
+- AUTO START is the quick start (Alt+Q); MASTER SHUTDOWN switches everything off, on the ground
+  or docked only. LAMP TEST lights every lamp while held.
 - PROPELLANT DUMP vents hydrogen while the auxiliary valves have power.
 - WINDSHIELD HEAT draws 1.2 kW and warms the windscreen by 45 K. A heated cabin keeps it clear, far
   out with a cold hull too; in a cold one the cabin's moisture ices it over in some four minutes and more, with the caution
@@ -452,10 +454,12 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - **PULL TO UNDOCK** releases the nose port.
 - LIGHTS: the docking light, the wing and fin floodlights and the **area lights**, which light the ground 10 to 15 m about the
   parked ship (no key of their own; one can be set in the settings).
-- The **external viewer** has four cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
-  is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. ZOOM goes to ten times. It
+- The **external viewer** has five cameras: NOSE looks out through the docking tunnel, BELLY straight down (the ship's nose
+  is up, with the height above ground), BAY aft through the cargo bay, TAIL between the engines. APPROACH
+  (APP on a display) looks ahead and 12 degrees down from under the nose: the runway, with the horizon and the point the
+  ship flies to. ZOOM goes to ten times. It
   is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
-  `dgv:camera`: 0 off, 1 to 4, and `dgv:pictures`: how many were taken). The cameras set their own exposure. They do not show
+  `dgv:camera`: 0 off, 1 to 5, and `dgv:pictures`: how many were taken). The cameras set their own exposure. They do not show
   volumetric clouds, city buildings, ground plants, stars, smoke or volumetric engine plumes (flames are plain).
 - CARGO: a window for each of the bay's payloads, numbered from the front as they were loaded (a number stays with its
   payload when another has gone): its name and FIXED, LATCHED, ARMED: DOORS SHUT or READY TO RELEASE. ARM needs bay power;
@@ -504,13 +508,15 @@ them in flight. Everything here has its switch on the panel too: rest the pointe
 | Alt+P | Alt+P | payload window |
 | Alt+G | Alt+G | gimbal panel |
 | O | Alt+W | out of the seat, and back (from the pilot's seat) |
+| Alt+T | Alt+T | checklist |
+| Alt+arrows | Ctrl+arrows | look at a console |
 | Alt+Q | Alt+Q | quick start (every system on, reactors on at once) |
 
 The Systems MFD (mode key E): pages POWER (reactors, battery, buses and every
 switch, with a cursor), HEAT (node temperatures, radiator), AIR (cabin
 pressure, O2, CO2, temperature, O2 store, crew, passengers), ALERTS. Buttons: PG next
 page, UP/DN cursor (on AIR: passengers aboard, 0 to 4, on the ground or docked only), TGL toggle the switch under the cursor, QS quick start,
-CLD cold and dark. The master caution or warning shows on every page. (No
+CLD cold and dark (on the ground or docked). The master caution or warning shows on every page. (No
 alert sounds yet, so there is no master-caution reset key.)
 
 ## Lights and hot engines

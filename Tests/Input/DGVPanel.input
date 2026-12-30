@@ -41,6 +41,9 @@ lua check ("pictures_taken", cam ("pictures") > 2, "no pictures")
 click @vc.142
 wait 3
 lua is ("tail_camera", cam ("camera"), 4)
+click @vc.145
+wait 3
+lua is ("approach_camera", cam ("camera"), 5)
 click @vc.162
 wait 10
 
@@ -224,6 +227,58 @@ lua is ("flood_lights", ctl ("lt_flood"), 1)
 click @vc.525
 wait 3
 lua is ("area_lights", ctl ("lt_area"), 1)
+
+# the panel keys turn the head: down to Systems (its lamp test key under the pointer's reach), up again, left to Docking, and
+# once more left to the passenger's seat; the checklist by its key; MASTER SHUTDOWN is refused in flight
+keydown Left Ctrl
+key Down
+keyup Left Ctrl
+wait 40
+click @vc.327
+wait 3
+lua is ("key_systems", ctl ("main_valves"), 0)
+click @vc.327
+wait 3
+click @vc.309
+wait 3
+lua is ("no_shutdown_in_flight", ctl ("avionics"), 1)
+keydown Left Ctrl
+key Up
+keyup Left Ctrl
+wait 40
+keydown Left Ctrl
+key Left
+keyup Left Ctrl
+wait 40
+click @vc.503
+wait 3
+lua is ("key_docking", ctl ("lt_flood"), 0)
+keydown Left Ctrl
+key Left
+keyup Left Ctrl
+wait 40
+lua is ("key_passenger", v:get_channel ("dgv:view"), 6)
+keydown Left Ctrl
+key Right
+keyup Left Ctrl
+wait 40
+lua is ("key_back", v:get_channel ("dgv:view"), 5)
+keydown Left Alt
+key T
+keyup Left Alt
+wait 60
+lua is ("key_checklist", v:get_channel ("dgv:knee:open"), 1)
+keydown Left Alt
+key T
+keyup Left Alt
+wait 60
+# the V/S wheel: more on its right half, where the plate says +
+lua look (0, -16)
+wait 5
+click @vc.123+12,0
+wait 3
+lua is ("wheel_plus", ctl ("hov_set") > 0, true)
+lua v:set_channel ("sys:ctrl:hov_set", 0)
 
 # the passenger's seat, left of the pilot's: nothing is in reach there; nobody boards in flight
 lua oapi.set_panel (6)

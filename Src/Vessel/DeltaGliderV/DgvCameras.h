@@ -1,4 +1,4 @@
-// The DG-V's outside cameras: nose (through the docking tunnel), belly, cargo bay and tail. One picture at a time, taken
+// The DG-V's outside cameras: nose (through the docking tunnel), belly, cargo bay, tail, and approach (ahead and down). One picture at a time, taken
 // only while a screen shows it: the EXTERNAL VIEWER on the Docking page, or the External Viewer page of a display.
 #pragma once
 #include "Orbitersdk.h"
@@ -8,7 +8,7 @@ class DeltaGliderV;
 
 class DgvCameras {
 public:
-	enum Id { OFF, NOSE, BELLY, BAY, TAIL, NCAM };
+	enum Id { OFF, NOSE, BELLY, BAY, TAIL, APPROACH, NCAM };
 	static const int W = 960, H = 540;                  // [pixels] the picture
 
 	explicit DgvCameras (DeltaGliderV &s): ship (s) {}
@@ -23,6 +23,7 @@ public:
 	int asked = 0;                                      // pictures asked for (tests)
 private:
 	bool Ask ();
+	void Path (DgvDraw &d, double high);                // the horizon, and the point the ship flies to
 	DeltaGliderV &ship;
 	SURFHANDLE picture = nullptr;
 };

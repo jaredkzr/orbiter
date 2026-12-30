@@ -500,6 +500,7 @@ int Pane::SwitchPanel (int dir)
 		break;
 	case 3:
 		if (vcockpit) {
+			if (g_focusobj && g_focusobj->PanelKey (dir)) return vcid;
 			id = vcockpit->Connect (dir);
 			if (id >= 0) id = SelectVC (id);
 		}

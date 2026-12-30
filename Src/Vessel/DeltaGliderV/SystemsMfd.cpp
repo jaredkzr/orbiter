@@ -169,7 +169,7 @@ bool SystemsMfd::ConsumeKeyBuffered (DWORD key)
 		}
 		InvalidateDisplay (); return true;
 	case OAPI_KEY_Q: h.QuickStart (); InvalidateDisplay (); return true;
-	case OAPI_KEY_C: h.ColdDark (); InvalidateDisplay (); return true;
+	case OAPI_KEY_C: dg->MasterShutdown (); InvalidateDisplay (); return true;
 	}
 	return false;
 }

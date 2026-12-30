@@ -1785,6 +1785,13 @@ int DeltaGliderV::clbkConsumeBufferedKey (DWORD key, bool down, char *kstate)
 	return 0;
 }
 
+bool DeltaGliderV::MasterShutdown ()
+{
+	if (host.CrewLocked ()) { Message (host.LockMessage ()); return false; }
+	if (!GroundContact () && !DockingStatus (0)) { Message ("Master shutdown: on the ground or docked only"); return false; }
+	return host.ColdDark ();
+}
+
 bool DeltaGliderV::clbkPlaybackEvent (double simt, double event_t, const char *event_type, const char *event)
 {
 	if (host.PlaybackEvent (event_t, event_type, event)) return true;
@@ -2219,6 +2226,7 @@ void DeltaGliderV::PartsLost (bool any)
 
 int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 {
+	if (msgid == VMSG_PANELKEY) return cockpit->PanelKey (prm) ? 1 : 0;
 	if (msgid == VMSG_PARTLOST) { PartsLost (); return 0; }
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
@@ -2312,6 +2320,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			return 0;
 		}
 		if (!std::strncmp ((const char*)context, "take_up:", 8)) return TakeUp (oapiGetVesselByName ((char*)context + 8)) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "checklist")) return cockpit->Checklist () ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "window:payload")) { PayloadWindow (); return 1; }
 		int key = 0;
 		if (std::sscanf ((const char*)context, "arm:%d", &key) == 1) return ArmCargo (key, true) ? 1 : 0;

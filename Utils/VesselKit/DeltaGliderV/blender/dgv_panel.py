@@ -52,7 +52,7 @@ def main_page ():
 	# hover stabilisation
 	p.cap (18, 334, 836, 'HOVER STABILISATION')
 	for i, (n, l) in enumerate ((('Level', 'LEVEL'), ('HoldVS', 'HOLD|V/S'), ('HoldAlt', 'HOLD|ALT'))): p.key ('Key' + n, 66 + i * 110, 858, 92, 46, l)
-	p.line (66, 912, 66, 926, 176, 926, 176, 912); p.line (121, 926, 121, 939); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '+   SET   −', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
+	p.line (66, 912, 66, 926, 176, 926, 176, 912); p.line (121, 926, 121, 939); p.t (24, 966, 'V/S', 14, an='l'); p.t (190, 967, 'm/s', 12, an='l'); p.t (268, 942, '−   SET   +', 13); p.t (24, 1020, 'ALT', 14, an='l'); p.t (190, 1021, 'm', 12, an='l')
 	p.window ('ReadVS', 64, 946, 180, 978); p.window ('ReadAlt', 64, 1000, 180, 1032); p.wheel ('WheelVS', 268, 964, 104, 26)
 	# displays, attitude
 	p.mfd ('L', 402, 534); p.mfd ('R', 1188, 534); p.cap (374, 760, 935, 'ATTITUDE PROGRAM')
