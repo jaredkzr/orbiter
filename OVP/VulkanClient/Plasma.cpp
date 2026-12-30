@@ -118,9 +118,9 @@ void SheathState::Colour (float t, float rgb[3])
 
 void SheathState::GasColour (float glow, float rgb[3])
 {
-	// (the layer's mean: red-pink, towards orange as its hot core grows)
+	// (the layer's mean, plasma_vol.frag Ramp: a red-orange, yellower as its hot core grows)
 	float g = std::clamp (glow, 0.0f, 1.0f);
-	rgb[0] = 1.0f, rgb[1] = 0.16f + 0.10f * g, rgb[2] = 0.36f - 0.10f * g;
+	rgb[0] = 1.0f, rgb[1] = 0.26f + 0.18f * g, rgb[2] = 0.08f + 0.10f * g;
 }
 
 double SheathState::Buffet (double amount) const
@@ -143,14 +143,14 @@ double SheathState::Buffet (double amount) const
 
 double SheathState::Hold (double display, float glow)
 {
-	double g = std::clamp (glow / 0.6, 0.0, 1.0);
-	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.05 + 0.95 * g * g * (3.0 - 2.0 * g));
+	double g = std::clamp (glow / 0.8, 0.0, 1.0);
+	double v = display * std::max ((double)glow * glow, 1e-6), most = 0.65 * (0.02 + 0.98 * g * g * (3.0 - 2.0 * g));
 	return v > most ? most * (1.0 + 0.03 * std::log (v / most)) / v : 1.0;
 }
 
 void SheathState::TrailColour (const float hull[3], float rgb[3])
 {
-	rgb[0] = hull[0], rgb[1] = 0.22f * hull[1], rgb[2] = 0.17f + 0.20f * hull[2];
+	rgb[0] = hull[0], rgb[1] = 0.12f + 0.40f * hull[1], rgb[2] = 0.05f + 0.20f * hull[2];
 }
 
 double SheathState::Thickness (double size) const
@@ -688,16 +688,16 @@ void PlasmaRenderer::Draw ()
 		p.tile[2] = 1.0f / ATLAS_N, p.tile[3] = WN;
 		// (the sheets fade over some vessel sizes, the lee wake's glow
 		// behind it over more: longer at stronger heating)
-		float Lc = 1.5f + 3.0f * g, Lw = 1.0f + 2.5f * g;
+		float Lc = 1.0f + 1.7f * g, Lw = 0.9f + 1.6f * g;
 		// (from afar the rush goes over into the trail's slow change: its
 		// streaks fainter from some 40 vessel sizes on, gone at 300)
 		const float rush = (float)std::clamp ((std::log (sh.px) - std::log (0.0033)) / (std::log (0.025) - std::log (0.0033)), 0.0, 1.0);
-		p.box[0] = -1.6f, p.box[1] = rush, p.box[2] = std::min (4.0f + 3.0f * Lw, 20.0f), p.box[3] = sh.phase;
+		p.box[0] = -1.6f, p.box[1] = rush, p.box[2] = std::min (4.0f + 4.0f * Lw, 20.0f), p.box[3] = sh.phase;
 		p.look[0] = g, p.look[1] = sh.phaseLen, p.look[2] = 0.035f + 0.035f * g, p.look[3] = (float)sh.size;
 		// (exposure plan G4: the gas at half its light - a sheet over most of
 		// the view had hidden the ship; ORBITER_VK_PLASMA_GAIN for tests)
 		static const float volGain = getenv ("ORBITER_VK_PLASMA_GAIN") ? (float)atof (getenv ("ORBITER_VK_PLASMA_GAIN")) : 0.5f;
-		p.misc[0] = (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03 * rush);
+		p.misc[0] = sh.s.inside ? (float)std::clamp (-dotp (sh.s.upView, sh.s.dirView), -1.0, 1.0) : (float)(frameNo & 63), p.misc[1] = Lc, p.misc[2] = Lw, p.misc[3] = VOL_INTENSITY * volGain * g * g * (float)sh.s.Buffet (0.03 * rush);
 		vkCmdPushConstants (cmd, volLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 		count++;

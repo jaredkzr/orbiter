@@ -232,7 +232,7 @@ void ReentryTrails::Lay (PlumeConfig &cfg)
 		}
 		Point p{};
 		p.pos = lp, p.t0 = simt;
-		p.width = (float)std::max (0.95 * len, 6.0);
+		p.width = (float)std::max (0.6 * len, 6.0);
 		p.life = (float)Afterglow (rho);
 		p.bright = p.life / 34.0f; // [s] (e-fold: a bright part of some 10 s of 120)
 		bool fresh = t.pts.empty () || dt > std::max (0.5, 2.5 * oapiGetSimStep ());
@@ -276,7 +276,7 @@ bool ReentryTrails::Under (const VECTOR3 &camPos)
 	return length (camPos - gp) - oapiGetSize (hp) < 15e3;
 }
 
-void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const MATRIX3 &camRot, bool mask)
+void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const MATRIX3 &camRot, bool mask, OBJHANDLE own)
 {
 	count = 0, shown = 0.0;
 	if (!enabled || trails.empty ()) return;
@@ -295,7 +295,7 @@ void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const
 	for (auto &kv : trails) {
 		Trail &t = kv.second;
 		const size_t n = t.pts.size ();
-		if (n < 2) continue;
+		if (n < 2 || kv.first == own) continue;
 		VECTOR3 gp, cam;
 		MATRIX3 R;
 		oapiGetGlobalPos (t.body, &gp);
@@ -321,7 +321,7 @@ void ReentryTrails::Draw (VkDescriptorSet frameSet, const VECTOR3 &camPos, const
 		Part part{ (uint32_t)gpu.size (), 0, {} };
 		VECTOR3 c = tmul (camRot, gp - camPos);
 		part.pc.centre[0] = (float)c.x, part.pc.centre[1] = (float)c.y, part.pc.centre[2] = (float)c.z, part.pc.centre[3] = camStep;
-		const double head = t.pts.back ().s, sBase = std::floor (t.pts.front ().s / WRAP) * WRAP, fadeIn = 10.0 * t.size;
+		const double head = t.pts.back ().s, sBase = std::floor (t.pts.front ().s / WRAP) * WRAP, fadeIn = 16.0 * t.size; // (as the gas about the ship fades: plasma_vol.frag's box)
 		auto tangent = [&](size_t i) {
 			size_t a = (i > 0 && !t.pts[i].brk) ? i - 1 : i, b = (i + 1 < n && !t.pts[i + 1].brk) ? i + 1 : i;
 			VECTOR3 g = vp[b] - vp[a];

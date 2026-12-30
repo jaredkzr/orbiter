@@ -53,7 +53,7 @@ float Lumps (vec3 q, float size, float drift, float stretch)
 vec3 Cooling (float x)
 {
 	const vec3 C[6] = vec3[6] (vec3 (1.00, 0.56, 0.20), vec3 (1.00, 0.34, 0.08), vec3 (1.00, 0.22, 0.05),
-		vec3 (1.00, 0.15, 0.07), vec3 (0.90, 0.17, 0.17), vec3 (0.78, 0.20, 0.27));
+		vec3 (1.00, 0.17, 0.07), vec3 (0.88, 0.18, 0.12), vec3 (0.75, 0.20, 0.18));
 	float t = clamp (1.45 * log2 (1.0 + 1.2 * x), 0.0, 4.999);
 	int i = int (t);
 	return mix (C[i], C[i + 1], t - float (i));
@@ -100,10 +100,9 @@ void main ()
 	// where the heating flared and where it paused: over some 1.5, 6 and 25 km
 	float flare = 0.7 * N (vec3 (13.0, 411.0, s), 8192.0, 0.0, 1.0) + N (vec3 (77.0, 0.0, s), 32768.0, 0.0, 1.0) + N (vec3 (0.0, 991.0, s), 131072.0, 0.0, 1.0);
 	c *= exp2 (mix (mix (0.4, 2.5, smoothstep (0.1, 1.5, x)), 6.0, old) * flare) * vLight.rgb * (I * vLight.a * smoothstep (0.0, 0.15, left));
-	// (it leaves the ship as pink as the gas there, and turns by way of red
+	// (it leaves the ship as red as the gas there (plasma_vol.frag), and turns
 	// to orange over the first 10 - 15 km)
-	c = mix (1.45 * dot (c, vec3 (0.5, 0.3, 0.2)) * mix (vec3 (1.0, 0.08, 0.24), vec3 (1.0, 0.15, 0.08), smoothstep (0.0, 0.25, x)),
-		c, smoothstep (0.0, 0.55, x));
+	c = mix (1.45 * dot (c, vec3 (0.5, 0.3, 0.2)) * vec3 (1.0, 0.23, 0.09), c, smoothstep (0.0, 0.55, x));
 	// (the camera in it: faded, not a band across the screen)
 	c *= smoothstep (0.6 * w, 2.5 * w, length (vPos));
 	c = PreExp (c);

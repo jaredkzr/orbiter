@@ -109,6 +109,8 @@ void main ()
 		l.T *= 1.0 - pc.veil * mix (1.0, 0.3, along) * (1.0 - hot) * w * shown;
 	}
 	if (pc.lift <= 0.0) {
+		// (a third of its light, then the cap: the cap alone made one flat shape with an edge of it)
+		l.emit *= 0.3;
 		float m = max (l.emit.r, max (l.emit.g, l.emit.b)) * pc.exposure;
 		l.emit *= pc.most * (1.0 - exp (-m / pc.most)) / max (m, 1e-6);
 	}

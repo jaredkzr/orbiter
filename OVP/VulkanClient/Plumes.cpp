@@ -60,10 +60,9 @@ namespace {
 		                  { 0.74f, 0.50f, 0.32f },  0.40f, 12.0f, 0.3f, 0.9f, 0.4f, 0.0f, 60.0f, 150.0f },
 		{ "solid",        7e4,   { 1.0f, 0.94f, 0.82f }, 6.0f, { 0, 0, 0 },          0.0f, { 1.0f, 0.65f, 0.3f }, 6.0f, 0.25f, 0.6f, 1.2f, 150.0f,
 		                  { 0.95f, 0.95f, 0.93f },  0.85f, 40.0f, 0.0001f, 0.03f, 1.0f, 0.0f, 300.0f, 500.0f, { 1.0f, 0.48f, 0.14f } },
-		// (hypergolic attitude thrusters: a narrow yellow-orange cone, after
-		// photographs of the Shuttle's and Dragon's RCS; a brief puff of
-		// unburnt propellant as they light)
-		{ "rcs",          3e3,   { 1.0f, 0.72f, 0.38f }, 1.6f, { 0, 0, 0 },          0.0f, { 1.0f, 0.6f, 0.4f },  0.3f, 0.0f,  1.0f, 0.4f, 30.0f,
+		// (hypergolic attitude thrusters: a thin, see-through puff, bright at the
+		// nozzle only, after photographs of the Shuttle's and Dragon's RCS)
+		{ "rcs",          3e3,   { 1.0f, 0.78f, 0.52f }, 1.6f, { 0, 0, 0 },          0.0f, { 1.0f, 0.6f, 0.4f },  0.3f, 0.0f,  1.0f, 0.4f, 30.0f,
 		                  { 0.93f, 0.90f, 0.84f },  0.30f, 0.2f, -2.0f, -1.0f, 0.0f, 0.0f, 30.0f, 0.0f },
 		// (cold gas, e.g. nitrogen: no flame; a faint frosty cone in sunlight)
 		{ "coldgas",      2e3,   { 0.02f, 0.02f, 0.025f }, 1.0f, { 0, 0, 0 },        0.0f, { 0, 0, 0 },          0.0f, 0.0f,  1.0f, 0.3f, 20.0f,
@@ -813,9 +812,8 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	double vac = ion ? 1.0 : Clamp01 ((log10 (k) - 0.5) / 3.0);
 	double air = Clamp01 (p.ambientPressure / 101325.0);
 	double rj = ion ? 1.0 : std::clamp (pow (k, 0.25), 0.7, 3.0);
-	// (attitude thrusters: the visible cone stays narrow in vacuum)
 	bool attitude = p.type == PlumeType::RCS || p.type == PlumeType::ColdGas;
-	double spread = ion ? 0.12 : 0.05 + (attitude ? 0.22 : 0.5) * vac;
+	double spread = ion ? 0.12 : 0.05 + (attitude ? 0.36 : 0.5) * vac;
 	double mixSpread = 0.08 * (1.0 - vac);
 	double len = p.length / re * (0.45 + 0.55 * p.level) * (1.0 - 0.3 * vac);
 	if (attitude) len *= 1.4; // (the cone stays visible for many nozzle lengths)
@@ -1018,7 +1016,15 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	pc.shape2[0] = (float)cell, pc.shape2[1] = (float)diamonds;
 	pc.shape2[2] = attitude ? 1.0f : 0.0f;
 	pc.shape2[3] = c.cellDecay > 0.0f ? c.cellDecay : 2.5f;
-	const double cs = CameraScale (c); // (the camera: at its real radiance)
+	double cs = CameraScale (c); // (the camera: at its real radiance)
+	// (an attitude jet at night: held at its brightness by day, all of it alike, as
+	// the reentry's gas is (gashue.glsl). The camera open for the night, even the last
+	// hundredth of its light was white: a solid trumpet with a rim, cut off flat, and
+	// its light bleached the ship from nose to tail)
+	if (attitude) {
+		const double MOST = 0.8, v = 1.1 * std::max ({ c.core[0], c.core[1], c.core[2] }) * c.coreBrightness * cs * exposure;
+		if (v > MOST) cs *= MOST * (1.0 + 0.03 * log (v / MOST)) / v;
+	}
 	for (int i = 0; i < 3; i++) {
 		pc.core[i] = (float)(c.core[i] * c.coreBrightness * bright * cs);
 		pc.diamond[i] = (float)(c.diamond[i] * c.diamondBrightness * bright * cs);
@@ -1064,7 +1070,7 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 	// (attitude jets: the unburnt propellant and condensed gas in the cone,
 	// white in sunlight: seen in front of the lit Earth too, where the glow
 	// alone was lost)
-	if (attitude) pc.misc[2] = (float)((p.type == PlumeType::RCS ? 0.55 : 0.45) * p.level);
+	if (attitude) pc.misc[2] = (float)(0.3 * p.level);
 	pc.misc[3] = c.turbulence;
 	pc.misc2[0] = p.tint ? 0.35f : 0.0f;
 	pc.misc2[1] = (float)(p.seed % 1024);
@@ -1139,7 +1145,7 @@ int PlumeRenderer::Add (const PlumeDraw &p, uint32_t owner, PlumeInfo *info)
 			float l = lum (info->lightCol), t = lum (c.lightTint);
 			for (int k = 0; k < 3; k++) info->lightCol[k] = l * c.lightTint[k] / std::max (t, 1e-4f);
 		}
-		info->lightArea = 2.0 * radiusAt (zl) * re * zLit * re;
+		info->lightArea = 2.0 * radiusAt (zl) * re * zLit * re * (attitude ? 0.3 : 1.0); // (an attitude jet's light: its bright foot's)
 		// (and the splash on a surface: the gas spread over it glows too, a
 		// disc seen edge-on (its reach by the jet's width there), by its heat -
 		// a hovering ship's flame cut short by the pad lit a quarter as much)

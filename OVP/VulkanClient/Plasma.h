@@ -16,12 +16,12 @@
 // - the ray through each pixel is marched through the box around the
 //   vessel and its wake, up to the opaque scene (the prepass depth), the
 //   gas's emission by the field: the shock layer ahead of the windward
-//   surface (white-yellow at the hull, orange, red-pink, magenta at its outer
+//   surface (white-yellow at the hull, orange, red at its outer
 //   edge), the sheets streaming off the outline (widening, cooling and
 //   fading downstream), the dim lee wake behind it; streaks along the flow
 //   (plasma_vol.frag). Additive, with the reactive mask.
-// From within the vessel: the gas streaming past its windows, wisps with gaps
-// between them (PastWindows).
+// From within the vessel: the gas past its windows, a smooth glow fading upwards
+// (PastWindows).
 // More heated hulls than there are tiles: the rest as a shell (the mesh
 // pushed out ahead of its windward side, plasma.frag).
 // The hull's own glow (mesh.frag, material heat) is a dull red at its
@@ -46,6 +46,7 @@ struct SheathState {
 	VECTOR3 dirGlobal{};    // direction of motion through the air (global frame)
 	VECTOR3 dirView{};      // ... (view space)
 	VECTOR3 refView{};      // an axis of the vessel across it (view space): the flow's frame turns with the vessel, not the view (0: the view's)
+	VECTOR3 upView{};       // the vessel's up (view space): inside, the glow past its windows fades upwards
 	double speed = 0.0;     // airspeed [m/s]
 	bool inside = false;    // seen from within the vessel, through its windows (plasma_vol.frag INSIDE)
 	/// heating level and glow of a flux [W/m^2] from gas of stagnation

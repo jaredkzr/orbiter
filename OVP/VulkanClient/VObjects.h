@@ -109,6 +109,9 @@ public:
 	~VVessel ();
 	/// aerodynamic heating now (Sutton-Graves): false while too weak to glow
 	bool Sheath (struct SheathState &s) const;
+	/// carried by another vessel (attached to it: a module in its bay): in that
+	/// one's flow, with no gas, sparks, trail or light of its own
+	static bool Carried (const VESSEL *v);
 	/// Its meshes, some: about 2 ms of them a call, the next with the next
 	/// one; true once all are there, as the vessel has them then
 	bool MakeMeshes (bool some);

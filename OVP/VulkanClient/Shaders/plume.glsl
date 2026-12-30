@@ -16,7 +16,7 @@
 struct PlumeParams { // must match PlumeRenderer::Params
 	mat4 toLocal;  // view -> plume space [m]
 	vec4 shape;    // exit radius [m], length, jet radius after the exit, spread (tan of the half angle)
-	vec4 shape2;   // shock cell spacing, shock diamond strength, attitude thruster cone (1), cells over which the diamonds fade (1/e)
+	vec4 shape2;   // shock cell spacing, shock diamond strength, attitude thruster (1), cells over which the diamonds fade (1/e)
 	vec4 core;     // core emission (rgb), vacuum fraction
 	vec4 diamond;  // shock diamond emission (rgb), spread of the mixing layer
 	vec4 outer;    // afterburning emission (rgb), streakiness (0..1: the lower the Isp, the more streaks)
@@ -214,14 +214,13 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 		e *= pow (max (R, 1.0), -1.5 * P.hit2.z) * pow (max (hue, vec3 (1e-3)), vec3 (2.0 * s));
 	}
 	if (P.shape2.z > 0.5) {
-		// attitude thrusters: a narrow cone whose brightness across falls off
-		// slowly (density times path, about 1/R), with a brighter axis
-		float cone = prof / R * (0.3 + 0.7 * exp (-5.0 * u * u));
-		e = P.core.rgb * cone * (0.9 * exp (-5.0 * xi) + 0.12 * exp (-1.6 * xi)) * lam;
-		// (white-hot where it leaves the nozzle, a bright spike along its
-		// axis some way out)
+		// attitude thrusters: a thin puff, its light falling as the gas thins
+		// (its density as 1 / R^2) and cools, softly across, to nothing at its
+		// end; white-hot at the nozzle
+		float out1 = PlumeSq (max (1.0 - xi / 1.6, 0.0));
+		e = P.core.rgb * (0.9 * exp (-2.5 * u * u) * pow (max (R, 1.0), -1.7) * out1) * lam;
 		float peak = max (P.core.r, max (P.core.g, P.core.b));
-		e += mix (P.core.rgb, vec3 (peak), 0.6) * (exp (-max (x, 0.0) / 2.0) * exp (-4.0 * u * u) * 4.0 * clamp (0.12 / P.shape.x, 0.25, 1.0) + exp (-9.0 * xi) * exp (-12.0 * u * u) / R * 1.5);
+		e += mix (P.core.rgb, vec3 (peak), 0.6) * (1.6 * exp (-max (x, 0.0) / 1.5) * exp (-4.0 * u * u));
 	}
 	// shock cells: a bright Mach disc across the jet in each, and the
 	// oblique shocks between them (the diamonds)
@@ -245,7 +244,7 @@ vec4 PlumeMedium (PlumeParams P, vec3 p, vec3 ld)
 	// seen - and evenly: kept redder, a near-white jet's turned pink; soot
 	// as smoke scattered the sunlight: grey haze, not darker)
 	e *= 1.0 - STREAK_DARK_LOW * streakLow;
-	if (P.shape2.z > 0.5) smoke = P.misc.z * prof / R * exp (-2.2 * xi) * (0.4 + 0.6 * exp (-3.0 * u * u)) * lam;
+	if (P.shape2.z > 0.5) smoke = P.misc.z * exp (-2.5 * u * u) * pow (max (R, 1.0), -1.7) * PlumeSq (max (1.0 - xi / 1.6, 0.0)) * lam;
 	vec4 m = vec4 (e, smoke) * fadeIn * fadeOut;
 
 	// a surface in the way: the jet ends there, and its gas spreads along
@@ -326,7 +325,8 @@ bool PlumeBox (PlumeParams P, vec3 o, vec3 d, out vec3 lo, out vec3 ld, out floa
 bool PlumeClip (PlumeParams P, vec3 lo, vec3 ld, inout float t0, inout float t1)
 {
 	if (P.bend.z > 0.0 || P.hit.w > 0.0) return true;
-	float F = 3.0 * (1.0 + 0.12 * P.shape2.y) * (1.0 + 0.45 * P.misc.w);
+	float F = (P.shape2.z > 0.5 ? 2.2 : 3.0) * (1.0 // (an attitude thruster's: exp (-2.5 u^2), nothing beyond 2.2)
+		 + 0.12 * P.shape2.y) * (1.0 + 0.45 * P.misc.w);
 	float A = F * max (P.shape.z, 1.0), B = F * (P.shape.w + P.diamond.w);
 	// the cone r = B w, w from its apex
 	float w0 = lo.z + 0.15 + A / B;

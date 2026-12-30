@@ -48,11 +48,12 @@ void main ()
 	// trail would get brighter behind it)
 	float px = 2.0 * d / (abs (frame.proj[1][1]) * max (frame.jitter.w, 1.0));
 	float wm = max (w, 3.2 * px), k = max (sqrt (w / wm), mix (1.0, 0.7, smoothstep (0.0, 0.6, A.x / A.z)));
-	// (seen along it: brighter, a longer way through the gas)
-	k /= max (sl, 0.4);
+	// (seen along it: brighter, a longer way through the gas. But not down its
+	// axis: kilometres of it fall on one spot there, a bright star behind the ship)
+	k *= smoothstep (0.02, 0.3, sl) / max (sl, 0.4);
 	// (held at night as the gas around the ship; faint by day)
 	// (but for its first kilometres: there it goes on from that gas)
-	float DAY = mix (0.15, 0.08, smoothstep (0.0, 0.2, A.x / A.z));
+	float DAY = mix (0.09, 0.08, smoothstep (0.0, 0.2, A.x / A.z));
 	vLight.a *= k * DAY * GasHold (frame.camera.y * 4.0 * DAY, 1.0);
 	vec3 q = p + s * (side * OUT * wm);
 	vPos = q;
