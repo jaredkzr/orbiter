@@ -15,7 +15,7 @@
 #version 450
 
 layout(push_constant) uniform Draw {
-	vec4 ax, ay, az; // the star's axes (view space; y: the spin axis); ax.w: its radius
+	vec4 ax, ay, az; // the star's axes (view space; y: the spin axis); ax.w: its radius; a neutron star's: ay.w: its wind's rings (0..1), az.w: its field's lines
 	vec4 centre;     // xyz: the star (view space), w: its kind (0 like the Sun .. 4: Scene::DrawStarGlow)
 	vec4 colour;     // the corona's light at the limb
 	vec4 proj;       // the projection: x, y scale, x, y offset
@@ -71,6 +71,29 @@ float Jets (vec3 d, float b, float tc)
 	return I * min (inversesqrt (den), 2.0) * smoothstep (0.03, 0.3, den);
 }
 
+// a young pulsar's wind (the Crab's, Vela's): in the plane of its equator an
+// inner ring of knots and a broad torus of wisps moving slowly out, brighter
+// where it comes towards the camera
+float Wind (vec3 d, float b, float tc)
+{
+	vec3 c = draw.centre.xyz, A = draw.ay.xyz;
+	float k = dot (d, A), R = draw.ax.w, L = draw.jet.w, ak = abs (k);
+	float t = dot (c, A) / (ak < 1e-4 ? 1e-4 : k);
+	vec3 p = d * t - c;
+	float r = length (p), lr = log2 (max (r / R, 1e-3)), fw = fwidth (lr);
+	if (t <= 0.0 || r > 0.6 * L || r < 2.0 * R || (b < 1.0 && t > tc)) return 0.0;
+	vec3 u = p / r;
+	float sa = dot (u, draw.ax.xyz), ca = dot (u, draw.az.xyz), T = draw.prm.y, seed = draw.prm.z;
+	float x = r / (0.13 * L), ring = exp (-pow ((x - 1.0) / 0.10, 2.0)) * (0.45 + 1.1 * Noise (vec3 (sa * 7.0, ca * 7.0, seed + T * 0.05)));
+	float y = (r / (0.13 * L) - 2.3) / 0.75, torus = exp (-y * y);
+	// (wisps: broken arcs of all lengths moving outwards, fading where a pixel holds several)
+	float ph = lr * 9.0 - T * 0.25, w = Noise (vec3 (sa * 2.2, ca * 2.2, ph + seed)) * 0.6 + Noise (vec3 (sa * 5.0, ca * 5.0, ph * 2.3 + seed)) * 0.4;
+	w = mix (0.25, smoothstep (0.42, 0.85, w), 1.0 - smoothstep (0.04, 0.15, fw));
+	float I = 0.8 * ring + torus * (0.14 + 0.75 * w) + 0.10 * (0.3 + w) * smoothstep (0.15, 0.9, x) * (1.0 - smoothstep (0.9, 1.1, x));
+	float beam = 1.0 - 0.6 * dot (u, d); // (its near side comes towards the camera)
+	return I * beam * beam * smoothstep (0.02, 0.2, ak) * (1.0 - smoothstep (0.35 * L, 0.6 * L, r));
+}
+
 void main ()
 {
 	vec3 d = normalize (vec3 ((vNdc - draw.proj.zw) / draw.proj.xy, 1.0)), c = draw.centre.xyz;
@@ -80,6 +103,7 @@ void main ()
 	float b = length (q) / R, x = b - 1.0;
 	int kind = int (draw.centre.w + 0.5);
 	vec3 col = vec3 (0.0);
+	float wind = Wind (d, b, tc); // (its derivatives: outside any branch)
 	// (just within the limb too, fading: no line between disc and corona)
 	float inner = smoothstep (-0.002, 0.001, x);
 	x = max (x, 0.0);
@@ -99,16 +123,16 @@ void main ()
 			lift = on * exp (-x / hgt) * (0.9 * pow (thr, 5.0) + 0.5 * pow (thr2, 6.0));
 			lift += 0.5 * exp (-x / 0.006) * (0.6 + 0.8 * rays); // (the chromosphere, a thin red rim)
 		} else if (kind == 1) { // hot: the wind
-			float flow = Fbm (l * 9.0 + vec3 (0.0, 0.0, 0.0) + seed) * 0.6 + 0.6 * Noise (l * 24.0 + vec3 (log (b) * 9.0 - t * 0.15));
+			float flow = Fbm (l * 9.0 + seed) * 0.6 + 0.6 * Noise (l * 24.0 + vec3 (log (b) * 9.0 - t * 0.15));
 			I = 0.6 * exp (-x / 0.05) + 0.24 * exp (-x / 0.22) * (0.25 + 1.0 * flow) + 0.035 * exp (-x / 0.7) * rays * flow;
 		} else if (kind == 2) { // a giant: its envelope
-			float clump = Fbm (l * (5.0 + 1.4 * x) + seed);
-			I = 0.55 * exp (-x / 0.06) + 0.30 * exp (-x / 0.22) * smoothstep (0.25, 0.8, clump) + 0.03 * exp (-x / 0.6) * s;
+			float clump = Fbm (l * (5.0 + 1.4 * x) + seed + vec3 (0.0, t * 4e-3, 0.0)), lump = Fbm (l * 7.0 + seed + 11.0);
+			I = 0.55 * exp (-x / (0.015 + 0.10 * lump * lump)) + 0.30 * exp (-x / 0.22) * smoothstep (0.25, 0.8, clump) + 0.03 * exp (-x / 0.6) * s;
 		} else if (kind == 3) // a white dwarf
 			I = 0.7 * exp (-x / 0.02) + 0.16 * exp (-x / 0.14) + 0.04 * exp (-x / 0.6);
 		else { // a neutron star: field lines, r = L sin^2 from the axis
 			float shell = log2 (b / max (1.0 - l.y * l.y, 1e-3)), f = fract (shell * 1.7) - 0.5;
-			I = 0.6 * exp (-x / 0.05) + 0.2 * exp (-x / 0.5) + 0.13 * exp (-f * f * 60.0) * exp (-x / 0.7) * smoothstep (0.0, 0.15, x) * (0.3 + 1.2 * rays) * smoothstep (0.15, 0.6, s);
+			I = 0.6 * exp (-x / 0.05) + 0.2 * exp (-x / 0.5) + draw.az.w * 0.13 * exp (-f * f * 60.0) * smoothstep (0.10, 0.35, 1.0 - l.y * l.y) * exp (-x / (0.7 + 0.5 * max (draw.az.w - 1.0, 0.0))) * smoothstep (0.0, 0.15, x) * (0.3 + 1.2 * rays) * smoothstep (0.15, 0.6, s);
 		}
 		// (what lies before the camera, of a corona about it: no edge abeam of the star)
 		float ahead = 0.5 + 0.5 * tc / (abs (tc) + 0.6 * b * R);
@@ -121,6 +145,7 @@ void main ()
 		col += lum * vec3 (1.9, 0.38, 0.16) * lift;
 	}
 	if (draw.jet.w > 0.0) col += draw.jet.rgb * Jets (d, b, tc);
+	if (draw.ay.w > 0.0) col += draw.ay.w * wind * vec3 (0.62, 0.80, 1.15) * draw.jet.b / 1.25;
 	if (col.r + col.g + col.b <= 0.0) discard;
 	outColor = vec4 (col, 0.0);
 }

@@ -87,8 +87,8 @@ float Fbm (vec3 p)
 	return s;
 }
 
-// cellular noise: F2 - F1 (0 on the lanes between cells), cells drifting with t
-float Cells (vec3 p, float t)
+// cellular noise: F2 - F1 (0 on the lanes between cells), cells drifting with t; y: F1
+vec2 Cells2 (vec3 p, float t)
 {
 	vec3 i = floor (p), f = fract (p);
 	float d1 = 8.0, d2 = 8.0;
@@ -102,7 +102,18 @@ float Cells (vec3 p, float t)
 				if (d < d1) d2 = d1, d1 = d;
 				else if (d < d2) d2 = d;
 			}
-	return d2 - d1;
+	return vec2 (d2 - d1, d1);
+}
+float Cells (vec3 p, float t) { return Cells2 (p, t).x; }
+
+// convection: gas rising bright in the middle of a cell, sinking in narrow
+// dark lanes, the cells of uneven size and outline; about 0 in the mean, -1
+// in the lanes, 0.6 in the middles
+float Convection (vec3 p, float t, float aa, float soft)
+{
+	p += 0.45 * vec3 (ValueNoise (p * 0.9 + 3.0), ValueNoise (p.yzx * 0.9 + 9.0), ValueNoise (p.zxy * 0.9 + 17.0)) + 0.12 * ValueNoise (p * 3.1);
+	vec2 c = Cells2 (p, t);
+	return mix (-1.0, 0.75 - 0.75 * c.y, smoothstep (0.0, 0.20 + aa + soft, c.x));
 }
 
 // spot groups: on a lattice over the star (cells about 7 deg), a cell in
@@ -119,7 +130,8 @@ float Cells (vec3 p, float t)
 void Spots (vec3 o, float act, float seed, float fw, out float umbra, out float penumbra, out float plage)
 {
 	umbra = penumbra = plage = 0.0;
-	const float K = 8.0;
+	// (an active cool dwarf's: fewer, larger, run together)
+	float cool = smoothstep (0.5, 0.75, act), K = mix (8.0, 4.0, cool), big = 8.0 / K;
 	vec3 p = o * K, ip = floor (p);
 	float bandC = 0.3 - 0.1 * act, bandW = 0.12 + 0.5 * act * act;
 	for (int z = -1; z <= 1; z++)
@@ -129,13 +141,13 @@ void Spots (vec3 o, float act, float seed, float fw, out float umbra, out float 
 				vec3 h = Hash33 (cid + seed * 0.37), h2 = Hash33 (cid * 3.1 + seed * 1.3);
 				vec3 cen = normalize ((cid + 0.2 + 0.6 * h) / K);
 				float cl = (abs (cen.y) - bandC) / bandW;
-				float prob = (0.005 + 0.2 * act * act) * exp (-cl * cl); // (a G star's ~0.02: a dozen groups; a flare star's ~0.13)
+				float prob = (0.005 + 0.2 * act * act) * (1.0 + 0.6 * cool) * exp (-cl * cl); // (a G star's ~0.02: a dozen groups; a flare star's ~0.13)
 				if (Hash13 (cid * 1.7 + seed) > prob) continue;
 				// the group's size [rad] (a steep distribution, up to ~0.03; a
 				// cool dwarf's larger) and kind; its axis: east-west, tilted
 				// (within the lattice's reach: a group's spots and plage no
 				// farther than ~0.15 rad from its centre)
-				float r0 = min ((0.005 + 0.025 * h.z * h.z * h.z * h.z) * (1.0 + act), 0.034);
+				float r0 = min ((0.005 + 0.025 * h.z * h.z * h.z * h.z) * (1.0 + act), 0.034) * big;
 				int kind = h2.x < 0.3 ? 0 : (h2.x < 0.75 ? 1 : 2), n = kind == 0 ? 1 : (kind == 1 ? 2 + int (h2.y * 3.0) : 3 + int (h2.y * 4.0));
 				vec3 east = normalize (cross (vec3 (0.0, 1.0, 0.0), cen) + vec3 (1e-6, 0.0, 0.0)), north = cross (cen, east);
 				float tilt = sign (cen.y) * (0.1 + 0.4 * h2.z) + 0.3 * (h.x - 0.5);
@@ -163,10 +175,11 @@ void Spots (vec3 o, float act, float seed, float fw, out float umbra, out float 
 					bool pore = r < 0.4 * r0 && hk.z < 0.5;
 					float uf = pore ? 0.85 : 0.32 + 0.18 * hk.z;
 					float pen = 1.0 - smoothstep (1.0 - aa, 1.0 + aa, d);
-					// (filaments: the penumbra streaked radially, where a pixel resolves them)
-					float fil = 1.0 - (1.0 - smoothstep (0.1, 0.35, aa)) * 0.25 * ValueNoise (vec3 (q / max (length (q), 1e-4) * 5.0, d * 2.0 + hk.x * 50.0));
+					// (filaments: the penumbra's, fine and radial, from the umbra's edge out, where a pixel resolves them; darker inwards)
+					float fil = 1.0 - (1.0 - smoothstep (0.05, 0.2, aa)) * smoothstep (uf, uf + 0.25, d) * 0.55 * ValueNoise (vec3 (q / max (length (q), 1e-4) * 15.0, d * 1.3 + hk.x * 50.0));
+					fil *= 1.0 - 0.45 * smoothstep (uf, 1.0, d);
 					penumbra = max (penumbra, pen * fil);
-					umbra = max (umbra, 1.0 - smoothstep (uf - aa, uf + aa, d));
+					umbra = max (umbra, 1.0 - smoothstep (uf - max (aa, 0.08), uf + max (aa, 0.08), d));
 					plage = max (plage, 1.0 - smoothstep (1.0, 2.2, d));
 				}
 			}
@@ -189,31 +202,37 @@ float Detail (vec3 o, float f, float fw)
 float Ridge (vec3 o, float f, float fw) { return 1.0 - abs (Detail (o, f, fw)) * 2.2; }
 
 // the surface's brightness by its kind (1: the mean), at places the eye
-// makes out from afar. Artistic: stronger than real contrasts
+// makes out from afar; t: the stars' visual clock [s], never faster in fast
+// time. Artistic: stronger and larger than real contrasts and cells
 float Look (vec3 o, float teff, float rsun, float act, float t, float fw)
 {
-	float giant = smoothstep (6.0, 25.0, rsun), hot = smoothstep (6800.0, 9500.0, teff), g = 1.0;
+	float giant = smoothstep (6.0, 25.0, rsun), sup = smoothstep (80.0, 300.0, rsun), hot = smoothstep (6800.0, 9500.0, teff), g = 1.0;
 	vec3 q = o + 0.10 * vec3 (Detail (o.yzx, 3.0, fw), Detail (o.zxy + 5.0, 3.0, fw), Detail (o + 9.0, 3.0, fw)); // (stirred)
 	if (hot < 1.0) {
-		// convective: a dwarf's network of cells, lanes and dark filaments,
-		// stronger on an active star; a giant's few cells, huge and uneven
-		float net = Detail (q, 7.0, fw), fine = Ridge (q, 26.0, fw);
-		float dwarf = 1.0 + (0.30 + 0.30 * act) * net + (0.16 + 0.12 * act) * (fine - 0.55);
-		float fil = smoothstep (0.93, 0.99, Ridge (q, 2.6, fw)) * smoothstep (0.0, 0.35, Detail (o + 2.0, 2.0, fw));
-		dwarf *= 1.0 - 0.5 * fil;
-		float big = 1.0;
-		if (giant > 0.0) {
-			float c = Cells (q * 2.6 + draw.emissive.w, t / 2e5), c2 = Cells (q * 8.0 + 4.0, t / 6e4);
-			big = 0.42 + 0.75 * smoothstep (0.0, 0.55, c) + 0.22 * smoothstep (0.0, 0.5, c2) + 0.38 * net;
+		// convective: cells boiling, brighter and dimmer regions over them;
+		// a dwarf's small, a giant's a few tens across, a supergiant's a
+		// handful, huge, their lanes deep
+		float net = Detail (q + vec3 (0.0, t * 5e-4, 0.0), 7.0, fw), s = draw.emissive.w;
+		if (sup < 1.0) {
+			float K = mix (mix (30.0, 42.0, act), 15.0, giant);
+			float v1 = 1.0 - smoothstep (0.2, 0.7, K * fw), v2 = 1.0 - smoothstep (0.2, 0.7, 2.6 * K * fw);
+			float c = v1 > 0.0 ? v1 * Convection (o * K + s, t / 9.0, 1.5 * K * fw, 0.30 * giant) : 0.0;
+			float c2 = v2 > 0.0 ? v2 * Convection (o * 2.6 * K + s + 5.0, t / 6.0, 4.0 * K * fw, 0.2 * giant) : 0.0;
+			g = 1.0 + (0.22 + 0.30 * act) * net + mix (0.17, 0.20, giant) * c + mix (0.09, 0.13, giant) * c2;
 		}
-		g = mix (dwarf, big, giant);
+		if (sup > 0.0) {
+			float c = Convection (q * 1.7 + s, t / 26.0, 0.0, 0.55), c2 = Convection (q * 5.5 + s + 4.0, t / 14.0, 0.0, 0.40);
+			float b = 1.08 + 0.50 * c + 0.20 * c2 + 0.36 * net;
+			g = mix (g, 0.42 + 0.5 * (b - 0.42 + sqrt ((b - 0.42) * (b - 0.42) + 0.09)), sup); // (no darker than a deep glow, without an edge)
+		}
 	}
 	if (hot > 0.0) {
-		// radiative: turning fast, its poles hotter than its equator, soft
-		// bands and eddies; the hottest mottled all over
-		float band = Detail (vec3 (q.x * 0.35, q.y * 2.4, q.z * 0.35), 5.0, fw), mott = Detail (q, 11.0, fw);
-		float o_ = smoothstep (15000.0, 30000.0, teff);
-		float h = 0.72 + 0.45 * o.y * o.y + 0.42 * band + (0.18 + 0.26 * o_) * mott;
+		// radiative: no cells. An A star calm, its poles hotter; the hottest
+		// and the blue supergiants alive with bright mottles, drifting
+		float viol = max (smoothstep (15000.0, 30000.0, teff), smoothstep (30.0, 60.0, rsun));
+		float soft = Detail (vec3 (q.x * 0.5, q.y * 1.6, q.z * 0.5) + vec3 (0.0, t * 1e-3, 0.0), 3.0, fw * 3.0);
+		float mott = Detail (q + vec3 (t * 2e-3, 0.0, 0.0), 9.0, fw);
+		float h = 0.86 + 0.24 * o.y * o.y + 0.16 * soft + viol * (0.55 * max (mott, 0.0) + 0.16 * mott + 0.12 * soft);
 		g = mix (g, h, hot);
 	}
 	return max (g, 0.05);
@@ -240,9 +259,9 @@ float WhiteDwarf (vec3 o, float t, float fw)
 	float s = draw.emissive.w, w = 0.0;
 	for (int k = 0; k < 4; k++) {
 		vec3 a = normalize (Hash33 (vec3 (s, float (k), 3.0)) - 0.5);
-		w += sin (dot (o, a) * (7.0 + 3.0 * float (k)) + t * 6.2832 / (100.0 + 60.0 * float (k)));
+		w += sin (dot (o, a) * (7.0 + 3.0 * float (k)) + t * 6.2832 / (14.0 + 9.0 * float (k)));
 	}
-	return 1.0 + 0.10 * w + 0.12 * Detail (o, 4.0, fw);
+	return 1.12 + 0.05 * w;
 }
 
 // a neutron star: a crust of plates, glowing along its cracks, hottest at
@@ -263,11 +282,15 @@ vec3 NeutronStar (vec3 o, vec3 cam)
 	float cm = dot (o, vec3 (sin (inc), cos (inc), 0.0)), q = acos (clamp (abs (cm), 0.0, 1.0)) / 0.2;
 	float cap = exp (-q * q);
 	vec3 w = o + 0.05 * vec3 (Detail (o, 6.0, fw), Detail (o.yzx, 6.0, fw), Detail (o.zxy, 6.0, fw));
+	// (its look, of its age and field: heat.x hot cracks and poles (1: young), heat.y a magnetar's hot spots)
+	float young = draw.heat.x, mag = draw.heat.y;
 	float e1 = Cells (w * 3.2 + seed, 0.0), e2 = Cells (w * 9.0 + seed, 0.0);
 	// (no thinner than a pixel, fainter there)
 	float w1 = max (0.045, 7.0 * fw), w2 = max (0.06, 18.0 * fw);
 	float crack = (1.0 - smoothstep (0.0, w1, e1)) * 0.045 / w1, crack2 = (1.0 - smoothstep (0.0, w2, e2)) * 0.06 / w2;
-	float g = 0.34 + 0.35 * cm * cm + 0.34 * Detail (o, 3.0, fw) + 0.55 * crack + 0.16 * crack2 + 1.3 * cap;
+	float spots = 0.0;
+	if (mag > 0.0) spots = mag * smoothstep (0.18, 0.5, Detail (o + seed, 2.4, fw)) * 1.5;
+	float g = mix (0.42, 0.10, young) + 0.25 * cm * cm + mix (0.20, 0.26, young) * Detail (o, 3.0, fw) + mix (0.10, 0.95, young) * crack + mix (0.03, 0.28, young) * crack2 + mix (0.35, 1.6, young) * cap + spots;
 	// (hotter: whiter)
 	return Ember (draw.diffuse.rgb * (0.7 + 0.3 * ca), 1.9 * pow (max (g, 0.1), 0.9));
 }
@@ -331,18 +354,22 @@ void main ()
 	float cell = draw.emissive.z;
 	float vis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * cell, cell, fw);
 	if (vis > 0.0) {
-		float c = Cells (o / cell, t / 600.0);
-		g *= 1.0 + vis * 0.16 * (smoothstep (0.0, 0.45, c) - 0.6);
+		g *= 1.0 + vis * 0.30 * Convection (o / cell, t / 9.0, fw / cell, 0.0);
 	}
 	float scell = cell * 30.0;
 	float svis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * scell, scell, fw);
-	if (svis > 0.0) g *= 1.0 + svis * 0.03 * (smoothstep (0.0, 0.5, Cells (o / scell + seed, t / 86400.0)) - 0.5);
+	if (svis > 0.0) g *= 1.0 + svis * 0.03 * (smoothstep (0.0, 0.5, Cells (o / scell + seed, t / 40.0)) - 0.5);
 
 	// starspots in the active latitudes, faculae about them
 	float umbra = 0.0, penumbra = 0.0, plage = 0.0;
 	if (draw.maps.w < 0.5) Spots (o, act, seed, fw, umbra, penumbra, plage);
 	// (giants and hot stars: none)
 	float spotty = (1.0 - smoothstep (6.0, 25.0, draw.pbr.z)) * (1.0 - smoothstep (7000.0, 8500.0, draw.pbr.y));
+	// (an active cool dwarf's dark polar cap, ragged)
+	if (act > 0.6 && draw.maps.w < 0.5) {
+		float pc = abs (o.y) + 0.05 * Detail (o, 6.0, fw) + (o.y < 0.0 ? -0.04 : 0.0);
+		penumbra = max (penumbra, smoothstep (0.925, 0.945, pc)), umbra = max (umbra, 0.6 * smoothstep (0.95, 0.975, pc));
+	}
 	umbra *= spotty, penumbra *= spotty, plage *= spotty;
 	float spot = 1.0 - 0.55 * penumbra - 0.4 * umbra;
 	float fac = plage * (1.0 - penumbra) * (0.05 + 0.6 * (1.0 - mu) * (1.0 - mu));
@@ -350,7 +377,10 @@ void main ()
 	// (its look by its kind; what is cooler redder, on the cooler stars)
 	float look = draw.maps.w > 0.5 ? WhiteDwarf (o, t, fw) : Look (o, draw.pbr.y, draw.pbr.z, act, t, fw);
 	float teff = draw.pbr.y, giantS = smoothstep (6.0, 25.0, draw.pbr.z), hotS = smoothstep (6800.0, 9500.0, teff);
-	float shine = pow (look, draw.maps.w > 0.5 ? 1.0 : mix (mix (1.5, 1.35, giantS), 0.8, hotS)) * mix (1.12, 1.2, hotS);
+	float shine = pow (look, draw.maps.w > 0.5 ? 1.0 : mix (mix (1.5, 1.35, giantS), 1.0, hotS)) * mix (1.12, 1.25, hotS);
+	// (a supergiant's edge: no sharp one, uneven)
+	float sup = smoothstep (80.0, 300.0, draw.pbr.z) * (1.0 - hotS);
+	if (sup > 0.0) shine *= mix (1.0, 0.60 + 0.40 * smoothstep (0.0, 0.45, mu + 0.35 * Detail (o, 5.0, fw)), sup);
 	vec3 col = Ember (draw.diffuse.rgb, dot (ld, vec3 (0.2126, 0.7152, 0.0722)) * shine * g * spot * (1.0 + fac));
 	// (drawn out by a tide: gravity darkening, the surface's gravity least
 	// towards the inner Lagrange point, its flux as g^0.32 (convective))
