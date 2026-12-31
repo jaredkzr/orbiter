@@ -75,17 +75,21 @@ void main ()
 {
 	vec3 d = normalize (vec3 ((vNdc - draw.proj.zw) / draw.proj.xy, 1.0)), c = draw.centre.xyz;
 	float R = draw.ax.w, tc = dot (c, d), t = draw.prm.y, seed = draw.prm.z, act = draw.prm.w;
-	vec3 q = d * tc - c;
+	// (the ray's nearest place to the star; the camera, with the star behind it)
+	vec3 q = d * max (tc, 0.0) - c;
 	float b = length (q) / R, x = b - 1.0;
 	int kind = int (draw.centre.w + 0.5);
 	vec3 col = vec3 (0.0);
-	if (tc > 0.0 && x > 0.0 && x < 6.0 && draw.colour.r + draw.colour.g + draw.colour.b > 0.0) {
+	// (just within the limb too, fading: no line between disc and corona)
+	float inner = smoothstep (-0.002, 0.001, x);
+	x = max (x, 0.0);
+	if (inner > 0.0 && x < 6.0 && draw.colour.r + draw.colour.g + draw.colour.b > 0.0) {
 		vec3 l = vec3 (dot (draw.ax.xyz, q), dot (draw.ay.xyz, q), dot (draw.az.xyz, q)) / (b * R); // (the place on the limb, the star's frame)
 		float s = Fbm (l * 2.6 + seed), rays = Noise (l * 17.0 + seed) * 0.6 + Noise (l * 39.0 + seed) * 0.4;
 		float I, lift = 0.0;
 		if (kind == 0) { // like the Sun, red dwarfs
 			float str = smoothstep (0.35, 0.75, s);
-			I = 0.55 * exp (-x / 0.035) + 0.24 * exp (-x / 0.18) * (0.35 + 1.1 * str) + 0.07 * exp (-x / (0.25 + 0.55 * str)) * (0.2 + 1.0 * rays);
+			I = 0.50 * exp (-x / 0.030) + 0.17 * exp (-x / 0.14) * (0.25 + 1.2 * str) + 0.05 * exp (-x / (0.2 + 0.55 * str)) * str * (0.2 + 1.2 * rays);
 			// (prominences: arches of cool gas)
 			// (threads bent over by the field: folded noise, stirred, over the
 			// limb's active places, fading upwards)
@@ -96,19 +100,24 @@ void main ()
 			lift += 0.5 * exp (-x / 0.006) * (0.6 + 0.8 * rays); // (the chromosphere, a thin red rim)
 		} else if (kind == 1) { // hot: the wind
 			float flow = Fbm (l * 9.0 + vec3 (0.0, 0.0, 0.0) + seed) * 0.6 + 0.6 * Noise (l * 24.0 + vec3 (log (b) * 9.0 - t * 0.15));
-			I = 0.6 * exp (-x / 0.05) + 0.30 * exp (-x / 0.26) * (0.35 + 0.9 * flow) + 0.05 * exp (-x / 0.8) * (0.2 + rays);
+			I = 0.6 * exp (-x / 0.05) + 0.24 * exp (-x / 0.22) * (0.25 + 1.0 * flow) + 0.035 * exp (-x / 0.7) * rays * flow;
 		} else if (kind == 2) { // a giant: its envelope
-			float clump = Fbm (l * 5.0 + seed + vec3 (x * 3.0)) ;
-			I = 0.6 * exp (-x / 0.07) + 0.42 * exp (-x / 0.28) * smoothstep (0.2, 0.8, clump) + 0.06 * exp (-x / 0.6) * s;
+			float clump = Fbm (l * (5.0 + 1.4 * x) + seed);
+			I = 0.55 * exp (-x / 0.06) + 0.30 * exp (-x / 0.22) * smoothstep (0.25, 0.8, clump) + 0.03 * exp (-x / 0.6) * s;
 		} else if (kind == 3) // a white dwarf
 			I = 0.7 * exp (-x / 0.02) + 0.16 * exp (-x / 0.14) + 0.04 * exp (-x / 0.6);
 		else { // a neutron star: field lines, r = L sin^2 from the axis
 			float shell = log2 (b / max (1.0 - l.y * l.y, 1e-3)), f = fract (shell * 1.7) - 0.5;
 			I = 0.6 * exp (-x / 0.05) + 0.2 * exp (-x / 0.5) + 0.13 * exp (-f * f * 60.0) * exp (-x / 0.7) * smoothstep (0.0, 0.15, x) * (0.3 + 1.2 * rays) * smoothstep (0.15, 0.6, s);
 		}
-		I *= 1.0 - smoothstep (3.5, 6.0, x);
-		col = draw.colour.rgb * I;
+		// (what lies before the camera, of a corona about it: no edge abeam of the star)
+		float ahead = 0.5 + 0.5 * tc / (abs (tc) + 0.6 * b * R);
+		I *= (1.0 - smoothstep (3.5, 6.0, x)) * inner * ahead;
+		lift *= inner;
 		float lum = dot (draw.colour.rgb, vec3 (0.2126, 0.7152, 0.0722));
+		// (fainter: of a deeper colour, no olive or grey haze; the Sun's stays pearly)
+		vec3 tint = pow (max (draw.colour.rgb / max (lum, 1e-30), vec3 (1e-3)), vec3 (1.0, draw.colour.r > draw.colour.b ? 1.25 : 1.0, 1.0) * (kind == 0 && act < 0.4 ? 0.7 : 1.0 + 0.7 * smoothstep (0.0, 0.6, x)));
+		col = tint / max (dot (tint, vec3 (0.2126, 0.7152, 0.0722)), 1e-6) * lum * I;
 		col += lum * vec3 (1.9, 0.38, 0.16) * lift;
 	}
 	if (draw.jet.w > 0.0) col += draw.jet.rgb * Jets (d, b, tc);

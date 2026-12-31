@@ -219,6 +219,21 @@ float Look (vec3 o, float teff, float rsun, float act, float t, float fw)
 	return max (g, 0.05);
 }
 
+// the surface as light, not paint: its colour at v times the mean brightness.
+// Dimmer: deeper, the star's own colour (never grey or brown); brighter:
+// towards white, the brightest over what the picture holds, so that it glows
+vec3 Ember (vec3 c, float v)
+{
+	const vec3 LUM = vec3 (0.2126, 0.7152, 0.0722);
+	float l = max (dot (c, LUM), 1e-30);
+	float lv = log2 (max (v, 1e-3)), k = clamp (1.0 - 0.5 * lv, 0.4, 1.9);
+	vec3 t = c / max (max (c.r, max (c.g, c.b)), 1e-30);
+	// (a warm star's: by way of yellow, not pink)
+	float warm = clamp (4.0 * (t.r - t.b), 0.0, 1.0);
+	t = pow (max (t, vec3 (1e-3)), vec3 (k, k * (1.0 + warm * ((0.5 + 0.35 * smoothstep (0.45, 0.85, t.g)) * clamp (-lv, 0.0, 1.0) - 0.3 * clamp (lv + 0.3, 0.0, 1.0))), k * (1.0 + 0.35 * warm)));
+	return t * (l * v / max (dot (t, LUM), 1e-6));
+}
+
 // a white dwarf: smooth, waves running over it (its pulsations)
 float WhiteDwarf (vec3 o, float t, float fw)
 {
@@ -254,7 +269,7 @@ vec3 NeutronStar (vec3 o, vec3 cam)
 	float crack = (1.0 - smoothstep (0.0, w1, e1)) * 0.045 / w1, crack2 = (1.0 - smoothstep (0.0, w2, e2)) * 0.06 / w2;
 	float g = 0.34 + 0.35 * cm * cm + 0.34 * Detail (o, 3.0, fw) + 0.55 * crack + 0.16 * crack2 + 1.3 * cap;
 	// (hotter: whiter)
-	return draw.diffuse.rgb * (0.6 + 0.4 * ca) * max (g, 0.05) * mix (vec3 (0.72, 0.9, 1.12), vec3 (1.0), clamp (g - 0.4, 0.0, 1.0));
+	return Ember (draw.diffuse.rgb * (0.7 + 0.3 * ca), 1.9 * pow (max (g, 0.1), 0.9));
 }
 
 void main ()
@@ -308,6 +323,7 @@ void main ()
 	float hotLimb = smoothstep (6500.0, 9500.0, draw.pbr.y);
 	u1 = mix (u1, vec3 (0.34, 0.31, 0.27), hotLimb), u2 = mix (u2, vec3 (0.20, 0.18, 0.15), hotLimb);
 	vec3 ld = 1.0 - u1 * (1.0 - mu) - u2 * (1.0 - mu) * (1.0 - mu);
+	// (its colour, redder towards the edge: Ember's)
 
 	// granulation and supergranulation, faded in as a pixel spans few cells
 	float fw = max (length (fwidth (o)), 1e-9); // [rad] of the surface a pixel spans
@@ -333,11 +349,9 @@ void main ()
 
 	// (its look by its kind; what is cooler redder, on the cooler stars)
 	float look = draw.maps.w > 0.5 ? WhiteDwarf (o, t, fw) : Look (o, draw.pbr.y, draw.pbr.z, act, t, fw);
-	vec3 col = draw.diffuse.rgb * ld * g * spot * (1.0 + fac);
-	// (the colour deeper than a white-hot disc's, so that the kinds are told apart)
-	float lm = dot (col, vec3 (0.2126, 0.7152, 0.0722));
-	col = max (mix (vec3 (lm), col, 1.25 + 0.65 * (1.0 - smoothstep (3500.0, 6000.0, draw.pbr.y)) + 0.55 * hotLimb), 0.0);
-	col *= pow (vec3 (look), mix (vec3 (0.75, 1.1, 1.7), vec3 (1.05, 1.0, 0.95), smoothstep (6500.0, 9500.0, draw.pbr.y)));
+	float teff = draw.pbr.y, giantS = smoothstep (6.0, 25.0, draw.pbr.z), hotS = smoothstep (6800.0, 9500.0, teff);
+	float shine = pow (look, draw.maps.w > 0.5 ? 1.0 : mix (mix (1.5, 1.35, giantS), 0.8, hotS)) * mix (1.12, 1.2, hotS);
+	vec3 col = Ember (draw.diffuse.rgb, dot (ld, vec3 (0.2126, 0.7152, 0.0722)) * shine * g * spot * (1.0 + fac));
 	// (drawn out by a tide: gravity darkening, the surface's gravity least
 	// towards the inner Lagrange point, its flux as g^0.32 (convective))
 	if (roche) {
@@ -349,8 +363,6 @@ void main ()
 		float irr = 0.25 * smoothstep (-0.2, 1.0, normalize (gH).x) * smoothstep (0.3, 1.5, length (gH));
 		col *= (1.0 + irr) * mix (vec3 (1.0), vec3 (0.97, 1.0, 1.1), irr * 3.0);
 	} else if (draw.heat.w > 0.5) col *= 1.0 - 0.45 * smoothstep (0.3, 1.0, dot (o, draw.heat.xyz));
-	// (umbrae cooler: redder)
-	col *= mix (vec3 (1.0), vec3 (1.0, 0.75, 0.55), umbra);
 
 	// flares: hot, blue-white
 	float fr = max (draw.pbr.x, 1e-3);

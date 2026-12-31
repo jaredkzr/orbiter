@@ -28,6 +28,7 @@ public:
 	void SessionEnd ();
 
 	float exposure = 1.0f;
+	float starView = 0.0f;       ///< a star's disc fills the view (0..1): shown as bright as exposed, not held under white by the local exposure
 	float keyStops = 0.0f;       ///< the metered mean shown this many stops brighter (a star's disc: near white, not grey)
 	/// the lens's point-spread function - the share of all light scattered
 	/// (veiling glare: the Lens glare setting; ORBITER_VK_GLARE=share,falloff),

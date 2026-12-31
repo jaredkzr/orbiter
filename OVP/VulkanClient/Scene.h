@@ -612,6 +612,12 @@ public:
 	bool SunAsBody () const { return sunAsBody; }
 	/// a black body's disc radiance (RGB) relative to the Sun's (5772 K)
 	static void StarDiscRGB (double teff, float rgb[3]);
+	/// the factors that turn a star's physical colour into the one it is shown
+	/// in, on its disc, its corona and (by a share) in its light: deeper, so
+	/// that the kinds are told apart at a glance; the luminance kept
+	static void StarTint (double teff, float f[3], double share = 1.0);
+	/// the colour of a star's light on what it lights (the Sun's: white)
+	static void StarLightRGB (double teff, float rgb[3]);
 	/// the sun's position on the screen (texture coordinates); false if
 	/// behind the camera or far off the screen
 	bool SunOnScreen (float uv[2]) const;

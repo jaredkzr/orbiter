@@ -1765,6 +1765,38 @@ void Scene::StarDiscRGB (double teff, float rgb[3])
 	for (int k = 0; k < 3; k++) rgb[k] = (float)c[k];
 }
 
+void Scene::StarTint (double teff, float f[3], double share)
+{
+	struct Key { double t, c[3]; };
+	static const Key KEYS[] = {
+		{ 2400.0, { 1.00, 0.32, 0.07 } }, { 3000.0, { 1.00, 0.38, 0.09 } }, { 3600.0, { 1.00, 0.46, 0.12 } }, { 4300.0, { 1.00, 0.60, 0.22 } },
+		{ 5100.0, { 1.00, 0.71, 0.36 } }, { 5772.0, { 1.00, 0.81, 0.52 } }, { 6600.0, { 1.00, 0.95, 0.85 } }, { 7600.0, { 0.92, 0.96, 1.00 } },
+		{ 10000.0, { 0.68, 0.79, 1.00 } }, { 20000.0, { 0.44, 0.62, 1.00 } }, { 40000.0, { 0.36, 0.50, 1.00 } } };
+	const int N = (int)(sizeof(KEYS) / sizeof(KEYS[0]));
+	const double lt = std::log (std::clamp (teff, KEYS[0].t, KEYS[N - 1].t));
+	int k = 0;
+	while (k < N - 2 && lt > std::log (KEYS[k + 1].t)) k++;
+	const double u = (lt - std::log (KEYS[k].t)) / (std::log (KEYS[k + 1].t) - std::log (KEYS[k].t));
+	auto lum = [](const double *c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	float p[3];
+	StarDiscRGB (teff, p);
+	double c[3], q[3] = { p[0], p[1], p[2] };
+	for (int i = 0; i < 3; i++) c[i] = KEYS[k].c[i] + u * (KEYS[k + 1].c[i] - KEYS[k].c[i]);
+	const double lc = std::max (lum (c), 1e-9), lq = std::max (lum (q), 1e-9);
+	for (int i = 0; i < 3; i++) f[i] = (float)(1.0 + share * (c[i] / lc * lq / std::max (q[i], 1e-9) - 1.0));
+}
+
+void Scene::StarLightRGB (double teff, float rgb[3])
+{
+	// (half way to the colour of its disc, but none near the Sun's kind:
+	// daylight is white)
+	StarDiscRGB (teff, rgb);
+	const double off = std::fabs (std::log2 (std::max (teff, 1.0) / 5772.0));
+	float f[3];
+	StarTint (teff, f, 0.5 * std::clamp ((off - 0.1) / 0.3, 0.0, 1.0));
+	for (int i = 0; i < 3; i++) rgb[i] *= f[i];
+}
+
 void Scene::UpdateLens ()
 {
 	// the nearest black hole whose lens shows: its Einstein ring (sqrt (4M/r)
@@ -1987,6 +2019,9 @@ void Scene::RenderNearStars (bool transparent)
 	for (const NearStar &s : nearStars) {
 		float c[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		StarDiscRGB (s.teff, c);
+		float tint[3];
+		StarTint (s.teff, tint);
+		for (int k = 0; k < 3; k++) c[k] *= tint[k];
 		RelShiftColour (s.pos, c);
 		// (its photosphere, turning: a G star in ~25 days, cool dwarfs slower;
 		// a neutron star about its own axis, no faster than the eye can follow
@@ -2076,7 +2111,8 @@ double Scene::StarDiscAngle (double *teff) const
 		double a = std::asin (radius / d);
 		VECTOR3 v = ViewDir (r / d);
 		double off = std::acos (std::clamp (v.z, -1.0, 1.0)); // (from the view's axis)
-		if (off - a < 0.75 && a > best) { // (about a 60 deg view's corners)
+		a *= std::clamp ((0.95 - (off - a)) / 0.3, 0.0, 1.0); // (from outside a 60 deg view's corners on, gradually)
+		if (a > best) {
 			best = a;
 			if (teff) *teff = T;
 		}
@@ -3224,7 +3260,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	VECTOR3 sv = view.TransformPoint (sunDir);
 	fu.sunDir[0] = (float)sv.x, fu.sunDir[1] = (float)sv.y, fu.sunDir[2] = (float)sv.z;
 	float lightRGB[3];
-	StarDiscRGB (light.teff, lightRGB);
+	StarLightRGB (light.teff, lightRGB);
 	double lightLum = 0.2126 * lightRGB[0] + 0.7152 * lightRGB[1] + 0.0722 * lightRGB[2];
 	// (decision D6: the light at its real strength, its flux at the camera,
 	// near a star or 40 AU out alike; the exposure follows)
@@ -3340,7 +3376,7 @@ void Scene::FillFrameUniforms (void *pfu)
 			oapiGetObjectName (hp, pname, 64);
 			float sky[3], tint[3];
 			// (the skylight in the star's colour)
-			StarDiscRGB (light.teff, tint);
+			StarLightRGB (light.teff, tint);
 			double tl = std::max (1e-6, 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2]);
 			if (OvercastSkylight (pname, sky)) { // (under a cloud deck or haze: lit mostly by the sky)
 				double d = std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos) * lightFlux;
@@ -3535,7 +3571,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		double d = std::max (length (r), 1.0);
 		VECTOR3 dv = view.TransformPoint (r / d);
 		float rgb[3];
-		StarDiscRGB (x.teff, rgb);
+		StarLightRGB (x.teff, rgb);
 		double lum = std::max (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], 1e-6);
 		double sc = extraBase / lum * x.flux / std::max (light.flux, 1e-30) * x.flare;
 		auto &u = fu.lights[ne++];
@@ -4346,7 +4382,12 @@ void Scene::Render ()
 		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = skyGain, d.band = bandShown, d.zodiacalShare = 1.0f - 0.85f * balanced * std::clamp ((8.0f - (15.0f - std::log2 (std::max (displayExposure, 1e-9f)))) / 5.0f, 0.0f, 1.0f); // (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
+			d.gain = skyGain, d.band = bandShown, d.zodiacalShare = 1.0f - 0.85f * balanced * std::clamp ((8.0f - (15.0f - std::log2 (std::max (displayExposure, 1e-9f)))) / 5.0f, 0.0f, 1.0f);
+			// (nearer the Sun than the Earth its light grows as the exposure
+			// closes, and the sky is shown brighter by as much again: a white
+			// sky within 0.2 AU. Held to what is seen of it at 1 AU)
+			if (sunAsBody && light.sun && light.flux > 1.0) d.zodiacalShare *= (float)std::pow (light.flux, -2.2);
+			// (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
@@ -5156,7 +5197,7 @@ void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[
 	}
 	pc.ax[3] = (float)(radius * bent);
 	pc.centre[0] = (float)vp.x, pc.centre[1] = (float)vp.y, pc.centre[2] = (float)vp.z, pc.centre[3] = (float)kind;
-	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(std::max (lum + 1.6 * (rgb[i] - lum), 0.0) * k); // (deeper: no grey haze)
+	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(rgb[i] * k);
 	pc.proj[0] = proj[0], pc.proj[1] = proj[5], pc.proj[2] = proj[8], pc.proj[3] = proj[9];
 	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius, nearPlane), 1.0);
 	pc.prm[1] = (float)std::fmod (oapiGetSimTime () / std::max (oapiGetTimeAcceleration (), 1.0), 36000.0), pc.prm[2] = (float)(seed % 997);

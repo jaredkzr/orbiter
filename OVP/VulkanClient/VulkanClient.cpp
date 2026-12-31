@@ -550,7 +550,7 @@ void VulkanClient::CameraExposure ()
 	const PostFX::Look &look = postfx->look;
 	const float bal = look.balanced ? (float)(1.0 - big) : 0.0f;
 	const float star = scene->LensDisc () ? 0.0f : (float)fill; // (a star's disc large in the view)
-	postfx->keyStops = 1.6f * star;
+	postfx->keyStops = 2.5f * star;
 	// (what lamps light - a town, a base, the ground under a parked ship - a
 	// little under white: 1.5 stops over, houses and quays were white. Those
 	// are for a planet that lights the ground it stands over, which the local
@@ -606,6 +606,30 @@ void VulkanClient::CameraExposure ()
 	// (which had left a white blob in grey fog); fading out with the Sun
 	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
 	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
+	// (close to a star, wherever the camera looks: no further open than by the
+	// Sun at 1 AU, by the light's strength - with the star behind the camera it
+	// had opened as for the night, and the star coming into view turned the
+	// picture white)
+	if (const double near = scene->StarFlux () * scene->CameraSunlight (); near > 1.0 && !scene->LensDisc ())
+		postfx->maxExposure = std::max ((float)(postfx->maxExposure / near), std::min (postfx->minExposure, postfx->maxExposure));
+	if (star > 0.0f) {
+		const double full = std::clamp (2.0 * star, 0.0, 1.0);
+		// (a star's disc: exposed for its own light, whatever its corona and
+		// the dark about it ask for; by its strongest colour, not its
+		// luminance - a red or blue disc as bright as a white one washed out
+		// to pink or grey -, a little under white: its brightest places glow)
+		const double warm = std::clamp ((teff - 2800.0) / 3000.0, 0.0, 1.0), discKey = 0.55 + 0.45 * warm; // (a red star deeper)
+		float tint[3], disc[3];
+		Scene::StarDiscRGB (teff, disc);
+		Scene::StarTint (teff, tint);
+		for (int k = 0; k < 3; k++) disc[k] *= tint[k];
+		const double top = std::max ({ disc[0], disc[1], disc[2], 1e-9f }) * 0.9 * Scene::StarBrightness (), now = std::log2 (postfx->maxExposure);
+		postfx->maxExposure = (float)std::max (std::exp2 (now + full * std::min (std::log2 (discKey / top) - now, 0.0)), 1e-12);
+		postfx->minExposure = std::min (postfx->minExposure, postfx->maxExposure);
+	}
+	// (only as far as the exposure has closed on it: a star coming into a dark
+	// view had turned the picture white from one frame to the next)
+	postfx->starView = star * (float)std::clamp (1.0 - 0.5 * (std::log2 (std::max (scene->displayExposure, 1e-30f)) - std::log2 (postfx->maxExposure) - 0.5), 0.0, 1.0);
 	postfx->sunCap = postfx->maxExposure;
 	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
 		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);

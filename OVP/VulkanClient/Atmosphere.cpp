@@ -1601,7 +1601,7 @@ void Atmosphere::Update ()
 		// (the sky's light in the star's colour, as the surfaces': Scene's
 		// sunColor without its brightness)
 		float c[3];
-		Scene::StarDiscRGB (scene->Light ().teff, c);
+		Scene::StarLightRGB (scene->Light ().teff, c);
 		double lum = std::max (1e-6, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
 		// (decision D6: at the light's real strength, its flux; luminance 1
 		// at 1 AU)

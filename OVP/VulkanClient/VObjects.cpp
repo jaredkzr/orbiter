@@ -6040,7 +6040,9 @@ void VPlanet::Render (RenderPass pass)
 		// the sun's disc is far brighter than any lit surface: its photosphere
 		// (star.frag: limb darkening, granulation, spots)
 		const float sb = Scene::StarBrightness ();
-		float c[4] = { colour[0] * sb, colour[1] * sb, colour[2] * sb, 1.0f };
+		float f[3];
+		Scene::StarTint (5772.0, f);
+		float c[4] = { colour[0] * sb * f[0], colour[1] * sb * f[1], colour[2] * sb * f[2], 1.0f };
 		scene->RelShiftColour (gpos, c); // (relativistic view: not in the prepass, shifted here)
 		scene->DrawStar (mv, c, 5772.0, radius, 1u);
 	} else {
@@ -6091,7 +6093,10 @@ void VPlanet::RenderGlow ()
 	float gc[3] = { colour[0], colour[1], colour[2] };
 	scene->RelShiftColour (gpos, gc); // (relativistic view: as the disc)
 	{ // (its corona, seen close: Scene::DrawStarGlow)
-		const float sb = Scene::StarBrightness () * (float)dt, d[3] = { gc[0] * sb, gc[1] * sb, gc[2] * sb };
+		const float sb = Scene::StarBrightness () * (float)dt;
+		float f[3];
+		Scene::StarTint (5772.0, f);
+		const float d[3] = { gc[0] * sb * f[0], gc[1] * sb * f[1], gc[2] * sb * f[2] };
 		scene->DrawStarGlow (gpos, grot, d, 5772.0, size, 1u);
 	}
 	dt *= Scene::StarGlowFade (scene->PixelSize (size, camDist));
