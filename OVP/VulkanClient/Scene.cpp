@@ -1947,13 +1947,13 @@ Scene::NeutronLook Scene::NeutronKind (OBJHANDLE body)
 	char name[64] = "";
 	oapiGetObjectName (body, name, 64);
 	const std::string n = name;
-	if (n.find ("Crab") == 0) return { 1.0f, 1.0f, 0.8f, 1.0f, 0.0f };
-	if (n.find ("Vela") == 0) return { 0.6f, 0.9f, 0.8f, 0.75f, 0.0f };
-	if (n.find ("SGR") == 0) return { 0.0f, 0.55f, 2.2f, 0.9f, 1.0f };      // (a magnetar: a dense field, hot spots)
-	if (n.find ("RX J1856") == 0) return { 0.0f, 0.25f, 0.35f, 0.0f, 0.0f }; // (old, quiet, bare)
-	if (n.find ("Geminga") == 0) return { 0.0f, 0.45f, 0.6f, 0.25f, 0.0f };
-	if (n.find ("PSR J0437") == 0) return { 0.0f, 0.6f, 0.5f, 0.35f, 0.0f };
-	return { 0.0f, 0.8f, 1.0f, 0.6f, 0.0f };
+	if (n.find ("Crab") == 0) return { 1.0f, 1.0f, 1.0f, 0.0f };
+	if (n.find ("Vela") == 0) return { 0.6f, 0.9f, 0.75f, 0.0f };
+	if (n.find ("SGR") == 0) return { 0.0f, 0.55f, 0.9f, 1.0f };      // (a magnetar: arcs of plasma, hot spots at their feet)
+	if (n.find ("RX J1856") == 0) return { 0.0f, 0.25f, 0.0f, 0.0f }; // (old, quiet, bare)
+	if (n.find ("Geminga") == 0) return { 0.0f, 0.45f, 0.25f, 0.0f };
+	if (n.find ("PSR J0437") == 0) return { 0.0f, 0.6f, 0.35f, 0.0f };
+	return { 0.0f, 0.8f, 0.6f, 0.0f };
 }
 
 void Scene::UpdateNearStars ()
@@ -5227,11 +5227,12 @@ void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[
 	pc.centre[0] = (float)vp.x, pc.centre[1] = (float)vp.y, pc.centre[2] = (float)vp.z, pc.centre[3] = (float)kind;
 	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(rgb[i] * k);
 	pc.proj[0] = proj[0], pc.proj[1] = proj[5], pc.proj[2] = proj[8], pc.proj[3] = proj[9];
-	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius, nearPlane), 1.0);
+	const NeutronLook nl = body ? NeutronKind (body) : NeutronLook{ 0.0f, 1.0f, 0.0f, 0.0f };
+	// (at its near surface; a magnetar's arcs before its disc, too: drawn larger, its light bent)
+	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius * (nl.magnetar > 0.0f ? bent : 1.0), nearPlane), 1.0);
 	pc.prm[1] = (float)starClock, pc.prm[2] = (float)(seed % 997);
 	pc.prm[3] = teff < 3900.0 ? 0.8f : teff < 5300.0 ? 0.45f : 0.3f;
-	const NeutronLook nl = body ? NeutronKind (body) : NeutronLook{ 0.0f, 1.0f, 1.0f, 0.0f, 0.0f };
-	pc.ay[3] = jets > 0.0 ? nl.torus : 0.0f, pc.az[3] = nl.field;
+	pc.ay[3] = jets > 0.0 ? nl.torus : 0.0f, pc.az[3] = nl.magnetar > 0.0f ? (float)(1.0 - 1.0 / (bent * bent)) : 0.0f; // (its arcs)
 	const double j = jets * nl.jet * 0.75 / E * OutP ();
 	pc.jet[0] = (float)(0.5 * j), pc.jet[1] = (float)(0.75 * j), pc.jet[2] = (float)(1.25 * j), pc.jet[3] = jets > 0.0 ? (float)JET_LENGTH : 0.0f;
 	VkCommandBuffer cmd = ctx->Cmd ();

@@ -937,8 +937,8 @@ private:
 	double starClock = 0.0;
 	double starFlare = 1.0; ///< how much of their flares is shown (0..1): none in fast time, whose rise is then a flash
 	std::map<uint32_t, double> starTurn; ///< how far each has turned [turns], no faster than the eye can follow
-	/// a neutron star's look by its kind (0..1; field: 1 usual)
-	struct NeutronLook { float torus, jet, field, young, magnetar; };
+	/// a neutron star's look by its kind (0..1)
+	struct NeutronLook { float torus, jet, young, magnetar; };
 	static NeutronLook NeutronKind (OBJHANDLE body);
 	size_t nLights = 0; // (lights in reach of the main view, before the cap: Levels)
 	StarLight light;

@@ -20,6 +20,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "frame.glsl"
+#include "magnetar.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D tex; // (the mesh layout's; unused)
 
@@ -278,8 +279,7 @@ vec3 NeutronStar (vec3 o, vec3 cam)
 	o = a * cp + t / max (length (t), 1e-6) * sqrt (max (1.0 - cp * cp, 0.0));
 	float fw = max (length (fwidth (o)), 1e-9);
 	// (its magnetic axis, inclined to the spin axis y)
-	float inc = 0.5 + 0.7 * fract (seed * 0.137);
-	float cm = dot (o, vec3 (sin (inc), cos (inc), 0.0)), q = acos (clamp (abs (cm), 0.0, 1.0)) / 0.2;
+	float cm = dot (o, MagneticAxis (seed)), q = acos (clamp (abs (cm), 0.0, 1.0)) / 0.2;
 	float cap = exp (-q * q);
 	vec3 w = o + 0.05 * vec3 (Detail (o, 6.0, fw), Detail (o.yzx, 6.0, fw), Detail (o.zxy, 6.0, fw));
 	// (its look, of its age and field: heat.x hot cracks and poles (1: young), heat.y a magnetar's hot spots)
@@ -289,7 +289,17 @@ vec3 NeutronStar (vec3 o, vec3 cam)
 	float w1 = max (0.045, 7.0 * fw), w2 = max (0.06, 18.0 * fw);
 	float crack = (1.0 - smoothstep (0.0, w1, e1)) * 0.045 / w1, crack2 = (1.0 - smoothstep (0.0, w2, e2)) * 0.06 / w2;
 	float spots = 0.0;
-	if (mag > 0.0) spots = mag * smoothstep (0.18, 0.5, Detail (o + seed, 2.4, fw)) * 1.5;
+	if (mag > 0.0) { // (at its arcs' feet: ragged patches)
+		float rag = 0.075 * Detail (o + seed, 6.0, fw);
+		for (int i = 0; i < MAGNETAR_ARCS; i++) {
+			vec3 f1, f2;
+			float lean, lift, size;
+			MagnetarArc (i, seed, f1, f2, lean, lift, size);
+			float r = mix (0.08, 0.15, size), d1 = length (o - f1) + rag, d2 = length (o - f2) + rag;
+			spots += 1.0 - smoothstep (0.35 * r, 1.3 * r, d1) + 0.8 * (1.0 - smoothstep (0.3 * r, 1.1 * r, d2));
+		}
+		spots = mag * 1.5 * min (spots, 1.0);
+	}
 	float g = mix (0.42, 0.10, young) + 0.25 * cm * cm + mix (0.20, 0.26, young) * Detail (o, 3.0, fw) + mix (0.10, 0.95, young) * crack + mix (0.03, 0.28, young) * crack2 + mix (0.35, 1.6, young) * cap + spots;
 	// (hotter: whiter)
 	return Ember (draw.diffuse.rgb * (0.7 + 0.3 * ca), 1.9 * pow (max (g, 0.1), 0.9));
