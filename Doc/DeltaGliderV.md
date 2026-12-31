@@ -630,6 +630,33 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 - A new payload: `Config/DeltaGliderV/Payloads/<id>.json` (sizes, mass, contents, its drawing), a class file
   `Config/Vessels/DGV_<id>.cfg` like the others and a mesh. `Systems.PayloadBay` checks the file and every combination.
 
+### The warp drive
+
+`warp_drive`, 4900 kg, takes the whole bay. A mast and two struts carry a ring of 24 links, 21.3 m wide and 10.5 m high, that
+unfolds round the ship. Four flywheels hold 100 MJ. So far the field is a value and a light: it does not move the ship.
+Demo: Scenarios, DeltaGlider V, Warp drive.
+
+- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down. A greyed
+  one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field; they have no keys at first.
+- It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
+  75 s each way in simulated time; it can be stopped and turned back anywhere.
+- While any of it stands outside: main, hover and retro engines give nothing, bay doors and radiator do not close, the docking port takes
+  nobody. The RCS works. (The ring does not collide with anything; the RCS jets do not harm it.)
+- Charging takes what the reactors have left after everything else, 20 kW at most, 95 % of it stored: about 1.5 hours. The rest
+  is heat in the coolant loop. Nothing comes from the battery.
+- The field needs full flywheels and the closed ring; it rises in 20 s and falls in 12. It uses none of the charge yet.
+- Trouble (a part of the ship lost, the ring damaged, more than 20 Pa of air, the bay doors not open; no bay power while the field is up)
+  brings the field down in 4 s and raises WARP DRIVE. The ring can still be folded, and must be before it is used again.
+  Above 500 Pa it is torn off.
+- States (`dgv:warp:state`): 0 stowed, 1 unfolding, 2 unfolded, 3 charging, 4 ready, 5 field up, 6 field collapsing, 7 fault, 8 folding,
+  9 stopped. Also `dgv:warp:way` (0 stowed, 1 closed), `:field` (0..1), `:energy` (0..1), `:trouble` (0 none, 1 damage, 2 air, 3 doors,
+  4 power).
+- Orders: channels `sys:ctrl:wd_unfold`, `wd_hold`, `wd_charge`, `wd_field` (0 or 1; refused with the reason in a message) and
+  actions `toggle:wd_...`. The flight recorder keeps them.
+- Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`; the payload's own line `RING <way> <broken>`.
+- `DgvWarpDrive` is what it does (no Orbiter in it), `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
+  systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`.
+
 ## The airlock to the bay
 
 Behind the cabin's rear door lies the airlock's chamber (3 m³), behind that the bay. Both doors draw back into the chamber
