@@ -104,6 +104,7 @@ namespace startargets {
 			for (int k = 0; k < 3; k++) s.pos[k] = std::atof (f[6 + k].c_str()), s.vel[k] = std::atof (f[9 + k].c_str());
 			s.mv = std::atof (f[12].c_str());
 			s.teff = std::atof (f[13].c_str());
+			if (f.size() > 14) s.spect = f[14];
 			if (s.teff <= 0.0) continue;
 			stars.push_back (s);
 		}
@@ -170,7 +171,16 @@ namespace startargets {
 	void Catalogue::Luminosities ()
 	{
 		lum.resize (stars.size ());
-		for (size_t i = 0; i < stars.size (); i++) lum[i] = LuminosityOf (stars[i]);
+		cls.resize (stars.size ());
+		for (size_t i = 0; i < stars.size (); i++) lum[i] = LuminosityOf (stars[i]), cls[i] = Classified (stars[i]);
+	}
+
+	starclass::Class Catalogue::Classified (const Star &s)
+	{
+		if (s.IsStar ()) return starclass::Classify (s.spect.c_str (), s.teff, LuminosityOf (s));
+		starclass::Class c;
+		c.kind = starclass::BLACK_HOLE; // (all the catalogue has besides stars: Sgr A*, those of Config/Systems)
+		return c;
 	}
 
 	double Catalogue::Radius (int i) const
@@ -190,9 +200,10 @@ namespace startargets {
 	int Catalogue::Add (const Star &s)
 	{
 		int i = Find (s.name.c_str ());
-		if (i > 0) { stars[i] = s; lum[i] = LuminosityOf (s); return i; }
+		if (i > 0) { stars[i] = s; lum[i] = LuminosityOf (s); cls[i] = Classified (s); return i; }
 		stars.push_back (s);
 		lum.push_back (LuminosityOf (s));
+		cls.push_back (Classified (s));
 		return (int)stars.size () - 1;
 	}
 

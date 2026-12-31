@@ -138,6 +138,14 @@ enum AreaFlag {
 };
 
 /// Marker shapes
+/// A symbol before a list's item (Context::ListColumns)
+struct ListMark {
+	enum Shape { NONE, DISC, RING, BEAMS }; ///< BEAMS: a point with a line through it
+	int shape = NONE;
+	DWORD col = 0;
+	float size = 1.0f;                      ///< 0..1 of the room there is
+};
+
 enum Marker { MARK_CIRCLE, MARK_CROSS, MARK_DIAMOND, MARK_SQUARE, MARK_TRIANGLE };
 
 /**
@@ -218,7 +226,8 @@ public:
 	bool List (const char *id, const Rect &r, const char *const *items, int n, int *sel);
 	/// The same with columns: the parts of an item between tabs, each drawn
 	/// from its place cols[k] (0..1 of the width; negative: ending there)
-	bool ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols);
+	/// marks: a symbol before each item (null: none)
+	bool ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols, const struct ListMark *marks = 0);
 	/// An interactive area the MFD draws itself (graphs, markers). Areas
 	/// registered later are on top of earlier ones. Returns AreaFlag bits.
 	int Area (const char *id, const Rect &r, float *dx = 0, float *dy = 0, float *wheel = 0);

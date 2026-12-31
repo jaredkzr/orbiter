@@ -124,6 +124,40 @@ namespace {
 			[](char a, char b) { return tolower ((unsigned char)a) == tolower ((unsigned char)b); }) != s.end ();
 	}
 
+	/// what a star or black hole is
+	starclass::Class ClassOf (const Star *b)
+	{
+		starclass::Class c;
+		if (b->Type () == OBJTP_BLACKHOLE) { c.kind = starclass::BLACK_HOLE; return c; }
+		if (b->CatalogueIndex () >= 0) c = startargets::Get ().ClassOf (b->CatalogueIndex ());
+		else if (b == g_psys->GetStar (0)) c = starclass::Classify ("G2V", 5772.0, 1.0); // (the Sun)
+		else c = starclass::Classify ("", b->Teff (), b->Luminosity ());
+		starclass::Kind k = starclass::Compact (b->Mass (), b->Size ());
+		if (k != starclass::UNKNOWN && k != c.kind) c.kind = k, c.type.clear ();
+		return c;
+	}
+
+	/// a star's symbol in the list: its colour, its size by its kind
+	mfdui::ListMark MarkOf (const starclass::Class &c, double teff)
+	{
+		using namespace starclass;
+		static const float size[] = { 0.75f, 0.2f, 0.25f, 0.6f, 0.95f, 0.8f, 0.8f, 0.6f, 0.45f, 0.35f, 0.3f, 0.25f, 0.45f };
+		mfdui::ListMark m;
+		int t[3] = { 255, 150, 50 }; // (a black hole: a ring of light)
+		if (c.kind != BLACK_HOLE) Tint (c.kind == NEUTRON_STAR ? 30000.0 : teff, t);
+		m.shape = c.kind == BLACK_HOLE ? mfdui::ListMark::RING : c.kind == NEUTRON_STAR ? mfdui::ListMark::BEAMS : mfdui::ListMark::DISC;
+		m.col = t[0] | (t[1] << 8) | (t[2] << 16), m.size = size[c.kind];
+		return m;
+	}
+
+	mfdui::ListMark MarkOf (const CelestialBody *b, DWORD dim)
+	{
+		if (const Star *st = dynamic_cast<const Star*> (b)) return MarkOf (ClassOf (st), st->Teff () > 0.0 ? st->Teff () : 5772.0);
+		mfdui::ListMark m;
+		m.shape = mfdui::ListMark::DISC, m.col = dim, m.size = 0.2f; // (a planet, a moon)
+		return m;
+	}
+
 	/// the vessel's own star system: its root
 	const CelestialBody *HomeSystem (const Vessel *v)
 	{
@@ -245,6 +279,7 @@ void Instrument_RelTravel::ListTargets (int kind)
 	auto fits = [&](const std::string &s) { return find.empty () || Contains (s, find); };
 	char b2[64];
 	Vector here (vessel->GPos ());
+	const DWORD dim = UI ().Colour (mfdui::DIM);
 	if (kind == 0) {
 		// the bodies of the vessel's star system (moons under their planets,
 		// from the inside out), then the other vessels
@@ -252,7 +287,7 @@ void Instrument_RelTravel::ListTargets (int kind)
 			std::string n = reltravel::Controller::DisplayName (p);
 			if (fits (n)) {
 				FmtDist (b2, sizeof (b2), (p->GPos () - here).length ());
-				entries.push_back ({ std::string (find.empty () ? depth * 2 : 0, ' ') + n + '\t' + b2, p, -1 });
+				entries.push_back ({ std::string (find.empty () ? depth * 2 : 0, ' ') + n + '\t' + b2, p, -1, MarkOf (p, dim) });
 			}
 			for (const CelestialBody *c : Satellites (p)) add (c, depth + 1);
 		};
@@ -264,7 +299,7 @@ void Instrument_RelTravel::ListTargets (int kind)
 			const Vessel *v = g_psys->GetVessel ((int)i);
 			if (v == vessel || !fits (v->Name ())) continue;
 			FmtDist (b2, sizeof (b2), (v->GPos () - here).length ());
-			entries.push_back ({ std::string ("[vessel] ") + v->Name () + '\t' + b2, v, -1 });
+			entries.push_back ({ std::string ("[vessel] ") + v->Name () + '\t' + b2, v, -1, {} });
 		}
 		return;
 	}
@@ -276,21 +311,26 @@ void Instrument_RelTravel::ListTargets (int kind)
 		cat.State (i, td.SimT0, x, v);
 		d.emplace_back ((x - here).length (), i);
 	}
-	if (byName) std::sort (d.begin (), d.end (), [&](auto &a, auto &b) { return _stricmp (cat.Stars ()[a.second].name.c_str (), cat.Stars ()[b.second].name.c_str ()) < 0; });
+	auto classOf = [&](int i) { const Star *b = reltravel::Controller::StarBody (i); return b ? ClassOf (b) : cat.ClassOf (i); };
+	std::vector<starclass::Class> cls;
+	for (int i = 0; i < (int)cat.Stars ().size (); i++) cls.push_back (classOf (i));
+	if (order == 2) std::sort (d.begin (), d.end (), [&](auto &a, auto &b) { return cls[a.second].kind != cls[b.second].kind ? cls[a.second].kind < cls[b.second].kind : a < b; });
+	else if (order == 1) std::sort (d.begin (), d.end (), [&](auto &a, auto &b) { return _stricmp (cat.Stars ()[a.second].name.c_str (), cat.Stars ()[b.second].name.c_str ()) < 0; });
 	else std::sort (d.begin (), d.end ());
 	for (auto &e : d) {
 		const startargets::Star &st = cat.Stars ()[e.second];
 		const Star *body = reltravel::Controller::StarBody (e.second);
-		bool own = fits (st.name) || fits (st.designation);
+		std::string type = cls[e.second].Label ();
+		bool own = fits (st.name) || fits (st.designation) || fits (type);
 		if (own) {
 			snprintf (b2, sizeof (b2), e.first < 1000.0 * LY ? "%.4g ly" : "%.0f ly", e.first / LY);
-			entries.push_back ({ st.name + '\t' + b2 + '\t' + st.designation, body, e.second });
+			entries.push_back ({ st.name + '\t' + b2 + '\t' + type, body, e.second, MarkOf (cls[e.second], st.teff) });
 		}
 		if (!body || body->System () == home) continue; // (the own system's: on the other tab)
 		std::function<void (const CelestialBody*, int)> add = [&](const CelestialBody *p, int depth) {
 			for (const CelestialBody *c : Satellites (p)) {
 				if (dynamic_cast<const Star*> (c)) continue; // (listed as a star)
-				if (own || fits (c->Name ())) entries.push_back ({ std::string (depth * 2, ' ') + c->Name () + "\t\t", c, -1 });
+				if (own || fits (c->Name ())) entries.push_back ({ std::string (depth * 2, ' ') + c->Name () + "\t\tplanet", c, -1, MarkOf (c, dim) });
 				add (c, depth + 1);
 			}
 		};
@@ -333,13 +373,18 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		c->TargetState (td.SimT0, x, v);
 		dist = (x - vessel->GPos ()).length ();
 		FmtDist (b2, sizeof (b2), dist);
-		info = c->DisplayName () + ": " + b2 + " away";
-		int si = s.star;
-		for (int i = 0; si < 0 && s.target && s.target->Type () == OBJTP_STAR && i < (int)startargets::Get ().Stars ().size (); i++)
-			if (reltravel::Controller::StarBody (i) == s.target) si = i;
-		if (si >= 0 && startargets::Get ().Stars ()[si].IsStar ()) {
-			snprintf (buf, sizeof (buf), "  (%.0f K, %.3g L_sun)", startargets::Get ().Stars ()[si].teff, startargets::Get ().Luminosity (si));
-			info += buf;
+		info = b2; // (its name: in the title)
+		// (a star: what it is, its designation; a black hole: its mass)
+		const startargets::Catalogue &cat = startargets::Get ();
+		const Star *sb = dynamic_cast<const Star*> (s.target);
+		int si = s.star >= 0 ? s.star : sb ? sb->CatalogueIndex () : -1;
+		if (sb || si >= 0) {
+			info += "   " + (sb ? ClassOf (sb) : cat.ClassOf (si)).Label ();
+			if (sb && sb->Type () == OBJTP_BLACKHOLE) snprintf (buf, sizeof (buf), ", %.3g M_sun", sb->Mass () / 1.98847e30), info += buf;
+			else if (si >= 0 && cat.Stars ()[si].IsStar ()) {
+				snprintf (buf, sizeof (buf), cat.Luminosity (si) < 100.0 ? ", %.0f K, %.3g L_sun" : ", %.0f K, %.0f L_sun", cat.Stars ()[si].teff, cat.Luminosity (si));
+				info += buf;
+			}
 		}
 	}
 	// (a star: from its centre if a point, else above its surface)
@@ -373,25 +418,26 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 	Rect fr (a.x0, a.y0 + rh, a.x1, a.y0 + 2.0f * rh - gap);
 	snprintf (buf, sizeof (buf), find.empty () ? "Find" : "Find: %s", find.c_str ());
 	if (ui.Button ("find", fr.Left (a.W() * 0.42f), buf, !find.empty ()))
-		g_input->Open ("Find a target (empty: list all):", (char*)find.c_str (), 24, ClbkFind, (void*)this);
+		g_input->Open ("Find a target by name or type (empty: list all):", (char*)find.c_str (), 24, ClbkFind, (void*)this);
 	if (!find.empty () && ui.Button ("findall", Rect (a.x0 + a.W() * 0.44f, fr.y0, a.x0 + a.W() * 0.58f, fr.y1), "All")) find.clear (), listT = -1e10;
 	if (targetKind == 1) {
-		static const char *order[2] = { "Nearest", "By name" };
-		int o = byName ? 1 : 0;
-		if (ui.Choice ("order", fr.CutLeft (a.W() * 0.6f), order, 2, &o)) byName = o == 1, listT = -1e10;
+		static const char *orders[3] = { "Nearest", "By name", "By type" };
+		if (ui.Choice ("order", fr.CutLeft (a.W() * 0.6f), orders, 3, &order)) listT = -1e10;
 	}
 	// (made again every few seconds: the distances)
 	if (listKind != targetKind || td.UiT0 - listT > 2.0 || td.UiT0 < listT) ListTargets (targetKind), listKind = targetKind, listT = td.UiT0;
 	std::vector<const char*> items;
+	std::vector<mfdui::ListMark> marks;
 	int sel = -1;
 	for (size_t i = 0; i < entries.size (); i++) {
 		items.push_back (entries[i].label.c_str ());
+		marks.push_back (entries[i].mark);
 		if (entries[i].star >= 0 && entries[i].star == s.star) sel = (int)i;
 		else if (entries[i].body && entries[i].body == s.target) sel = (int)i;
 	}
 	Rect lr (a.x0, fr.y1 + gap, a.x1, a.y1 - 2.0f * rh);
-	static const float col2[2] = { 0.0f, -0.98f }, col3[3] = { 0.0f, -0.68f, 0.7f };
-	if (ui.ListColumns (targetKind ? "stars" : "targets", lr, items.data(), (int)items.size(), &sel, targetKind ? col3 : col2, targetKind ? 3 : 2) && sel >= 0)
+	static const float col2[2] = { 0.0f, -0.98f }, col3[3] = { 0.0f, -0.58f, 0.61f };
+	if (ui.ListColumns (targetKind ? "stars" : "targets", lr, items.data(), (int)items.size(), &sel, targetKind ? col3 : col2, targetKind ? 3 : 2, marks.data ()) && sel >= 0)
 		Pick (entries[sel]);
 	if (entries.empty ()) ui.TextIn (lr.Inset (u * 0.3f).Top (u), "none found", ui.Colour (mfdui::DIM), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 

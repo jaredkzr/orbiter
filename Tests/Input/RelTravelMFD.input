@@ -75,6 +75,28 @@ wait 5
 lua ri = oapi.reltrip_info (hv)
 lua check ("find", ri.target == oapi.get_objhandle ("Proxima b") and ri.ok, "Proxima b found and picked")
 click @mfd0.findall
+wait 5
+# by type: the black holes first
+click @mfd0.order
+wait 5
+key Down
+wait 2
+key Down
+wait 2
+key Return
+wait 5
+move @mfd0.stars
+# (at most 273 at once: 16 bits of 1/120)
+wheel 200
+wait 3
+wheel 200
+wait 3
+wheel 200
+wait 5
+click @mfd0.stars.tl->@mfd0.stars.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("bytype", ri.target == oapi.get_objhandle ("Nyx"), "by type: a black hole first")
 click @mfd0.kind.0
 waitfor @mfd0.targets
 lua check ("tabback", true, "back to the bodies with a star the target")

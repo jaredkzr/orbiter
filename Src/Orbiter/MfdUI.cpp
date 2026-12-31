@@ -803,7 +803,7 @@ bool Context::List (const char *id, const Rect &r, const char *const *items, int
 	return ListColumns (id, r, items, n, sel, nullptr, 0);
 }
 
-bool Context::ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols)
+bool Context::ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols, const ListMark *marks)
 {
 	Impl &s = *d;
 	uint32_t h = Hash (id);
@@ -844,6 +844,14 @@ bool Context::ListColumns (const char *id, const Rect &r, const char *const *ite
 		if (i == *sel) s.Fill (row, s.col[ACTIVE]);
 		else if (hovRow) s.Fill (row, Scale (s.col[FILL], 1.6f));
 		DWORD tc = i == *sel ? s.col[ACCENT] : s.col[TEXT];
+		if (marks) {
+			const ListMark &m = marks[i];
+			float hr = rowH * 0.42f, cx = row.x0 + rowH * 0.5f, cy = y0 + rowH * 0.5f, rad = std::max (1.5f, hr * m.size);
+			if (m.shape == ListMark::DISC || m.shape == ListMark::BEAMS) Circle (cx, cy, rad, m.col, 1.0f, true);
+			if (m.shape == ListMark::RING) Circle (cx, cy, rad, m.col, std::max (1.5f, rowH * 0.1f));
+			if (m.shape == ListMark::BEAMS) Line (cx - hr * 0.6f, cy + hr, cx + hr * 0.6f, cy - hr, m.col, 1.0f);
+			row.x0 += rowH;
+		}
 		if (ncols < 1) { TextIn (row, items[i], tc, ALIGN_LEFT|ALIGN_MIDDLE); continue; }
 		const char *p = items[i];
 		for (int k = 0; k < ncols && p; k++) {

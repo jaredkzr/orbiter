@@ -18,6 +18,7 @@
 #include "Mfd.h"
 #include <string>
 #include <vector>
+#include "MFDUI.h"
 
 namespace reltravel { class Controller; }
 class InputBox;
@@ -46,7 +47,7 @@ protected:
 	void WriteParams (std::ostream &ofs) const;
 
 private:
-	struct Entry { std::string label; const Body *body; int star; }; // a target listed
+	struct Entry { std::string label; const Body *body; int star; mfdui::ListMark mark; }; // a target listed
 	reltravel::Controller *Trip () const;
 	void DrawTarget (const struct RLayout &L);
 	void DrawTrip (const struct RLayout &L);
@@ -68,7 +69,7 @@ private:
 	int targetKind = 0;    // Target: 0 the vessel's star system's bodies and vessels, 1 named stars
 	const Body *shownTarget = nullptr; // (the target the tab was last set for)
 	int shownStar = -1;
-	bool byName = false;   // (stars: by name, else nearest first)
+	int order = 0;         // (stars: nearest first, by name, by type)
 	std::string find;      // (only targets with this in their names)
 	std::vector<Entry> entries;        // the list shown,
 	int listKind = -1;                 // of this tab,
