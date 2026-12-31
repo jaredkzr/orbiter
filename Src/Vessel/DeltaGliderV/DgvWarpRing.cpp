@@ -65,7 +65,7 @@ DgvWarpRing::DgvWarpRing (VESSEL4 &v_, UINT mesh_, double mass_, double size_) :
 	ANIMATIONCOMPONENT_HANDLE hub = nullptr;                 // (it stands on the last stage)
 	for (int k = 0; k < STAGES; k++) mast[k] = v.CreateAnimation (0), hub = v.AddAnimationComponent (mast[k], 0, 1, moved (MAST[k], LIFT));
 	turn = v.CreateAnimation (0);
-	for (int i = 0; i < LINKS; i++) along[i] = v.CreateAnimation (0), raised[i] = v.CreateAnimation (0), head[i] = v.CreateAnimation (0);
+	for (int i = 0; i < LINKS; i++) along[i] = v.CreateAnimation (0), raised[i] = v.CreateAnimation (0.5), head[i] = v.CreateAnimation (0);
 	tray = v.CreateAnimation (0), posts = v.CreateAnimation (0);
 	for (UINT &a : leaf) a = v.CreateAnimation (0);
 	hub = v.AddAnimationComponent (turn, 0, 1, turned (HUB, TURN), hub);
@@ -75,7 +75,7 @@ DgvWarpRing::DgvWarpRing (VESSEL4 &v_, UINT mesh_, double mass_, double size_) :
 		for (int i = 0; i < LINKS; i++) {                    // (each on the hub, not on the link before it)
 			Link &l = LINK[s][i];
 			ANIMATIONCOMPONENT_HANDLE on = v.AddAnimationComponent (along[i], 0, 1, Keep (new MGROUP_TRANSLATE (mesh, nullptr, 0, _V(0, 0, m.out * SPAN))), hub);
-			on = v.AddAnimationComponent (raised[i], 0, 1, Keep (new MGROUP_TRANSLATE (mesh, nullptr, 0, Y * SPAN)), on);
+			on = v.AddAnimationComponent (raised[i], 0, 1, Keep (new MGROUP_TRANSLATE (mesh, nullptr, 0, Y * (2 * SPAN))), on);      // (0.5: at its height in the stack; an animation goes from 0 to 1 only, and the outer links go below it)
 			on = v.AddAnimationComponent (head[i], 0, 1, Keep (new MGROUP_ROTATE (mesh, l.part.grp, l.part.n, l.pin, l.axis, (float)PI)), on);
 			for (Leaf &f : l.leaf) v.AddAnimationComponent (leaf[i + 1], 0, 1, turned (f.part, f.hinge), on);
 		}
@@ -104,7 +104,7 @@ void DgvWarpRing::Pose ()
 	v.SetAnimation (turn, Ease (way, TURN_AT));
 	Place at[LINKS];
 	Feed (way, at);
-	for (int i = 0; i < LINKS; i++) v.SetAnimation (along[i], at[i].along / SPAN), v.SetAnimation (raised[i], at[i].up / SPAN), v.SetAnimation (head[i], at[i].head / PI);
+	for (int i = 0; i < LINKS; i++) v.SetAnimation (along[i], at[i].along / SPAN), v.SetAnimation (raised[i], 0.5 + at[i].up / (2 * SPAN)), v.SetAnimation (head[i], at[i].head / PI);
 	v.SetAnimation (tray, at[0].up / (PITCH * (LINKS - 1))), v.SetAnimation (posts, Ease (way, POSTS_AT));
 	for (int i = 0; i <= LINKS; i++) v.SetAnimation (leaf[i], Ease (way, LEAF_AT[i]));
 	v.SetAnimation (rise, Ease (way, RISE_AT)), v.SetAnimation (tilt, Ease (way, TILT_AT)), v.SetAnimation (reach, Ease (way, REACH_AT));

@@ -632,16 +632,19 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 
 ### The warp drive
 
-`warp_drive`, 4900 kg, takes the whole bay. A mast and two struts carry a ring of 24 links, 21.3 m wide and 10.5 m high, that
-unfolds round the ship. Four flywheels hold 100 MJ. So far the field is a value and a light: it does not move the ship.
+`warp_drive`, 4900 kg, takes the whole bay. A mast and two struts carry a ring of 24 links, 21.4 m wide and 10.6 m high, that
+unfolds round the ship: the mast lifts and turns two stacks of 12 links, which stay upright under the hub; the top link of each runs
+out on rollers, the next rises into its place and hooks onto it, till the two ends meet below the ship. Four flywheels hold 100 MJ. So far the field is a value and a light: it does not move the ship.
 Demo: Scenarios, DeltaGlider V, Warp drive.
 
 - **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down. A greyed
   one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field; they have no keys at first.
 - It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
-  75 s each way in simulated time; it can be stopped and turned back anywhere.
+  120 s each way in simulated time; it can be stopped and turned back anywhere.
 - While any of it stands outside: main, hover and retro engines give nothing, bay doors and radiator do not close, the docking port takes
-  nobody. The RCS works. (The ring does not collide with anything; the RCS jets do not harm it.)
+  nobody. The RCS works. (Its jets do not harm the ring.)
+- The ring, mast, stores and booms collide with other vessels and with buildings, as far out as they are at the time. A light knock
+  pushes the ship; a hard one tears the whole drive loose at its attachment (single links do not break off).
 - Charging takes what the reactors have left after everything else, 20 kW at most, 95 % of it stored: about 1.5 hours. The rest
   is heat in the coolant loop. Nothing comes from the battery.
 - The field needs full flywheels and the closed ring; it rises in 20 s and falls in 12. It uses none of the charge yet.
@@ -655,7 +658,8 @@ Demo: Scenarios, DeltaGlider V, Warp drive.
   actions `toggle:wd_...`. The flight recorder keeps them.
 - Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`; the payload's own line `RING <way> <broken>`.
 - `DgvWarpDrive` is what it does (no Orbiter in it), `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
-  systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`.
+  systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`,
+  `DGVRingHitTest` (collisions).
 
 ## The airlock to the bay
 
