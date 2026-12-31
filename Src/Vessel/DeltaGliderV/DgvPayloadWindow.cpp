@@ -171,7 +171,7 @@ void Heading (const char *t) { ImGui::TextColored (Colour (DIM), "%s", t); }
 
 } // namespace
 
-DgvPayloadWindow::DgvPayloadWindow (DeltaGliderV &s) : ImGuiDialog ((std::string ("Payload bay: ") + s.GetName ()).c_str (), {1080, 850}), ship (s), draft (s.Bay ())
+DgvPayloadWindow::DgvPayloadWindow (DeltaGliderV &s) : ImGuiDialog ((std::string ("Payload bay: ") + s.GetName ()).c_str (), {1080, 790}), ship (s), draft (s.Bay ())
 {
 	Reset ();
 }
@@ -276,7 +276,7 @@ void DgvPayloadWindow::WarpDrive ()
 	using State = DgvWarpDrive::State;
 	const DgvWarpDrive &d = ship.Warp ();
 	const osys::ShipSystems &sys = ship.Host ().Sys ();
-	const float u = Unit (), w = (ImGui::GetContentRegionAvail ().x - 8 * u) / 2;
+	const float u = Unit (), all = ImGui::GetContentRegionAvail ().x, w = (all - 8 * u) / 2;
 	const State now = d.Now ();
 	char s[64];
 	std::snprintf (s, sizeof s, now == State::Deploying || now == State::Folding || now == State::Stopped ? "%s, %.0f%%" : "%s", now == State::Fault ? DgvWarpDrive::Name (d.Why ()) : DgvWarpDrive::Name (now), 100 * d.Way ());
@@ -296,12 +296,17 @@ void DgvPayloadWindow::WarpDrive ()
 		if (button ("Unfold##warp", d.Way () < 1 ? ship.WarpRefusal (Order::Unfold) : "unfolded", w)) ship.WarpOrder (Order::Unfold);
 		ImGui::SameLine (0, 8 * u);
 		if (button ("Fold##warp", ship.WarpRefusal (Order::Fold), w)) ship.WarpOrder (Order::Fold);
-	} else if (moves) { if (button ("Stop##warp", nullptr, 2 * w + 8 * u)) ship.WarpHold (true); }
-	else if (button (unfold ? "Fold##warp" : "Unfold##warp", ship.WarpRefusal (unfold ? Order::Fold : Order::Unfold), 2 * w + 8 * u)) ship.WarpOrder (unfold ? Order::Fold : Order::Unfold);
-	if (d.Way () < 1) return;
-	if (button (charge ? "Stop charging##warp" : "Charge##warp", charge ? nullptr : ship.WarpRefusal (Order::Charge), w)) ship.WarpOrder (Order::Charge, !charge);
-	ImGui::SameLine (0, 8 * u);
-	if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), w)) ship.WarpOrder (Order::Field, !field);
+	} else if (moves) { if (button ("Stop##warp", nullptr, all)) ship.WarpHold (true); }
+	else {
+		const bool open = d.Way () >= 1;
+		const float b = open ? (all - 16 * u) / 3 : all;
+		if (button (unfold ? "Fold##warp" : "Unfold##warp", ship.WarpRefusal (unfold ? Order::Fold : Order::Unfold), b)) ship.WarpOrder (unfold ? Order::Fold : Order::Unfold);
+		if (!open) return;
+		ImGui::SameLine (0, 8 * u);
+		if (button (charge ? "Stop charging##warp" : "Charge##warp", charge ? nullptr : ship.WarpRefusal (Order::Charge), b)) ship.WarpOrder (Order::Charge, !charge);
+		ImGui::SameLine (0, 8 * u);
+		if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), b)) ship.WarpOrder (Order::Field, !field);
+	}
 }
 
 void DgvPayloadWindow::Sums ()

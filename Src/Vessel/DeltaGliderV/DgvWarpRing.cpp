@@ -75,16 +75,16 @@ void DgvWarpRing::Pose ()
 	v.SetSize (std::max (size, way > 0 ? size + LIFT + (REACH + 0.4 - size) * open : size));
 }
 
-void DgvWarpRing::Glow (double field, double energy)
+void DgvWarpRing::Glow (double simdt, double field, double energy)
 {
-	const double dt = std::clamp (oapiGetSysStep (), 0.0, 0.1);
+	const double dt = std::clamp (std::min (simdt, oapiGetSysStep ()), 0.0, 0.1);      // (with the flight's time, but never faster than the clock's)
 	light += std::clamp (field - light, -LIGHT_SLEW * dt, LIGHT_SLEW * dt);
 	const double e = light * light * (3 - 2 * light);
 	const bool swells = e > 0;
 	const double key = e * 2 + energy;
 	if (!swells && std::fabs (key - shown) < 0.002) return;
 	shown = key;
-	const double phase = std::fmod (oapiGetSysTime () / WAVE, 1.0) * PI2;
+	phase = std::fmod (phase + dt * PI2 / WAVE, PI2);
 	DEVMESHHANDLE dev = visual ? v.GetDevMesh (visual, mesh) : nullptr;
 	MESHHANDLE tpl = v.GetMeshTemplate (mesh);
 	if (dev && tpl) for (int i = 0; i <= LINKS; i++) if (MATERIAL *t = oapiMeshMaterial (tpl, GLOW[i])) {
@@ -101,7 +101,7 @@ void DgvWarpRing::Step (double simdt, OBJHANDLE ship)
 	double field = 0, energy = 0;
 	if (ship) oapiVesselChannel (ship, "dgv:warp:way", &way), oapiVesselChannel (ship, "dgv:warp:field", &field), oapiVesselChannel (ship, "dgv:warp:energy", &energy);
 	if (way != posed) Pose (), posed = way;
-	Glow (field, energy);
+	Glow (simdt, field, energy);
 }
 
 bool DgvWarpRing::ParseLine (const char *line)

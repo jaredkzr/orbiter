@@ -18,14 +18,14 @@ public:
 
 private:
 	void Pose ();
-	void Glow (double field, double energy);
+	void Glow (double simdt, double field, double energy);
 	MGROUP_TRANSFORM *Keep (MGROUP_TRANSFORM *t) { parts.emplace_back (t); return t; }
 	VESSEL4 &v;
 	UINT mesh;
 	double mass, size;
 	double way = 0, posed = -1;                              // 0 folded .. 1 the ring closed; as last drawn
 	bool broken = false;
-	double light = 0, shown = -1;                            // the field's as seen: it never jumps; as last put on the mesh
+	double light = 0, phase = 0, shown = -1;                 // the field's as seen: it never jumps; its swell; as last put on the mesh
 	VECTOR3 body = {0, 0, 0};                                // its moments of inertia, folded
 	VISHANDLE visual = nullptr;
 	UINT mast[4], turn, joint[12], leaf[13], rise, tilt, reach;
