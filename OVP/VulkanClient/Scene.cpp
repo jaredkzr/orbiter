@@ -1765,6 +1765,38 @@ void Scene::StarDiscRGB (double teff, float rgb[3])
 	for (int k = 0; k < 3; k++) rgb[k] = (float)c[k];
 }
 
+void Scene::StarTint (double teff, float f[3], double share)
+{
+	struct Key { double t, c[3]; };
+	static const Key KEYS[] = {
+		{ 2400.0, { 1.00, 0.32, 0.07 } }, { 3000.0, { 1.00, 0.38, 0.09 } }, { 3600.0, { 1.00, 0.46, 0.12 } }, { 4300.0, { 1.00, 0.60, 0.22 } },
+		{ 5100.0, { 1.00, 0.71, 0.36 } }, { 5772.0, { 1.00, 0.81, 0.52 } }, { 6600.0, { 1.00, 0.95, 0.85 } }, { 7600.0, { 0.92, 0.96, 1.00 } },
+		{ 10000.0, { 0.68, 0.79, 1.00 } }, { 20000.0, { 0.44, 0.62, 1.00 } }, { 40000.0, { 0.36, 0.50, 1.00 } } };
+	const int N = (int)(sizeof(KEYS) / sizeof(KEYS[0]));
+	const double lt = std::log (std::clamp (teff, KEYS[0].t, KEYS[N - 1].t));
+	int k = 0;
+	while (k < N - 2 && lt > std::log (KEYS[k + 1].t)) k++;
+	const double u = (lt - std::log (KEYS[k].t)) / (std::log (KEYS[k + 1].t) - std::log (KEYS[k].t));
+	auto lum = [](const double *c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+	float p[3];
+	StarDiscRGB (teff, p);
+	double c[3], q[3] = { p[0], p[1], p[2] };
+	for (int i = 0; i < 3; i++) c[i] = KEYS[k].c[i] + u * (KEYS[k + 1].c[i] - KEYS[k].c[i]);
+	const double lc = std::max (lum (c), 1e-9), lq = std::max (lum (q), 1e-9);
+	for (int i = 0; i < 3; i++) f[i] = (float)(1.0 + share * (c[i] / lc * lq / std::max (q[i], 1e-9) - 1.0));
+}
+
+void Scene::StarLightRGB (double teff, float rgb[3])
+{
+	// (half way to the colour of its disc, but none near the Sun's kind:
+	// daylight is white)
+	StarDiscRGB (teff, rgb);
+	const double off = std::fabs (std::log2 (std::max (teff, 1.0) / 5772.0));
+	float f[3];
+	StarTint (teff, f, 0.5 * std::clamp ((off - 0.1) / 0.3, 0.0, 1.0));
+	for (int i = 0; i < 3; i++) rgb[i] *= f[i];
+}
+
 void Scene::UpdateLens ()
 {
 	// the nearest black hole whose lens shows: its Einstein ring (sqrt (4M/r)
@@ -1910,8 +1942,32 @@ void Scene::UpdateLens ()
 	}
 }
 
+Scene::NeutronLook Scene::NeutronKind (OBJHANDLE body)
+{
+	char name[64] = "";
+	oapiGetObjectName (body, name, 64);
+	const std::string n = name;
+	if (n.find ("Crab") == 0) return { 1.0f, 1.0f, 1.0f, 0.0f };
+	if (n.find ("Vela") == 0) return { 0.6f, 0.9f, 0.75f, 0.0f };
+	if (n.find ("SGR") == 0) return { 0.0f, 0.55f, 0.9f, 1.0f };      // (a magnetar: arcs of plasma, hot spots at their feet)
+	if (n.find ("RX J1856") == 0) return { 0.0f, 0.25f, 0.0f, 0.0f }; // (old, quiet, bare)
+	if (n.find ("Geminga") == 0) return { 0.0f, 0.45f, 0.25f, 0.0f };
+	if (n.find ("PSR J0437") == 0) return { 0.0f, 0.6f, 0.35f, 0.0f };
+	return { 0.0f, 0.8f, 0.6f, 0.0f };
+}
+
 void Scene::UpdateNearStars ()
 {
+	const double warp = oapiGetTimeAcceleration (), dtReal = oapiGetPause () ? 0.0 : std::clamp (vkc::FrameDt (oapiGetSysStep ()), 0.0, 0.1);
+	starClock = std::fmod (starClock + dtReal, 7200.0);
+	starFlare += (std::clamp ((30.0 - warp) / 20.0, 0.0, 1.0) - starFlare) * (1.0 - std::exp (-dtReal / 0.7));
+	for (const NearStar &s : nearStars) {
+		const bool neutron = s.body && s.radius < 1e5;
+		const double P = neutron ? std::fabs (oapiGetPlanetPeriod (s.body)) : (s.teff < 4000.0 ? 80.0 : s.teff < 5300.0 ? 40.0 : 25.0) * 86400.0;
+		auto it = starTurn.find (s.seed);
+		if (it == starTurn.end ()) starTurn[s.seed] = std::fmod (oapiGetSimTime (), std::max (P, 12.0)) / std::max (P, 12.0);
+		else it->second = std::fmod (it->second + std::min (oapiGetSimStep () / std::max (P, 1e-6), dtReal / 12.0), 1.0);
+	}
 	nearStars.clear ();
 	constexpr double AU_M = 1.49597870700e11;
 	// the candidates: the Sun, the named stars near the camera, black holes'
@@ -1947,6 +2003,7 @@ void Scene::UpdateNearStars ()
 		l.sun = false, l.body = s.body;
 		StarFlare fl[2];
 		StarFlares (seed, s.teff, oapiGetSimTime (), fl, l.flare);
+		l.flare = 1.0 + (l.flare - 1.0) * starFlare;
 		cand.push_back (l);
 	}
 	// black holes' accretion discs: light from the hole's direction, of the
@@ -1987,14 +2044,16 @@ void Scene::RenderNearStars (bool transparent)
 	for (const NearStar &s : nearStars) {
 		float c[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		StarDiscRGB (s.teff, c);
+		float tint[3];
+		StarTint (s.teff, tint);
+		for (int k = 0; k < 3; k++) c[k] *= tint[k];
 		RelShiftColour (s.pos, c);
 		// (its photosphere, turning: a G star in ~25 days, cool dwarfs slower;
 		// a neutron star about its own axis, no faster than the eye can follow
 		// (as a strobe shows it): really many turns a frame, a flicker)
 		const bool neutron = s.body && s.radius < 1e5;
-		double P = (s.teff < 4000.0 ? 80.0 : s.teff < 5300.0 ? 40.0 : 25.0) * 86400.0;
-		if (neutron) P = std::max (std::fabs (oapiGetPlanetPeriod (s.body)), 12.0 * std::max (oapiGetTimeAcceleration (), 1.0));
-		double ang = std::fmod (oapiGetSimTime (), P) / P * 6.283185307179586;
+		auto turn = starTurn.find (s.seed);
+		double ang = (turn == starTurn.end () ? 0.0 : turn->second) * 6.283185307179586;
 		MATRIX3 R = _M(std::cos (ang), 0, -std::sin (ang), 0, 1, 0, std::sin (ang), 0, std::cos (ang));
 		if (neutron) {
 			MATRIX3 tilt; // (its spin axis)
@@ -2029,7 +2088,7 @@ void Scene::RenderNearStars (bool transparent)
 			// its far side seen)
 			if (neutron) {
 				double u = std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6), ra = s.radius / std::sqrt (1.0 - u);
-				DrawStar (ModelView (s.pos, R) * Mat4::Scale (ra, ra, ra), d, s.teff, s.radius, s.seed, nullptr, false, u);
+				DrawStar (ModelView (s.pos, R) * Mat4::Scale (ra, ra, ra), d, s.teff, s.radius, s.seed, nullptr, false, u, s.body);
 				continue;
 			}
 			DrawStar (ModelView (s.pos, R) * Mat4::Scale (s.radius, s.radius, s.radius), d, s.teff, s.radius, s.seed);
@@ -2041,7 +2100,7 @@ void Scene::RenderNearStars (bool transparent)
 			// (the jets come in as the star does: NEAR_FLUX)
 			VECTOR3 hx, hy;
 			if (!DonorFrame (s.body, s.pos, hx, hy)) DrawStarGlow (s.pos, R, d, s.teff, s.radius, s.seed, neutron ? ramp ((s.flux / NEAR_FLUX - 1.0) / 3.0) : 0.0,
-				neutron ? 1.0 / std::sqrt (1.0 - std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6)) : 1.0);
+				neutron ? 1.0 / std::sqrt (1.0 - std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6)) : 1.0, neutron ? s.body : nullptr);
 		}
 		VECTOR3 vp = RelApparentView (ViewPos (s.pos));
 		if (vp.z <= 0.0) continue;
@@ -2076,7 +2135,8 @@ double Scene::StarDiscAngle (double *teff) const
 		double a = std::asin (radius / d);
 		VECTOR3 v = ViewDir (r / d);
 		double off = std::acos (std::clamp (v.z, -1.0, 1.0)); // (from the view's axis)
-		if (off - a < 0.75 && a > best) { // (about a 60 deg view's corners)
+		a *= std::clamp ((0.95 - (off - a)) / 0.3, 0.0, 1.0); // (from outside a 60 deg view's corners on, gradually)
+		if (a > best) {
 			best = a;
 			if (teff) *teff = T;
 		}
@@ -3224,7 +3284,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	VECTOR3 sv = view.TransformPoint (sunDir);
 	fu.sunDir[0] = (float)sv.x, fu.sunDir[1] = (float)sv.y, fu.sunDir[2] = (float)sv.z;
 	float lightRGB[3];
-	StarDiscRGB (light.teff, lightRGB);
+	StarLightRGB (light.teff, lightRGB);
 	double lightLum = 0.2126 * lightRGB[0] + 0.7152 * lightRGB[1] + 0.0722 * lightRGB[2];
 	// (decision D6: the light at its real strength, its flux at the camera,
 	// near a star or 40 AU out alike; the exposure follows)
@@ -3340,7 +3400,7 @@ void Scene::FillFrameUniforms (void *pfu)
 			oapiGetObjectName (hp, pname, 64);
 			float sky[3], tint[3];
 			// (the skylight in the star's colour)
-			StarDiscRGB (light.teff, tint);
+			StarLightRGB (light.teff, tint);
 			double tl = std::max (1e-6, 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2]);
 			if (OvercastSkylight (pname, sky)) { // (under a cloud deck or haze: lit mostly by the sky)
 				double d = std::sqrt (std::clamp (prm.rho / ac->rho0, 0.0, 1.0)) * Sunlight (camPos) * lightFlux;
@@ -3535,7 +3595,7 @@ void Scene::FillFrameUniforms (void *pfu)
 		double d = std::max (length (r), 1.0);
 		VECTOR3 dv = view.TransformPoint (r / d);
 		float rgb[3];
-		StarDiscRGB (x.teff, rgb);
+		StarLightRGB (x.teff, rgb);
 		double lum = std::max (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], 1e-6);
 		double sc = extraBase / lum * x.flux / std::max (light.flux, 1e-30) * x.flare;
 		auto &u = fu.lights[ne++];
@@ -4346,7 +4406,12 @@ void Scene::Render ()
 		gain *= shown;
 		if (skySettings.milkyWay) {
 			GalaxySky::Display d;
-			d.gain = skyGain, d.band = bandShown, d.zodiacalShare = 1.0f - 0.85f * balanced * std::clamp ((8.0f - (15.0f - std::log2 (std::max (displayExposure, 1e-9f)))) / 5.0f, 0.0f, 1.0f); // (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
+			d.gain = skyGain, d.band = bandShown, d.zodiacalShare = 1.0f - 0.85f * balanced * std::clamp ((8.0f - (15.0f - std::log2 (std::max (displayExposure, 1e-9f)))) / 5.0f, 0.0f, 1.0f);
+			// (nearer the Sun than the Earth its light grows as the exposure
+			// closes, and the sky is shown brighter by as much again: a white
+			// sky within 0.2 AU. Held to what is seen of it at 1 AU)
+			if (sunAsBody && light.sun && light.flux > 1.0) d.zodiacalShare *= (float)std::pow (light.flux, -2.2);
+			// (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
 			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
@@ -5092,7 +5157,7 @@ void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnl
 	if (!rtParts.empty()) rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
 }
 
-void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche, double compact)
+void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche, double compact, OBJHANDLE body)
 {
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, starPipe);
@@ -5111,7 +5176,7 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 	double act = teff < 3900.0 ? 0.8 : teff < 5300.0 ? 0.45 : teff < 6500.0 ? 0.3 : 0.1;
 	double t = oapiGetSimTime ();
 	pc.emissive[0] = (float)act;
-	pc.emissive[1] = (float)std::fmod (t, 6e5); // (granules' evolution: ~10 min; repeats after a week)
+	pc.emissive[1] = (float)starClock;
 	pc.emissive[2] = (float)std::clamp (1e6 / std::max (radius, 1.0), 1e-4, 0.02); // (granules ~1000 km)
 	pc.emissive[3] = (float)(seed % 997);
 	StarFlare fl[2];
@@ -5120,7 +5185,7 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 	float *slot[2] = { pc.specular, pc.light };
 	for (int k = 0; k < 2; k++) {
 		slot[k][0] = (float)fl[k].dir.x, slot[k][1] = (float)fl[k].dir.y, slot[k][2] = (float)fl[k].dir.z;
-		slot[k][3] = (float)fl[k].bright;
+		slot[k][3] = (float)(fl[k].bright * starFlare);
 	}
 	pc.pbr[0] = 0.06f; // (a flare's angular radius on the star)
 	pc.maps[0] = 1e30f; // (the output's cap: none - PreExp holds the light in range)
@@ -5128,11 +5193,15 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 	pc.maps[1] = (float)compact;
 	pc.pbr[1] = (float)teff, pc.pbr[2] = (float)(radius / 6.957e8);
 	if (tide) pc.heat[0] = (float)tide->x, pc.heat[1] = (float)tide->y, pc.heat[2] = (float)tide->z, pc.heat[3] = roche ? 2.0f : 1.0f;
+	if (body) {
+		const NeutronLook nl = NeutronKind (body);
+		pc.heat[0] = nl.young, pc.heat[1] = nl.magnetar;
+	}
 	vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDrawIndexed (cmd, sphereNIdx, 1, 0, 0, 0);
 }
 
-void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets, double bent)
+void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets, double bent, OBJHANDLE body)
 {
 	if (inProbe) return;
 	constexpr double JET_LENGTH = 1.5e9; // [m] (0.01 AU: across the view from where a trip arrives)
@@ -5143,7 +5212,7 @@ void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[
 	double show = std::clamp ((PixelSize (radius, dist) - 12.0) / 28.0, 0.0, 1.0);
 	if (vp.z < -6.0 * radius) show = 0.0;
 	if (show <= 0.0 && jets <= 0.0) return;
-	const int kind = radius < 1e5 ? 4 : radius < 4e7 ? 3 : rs > 15.0 && teff < 7500.0 ? 2 : teff > 7500.0 ? 1 : 0;
+	const int kind = radius < 1e5 ? 4 : radius < 4e7 ? 3 : rs > 100.0 && teff < 7500.0 ? 2 : teff > 7500.0 ? 1 : 0;
 	// (as shown: the disc's light as far as it is not far over white)
 	const double E = std::max ((double)displayExposure, 1e-30), lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 	const double k = show * std::min (1.0, 1.1 / std::max (lum * E, 1e-30)) * OutP ();
@@ -5156,12 +5225,15 @@ void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[
 	}
 	pc.ax[3] = (float)(radius * bent);
 	pc.centre[0] = (float)vp.x, pc.centre[1] = (float)vp.y, pc.centre[2] = (float)vp.z, pc.centre[3] = (float)kind;
-	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(std::max (lum + 1.6 * (rgb[i] - lum), 0.0) * k); // (deeper: no grey haze)
+	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(rgb[i] * k);
 	pc.proj[0] = proj[0], pc.proj[1] = proj[5], pc.proj[2] = proj[8], pc.proj[3] = proj[9];
-	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius, nearPlane), 1.0);
-	pc.prm[1] = (float)std::fmod (oapiGetSimTime () / std::max (oapiGetTimeAcceleration (), 1.0), 36000.0), pc.prm[2] = (float)(seed % 997);
+	const NeutronLook nl = body ? NeutronKind (body) : NeutronLook{ 0.0f, 1.0f, 0.0f, 0.0f };
+	// (at its near surface; a magnetar's arcs before its disc, too: drawn larger, its light bent)
+	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius * (nl.magnetar > 0.0f ? bent : 1.0), nearPlane), 1.0);
+	pc.prm[1] = (float)starClock, pc.prm[2] = (float)(seed % 997);
 	pc.prm[3] = teff < 3900.0 ? 0.8f : teff < 5300.0 ? 0.45f : 0.3f;
-	const double j = jets * 0.75 / E * OutP ();
+	pc.ay[3] = jets > 0.0 ? nl.torus : 0.0f, pc.az[3] = nl.magnetar > 0.0f ? (float)(1.0 - 1.0 / (bent * bent)) : 0.0f; // (its arcs)
+	const double j = jets * nl.jet * 0.75 / E * OutP ();
 	pc.jet[0] = (float)(0.5 * j), pc.jet[1] = (float)(0.75 * j), pc.jet[2] = (float)(1.25 * j), pc.jet[3] = jets > 0.0 ? (float)JET_LENGTH : 0.0f;
 	VkCommandBuffer cmd = ctx->Cmd ();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, starGlowPipe);

@@ -526,11 +526,11 @@ public:
 	/// (compact: a neutron star's Schwarzschild radius over its own (0: another star), the mesh scaled to its
 	/// apparent size)
 	/// (roche: filling its Roche lobe about the hole, the tide's direction; the mesh scaled by star.frag's ROCHE_BOX)
-	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false, double compact = 0.0);
+	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false, double compact = 0.0, OBJHANDLE body = nullptr);
 	/// what surrounds a star seen close: its corona, a neutron star's jets (Shaders/starglow.frag). pos: global;
 	/// R: its frame (y: the spin axis); rgb: its disc's radiance (scene); jets: how much of them (0: none);
 	/// bent: its apparent radius over its own (a neutron star's, its light bent)
-	void DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets = 0.0, double bent = 1.0);
+	void DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets = 0.0, double bent = 1.0, OBJHANDLE body = nullptr);
 	/// a star's flares now (cool dwarfs: Proxima Centauri's ~ a few an hour,
 	/// rare large ones), deterministic in time: the two brightest (direction
 	/// in its frame, brightness relative to its disc's centre), the light's
@@ -612,6 +612,12 @@ public:
 	bool SunAsBody () const { return sunAsBody; }
 	/// a black body's disc radiance (RGB) relative to the Sun's (5772 K)
 	static void StarDiscRGB (double teff, float rgb[3]);
+	/// the factors that turn a star's physical colour into the one it is shown
+	/// in, on its disc, its corona and (by a share) in its light: deeper, so
+	/// that the kinds are told apart at a glance; the luminance kept
+	static void StarTint (double teff, float f[3], double share = 1.0);
+	/// the colour of a star's light on what it lights (the Sun's: white)
+	static void StarLightRGB (double teff, float rgb[3]);
 	/// the sun's position on the screen (texture coordinates); false if
 	/// behind the camera or far off the screen
 	bool SunOnScreen (float uv[2]) const;
@@ -926,6 +932,14 @@ private:
 	// interstellar travel: named stars drawn as bodies, the light
 	struct NearStar { int index; uint32_t seed; VECTOR3 pos; double radius, teff, flux, dist; OBJHANDLE body; }; // (index: the star field's, -1: none)
 	std::vector<NearStar> nearStars;
+	/// the stars' visual clock [s]: their surfaces and winds move by the real
+	/// time, the same in fast time (nothing there may flicker), held in a pause
+	double starClock = 0.0;
+	double starFlare = 1.0; ///< how much of their flares is shown (0..1): none in fast time, whose rise is then a flash
+	std::map<uint32_t, double> starTurn; ///< how far each has turned [turns], no faster than the eye can follow
+	/// a neutron star's look by its kind (0..1)
+	struct NeutronLook { float torus, jet, young, magnetar; };
+	static NeutronLook NeutronKind (OBJHANDLE body);
 	size_t nLights = 0; // (lights in reach of the main view, before the cap: Levels)
 	StarLight light;
 	std::vector<StarLight> extraLights;

@@ -530,12 +530,12 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	// (the look's white: the shoulder's span to it, 0: never)
 	const float whiteX = look.white > 1.0f ? (look.white - 0.6f) / 0.4f : 0.0f;
 	const float bal = look.balanced ? balance : 0.0f;
-	float pc[31] = { exposure, glare, ghostShare, e.height ? (float)e.width / e.height : 1.0f,
+	float pc[31] = { exposure, glare, ghostShare * (1.0f - starView), e.height ? (float)e.width / e.height : 1.0f,
 		autoExposure ? 1.0f : 0.0f, sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f,
 		look.flameContrast + (look.contrast - look.flameContrast) * (look.balanced ? bal : 1.0f), norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure), sunHold, look.loSlope, look.hiSlope, look.loMost, look.hiPivot, bal };
+		std::log2 (floorExposure), sunHold, look.loSlope, look.hiSlope, look.loMost, look.hiPivot + 6.0f * starView, bal };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
