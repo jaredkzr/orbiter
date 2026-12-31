@@ -13,7 +13,11 @@
                                                 # the still scenes' EV steady over the last 60 frames (0.05 EV);
                                                 # rows <scene>@<s>: at that simulation time (+-0.3 EV)
 
-One Orbiter session at a time; waits for 6 GB of free memory before each."""
+  python3 Tests/Exposure/run.py motion [--build DIR] [--out DIR]
+                                                # Vulkan.ExposureMotion: the camera turned and zoomed, dusk, a
+                                                # take-off by night; the exposure's course against MOTION's limits
+
+Three Orbiter sessions at a time; waits for 6 GB of free memory before each."""
 import os, re, shutil, subprocess, sys, time, csv, glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -49,8 +53,8 @@ EV_TOL, STILL_TOL, STILL_FRAMES, MOMENT_TOL = 0.5, 0.05, 60, 0.3
 
 def check(run):
 	"""The metered EV100 of each scene against expected.csv (the camera as
-	approved at gates G2 and G3, 2026-12-17/18; from 2026-12-27 as the balanced
-	picture gives it). Prints 'ExposureCheck: passed' or
+	approved at gates G2 and G3, 2026-12-17/18; from 2026-12-31 worked out from
+	the light at the place, Exposure.h). Prints 'ExposureCheck: passed' or
 	'ExposureCheck: failed'."""
 	render(run, {"ORBITER_VK_UPSCALER": "taa"}, None)
 	fails = 0
@@ -75,6 +79,65 @@ def check(run):
 		print("%-22s EV100 %6.2f (expected %6.2f)%s" % (name, ev[-1], want, "  FAILED: " + "; ".join(bad) if bad else "  ok"))
 		fails += bool(bad)
 	print("ExposureCheck: %s" % ("passed" if not fails else "failed (%d scenes)" % fails))
+	return fails == 0
+
+# name, scene, frames, env of Script/Tests/Exposure/turn.lua (None: the scene's own script), limits:
+# range: the exposure's range from 2 s on [stops]; step: its largest change in a frame; back: how far it goes
+# back on its way; closed: from the first flame, so many seconds until it is within 1.5 stops of its last value
+TURN = {"TURN_DEG": "360", "TURN_DUR": "14", "TURN_THT": "8", "TURN_R": "3"}
+MOTION = [
+	("turn_orbit",   "01_leo_sunlit",    1200, dict(TURN, TURN_THT="5", TURN_R="400"), {"range": 1.0, "step": 0.05}),
+	("turn_moon",    "05_lunar_day",     1200, TURN, {"range": 1.0, "step": 0.05}),
+	("turn_night",   "07_ksc_night",     1200, TURN, {"range": 1.0, "step": 0.05}),
+	("zoom",         "01_leo_sunlit",    900,  {"TURN_DEG": "0", "TURN_DUR": "8", "TURN_ZOOM": "100"}, {"range": 0.1, "step": 0.05}),
+	("dusk",         "17_sunset",        1300, {"TURN_DEG": "0"}, {"step": 0.5, "back": 0.3}),
+	("takeoff",      "16_night_takeoff", 500,  None, {"closed": 0.2}),
+]
+
+def motion():
+	import concurrent.futures as cf
+	os.makedirs(OUT, exist_ok=True)
+	dst = os.path.join(BUILD, "Script/Tests/Exposure"); os.makedirs(dst, exist_ok=True)
+	for f in glob.glob(os.path.join(ROOT, "Script/Tests/Exposure/*.lua")): shutil.copy(f, dst)
+	def run(m):
+		name, scene, frames, env, lim = m
+		time.sleep(2 * (MOTION.index(m) % 3)) # (not all loading at once)
+		while memfree() < 6: time.sleep(5)
+		s = open(os.path.join(SCN, scene + ".scn")).read()
+		if env is not None:
+			s = re.sub(r"^\s*Script .*\n", "", s, flags=re.M).replace("BEGIN_ENVIRONMENT\n", "BEGIN_ENVIRONMENT\n  Script Tests/Exposure/turn\n", 1)
+		scn, log = os.path.join(OUT, name + ".scn"), os.path.join(OUT, name + ".csv")
+		open(scn, "w").write(s)
+		if os.path.exists(log): os.remove(log)
+		e = dict(os.environ, ORBITER_VK_OFFSCREEN="1", ORBITER_VK_HIDE_UI="1", ORBITER_VK_FRAMETIME="0.016666667", ORBITER_VK_UPSCALER="taa",
+			ORBITER_LOG=os.path.join(OUT, name + ".log"), ORBITER_VK_SCREENSHOT=os.path.join(OUT, name + ".png"), ORBITER_VK_SCREENSHOT_FRAME=str(frames),
+			ORBITER_VK_SCREENSHOT_EXIT="1", ORBITER_VK_EXPOSURE_LOG=log, **(env or {}))
+		subprocess.run(["./Orbiter", "-p", "VulkanClient", "--scenariox=" + scn, "--fixedstep=0.016666666666666666"],
+			cwd=BUILD, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+		rows = list(csv.DictReader(open(log))) if os.path.exists(log) else []
+		if len(rows) < frames - 5: return name, "", ["%d of %d frames" % (len(rows), frames)]
+		ev = [-float(r["log2_exposure"]) for r in rows]
+		bad, said, late = [], [], ev[120:]
+		def limit(what, v, most):
+			said.append("%s %.2f" % (what, v))
+			if v > most: bad.append("%s %.2f, at most %.2f" % (what, v, most))
+		if "range" in lim: limit("range", max(late) - min(late), lim["range"])
+		if "step" in lim: limit("step", max(abs(b - a) for a, b in zip(late, late[1:])), lim["step"])
+		if "back" in lim:
+			sign, top, back = (1 if late[-1] > late[0] else -1), -1e9, 0.0
+			for v in late: top = max(top, v * sign); back = max(back, top - v * sign)
+			limit("back", back, lim["back"])
+		if "closed" in lim:
+			i = next((i for i, r in enumerate(rows) if float(r["flames_seen"]) > 1e-4), None)
+			if i is None: bad.append("no flame")
+			else:
+				j = next(j for j in range(i, len(ev)) if ev[j] > ev[-1] - 1.5)
+				limit("closed after", (j - i) / 60.0, lim["closed"])
+		return name, ", ".join(said), bad
+	with cf.ThreadPoolExecutor(3) as ex: res = list(ex.map(run, MOTION))
+	for name, said, bad in res: print("%-12s %s%s" % (name, said, "  FAILED: " + "; ".join(bad) if bad else "  ok"))
+	fails = sum(bool(b) for _, _, b in res)
+	print("ExposureMotion: %s" % ("passed" if not fails else "failed (%d shots)" % fails))
 	return fails == 0
 
 # changes to a source scenario: 01's DG moved along its orbit from the
@@ -107,17 +170,25 @@ def render(run, extra, only):
 	d = os.path.join(OUT, run); os.makedirs(d, exist_ok=True)
 	dst = os.path.join(BUILD, "Script/Tests/Exposure"); os.makedirs(dst, exist_ok=True)
 	for f in glob.glob(os.path.join(ROOT, "Script/Tests/Exposure/*.lua")): shutil.copy(f, dst)
-	for name, src, script, env, cockpit in SCENES:
-		if only and name[:2] not in only: continue
-		while memfree() < 6: time.sleep(10)
-		e = dict(os.environ, ORBITER_VK_OFFSCREEN="1", ORBITER_VK_HIDE_UI="1", ORBITER_VK_FRAMETIME="0.016",
+	import concurrent.futures as cf
+	def one(sc):
+		name, src, script, env, cockpit = sc
+		while memfree() < 6: time.sleep(5)
+		e = dict(os.environ, ORBITER_VK_OFFSCREEN="1", ORBITER_VK_HIDE_UI="1", ORBITER_VK_FRAMETIME="0.016", ORBITER_LOG=os.path.join(d, name + ".log"),
 			ORBITER_VK_SCREENSHOT=os.path.join(d, name + ".png"), ORBITER_VK_SCREENSHOT_FRAME="900", ORBITER_VK_SCREENSHOT_EXIT="1",
 			ORBITER_VK_EXPOSURE_LOG=os.path.join(d, name + ".csv"))
 		e.update(env); e.update(extra)
+		if os.path.exists(e["ORBITER_VK_EXPOSURE_LOG"]): os.remove(e["ORBITER_VK_EXPOSURE_LOG"])
 		t0 = time.time()
 		r = subprocess.run(["./Orbiter", "-p", "VulkanClient", "--scenariox=" + os.path.join(SCN, name + ".scn"), "--fixedstep=0.02"],
-			cwd=BUILD, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+			cwd=BUILD, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
 		print("%-22s exit %d  %.0f s" % (name, r.returncode, time.time() - t0), flush=True)
+	# (the long one first)
+	todo = sorted((s for s in SCENES if not only or s[0][:2] in only), key=lambda s: s[0][:2] != "15")
+	with cf.ThreadPoolExecutor(3) as ex:
+		fs = []
+		for s in todo: fs.append(ex.submit(one, s)); time.sleep(1.5 if len(fs) < 3 else 0)
+		for f in fs: f.result()
 
 def last(run, name):
 	f = os.path.join(OUT, run, name + ".csv")
@@ -126,13 +197,13 @@ def last(run, name):
 	return rows[-1] if rows else None
 
 def table(run):
-	print("| Scene | Metered [cd/m²] | Exposure (log2) | Display white [cd/m²] | EV100 | Exposure limits | Strength | Sky boost [stops] |")
+	print("| Scene | Metered [cd/m²] | Exposure (log2) | Display white [cd/m²] | EV100 | The place alone (log2) | Day | Asked by the meter (log2) |")
 	print("|---|---|---|---|---|---|---|---|")
 	for name, *_ in SCENES:
 		r = last(run, name)
 		if not r: print("| %s | (no log) |" % name); continue
-		print("| %s | %.3g | %s | %.3g | %s | %s–%s | %s | %s |" % (name, float(r["metered_cdm2"]), r["log2_exposure"], float(r["white_cdm2"]), r["ev100"],
-			r["min_exposure"], r["max_exposure"], r["adapt_strength"], r["sky_boost_stops"]))
+		print("| %s | %.3g | %s | %.3g | %s | %s | %s | %s |" % (name, float(r["metered_cdm2"]), r["log2_exposure"], float(r["white_cdm2"]), r["ev100"],
+			r["place_log2"], r["day"], r["asked_log2"]))
 
 def sheet(runs):
 	from PIL import Image, ImageDraw
@@ -161,7 +232,7 @@ if __name__ == "__main__":
 		render(a[1], dict(x.split("=", 1) for x in a[2:]), only)
 	elif a[0] == "table": table(a[1])
 	elif a[0] == "sheet": sheet(a[1:])
-	elif a[0] == "check":
+	elif a[0] in ("check", "motion"):
 		if "--build" in a: BUILD = os.path.abspath(a[a.index("--build") + 1])
 		if "--out" in a: OUT = os.path.abspath(a[a.index("--out") + 1])
-		sys.exit(0 if check("check") else 1)
+		sys.exit(0 if (motion() if a[0] == "motion" else check("check")) else 1)

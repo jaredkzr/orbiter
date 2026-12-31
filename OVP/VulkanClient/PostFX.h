@@ -28,6 +28,8 @@ public:
 	void SessionEnd ();
 
 	float exposure = 1.0f;
+	float emitter = 2.5f;        ///< light so bright (log2, scene units) is a source's own, not a lit place (tonemap.frag LocalGain)
+	float sourceLit = 0.0f;      ///< how far flames set the exposure (0..1): their bright light held back no more, it had drawn rings in them
 	float starView = 0.0f;       ///< a star's disc fills the view (0..1): shown as bright as exposed, not held under white by the local exposure
 	/// the lens's point-spread function - the share of all light scattered
 	/// (veiling glare: the Lens glare setting; ORBITER_VK_GLARE=share,falloff),
@@ -68,7 +70,7 @@ public:
 		/// The balanced picture: ship, ground, the planet in the sky and the stars in one exposure
 		bool balanced = false;
 		float loSlope = 1.0f, hiSlope = 1.0f; ///< the local exposure (tonemap.frag LocalGain): the share of the stops between dark, bright places that is kept (1: off)
-		float loMost = 0.0f, hiPivot = 2.0f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on, less and less
+		float loMost = 0.0f, hiPivot = 2.0f, hiMost = 0.9f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on, less and less
 		float floorLight = 0.0f;    ///< a white surface is shown at least at this share of white, by day in the shade a part of it (Scene::floorLight)
 		float nightEV = -8.0f;      ///< the exposure opens no further than this EV100
 		float gasEV = -1.0f;        ///< ... in the glowing gas of a reentry than this
@@ -81,7 +83,7 @@ public:
 		/// (atmosphere.glsl CineAir; 0: as they are; ORBITER_VK_SUNSETS=strength)
 		float sunsets = 0.0f;
 		float glow = 0.0f;          ///< the highlights' glow: a share of the light above white, spread a few pixels
-		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
+		float glareScale = 1.0f, glareFalloff = 0.7f, veilScale = 1.0f, ghostScale = 1.0f; ///< the lens: its glare (of the Lens glare setting), the glare's fall over the levels, the Sun's veil (of veilShare)
 	} look;
 	void SetStyle (int style);
 	/// Relativistic view: the scene Doppler shifted per pixel before the

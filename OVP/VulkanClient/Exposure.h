@@ -83,9 +83,12 @@ public:
 		const double sunlit = std::log2 (12.5 / 120.0) + 3.07 - 0.2;
 		const double fl = l.flames > 0.0 ? std::max (Anchor (l.flames, s), sunlit) : amb;
 		const double lead = (1.0 - day) * std::min (fl - amb, 0.0), g = std::clamp (-lead / 3.0, 0.0, 1.0);
-		const double up = Mix (Mix (1.5, 0.5, day), 3.0, g), down = Mix (Mix (30.0, 0.6, day), 2.5, g);
+		const double up = Mix (Mix (1.5, 0.4, day), 3.0, g), down = Mix (Mix (30.0, 0.5, day), 2.5, g);
 		double t = l.metered ? std::clamp (l.asked - (amb + lead), -down, up) : 0.0;
 		if (l.hole && l.metered) t = l.asked - (amb + lead);
+		// (just closed for a flame: the meter still sees the picture before it, and had opened the exposure again)
+		hold = lead < lastLead - 0.3 ? 0.5 : std::max (hold - l.dt, 0.0), lastLead = lead;
+		if (hold > 0.0 && !l.hole) t = std::min (t, trim.x);
 		// (a star's disc: exposed for its own light, whatever else is there)
 		const double share = Smooth (l.discShare), disc = share * std::min (l.disc - (amb + lead + t), 0.0);
 		if (l.cut) {
@@ -104,11 +107,13 @@ public:
 	double Place () const { return base.x; }
 	/// how far it is day there (0..1)
 	double Day () const { return day; }
+	/// how far flames or a star's disc close the exposure (0..1: three stops and more)
+	double Closed () const { return Smooth (-drop.x / 3.0); }
 private:
 	static double Mix (double a, double b, double t) { return a + (b - a) * t; }
 	static double Smooth (double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 	Follow base, drop, trim;
-	double day = 0.0;
+	double day = 0.0, lastLead = 0.0, hold = 0.0;
 };
 
 /// A flame just lit is shown its full light over a third of a second, after

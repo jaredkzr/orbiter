@@ -515,6 +515,8 @@ void VulkanClient::CameraExposure ()
 	l.cut = postfx->Snapping ();
 	const float logE = postfx->autoExposure ? (float)autoExposure.Step (l, style) : 0.0f;
 	postfx->logExposure = logE;
+	postfx->sourceLit = (float)autoExposure.Closed ();
+	postfx->emitter = 2.5f + (float)std::log2 (std::max (scene->StarFlux (), 1.0)); // (three stops and more over sunlit white)
 	scene->displayExposure = postfx->exposure * std::exp2 (logE);
 	scene->floorCap = (float)autoExposure.Place (); // (the floor of light: in full at what the light there allows, Scene::FillFrameUniforms)
 	postfx->maxExposure = postfx->floorExposure = (float)std::exp2 (style.open);

@@ -64,26 +64,27 @@ void PostFX::SetStyle (int style)
 	if (style == vkc::GfxSettings::STYLE_CINEMATIC) {
 		look.key = 0.18f;
 		look.contrast = 1.4f;
-		look.saturation = 1.15f;
-		look.white = 3.0f;
+		look.saturation = 1.05f;
+		look.white = 2.6f;
 		look.fill = 0.03f;
 		look.nightBias = 0.08f;
 		look.litWhite = 0.5f;
-		look.glow = 0.3f;
-		look.glareScale = 0.4f, look.glareFalloff = 0.6f, look.veilScale = 0.25f;
+		look.glow = 0.4f;
+		look.ghostScale = 0.0f;
+		look.glareScale = 0.4f, look.glareFalloff = 0.6f, look.veilScale = 0.125f;
 	}
 	// (the balanced picture; ORBITER_VK_BALANCE=0: without it, for pictures of before and after)
 	static const bool balanced = !getenv ("ORBITER_VK_BALANCE") || atoi (getenv ("ORBITER_VK_BALANCE"));
 	if (style == vkc::GfxSettings::STYLE_CINEMATIC && balanced) {
 		look.balanced = true;
-		look.contrast = 1.22f;
-		look.loSlope = 0.6f, look.loMost = 2.5f, look.hiPivot = 1.2f, look.hiSlope = 0.75f;
-		look.floorLight = 0.1f, look.over = 1.0f, look.brightPull = 0.45f;
+		look.contrast = 1.3f;
+		look.loSlope = 0.55f, look.loMost = 3.0f, look.hiPivot = 1.2f, look.hiSlope = 0.85f, look.hiMost = 1.2f;
+		look.floorLight = 0.06f, look.over = 1.3f, look.brightPull = 0.45f;
 		look.shipNight = 0.2f, look.nightEV = -2.5f, look.starEV = -5.5f;
-		look.bandShown = 2.7f, look.airglowShown = 2.5f;
+		look.bandShown = 2.0f, look.airglowShown = 2.0f;
 		if (const char *e = getenv ("ORBITER_VK_SHOWN")) sscanf (e, "%f,%f", &look.bandShown, &look.airglowShown);
 		if (const char *e = getenv ("ORBITER_VK_BALANCE_PRM"))
-			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.over, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull);
+			sscanf (e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &look.loSlope, &look.hiSlope, &look.loMost, &look.hiPivot, &look.floorLight, &look.over, &look.nightEV, &look.starEV, &look.contrast, &look.brightPull, &look.hiMost);
 	}
 	if (style == vkc::GfxSettings::STYLE_CINEMATIC) {
 		look.sunsets = 2.0f;
@@ -151,7 +152,7 @@ bool PostFX::Init (vkc::Context *c)
 	plci.pPushConstantRanges = &pcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &layout));
 	VkDescriptorSetLayout five[5] = { setLayout, setLayout, stateSetLayout, setLayout, setLayout }; // (scene, glare, exposure, the eye's local adaptation, the local exposure's grid)
-	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 29 * sizeof(float) }; // (tonemap.frag)
+	VkPushConstantRange tpcr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 31 * sizeof(float) }; // (tonemap.frag)
 	plci.pPushConstantRanges = &tpcr;
 	plci.setLayoutCount = 5;
 	plci.pSetLayouts = five;
@@ -513,11 +514,11 @@ void PostFX::Apply (VkImageView input, VkExtent2D inputSize, VkImageView raw)
 	// (the look's white: the shoulder's span to it, 0: never)
 	const float whiteX = look.white > 1.0f ? (look.white - 0.6f) / 0.4f : 0.0f;
 	const float e0 = exposure * std::exp2 (logExposure);
-	float pc[29] = { e0, glare, ghostShare * (1.0f - starView), e.height ? (float)e.width / e.height : 1.0f,
+	float pc[31] = { e0, glare, ghostShare * look.ghostScale * (1.0f - starView), e.height ? (float)e.width / e.height : 1.0f,
 		sunUV[0], sunUV[1], sunOnScreen ? 1.0f : 0.0f, look.contrast, norm, sunDiscR, look.saturation,
 		veilDir[0], veilDir[1], veilDir[2], veilK, invProj[0], invProj[1], 1.0f / preExp, look.glow,
 		eyeStrength, eyeThreshold, 1.0f / eyeNorm, whiteX,
-		std::log2 (floorExposure / std::max (e0, 1e-30f)), look.loSlope, look.hiSlope, look.loMost, look.hiPivot + 6.0f * starView, look.balanced ? 1.0f : 0.0f };
+		std::log2 (floorExposure / std::max (e0, 1e-30f)), look.loSlope, look.hiSlope, look.loMost, look.hiPivot + 6.0f * starView, look.hiMost * std::exp2 (5.0f * sourceLit), emitter, look.balanced ? 1.0f : 0.0f };
 	vkCmdPushConstants (cmd, toneLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
 	vkCmdDraw (cmd, 3, 1, 0, 0);
 }

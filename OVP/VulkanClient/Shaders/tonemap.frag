@@ -41,6 +41,8 @@ layout(push_constant) uniform Params {
 	float floorStops;                // how many stops below the exposure for the night sky this one is (the print's contrast fades out near it)
 	float loSlope, hiSlope;          // the local exposure: how much of the contrast between the picture's dark and bright places is kept (1: all)
 	float loMost, hiPivot;           // a dark place is shown at most so many stops lighter; bright: from so many stops over mid-grey on
+	float brightMost;                // ... and shown at most so many stops over that
+	float emitter;                   // light so bright (log2, scene units) is a source's own - a flame, the Sun -, not a lit place
 	float balance;                   // 1: the local exposure (Cinematic), 0: the eye's adaptation in its place
 } pc;
 
@@ -61,7 +63,8 @@ vec3 Curve (vec3 c)
 	// extended Reinhard curve - what is brighter clips, with its glow)
 	if (pc.whiteX > 0.0) s = min (x * (1.0 + x / (pc.whiteX * pc.whiteX)) / (1.0 + x), 1.0);
 	float mo = SHOULDER + (1.0 - SHOULDER) * s;
-	return mix (c * (mo / m), vec3 (mo), 0.6 * s * s);
+	// (many times white: white, whatever its colour)
+	return mix (c * (mo / m), vec3 (mo), max (0.6 * s * s, pc.whiteX > 0.0 ? smoothstep (3.0, 8.0, log2 (m)) : 0.0));
 }
 
 // Lens flare of the sun: ghost images reflected through the image centre
@@ -152,14 +155,15 @@ float EyeGain (float L)
 // The local exposure: the stops between the places of the picture drawn
 // together, by the light of each place (its mean, bilateral grid) against
 // mid-grey, the contrast within a place kept. A bright place - a planet over
-// a dark ground, a lit wall - is brought to at most BRIGHT_MOST over the
+// a dark ground, a lit wall - is brought to at most brightMost over the
 // pivot, short of white; what is only a point or two - lamps, the Sun's
 // disc - stays as bright as it is. A dark place is lifted, but black stays
 // black (a film of grey over the night sky, over glass)
 float LocalGain (vec3 c, float exposure)
 {
 	const float ZMIN = -16.0, GZ = 40.0, LOPIVOT = -1.5; // (localgrid.comp)
-	const float BRIGHT_MOST = 0.9;
+	// (what shines by itself, many times brighter than anything the star lights, is not held: it is white)
+	float own = smoothstep (0.0, 2.5, log2 (max (dot (c, LUM), 1e-20)) - pc.emitter);
 	float l = log2 (max (dot (c, LUM) * exposure, 1e-20)), top = l;
 	if (l - log2 (0.18) > pc.hiPivot) {
 		// (the edge of a bright place, mixed with the dark beside it, takes
@@ -180,8 +184,8 @@ float LocalGain (vec3 c, float exposure)
 	vec3 g = textureLod (localGrid, vec3 (vUV, (top - ZMIN) / GZ), 0.0).rgb; // (g: its share of the picture about it, b: and of what is brighter)
 	float d = (g.y > 1e-5 ? g.x / g.y + ZMIN : top) - log2 (0.18);
 	if (d > pc.hiPivot) {
-		float x = d - pc.hiPivot, shown = x * BRIGHT_MOST / (BRIGHT_MOST / pc.hiSlope + x);
-		return exp2 ((shown - x) * smoothstep (0.003, 0.03, g.z));
+		float x = d - pc.hiPivot, shown = x * pc.brightMost / (pc.brightMost / pc.hiSlope + x);
+		return exp2 ((shown - x) * smoothstep (0.003, 0.03, g.z) * (1.0 - own));
 	}
 	float x = (LOPIVOT - d) * (1.0 - pc.loSlope) / max (pc.loMost, 1e-3);
 	return x > 0.0 ? exp2 (pc.loMost * x / (1.0 + x) * smoothstep (-10.0, -5.0, d)) : 1.0;
