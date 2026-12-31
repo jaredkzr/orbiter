@@ -27,6 +27,10 @@ struct SourceDesc {
 	std::string mode, scram, manual, drums, manualStart, scramInhibit, cool;
 	double readyRamp = 1, readyHeat = 0, damageTemp = 0, coolFlow = 0; // [s], [W], [K] (0: never damaged), [kg/s]
 };
+// a store of energy for one big consumer (flywheels, a capacitor bank): filled, while its control is on, with what the generators
+// can give beyond the loads and the batteries' charge; never from a battery, a panel or a plug, and it feeds no bus. maxRate: [W]
+// taken from the bus; what of it is not stored (efficiency) warms heatNode
+struct AccumulatorDesc { std::string id, bus, control, heatNode; double capacity = 0, maxRate = 0, efficiency = 1, initial = 0; };   // [J]; initial: 0..1
 struct LoadDesc { std::string id, bus, control, breaker, fuse, heatNode; double power = 0; int priority = 1; };
 
 struct SurfaceDesc { double area = 0, absorptivity = 0, emissivity = 0; Vec3 normal; };
@@ -57,6 +61,7 @@ struct Description {
 	std::vector<BusDesc> buses;
 	std::vector<TieDesc> ties;
 	std::vector<SourceDesc> sources;
+	std::vector<AccumulatorDesc> accumulators;
 	std::vector<LoadDesc> loads;
 	std::vector<NodeDesc> nodes;
 	std::vector<ConductorDesc> conductors;

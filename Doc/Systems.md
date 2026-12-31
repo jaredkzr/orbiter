@@ -64,6 +64,11 @@ Orbiter's tanks (a host may mirror main propellant into an APU's store).
     `limitTemp`, `scramTemp` [K] (required; scram above limit), `efficiency` (0.25, below 1),
     `startTime` [s] (240), `rampTime` [s] (5), `thrustLeak` (0), `decayFraction` (0.0622),
     `lost` (optional: a control the vessel sets when the part holding the reactor breaks off).
+- `accumulators`: `{id, bus, control, heatNode, capacity [J] (required), maxRate [W] (required), efficiency (1), initial (0)}`: a
+  store of energy for one big consumer (flywheels, a capacitor bank). While its control is on it takes what the network's
+  fuel cells, APUs and reactors have left after the loads and the batteries' charge, up to `maxRate`; never a battery's, a
+  panel's or a plug's power. `efficiency` of that is stored, the rest warms `heatNode`. It feeds no bus; the vessel takes its
+  energy out (`SetAccumulatorEnergy`).
 - `loads`: `{id, bus, control, breaker, fuse, heatNode, power [W] (required), priority (1)}`. `breaker`
   (optional): a second control in series with the switch, usually shared by several loads and
   `initial` 1; open (0), the load is off, not shed. `fuse` (optional): a control with three positions, 0 blown, 1 sound,
@@ -298,6 +303,8 @@ does; `Doc/DeltaGliderV.md`):
 | `sys:rxcap:<id>`, `sys:rxout:<id>` | W electric it could give / gives |
 | `sys:thrust:<id>` | the share of full engine flow it gives (0..1) |
 | `sys:bat:<id>` | battery state of charge (0..1) |
+| `sys:acc:<id>` | how full an accumulator is (0..1) |
+| `sys:accfeed:<id>` | the power it takes from its bus [W] |
 | `sys:node:<id>` | node temperature, K (settable, for tests) |
 | `sys:store:<id>` | store mass, kg |
 | `sys:pO2`, `sys:pCO2`, `sys:press` | crew volume, Pa |

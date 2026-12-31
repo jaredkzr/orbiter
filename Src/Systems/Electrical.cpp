@@ -21,7 +21,7 @@ constexpr double kPropellantTemp = 100, kCoolUse = 0.5; // [K] into the core; th
 void Electrical::Init(const Description& d, Stores& st)
 {
 	stores = &st;
-	busIds.clear(); ties.clear(); sources.clear(); loads.clear(); batteryIds.clear(); generatorIds.clear(); reactorIds.clear();
+	busIds.clear(); ties.clear(); sources.clear(); accumulators.clear(); loads.clear(); batteryIds.clear(); generatorIds.clear(); reactorIds.clear();
 	for (auto& b : d.buses) busIds.push_back(b.id);
 	for (auto& t : d.ties) ties.push_back({BusIndex(t.a), BusIndex(t.b), t.control});
 	for (auto& s : d.sources) {
@@ -35,6 +35,7 @@ void Electrical::Init(const Description& d, Stores& st)
 		}
 		sources.push_back(src);
 	}
+	for (auto& a : d.accumulators) accumulators.push_back({a, BusIndex(a.bus), std::clamp(a.initial, 0.0, 1.0) * a.capacity});
 	for (auto& l : d.loads) loads.push_back({l, BusIndex(l.bus)});
 	busPowered.assign(busIds.size(), false);
 }
@@ -187,6 +188,7 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 		if (t.a >= 0 && t.b >= 0 && On(control, t.control)) net[root(t.a)] = root(t.b);
 
 	for (auto& s : sources) { s.output = 0; s.heat = 0; }
+	for (auto& a : accumulators) a.feed = 0;
 
 	// what each running generator can give this step; generators drawing on the same
 	// store share it, so together they never burn more than it holds
@@ -308,8 +310,16 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 			double c = std::min({b->d.maxRate - std::max(0.0, b->output), room / dt, surplus - charge});
 			if (c > 0) { b->output -= c; b->energyJ += c * dt; charge += c; }
 		}
-		double needGen = toLoads + charge;
-		double fromSolar = std::min(solar, needGen);
+		double fromSolar = std::min(solar, toLoads + charge);
+		// what the generators have left goes into the accumulators
+		double spare = genCap - (toLoads + charge - fromSolar), stored = 0;
+		for (auto& a : accumulators) {
+			if (!inNet(a.bus) || !On(control, a.d.control)) continue;
+			a.feed = std::max(0.0, std::min({a.d.maxRate, (a.d.capacity - a.energyJ) / (a.d.efficiency * dt), spare - stored}));
+			a.energyJ = std::min(a.d.capacity, a.energyJ + a.feed * a.d.efficiency * dt);
+			stored += a.feed;
+		}
+		double needGen = toLoads + charge + stored;
 		for (auto& s : sources) if (inNet(s.bus) && (s.d.type == SourceType::Solar || s.d.type == SourceType::External) && On(control, s.d.control) && solar > 0)
 			s.output = fromSolar * Given(s.d, env) / solar;
 		double fromGens = needGen - fromSolar;
@@ -362,6 +372,31 @@ void Electrical::Step(double dt, const Environment& env, const ControlFn& contro
 	}
 }
 
+const Electrical::Accumulator* Electrical::FindAccumulator(const std::string& id) const
+{
+	for (auto& a : accumulators) if (a.d.id == id) return &a;
+	return nullptr;
+}
+
+std::vector<std::string> Electrical::AccumulatorIds() const
+{
+	std::vector<std::string> out;
+	for (auto& a : accumulators) out.push_back(a.d.id);
+	return out;
+}
+
+double Electrical::AccumulatorEnergy(const std::string& id) const { auto* a = FindAccumulator(id); return a ? a->energyJ : 0; }
+double Electrical::AccumulatorCapacity(const std::string& id) const { auto* a = FindAccumulator(id); return a ? a->d.capacity : 0; }
+double Electrical::AccumulatorFeed(const std::string& id) const { auto* a = FindAccumulator(id); return a ? a->feed : 0; }
+
+bool Electrical::SetAccumulatorEnergy(const std::string& id, double j)
+{
+	auto* a = const_cast<Accumulator*>(FindAccumulator(id));
+	if (!a || !(j >= 0) || j > a->d.capacity) return false;
+	a->energyJ = j;
+	return true;
+}
+
 bool Electrical::BusPowered(const std::string& bus) const
 {
 	int i = BusIndex(bus);
@@ -379,6 +414,7 @@ double Electrical::LoadHeat(const std::string& node) const
 	double w = 0;
 	for (auto& l : loads) if (l.powered && l.d.heatNode == node) w += l.power;
 	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat + s.extra;
+	for (auto& c : accumulators) if (c.d.heatNode == node) w += c.feed * (1 - c.d.efficiency);
 	return w;
 }
 
@@ -387,6 +423,7 @@ double Electrical::LoadHeat(const std::string& node, const std::function<bool(co
 	double w = 0;
 	for (auto& l : loads) if (l.powered && l.d.heatNode == node && !skipLoad(l.d.id)) w += l.power;
 	for (auto& s : sources) if (s.d.heatNode == node) w += s.heat + s.extra;
+	for (auto& c : accumulators) if (c.d.heatNode == node) w += c.feed * (1 - c.d.efficiency);
 	return w;
 }
 

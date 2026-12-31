@@ -201,6 +201,8 @@ bool SystemsHost::Channel (const std::string &name, double &value) const
 	if (Starts(name, "sys:rx:", id)) { value = (double)(int)el.ReactorState(id); return true; }
 	if (Starts(name, "sys:thrust:", id)) { value = el.ThrustAvailable(id); return true; }
 	if (Starts(name, "sys:bat:", id)) { value = el.BatterySoc(id); return true; }
+	if (Starts(name, "sys:acc:", id)) { const double c = el.AccumulatorCapacity(id); value = c > 0 ? el.AccumulatorEnergy(id) / c : 0; return c > 0; }
+	if (Starts(name, "sys:accfeed:", id)) { value = el.AccumulatorFeed(id); return el.AccumulatorCapacity(id) > 0; }
 	if (Starts(name, "sys:node:", id)) { value = sys.Therm().Temp(id); return value > 0; }
 	if (Starts(name, "sys:store:", id)) { int i = sys.Store().Find(id); if (i < 0) return false; value = sys.Store().Mass(i); return true; }
 	const std::string vol = sys.Desc().crew.volume;
