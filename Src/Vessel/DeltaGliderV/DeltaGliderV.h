@@ -85,6 +85,13 @@ public:
 	bool ArmCargo (int key, bool on);                   // key 1..4: the payloads from the front, as they were loaded
 	bool ReleaseCargo (int key);                        // springs it out of the bay
 	bool CargoArmed (int key) const;
+	// the cockpit's payload section: one slot is chosen, its payload says what is shown and what the five keys do (PayloadType::lines, keys)
+	int CargoSlot () const;                             // 1..4: the pilot's choice, before that the first one loaded
+	void ChooseCargo (int key) { cargoSlot = key; }
+	const osys::PayloadType *CargoType (int key) const; // nullptr: empty
+	bool CargoValue (int key, const std::string &channel, double &v) const;   // "ship:...": the ship's own
+	std::string CargoLegend (int key, const osys::PayloadKey &k) const;
+	bool CargoFunction (int key, int n);                // its n-th key, from 1
 	// The warp drive, while it is aboard (DgvWarpDrive.h): its ring round the ship, its flywheels, its field
 	const DgvWarpDrive &Warp () const { return warp; }
 	bool HasWarpDrive () const { return WarpItem () >= 0; }
@@ -185,6 +192,7 @@ private:
 	void ApplyLoad (const osys::PayloadBay &next);
 	double EmptyMass () const;                                  // [kg] without propellant and payloads
 	double TanksMax () const;                                   // [kg]
+	int cargoSlot = 0;                                  // the payload section's, 0: not chosen yet
 	std::unique_ptr<DgvPayloadWindow> window;
 	Gimbal gimbal[2], gimbalBase[2];                            // as they are; without the steering
 	struct { double pitch = 0, yaw = 0, roll = 0; } steer, steered;   // [deg] the engines' steering, asked for and as it is

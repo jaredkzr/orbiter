@@ -7,6 +7,19 @@
  "mesh": "DeltaGliderV\\Payloads\\satellite",
  "systems": "Config/DeltaGliderV/Systems/satellite.json",
  "releasable": true,
+ "panel": {
+  "status": [
+   {"label": "BATTERY", "channel": "sys:bat:bat", "scale": 100, "unit": "%", "full": 100},
+   {"label": "TEMP", "channel": "sys:node:battery", "offset": -273.15, "unit": "\u00b0C"}
+  ],
+  "keys": [
+   {"label": "BATTERY", "action": "toggle:bat", "lit": "sys:ctrl:bat"},
+   {"label": "HEATER", "action": "toggle:heater", "lit": "sys:ctrl:heater"},
+   {"label": "WHEELS", "action": "toggle:wheels", "lit": "sys:ctrl:wheels"},
+   {"label": "RADIO", "action": "toggle:radio", "lit": "sys:ctrl:radio"},
+   {"label": "CAMERA", "action": "toggle:camera", "lit": "sys:ctrl:camera"}
+  ]
+ },
  "top": [
   ["rect", "body", 0.45, -0.5, 1.55, 0.5, 0.05],
   ["rect", "fill", 0.3, 0.56, 1.7, 0.66],

@@ -170,6 +170,7 @@ private:
 	void DrawCaution (DgvDraw &d);
 	void DrawLegend (const std::string &name, DgvDraw &d);   // WarnRx1 ...: what is wrong, over the displays
 	void DrawDocking (const std::string &name, DgvDraw &d);
+	void DrawPayload (DgvDraw &d);
 	void DrawProximity (DgvDraw &d);
 	double Larger (const Glass &q) const;
 	void DrawViewer ();                                 // the external viewer's screen

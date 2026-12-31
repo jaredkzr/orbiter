@@ -8,6 +8,19 @@
  "mesh": "DeltaGliderV\\Payloads\\warp_drive",
  "releasable": false,
  "warp": true,
+ "panel": {
+  "status": [
+   {"label": "STATE", "channel": "ship:dgv:warp:state", "names": ["STOWED", "UNFOLDING", "UNFOLDED", "CHARGING", "READY", "FIELD UP", "COLLAPSING", "FAULT", "FOLDING", "STOPPED"]},
+   {"label": "RING", "channel": "ship:dgv:warp:way", "scale": 100, "unit": "%", "full": 100},
+   {"label": "FLYWHEELS", "channel": "ship:dgv:warp:energy", "scale": 100, "unit": "MJ", "full": 100},
+   {"label": "FIELD", "channel": "ship:dgv:warp:field", "scale": 100, "unit": "%", "full": 100}
+  ],
+  "keys": [
+   {"label": ["UNFOLD", "STOP", "FOLD"], "by": "ship:dgv:warp:next", "action": "ship:toggle:wd_unfold", "lit": "ship:dgv:warp:moving", "ready": "ship:dgv:warp:can_ring"},
+   {"label": "CHARGE", "action": "ship:toggle:wd_charge", "lit": "ship:sys:ctrl:wd_charge", "ready": "ship:dgv:warp:can_charge"},
+   {"label": "FIELD", "action": "ship:toggle:wd_field", "lit": "ship:sys:ctrl:wd_field", "ready": "ship:dgv:warp:can_field"}
+  ]
+ },
  "top": [
   ["rect", "body", 0.1, -0.93, 4.87, 0.93, 0.03],
   ["rect", "fill", 0.17, -0.46, 2.2, 0.46, 0.02],

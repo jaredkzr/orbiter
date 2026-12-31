@@ -1280,6 +1280,46 @@ bool DeltaGliderV::ReleaseCargo (int key)
 	return true;
 }
 
+// ---- the payload section
+
+const osys::PayloadType *DeltaGliderV::CargoType (int key) const { const int i = bay->ByKey (key); return i < 0 ? nullptr : bay->Type (bay->Items ()[i].type); }
+
+int DeltaGliderV::CargoSlot () const
+{
+	if (cargoSlot) return cargoSlot;
+	for (int k = 1; k <= 4; k++) if (bay->ByKey (k) >= 0) return k;
+	return 1;
+}
+
+bool DeltaGliderV::CargoValue (int key, const std::string &channel, double &v) const
+{
+	const int i = bay->ByKey (key);
+	if (i < 0 || channel.empty ()) return false;
+	const bool own = !channel.compare (0, 5, "ship:");
+	const OBJHANDLE h = own ? GetHandle () : Payload (bay->Items ()[i].at);
+	return h && oapiVesselChannel (h, channel.c_str () + (own ? 5 : 0), &v);
+}
+
+std::string DeltaGliderV::CargoLegend (int key, const osys::PayloadKey &k) const
+{
+	double v = 0;
+	if (k.label.size () > 1) CargoValue (key, k.by, v);
+	return k.label[(size_t)std::clamp (v, 0.0, (double)k.label.size () - 1)];
+}
+
+bool DeltaGliderV::CargoFunction (int key, int n)
+{
+	const osys::PayloadType *t = CargoType (key);
+	if (host.CrewLocked () || !t || n < 1 || n > (int)t->keys.size ()) return false;
+	const osys::PayloadKey &k = t->keys[n - 1];
+	if (!k.action.compare (0, 5, "ship:")) return oapiVesselAction (GetHandle (), k.action.c_str () + 5);   // (the ship says why not)
+	const std::string what = CargoLegend (key, k);
+	const OBJHANDLE h = Payload (bay->Items ()[bay->ByKey (key)].at);
+	if (h && oapiVesselAction (h, k.action.c_str ())) return true;
+	Message ("Slot " + std::to_string (key) + ": " + t->name + ": " + what + " refused");
+	return false;
+}
+
 std::string DeltaGliderV::BayLocked () const
 {
 	if (host.CrewLocked ()) return "the crew is incapacitated";
@@ -2413,6 +2453,15 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 				else if (q == "energy") c->value = WarpEnergy ();    // 0..1
 				else if (q == "state") c->value = (int)warp.Now ();  // DgvWarpDrive::State
 				else if (q == "trouble") c->value = (int)warp.Why ();
+				// for the payload section: what the ring's key does next (0 unfold, 1 stop, 2 fold), and which orders the drive would take
+				else if (q == "moving") c->value = warp.Now () == DgvWarpDrive::State::Deploying || warp.Now () == DgvWarpDrive::State::Folding;
+				else if (q == "next") c->value = warp.Now () == DgvWarpDrive::State::Deploying || warp.Now () == DgvWarpDrive::State::Folding ? 1 : host.Active () && host.Sys ().Control ("wd_unfold") != 0 ? 2 : 0;
+				else if (q == "can_ring") {
+					const bool moves = warp.Now () == DgvWarpDrive::State::Deploying || warp.Now () == DgvWarpDrive::State::Folding;
+					c->value = moves || !WarpRefusal (host.Active () && host.Sys ().Control ("wd_unfold") != 0 ? DgvWarpDrive::Order::Fold : DgvWarpDrive::Order::Unfold);
+				}
+				else if (q == "can_charge") c->value = (host.Active () && host.Sys ().Control ("wd_charge") != 0) || !WarpRefusal (DgvWarpDrive::Order::Charge);
+				else if (q == "can_field") c->value = (host.Active () && host.Sys ().Control ("wd_field") != 0) || !WarpRefusal (DgvWarpDrive::Order::Field);
 				else return 0;
 				return 1;
 			}
@@ -2454,6 +2503,7 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:lock_outer") { c->value = airlock.Pos (osys::Airlock::OUTER); return 1; }
 			if (name == "dgv:payload_window") { c->value = PayloadWindowOpen () ? 1 : 0; return 1; }
 			if (name == "dgv:nearby") { c->value = (double)Nearby ().size (); return 1; }
+			if (name == "dgv:payload_slot") { c->value = CargoSlot (); return 1; }
 			if (name == "dgv:payloads") { c->value = (double)bay->Items ().size (); return 1; }
 			if (name == "dgv:locked") { c->value = host.CrewLocked () ? 1 : 0; return 1; }
 			return host.Channel (name, c->value) ? 1 : 0;
@@ -2487,6 +2537,8 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (!std::strcmp ((const char*)context, "checklist")) return cockpit->Checklist () ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "window:payload")) { PayloadWindow (); return 1; }
 		int key = 0;
+		if (std::sscanf ((const char*)context, "payload_slot:%d", &key) == 1) { if (key < 1 || key > 4) return 0; ChooseCargo (key); return 1; }
+		if (std::sscanf ((const char*)context, "payload_key:%d", &key) == 1) return CargoFunction (CargoSlot (), key) ? 1 : 0;
 		if (std::sscanf ((const char*)context, "arm:%d", &key) == 1) return ArmCargo (key, true) ? 1 : 0;
 		if (std::sscanf ((const char*)context, "set_down:%d", &key) == 1) return SetDown (bay->ByKey (key)) ? 1 : 0;
 		if (std::sscanf ((const char*)context, "release:%d", &key) == 1) return ReleaseCargo (key) ? 1 : 0;

@@ -16,6 +16,21 @@ struct PayloadShape {
 	double u0 = 0, q0 = 0, u1 = 0, q1 = 0, r = 0;  // rect: two corners and the corner radius; circle: centre (u0, q0) and radius
 };
 
+// What a payload shows and offers on the cockpit's payload section (its file's "panel"). Channels and actions are the payload
+// vessel's own (oapiVesselChannel, oapiVesselAction), with "ship:" before them the ship's.
+struct PayloadLine {                  // a line of its display
+	std::string label, channel, unit;
+	double scale = 1, offset = 0;     // shown: value * scale + offset
+	int digits = 0;
+	double full = 0;                  // the shown value of a full bar, 0: no bar
+	std::vector<std::string> names;   // instead of a number: names[value]
+};
+struct PayloadKey {                   // a key beside it
+	std::vector<std::string> label;   // more than one: label[value of `by`]
+	std::string by, action;
+	std::string lit, ready;           // its light, and whether it can be done now (channels, over 0: yes); empty: dark, always
+};
+
 struct PayloadType {
 	std::string id, name, note, mesh;
 	int length = 1;                   // sections
@@ -29,6 +44,9 @@ struct PayloadType {
 	double food = 0;                  // [person days] of food and water
 	double o2 = 0, hydrogen = 0;      // [kg], part of the mass
 	std::vector<PayloadShape> top, side;
+	static constexpr int LINES = 4, KEYS = 5;
+	std::vector<PayloadLine> lines;
+	std::vector<PayloadKey> keys;
 };
 
 // the payload's body in the bay [m]: across +-half, height y0..y1, u0..u1 from its front end (from its drawings' bodies)

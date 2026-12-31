@@ -152,20 +152,23 @@ keydown Left Ctrl
 key Left
 keyup Left Ctrl
 wait 40
-waitfor @vc.519
+waitfor @vc.522
 click @vc.510
 wait 3
 lua is ("bay_power", ctl ("bay_power"), 1)
-click @vc.512
+click @vc.521
 wait 3
 lua is ("module_not_armed", ctl ("cargo_arm1"), 0)
-click @vc.515
+click @vc.513
+wait 3
+lua is ("second_slot", cam ("payload_slot"), 2)
+click @vc.522
 wait 3
 lua is ("release_needs_arming", cam ("payloads"), 2)
-click @vc.514
+click @vc.521
 wait 3
 lua is ("satellite_armed", ctl ("cargo_arm2"), 1)
-click @vc.515
+click @vc.522
 wait 3
 lua is ("satellite_released", cam ("payloads"), 1)
 lua is ("disarmed_after", ctl ("cargo_arm2"), 0)

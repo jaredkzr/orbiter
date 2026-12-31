@@ -8,6 +8,18 @@
  "atAirlock": true,
  "beds": 4,
  "food": 28,
+ "panel": {
+  "status": [
+   {"label": "AIR", "channel": "ship:sys:press:module", "scale": 0.001, "unit": "kPa"},
+   {"label": "TEMP", "channel": "ship:sys:node:cabin", "offset": -273.15, "unit": "\u00b0C"},
+   {"label": "LAYOUT", "channel": "ship:sys:ctrl:mod_night", "names": ["DAY", "NIGHT"]}
+  ],
+  "keys": [
+   {"label": ["NIGHT", "DAY"], "by": "ship:sys:ctrl:mod_night", "action": "ship:toggle:mod_night"},
+   {"label": "LIGHTS", "action": "ship:toggle:mod_light", "lit": "ship:sys:ctrl:mod_light"},
+   {"label": "EMERGENCY", "action": "ship:toggle:mod_emer", "lit": "ship:sys:ctrl:mod_emer"}
+  ]
+ },
  "top": [
   ["rect", "body", 0.03, -0.97, 2.95, 0.97, 0.05],
   ["rect", "fill", 0.03, -0.34, 0.08, 0.34],
