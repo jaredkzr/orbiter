@@ -6,6 +6,7 @@
 #include "DgvUi.h"
 #include "imgui.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -24,7 +25,7 @@ const double BAR_AFT = -1.8, BAR_FORE = 0;                     // the balance ba
 
 const struct { const char *name, *load; } PLAN[] = {
 	{"Week trip", "living_module 0 supply_pack 3 crate_small 4"}, {"Satellite launch", "satellite 0 satellite 2"},
-	{"Cargo run", "crate_medium 0 crate_medium 2 crate_small 4"}, {"Long range", "hydrogen_tank 0"}, {"Empty", "EMPTY"},
+	{"Cargo run", "crate_medium 0 crate_medium 2 crate_small 4"}, {"Long range", "hydrogen_tank 0"}, {"Warp", "warp_drive 0"}, {"Empty", "EMPTY"},
 };
 
 // a view's metres on the screen: z ahead to the left; v: across (from above, to the right of the nose: up) or height
@@ -170,7 +171,7 @@ void Heading (const char *t) { ImGui::TextColored (Colour (DIM), "%s", t); }
 
 } // namespace
 
-DgvPayloadWindow::DgvPayloadWindow (DeltaGliderV &s) : ImGuiDialog ((std::string ("Payload bay: ") + s.GetName ()).c_str (), {1080, 790}), ship (s), draft (s.Bay ())
+DgvPayloadWindow::DgvPayloadWindow (DeltaGliderV &s) : ImGuiDialog ((std::string ("Payload bay: ") + s.GetName ()).c_str (), {1080, 850}), ship (s), draft (s.Bay ())
 {
 	Reset ();
 }
@@ -247,7 +248,7 @@ void DgvPayloadWindow::AddList (bool open)
 		if (can) dl->AddRectFilled (o, e, Ink (over ? 0x1D2B49 : 0x17223A), 5 * u);
 		dl->AddRect (o, e, Ink (0x26354F), 5 * u);
 		// its drawing, small
-		const float s = 19 * u;
+		const float s = std::min (19.0f, 60.0f / t.length) * u;
 		const View v {dl, ImVec2 (o.x + (8 + 28.5f) * u - 0.5f * t.length * s - VIEW_NOSE * s, o.y + h / 2 - TOP_HIGH / 2 * s), s, true};
 		v.Payload (t, 0, View::PLAIN);
 		if (!can) dl->AddRectFilled (ImVec2 (o.x + 2 * u, o.y + 2 * u), ImVec2 (o.x + 72 * u, e.y - 2 * u), Ink (0x101A2C, 0.6f), 5 * u);
@@ -266,6 +267,41 @@ void DgvPayloadWindow::AddList (bool open)
 	}
 	ImGui::Dummy (ImVec2 (0, 0));
 	ghost = ghostNext;
+}
+
+// the warp drive aboard: how it stands, its ring, its flywheels, its field
+void DgvPayloadWindow::WarpDrive ()
+{
+	using Order = DgvWarpDrive::Order;
+	using State = DgvWarpDrive::State;
+	const DgvWarpDrive &d = ship.Warp ();
+	const osys::ShipSystems &sys = ship.Host ().Sys ();
+	const float u = Unit (), w = (ImGui::GetContentRegionAvail ().x - 8 * u) / 2;
+	const State now = d.Now ();
+	char s[64];
+	std::snprintf (s, sizeof s, now == State::Deploying || now == State::Folding || now == State::Stopped ? "%s, %.0f%%" : "%s", now == State::Fault ? DgvWarpDrive::Name (d.Why ()) : DgvWarpDrive::Name (now), 100 * d.Way ());
+	Value ("Warp drive", s);
+	std::snprintf (s, sizeof s, "%.0f MJ", ship.WarpEnergy () * sys.Elec ().AccumulatorCapacity ("warp") / 1e6);
+	Value ("Flywheels", s);
+	auto button = [&](const char *label, const char *why, float wide) {
+		ImGui::BeginDisabled (why != nullptr);
+		const bool hit = ImGui::Button (label, ImVec2 (wide, 0));
+		ImGui::EndDisabled ();
+		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper (why[0]), why + 1);
+		return hit;
+	};
+	const bool moves = now == State::Deploying || now == State::Folding, unfold = sys.Control ("wd_unfold") != 0;
+	const bool charge = sys.Control ("wd_charge") != 0, field = sys.Control ("wd_field") != 0;
+	if (now == State::Stopped || now == State::Fault) {           // (either way)
+		if (button ("Unfold##warp", d.Way () < 1 ? ship.WarpRefusal (Order::Unfold) : "unfolded", w)) ship.WarpOrder (Order::Unfold);
+		ImGui::SameLine (0, 8 * u);
+		if (button ("Fold##warp", ship.WarpRefusal (Order::Fold), w)) ship.WarpOrder (Order::Fold);
+	} else if (moves) { if (button ("Stop##warp", nullptr, 2 * w + 8 * u)) ship.WarpHold (true); }
+	else if (button (unfold ? "Fold##warp" : "Unfold##warp", ship.WarpRefusal (unfold ? Order::Fold : Order::Unfold), 2 * w + 8 * u)) ship.WarpOrder (unfold ? Order::Fold : Order::Unfold);
+	if (d.Way () < 1) return;
+	if (button (charge ? "Stop charging##warp" : "Charge##warp", charge ? nullptr : ship.WarpRefusal (Order::Charge), w)) ship.WarpOrder (Order::Charge, !charge);
+	ImGui::SameLine (0, 8 * u);
+	if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), w)) ship.WarpOrder (Order::Field, !field);
 }
 
 void DgvPayloadWindow::Sums ()
@@ -290,7 +326,7 @@ void DgvPayloadWindow::Sums ()
 	ImGui::BeginDisabled (!board || people > DeltaGliderV::MAX_PASSENGERS);
 	if (ImGui::Button ("+##people", ImVec2 (b, 0))) ship.Board (people);
 	ImGui::EndDisabled ();
-	Value ("Beds", draft.Beds () ? std::to_string (draft.Beds ()) : "none");
+	if (!ship.HasWarpDrive ()) Value ("Beds", draft.Beds () ? std::to_string (draft.Beds ()) : "none");      // (no room for any beside it)
 	if (ship.Host ().Active () && ship.Host ().Sys ().Control ("module") != 0) {   // the living module: day or night, a look inside
 		const bool night = ship.Host ().Sys ().Control ("mod_night") != 0;
 		const float w = (ImGui::GetContentRegionAvail ().x - 8 * u) / 2;
@@ -303,6 +339,7 @@ void DgvPayloadWindow::Sums ()
 			if (!std::strcmp (control, "mod_light")) ImGui::SameLine (w + 8 * u + ImGui::GetStyle ().WindowPadding.x);
 		}
 	}
+	if (ship.HasWarpDrive ()) WarpDrive ();
 	char s[32] = "no data";
 	if (ship.Host ().Active ()) {
 		const double d = draft.SupplyDays (people, kg ("food"), kg ("o2"));

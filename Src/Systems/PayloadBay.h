@@ -23,6 +23,7 @@ struct PayloadType {
 	double cg = 0;                    // [m] its centre of mass from its front end
 	bool releasable = false;          // by its cargo key in flight
 	bool atAirlock = false;           // stands at the front, open to the airlock
+	bool warp = false;                // a warp drive: worked by the ship it is aboard
 	std::string systems;              // a description of ship systems of its own (Description.h), empty: none
 	int beds = 0;
 	double food = 0;                  // [person days] of food and water

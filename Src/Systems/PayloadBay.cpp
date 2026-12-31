@@ -115,6 +115,7 @@ bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 		p.cg = Num (j, "cg", 0.5 * p.length, 0, p.length);
 		p.releasable = Flag (j, "releasable");
 		p.atAirlock = Flag (j, "atAirlock");
+		p.warp = Flag (j, "warp");
 		p.beds = Whole (j, "beds", 0, 0, 100);
 		p.food = Num (j, "food", 0, 0, 1e5);
 		p.o2 = Num (j, "o2", 0, 0, p.mass);

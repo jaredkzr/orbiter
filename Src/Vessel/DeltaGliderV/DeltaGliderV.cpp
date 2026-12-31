@@ -998,6 +998,12 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 			bayPending = true;
 			continue;
 		}
+		if (!std::strncmp (s, "WARPDRIVE ", 10)) {
+			double way = 0, field = 0;
+			int t = 0;
+			if (std::sscanf (s + 10, "%lf %lf %d", &way, &field, &t) >= 1) warp.Restore (way, field, (DgvWarpDrive::Trouble)t);
+			continue;
+		}
 		if (!std::strncmp (s, "PAYLOAD_LEFT ", 13)) {
 			if (!bay->LoadContents (s + 13)) oapiWriteLogV ("DeltaGliderV: %s: line not used: %s", GetName (), s);
 			continue;
@@ -1056,6 +1062,10 @@ void DeltaGliderV::clbkSaveState (FILEHANDLE scn)
 	}
 	if (!bay->Items ().empty ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD", (char*)bay->Save ().c_str ());
 	for (auto &l : bay->SaveContents ()) oapiWriteScenario_string (scn, (char*)"PAYLOAD_LEFT", (char*)l.c_str ());
+	if (warp.Out ()) {
+		std::snprintf (buf, sizeof buf, "%.6f %.6f %d", warp.Way (), warp.Field (), (int)warp.Why ());
+		oapiWriteScenario_string (scn, (char*)"WARPDRIVE", buf);
+	}
 	suits.Save (scn);
 	cockpit->Loose ().Save (scn), cockpit->Fit ().Save (scn), cockpit->Knee ().Save (scn), cockpit->Comfort ().Save (scn), cockpit->Safety ().Save (scn);
 	if (pod.lamp[0] || pod.lamp[1] || pod.vent[0] || pod.vent[1]) {
@@ -1162,6 +1172,78 @@ void DeltaGliderV::FeedFromBay (double simdt)
 	if (room <= 0) return;
 	const double got = bay->TakeHydrogen (room);
 	if (got > 0) SetPropellantMass (ph_main, have + got);
+}
+
+// ---- the warp drive
+
+int DeltaGliderV::WarpItem () const
+{
+	for (int i = 0; i < (int)bay->Items ().size (); i++) if (bay->Type (bay->Items ()[i].type)->warp) return i;
+	return -1;
+}
+
+double DeltaGliderV::WarpEnergy () const { double e = 0; host.Channel ("sys:acc:warp", e); return e; }
+
+DgvWarpDrive::Ship DeltaGliderV::WarpShip ()
+{
+	DgvWarpDrive::Ship s;
+	const int i = WarpItem ();
+	s.aboard = i >= 0 && host.Active ();
+	if (!s.aboard) return s;
+	const auto &el = host.Sys ().Elec ();
+	double torn = 0;
+	if (const OBJHANDLE h = Payload (bay->Items ()[i].at)) oapiVesselChannel (h, "ring:broken", &torn);
+	s.power = Powered ("bay_power");
+	s.air = GetDynPressure ();
+	s.space = !GroundContact () && s.air < 1 && GetAltitude (ALTMODE_GROUND) > 1000;
+	s.docked = Docked ();
+	s.damaged = broken || torn > 0;
+	s.thrust = std::max ({GetThrusterGroupLevel (THGROUP_MAIN), GetThrusterGroupLevel (THGROUP_HOVER), GetThrusterGroupLevel (THGROUP_RETRO)}) > 0;
+	for (const char *rx : {"rx1", "rx2"}) s.reactors = s.reactors || el.ReactorState (rx) == osys::Electrical::RxState::On;
+	s.doors = door[BAY].pos, s.radiator = door[RADIATOR].pos;
+	s.energy = WarpEnergy (), s.feed = el.AccumulatorFeed ("warp");
+	return s;
+}
+
+bool DeltaGliderV::WarpOrder (DgvWarpDrive::Order what, bool on)
+{
+	using Order = DgvWarpDrive::Order;
+	if (host.CrewLocked ()) return false;
+	const char *why = on ? WarpRefusal (what) : HasWarpDrive () ? nullptr : "not aboard";
+	if (why) { Message (std::string ("Warp drive: ") + why); return false; }
+	if (what == Order::Charge || what == Order::Field) return host.SetControl (what == Order::Field ? "wd_field" : "wd_charge", on);
+	return host.SetControl ("wd_unfold", (what == Order::Unfold) == on) && host.SetControl ("wd_hold", 0);
+}
+
+bool DeltaGliderV::WarpHold (bool on) { return HasWarpDrive () && host.SetControl ("wd_hold", on); }
+
+bool DeltaGliderV::WarpRing ()
+{
+	using Order = DgvWarpDrive::Order;
+	const bool unfold = host.Active () && host.Sys ().Control ("wd_unfold") != 0;
+	if (warp.Now () == DgvWarpDrive::State::Deploying || warp.Now () == DgvWarpDrive::State::Folding) return WarpHold (true);
+	return WarpOrder (unfold ? Order::Fold : Order::Unfold);
+}
+
+void DeltaGliderV::WarpStep (double simdt)
+{
+	if (!host.Active ()) return;
+	auto order = [&](const char *c) { return host.Sys ().Control (c) != 0; };
+	const bool had = warp.Out ();
+	const DgvWarpDrive::Trouble was = warp.Why ();
+	const DgvWarpDrive::Ship s = WarpShip ();
+	if (had && s.aboard && s.air > DgvWarpDrive::AIR_TEARS) {      // (its hinges are made for space)
+		const int i = WarpItem ();
+		if (DetachChild (slot[bay->Items ()[i].at], RELEASE_SPEED)) { bay->Remove (i); Message ("Warp drive: torn off by the air"); }
+	}
+	if (!HasWarpDrive ()) host.Sys ().Elec ().SetAccumulatorEnergy ("warp", 0);
+	DgvWarpDrive::Orders o {order ("wd_unfold"), order ("wd_hold"), order ("wd_charge"), order ("wd_field")};
+	warp.Step (simdt, HasWarpDrive () ? s : DgvWarpDrive::Ship (), o);
+	host.SetDerived ("wd_unfold", o.unfold), host.SetDerived ("wd_hold", o.hold), host.SetDerived ("wd_charge", o.charge), host.SetDerived ("wd_field", o.field);
+	host.SetDerived ("wd_feed", warp.Feeds ()), host.SetDerived ("wd_fault", warp.Why () != DgvWarpDrive::Trouble::None);
+	if (warp.Why () != was && warp.Why () != DgvWarpDrive::Trouble::None) Message (std::string ("Warp drive: fault, ") + DgvWarpDrive::Name (warp.Why ()));
+	else if (warp.Out () && !had) Message ("Warp drive unfolding: engines and docking port locked");
+	if (warp.Out () != portShut && DockCount ()) portShut = warp.Out (), oapiSetAutoCapture (GetDockHandle (0), !portShut);
 }
 
 bool DeltaGliderV::CargoArmed (int key) const { return host.Active () && host.Sys().Control ("cargo_arm" + std::to_string (key)) != 0; }
@@ -1487,6 +1569,7 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 		static const char *const NAME[NDOOR] = {"Gear", "Nosecone", "Top hatch", "Retro doors", "Radiator", "Airbrake", "Bay doors", "Hover doors"};
 		Message (std::string (NAME[d]) + (open ? " set to open" : " set to close") + ": moves once the hydraulic pump is on");
 	}
+	if (d == RADIATOR && !open && warp.Out ()) { Message ("Radiator: fold the warp drive first"); return false; }
 	if (d == RADIATOR) { // the radiator is a systems switch: the animation follows it
 		if (open && GetDynPressure () > RAD_MAX_DYNP && door[RADIATOR].pos < 1) {
 			Message ("Radiator: dynamic pressure too high to deploy (above 5 kPa)");
@@ -1502,6 +1585,7 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 		Message ("Nosecone: shut the airlock's outer hatch first");
 		return false;
 	}
+	if (d == BAY && !open && warp.Out ()) { Message ("Bay doors: fold the warp drive first"); return false; }
 	if (d == BAY && open && GetDynPressure () > RAD_MAX_DYNP && door[BAY].pos < 1) {
 		Message ("Bay doors: dynamic pressure too high to open (above 5 kPa)");
 		return false;
@@ -1520,7 +1604,8 @@ bool DeltaGliderV::ToggleRadiator ()
 static const double BRAKE_FORCE = 150e3; // [N] the drag the airbrake's rams hold (all of it out up to 25 kPa)
 void DeltaGliderV::MoveDoors (double simdt, bool hydraulics)
 {
-	if (host.Active ()) door[RADIATOR].target = host.Sys().Control ("rad_switch") != 0 ? 1 : 0;
+	if (warp.Out ()) door[RADIATOR].target = door[BAY].target = 1;      // (its ring stands between them)
+	else if (host.Active ()) door[RADIATOR].target = host.Sys().Control ("rad_switch") != 0 ? 1 : 0;
 	for (int i = 0; i < NDOOR; i++) {
 		DgvDoor &d = door[i];
 		// (the airbrake's rams hold BRAKE_FORCE: in faster air it opens less, and is pressed back)
@@ -1539,7 +1624,8 @@ void DeltaGliderV::MoveDoors (double simdt, bool hydraulics)
 void DeltaGliderV::WhyNoThrust ()
 {
 	const bool mains = std::max (GetThrusterLevel (th_main[0]), GetThrusterLevel (th_main[1])) > 0.05, hover = GetThrusterGroupLevel (THGROUP_HOVER) > 0.05;
-	if (!mains && !hover) { idleThrottle = false; return; }
+	const bool ringed = warp.Out () && (mains || hover || GetThrusterGroupLevel (THGROUP_RETRO) > 0.05);
+	if (!mains && !hover && !ringed) { idleThrottle = false; return; }
 	if (idleThrottle || !host.Active () || host.CrewLocked ()) return;
 	bool on = false, starting = false, thrust = false;
 	for (const char *id : {"rx1", "rx2"}) {
@@ -1548,7 +1634,8 @@ void DeltaGliderV::WhyNoThrust ()
 		if (s == osys::Electrical::RxState::On) on = true, thrust = thrust || ((int)host.Sys ().Control (std::string (id) + "_mode") & 1);
 	}
 	std::string why;
-	if (!on) why = starting ? "the reactors are still starting" : "the reactors are off";
+	if (ringed) why = "fold the warp drive first";
+	else if (!on) why = starting ? "the reactors are still starting" : "the reactors are off";
 	else if (!thrust) why = "the reactors' mode gives no thrust";
 	else if (mains && !Powered ("main_valves")) why = "the main engine valves are shut";
 	else if (hover && !Powered ("aux_valves")) why = "the hover engine valves are shut";
@@ -1575,6 +1662,7 @@ void DeltaGliderV::ApplySystems (double simdt, bool stepped)
 		}
 	}
 	if (locked) rx[0] = rx[1] = 0, rcsV = false;
+	if (warp.Out ()) rx[0] = rx[1] = 0;                       // (the warp drive's ring stands round the ship: only the RCS)
 	double retroOpen = door[RCOVER].pos >= 1 ? 1 : 0;
 	for (int i = 0; i < 2; i++) SetThrusterMax0 (th_main[i], mainMax * rx[i] * (mainV ? 1 : 0));
 	double share = 0.5 * (rx[0] + rx[1]) * (auxV ? 1 : 0);
@@ -1733,6 +1821,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	for (int i = 0; i < 2; i++) {
 		demand[i] = sysenv::ThrustDemand (GetThrusterLevel (th_main[i]), mainMax, GetThrusterGroupLevel (THGROUP_HOVER), hoverAll,
 			GetThrusterGroupLevel (THGROUP_RETRO), 2 * retroMax, 0.5);
+		if (warp.Out ()) demand[i] = 0;
 		host.SetThrustDemand (ids[i], demand[i]);
 	}
 	FeedFromBay (simdt);
@@ -1740,6 +1829,7 @@ void DeltaGliderV::clbkPreStep (double simt, double simdt, double mjd)
 	WarpGuard ();
 	bool stepped = host.PreStep (simt, simdt, dryMass);
 	Hydrogen (simdt, stepped);
+	WarpStep (simdt);
 	// the hover doors open when the hover engines are asked for thrust and shut a while after
 	if (GetThrusterGroupLevel (THGROUP_HOVER) > 0) hoverIdle = 0; else hoverIdle += simdt;
 	if (!host.CrewLocked ()) door[HOVER].target = hoverIdle < HOVER_DOOR_SHUT ? 1 : 0;
@@ -2263,6 +2353,9 @@ void DeltaGliderV::PartsLost (bool any)
 			if (GetPartInfo (i, &pi) && !std::strcmp (pi.name, name)) return (pi.flags & PART_LOST) != 0;
 		return false;
 	};
+	broken = false;
+	PARTINFO part;
+	for (DWORD i = 0, n = any ? GetPartCount () : 0; i < n && !broken; i++) broken = GetPartInfo (i, &part) && (part.flags & PART_LOST);
 	surf.live[0] = lost ("right elevon") || lost ("right outer wing") ? 0 : 1;
 	surf.live[1] = lost ("left elevon") || lost ("left outer wing") ? 0 : 1;
 	surf.live[2] = lost ("right fin") ? 0 : 1;
@@ -2293,6 +2386,15 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		if (!name.compare (0, 11, "dgv:safety:")) return (msgid == VMSG_CHANNEL_SET ? cockpit->Safety ().Set (name.substr (11), c->value) : cockpit->Safety ().Get (name.substr (11), c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "dgv:passengers") return Board ((int)std::lround (c->value)) ? 1 : 0;
 		if (msgid == VMSG_CHANNEL_SET && name == "sys:ctrl:rad_switch") return Command (RADIATOR, c->value > 0.5) ? 1 : 0; // (the dynamic-pressure check)
+		if (msgid == VMSG_CHANNEL_SET && !name.compare (0, 12, "sys:ctrl:wd_")) {   // (what the warp drive can do now)
+			using Order = DgvWarpDrive::Order;
+			const std::string id = name.substr (12);
+			const bool on = c->value > 0.5;
+			if (id == "unfold") return WarpOrder (on ? Order::Unfold : Order::Fold) ? 1 : 0;
+			if (id == "hold") return WarpHold (on) ? 1 : 0;
+			if (id == "charge" || id == "field") return WarpOrder (id == "field" ? Order::Field : Order::Charge, on) ? 1 : 0;
+			return 0;
+		}
 		if (msgid == VMSG_CHANNEL_GET) {
 			for (int i = 0; i < NCIRCUIT; i++) if (name == std::string ("dgv:lamp:") + CIRCUIT[i].name) { c->value = lampLevel[i]; return 1; }
 			if (name == "dgv:throat_l" || name == "dgv:throat_r") { c->value = throatT[name == "dgv:throat_r"]; return 1; }
@@ -2304,6 +2406,16 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			if (name == "dgv:cg") { c->value = aeroCentre.z; return 1; }
 			if (name == "dgv:alpha_cmd") { c->value = surf.alphaCmd * DEG; return 1; }                 // [deg] the angle of attack the flight computer holds
 			if (name == "dgv:elevons") { c->value = 0.5 * (surf.elevon[0] + surf.elevon[1]); return 1; } // (trailing edges down +)
+			if (!name.compare (0, 9, "dgv:warp:")) {
+				const std::string q = name.substr (9);
+				if (q == "way") c->value = warp.Way ();              // 0 stowed .. 1 the ring closed
+				else if (q == "field") c->value = warp.Field ();     // 0..1
+				else if (q == "energy") c->value = WarpEnergy ();    // 0..1
+				else if (q == "state") c->value = (int)warp.Now ();  // DgvWarpDrive::State
+				else if (q == "trouble") c->value = (int)warp.Why ();
+				else return 0;
+				return 1;
+			}
 			if (name == "dgv:payload") { c->value = bay->Mass (); return 1; }
 			if (name == "dgv:supplies") {                          // [days] food, water and oxygen last for those aboard
 				c->value = Supplies ();
@@ -2359,6 +2471,10 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 			return suits.Toggle ((const char*)context + 4) || (m && oapiVesselAction (m, (const char*)context)) ? 1 : 0;
 		}
 		if (!std::strcmp ((const char*)context, "toggle:cab_vent")) return ToggleCabinVent () ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:wd_unfold")) return WarpRing () ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:wd_hold")) return WarpHold (host.Active () && host.Sys ().Control ("wd_hold") == 0) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:wd_charge")) return WarpOrder (DgvWarpDrive::Order::Charge, host.Active () && host.Sys ().Control ("wd_charge") == 0) ? 1 : 0;
+		if (!std::strcmp ((const char*)context, "toggle:wd_field")) return WarpOrder (DgvWarpDrive::Order::Field, host.Active () && host.Sys ().Control ("wd_field") == 0) ? 1 : 0;
 		if (!std::strcmp ((const char*)context, "toggle:rad_switch")) return ToggleRadiator () ? 1 : 0;
 		if (!std::strncmp ((const char*)context, "payload:", 8)) {      // (as a scenario's PAYLOAD line; for scripts and tests)
 			osys::PayloadBay next = *bay;
