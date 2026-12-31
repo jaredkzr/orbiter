@@ -29,7 +29,6 @@ public:
 
 	float exposure = 1.0f;
 	float starView = 0.0f;       ///< a star's disc fills the view (0..1): shown as bright as exposed, not held under white by the local exposure
-	float keyStops = 0.0f;       ///< the metered mean shown this many stops brighter (a star's disc: near white, not grey)
 	/// the lens's point-spread function - the share of all light scattered
 	/// (veiling glare: the Lens glare setting; ORBITER_VK_GLARE=share,falloff),
 	/// spread over the bloom chain's levels with weights falloff^level (the
@@ -59,7 +58,7 @@ public:
 	/// saturation,fill,night,glow,subject,white overrides the style's values)
 	struct Look {
 		float key = 12.5f / 120.0f; ///< the frame's mean shown at this share of white
-		float subjectStops = 0.0f;  ///< the focused vessel's reading shown this many stops brighter (its own key 0.104)
+		float over = 0.0f;          ///< the exposure this many stops over what the light at the place asks for (Exposure.h; 1: a sunlit white near white)
 		float contrast = 1.0f;      ///< the print's contrast about mid-grey (1: none)
 		float saturation = 1.0f;
 		float white = 0.0f;         ///< the shoulder reaches white at this many times white (0: never)
@@ -68,15 +67,13 @@ public:
 		float litWhite = 0.0f;      ///< lit surfaces in a dark picture shown at most at this share of white, before the print (0: no such rule)
 		/// The balanced picture: ship, ground, the planet in the sky and the stars in one exposure
 		bool balanced = false;
-		float flameContrast = 1.0f; ///< the print's contrast where it does not hold (PostFX::balance)
 		float loSlope = 1.0f, hiSlope = 1.0f; ///< the local exposure (tonemap.frag LocalGain): the share of the stops between dark, bright places that is kept (1: off)
 		float loMost = 0.0f, hiPivot = 2.0f;  ///< ... at most so many stops lighter; bright: from so many stops over mid-grey on, less and less
 		float floorLight = 0.0f;    ///< a white surface is shown at least at this share of white, by day in the shade a part of it (Scene::floorLight)
-		float shipOver = 0.0f;      ///< the exposure is at most so many stops over what the light on the ship asks for (0: any)
 		float nightEV = -8.0f;      ///< the exposure opens no further than this EV100
-		float brightPull = 0.0f;    ///< a bright place (a planet in the sky, lit walls) far over white pulls the exposure down by this share of the stops
-		float shipNight = 0.0f;     ///< ... shown so many stops darker per stop the light on it is below EV100 10, as nightBias
-		float shipShare = 1.0f;     ///< how much the light on the ship counts at most, against the picture's mean
+		float gasEV = -1.0f;        ///< ... in the glowing gas of a reentry than this
+		float brightPull = 0.0f;    ///< by night a bright place (a planet in the sky, lit walls) far over white pulls the exposure down by this share of the stops
+		float shipNight = 0.0f;     ///< the light at the place shown so many stops darker per stop it is below EV100 10, as nightBias
 		float starEV = -99.0f;      ///< the stars are shown as at this EV100 (away from an air lit by day) where the exposure is less
 		/// the Milky Way's band and the airglow's line from orbit so many times brighter
 		float bandShown = 1.0f, airglowShown = 1.0f;
@@ -100,42 +97,25 @@ public:
 	bool sunOnScreen = false;
 	float sunUV[2] = { 0.0f, 0.0f };
 	bool autoExposure = true;
-	/// the automatic exposure's limits: the camera's EV range (set each
-	/// frame: VulkanClient::CameraExposure), and how far the exposure follows
-	/// the metered luminance (log2: 1 fully)
+	/// the exposure (log2) of this frame (VulkanClient::CameraExposure, Exposure.h), and the most the meter may ask for
+	float logExposure = 0.0f;
 	float maxExposure = 4.0f;
 	/// the exposure at the camera's EV floor (maxExposure without the Sun's cap): the print's contrast fades out near it
 	float floorExposure = 4.0f;
-	float minExposure = 0.6f, adaptStrength = 1.0f;
-	/// metering window: the lit samples' luminance averaged between these
-	/// fractions of them (the Sun's disc and glints left out)
-	float meterLow = 0.1f, meterHigh = 0.95f;
 	/// fraction of the image's samples (the brightest) left out of the
 	/// metering: engine flames at night (0: none)
 	float meterFlames = 0.0f;
-	/// how far the rule for lit surfaces (look.litWhite) holds: outside, by night, near the ground; and outside in the sunlight, where most of the picture is dark
-	float litNight = 0.0f, litSun = 0.0f;
+	/// how far the rule for lit surfaces (look.litWhite) holds: outside, by night, near the ground or a ship
+	float litNight = 0.0f;
 	/// lit surfaces by night this many stops over look.litWhite
 	float litOver = 0.0f;
 	/// the brightest share of the picture that is taken for lamps, windows and glints there, not for lit surfaces
 	float litLamps = 0.0025f;
 	/// what is less than this share of all that lamps light (windows, shops) counts less
 	float litPart = 0.2f;
-	/// the focused vessel's incident-light reading (log2) and its weight against the frame's mean (Scene::MeterSubject)
-	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	/// in a cockpit: the exposure this frame's displays and cabin lamps were drawn for (Scene::CockpitGain); 0: none
 	/// (adapt.comp CabinMean). And the luminance the light falling on the ship can give its inside
 	float cabinExp = 0.0f, cabinLit = 0.0f;
-	/// the balanced picture (look.balanced): how far it holds (0: before a launcher's flames, the night launch keeps its look);
-	/// so many stops a second as the exposure opens at most (0: any), look.brightPull as it holds (adapt.comp)
-	float balance = 1.0f, openRate = 0.0f, brightPull = 0.0f;
-	/// the Sun in the view: the exposure it is held to, by at most sunShut stops
-	/// and to no more than sunOpen stops over it (adapt.comp SunLimit; sunOpen 0: held to it)
-	float sunCap = 1e10f, sunShut = 0.0f, sunOpen = 0.0f;
-	/// where the exposure goes past sunCap, the share of the Sun's light the lens
-	/// scatters (veil, glare, ghosts) that is shown: as bright as at sunCap. Opened
-	/// for a ship in the shadow, the camera had a grey film over the black sky
-	float sunHold = 1.0f;
 	/// the lens's stray light from the Sun (veil.glsl) - its
 	/// direction (view space), strength (its irradiance at the lens times
 	/// the share scattered, veilShare) and the projection's 1 / x, y factors
@@ -149,12 +129,13 @@ public:
 	/// the exposure snaps to what is asked for (the first frames, and after SnapExposure)
 	bool Snapping () const { return meterCount < snapTo; }
 
-	/// adapted exposure and metered scene luminance (log2), as of the last
+	/// the exposure and metered scene luminance (log2), as of the last
 	/// completed frame
 	void ExposureState (float &logExposure, float &avgLogLum) const;
-	/// the exposure (log2) the frame now drawn will be shown with: the last known, ahead by the frames since then
-	/// at the rate it moves (20 stops into a planet's shadow: displays and stars drawn for the last known one flashed)
-	float ShownLogExposure ();
+	/// the exposure (log2) the picture's meter last asked for
+	float AskedLogExposure () const { return stateBuf.mapped ? ((const float*)stateBuf.mapped)[4] : 0.0f; }
+	/// the meter has seen this place
+	bool Metered () const { return meterCount > 3; }
 
 private:
 	static constexpr int LEVELS = 6;
@@ -215,7 +196,6 @@ private:
 	double lastMeterTime = -1.0;
 	double firstMeterTime = -1.0; // (the first meter: the exposure snaps to its target for a moment after it)
 	int meterCount = 0, snapTo = 30;
-	float seenExp = 0.0f, seenCount = 0.0f, seenRate = 0.0f; // (ShownLogExposure)
 	uint32_t generation = ~0u; // swapchain generation the targets were made for
 	uint32_t setsMade = 0;     // sets allocated from the pool since its reset
 };

@@ -1,7 +1,7 @@
 // Copyright (c) Martin Schweiger
 // Licensed under the MIT License
 
-// Meter the scene from the luminance histogram and adapt the exposure.
+// What exposure the picture asks for, from its luminance histogram.
 // The metered luminance is the mean log luminance of the samples between
 // two percentiles, which leaves out the darkest parts and the sun's disc.
 // Near-black samples (empty space, stars) are left out altogether as long
@@ -39,7 +39,7 @@ void SunSeen ()
 		float on = smoothstep (0.0, 0.02, min (e.x, e.y)); // (off the screen: not known, the terrain alone hides it, Scene::SunAtLens)
 		seen = mix (1.0, clamp (log2 (max (peak, 1e-6) / 8.0) / 8.0, 0.0, 1.0), on);
 	}
-	float k = 1.0 - exp (-pc.dt * 15.0);
+	float k = pc.snap > 0.5 ? 1.0 : 1.0 - exp (-pc.dt * 15.0);
 	state.s.sunSeen += (seen - state.s.sunSeen) * k;
 	state.s.sunPeak = peak;
 }
@@ -63,43 +63,21 @@ float Top (float n)
 // what is less than a fifth of all that lamps light (litPart; over 0.06 cd/m2:
 // more than moonlit ground has; a 16th at a base, whose lit walls stand over
 // lit yards and are what one looks at) - the windows in a lit wall, the shops in a
-// street, a city's towers - is excused 1.5 stops for each halving (by night:
-// in the sunlight it is the slopes that face it)
-// share: how much of the picture is lit so (down to 7 stops darker)
-float LitSurfaces (float all, out float share)
+// street, a city's towers - is excused 1.5 stops for each halving
+float LitSurfaces (float all)
 {
-	const float LIT = mix (0.0025, 0.005, pc.litSun), PART = pc.litPart, LAMPLIT = -19.35; // (log2 of 0.06 cd/m2 in scene units)
-	const int NEAR = 26; // (7 stops in bins)
-	float acc = 0.0, near = 0.0, lamplit = 0.0, best = -99.0;
+	const float LIT = 0.0025, LAMPLIT = -19.35; // (log2 of 0.06 cd/m2 in scene units)
+	float acc = 0.0, lamplit = 0.0, best = -99.0;
 	int from = clamp (int ((LAMPLIT - pc.logLumMin) / pc.logLumRange * float (HIST_BINS - 2)) + 1, 1, HIST_BINS - 1);
 	for (int j = from; j < HIST_BINS; j++) lamplit += float (hist.bins[j]);
-	share = 1.0;
-	for (int j = HIST_BINS - 1; j > HIST_BINS - 1 - NEAR; j--) near += float (hist.bins[j]);
 	for (int i = HIST_BINS - 1; i > 0; i--) {
 		acc += float (hist.bins[i]);
-		near += float (hist.bins[max (i - NEAR, 0)]) * (i >= NEAR ? 1.0 : 0.0);
 		float a = acc / all - pc.litLamps - pc.flameFrac;
 		if (a <= 0.0) continue;
-		float excuse = 2.0 * min (log2 (a / LIT), 0.0) + 1.5 * (1.0 - pc.litSun) * min (log2 (acc / (max (lamplit, acc) * PART)), 0.0);
-		float l = pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange + excuse;
-		if (l > best) best = l, share = near / all;
+		float excuse = 2.0 * min (log2 (a / LIT), 0.0) + 1.5 * min (log2 (acc / (max (lamplit, acc) * pc.litPart)), 0.0);
+		best = max (best, pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange + excuse);
 	}
 	return best;
-}
-
-// The exposure's upper limit with the Sun in the view (want: what the picture
-// asks for). Held to sunCap whatever was asked for, a ship against a low Sun
-// over dark ground was black: a photographer exposes for the ship and lets
-// the Sun burn out. The Sun closes the exposure by sunShut stops at most, and
-// leaves it no more than sunOpen over sunCap (its glare is held, sunHold).
-// Both without a kink: the exposure moves steadily as the Sun sets
-float SunLimit (float want)
-{
-	if (pc.sunCap >= pc.maxLogExp) return pc.maxLogExp;
-	float over = max (want - pc.sunCap, 0.0);
-	if (pc.sunOpen <= 0.0 || over <= 0.0) return pc.sunCap;
-	float open = over - pc.sunShut * (1.0 - exp (-over / max (pc.sunShut, 1e-3)));
-	return min (pc.sunCap + open * pow (1.0 + pow (open / pc.sunOpen, 4.0), -0.25), pc.maxLogExp);
 }
 
 float NightBias (float avg) { return -pc.nightBias * clamp (-8.3 - avg, 0.0, 12.0); }
@@ -168,46 +146,17 @@ void main ()
 		// part of this bin inside the window [lo, hi]
 		float w = max (min (acc + n, hi) - max (acc, lo), 0.0);
 		float logLum = i == 0 ? pc.logLumMin : pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
-		sum += w * (pc.arithmetic > 0.5 ? exp2 (logLum) : logLum);
+		sum += w * exp2 (logLum);
 		if (n > 0.0) cabin += w * float (hist.cabin[i]) / n * exp2 (logLum);
 		wsum += w;
 		acc += n;
 	}
-	float avg = wsum > 0.0 ? (pc.arithmetic > 0.5 ? log2 (max (sum / wsum, 1e-37)) : sum / wsum) : pc.logLumMin;
-	// (a sunlit ground of little contrast under a black sky, the Moon's,
-	// takes more than the mean's exposure, as photographs from there show it:
-	// half of what its brightest part leaves up to 2.2 stops over the mean.
-	// Not by a ship's own flames: a night launch)
-	float even = 0.0;
-	if (first > 0 && pc.flameFrac <= 0.0)
-		even = 0.5 * max (2.2 - (Top (0.03 * total) - avg), 0.0) * smoothstep (0.1, 0.4, dark / all)
-		     * clamp ((avg + 8.0) / 3.0, 0.0, 1.0) * clamp ((3.0 - avg) / 2.0, 0.0, 1.0);
-	// (the camera: the subject metered by the light falling on it, as an
-	// incident-light meter at it, in place of the frame's mean as far as
-	// it fills the screen - the subject properly exposed, whatever is behind)
-	if (pc.cabinExp > 0.0 && cabin > 0.0 && pc.arithmetic > 0.5) avg = CabinMean ((sum - cabin) / wsum, cabin / wsum);
-	avg = mix (avg, pc.subjectLogLum, pc.subjectWeight);
-	avg -= even * (1.0 - 0.5 * pc.subjectWeight); // (a ship there by its own light, half as much more)
-	// (in the dark the light falling on the subject from outside can be many
-	// stops below what its own lamps light: the brightest 2% of the picture,
-	// flames left out, stays within HILIGHT_STOPS of the metered light. Full
-	// below EV100 0, none above 4: by day the subject alone counts)
-	const float HILIGHT_STOPS = 2.5;
-	float dim = clamp ((-14.3 - avg) / 4.0, 0.0, 1.0) * pc.subjectWeight;
-	if (dim > 0.0) {
-		float over = (0.02 + pc.flameFrac) * all, n = 0.0;
-		int top = 0;
-		for (int i = HIST_BINS - 1; i > 0; i--) {
-			n += float (hist.bins[i]);
-			if (n >= over) { top = i; break; }
-		}
-		float topLog = pc.logLumMin + (float (top) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange;
-		if (top > 0) avg = mix (avg, max (avg, topLog - HILIGHT_STOPS), dim);
-	}
+	float avg = wsum > 0.0 ? log2 (max (sum / wsum, 1e-37)) : pc.logLumMin;
+	if (pc.cabinExp > 0.0 && cabin > 0.0) avg = CabinMean ((sum - cabin) / wsum, cabin / wsum);
 	// (the picture style: night stays night - the key falls as the metered
 	// light falls below EV100 10, 2^-8.3 scene units; Cinematic only)
 	float bias = NightBias (avg);
-	float target = clamp ((log2 (pc.key) + bias - avg) * pc.strength, pc.minLogExp, pc.maxLogExp);
+	float target = clamp (log2 (pc.key) + bias - avg, pc.minLogExp, pc.maxLogExp);
 	// (the balanced picture: a planet over a ground lit by it alone, a bright
 	// limb: between the two, for the local exposure to bring both in. The
 	// brightest 0.2 % of the picture, flames left out)
@@ -215,65 +164,25 @@ void main ()
 		const float BRIGHT = 7.0;
 		target = max (target - pc.brightPull * max (Top ((max (0.002, pc.litLamps) + pc.flameFrac) * all) + target - log2 (0.18) - BRIGHT, 0.0), pc.minLogExp);
 	}
-	float maxLog = SunLimit (target);
-	target = min (target, maxLog);
 
-	// (lit surfaces in a dark picture - floodlit walls and pads by night, the
-	// sunlit slopes along the Moon's terminator - are a few percent of it,
-	// which the window above leaves out as glints, or are averaged with the
-	// dark: they had burnt out white. By night up to EV100 9, not from 12 on:
-	// there it is flames that light the scene. In the sunlight where less
-	// than half of the picture is lit; half a stop brighter there: the full
-	// Moon's disc stays as it was)
-	float lit = 0.0, lift = 0.0;
-	if (max (pc.litNight, pc.litSun) > 0.0) {
-		float share, l = LitSurfaces (all, share);
-		float w = max (pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0), pc.litSun * (1.0 - smoothstep (0.4, 0.65, share)));
-		float held = clamp (mix (target, min (target, pc.litWhite + 0.5 * pc.litSun + mix (pc.litOver, 1.5 * pc.balance, pc.litSun) - l), w), pc.minLogExp, maxLog);
-		lit = clamp (target - held, 0.0, 1.0);
-		target = held;
-		// (and what is dark in such a picture - moonlit ground beside a
-		// floodlit wall, the night side beyond the Moon's terminator - would be
-		// black: the print lifts it, tonemap.frag. As far as the darker half
-		// of the picture asks for more exposure than it gets; not where most
-		// of it is lit, nor by day: full below EV100 9.5, none above 11.5)
-		float half_ = 0.5 * all, n = 0.0, s = 0.0;
-		for (int i = 0; i < HIST_BINS && n < half_; i++) {
-			float m = min (float (hist.bins[i]), half_ - n);
-			s += m * (pc.logLumMin + (float (i) - 0.5) / float (HIST_BINS - 2) * pc.logLumRange);
-			n += m;
-		}
-		float ask = min (log2 (pc.key) - s / max (n, 1.0), maxLog) - target;
-		lift = smoothstep (1.0, 4.0, ask) * w * (1.0 - smoothstep (0.4, 0.65, share)) * smoothstep (3.5, 5.5, target);
-	}
+	// (lit surfaces in a dark picture - floodlit walls and pads by night - are
+	// a few percent of it, which the window above leaves out as glints, or are
+	// averaged with the dark: they had burnt out white. Up to EV100 9, not from
+	// 12 on: there it is flames that light the scene)
+	if (pc.litNight > 0.0)
+		target = clamp (mix (target, min (target, pc.litWhite + pc.litOver - LitSurfaces (all)), pc.litNight * clamp ((-6.3 - avg) / 3.0, 0.0, 1.0)), pc.minLogExp, pc.maxLogExp);
 
-	float cur = state.s.logExposure;
-	if (!(abs (target) < 1e3)) target = cur; // (no number)
-	// (the balanced picture: a strobe's flash on the wing, a glint, a lamp
-	// passing do not move the exposure - it follows what lasts longer than a
-	// moment, or is many stops away)
-	if (pc.balance > 0.0) {
+	if (!(abs (target) < 1e3)) target = state.s.slow; // (no number)
+	// (a strobe's flash on the wing, a glint, a lamp passing are not followed:
+	// only what lasts longer than a moment, or is many stops away)
+	if (pc.snap > 0.5) state.s.slow = target, state.s.since = 0.0;
+	else {
 		float d = target - state.s.slow;
 		state.s.since = abs (d) > 0.25 ? min (state.s.since + pc.dt, 2.0) : max (state.s.since - 4.0 * pc.dt, 0.0);
-		float rate = abs (d) > 6.0 ? 40.0 : mix (2.0, 30.0, smoothstep (0.1, 0.3, state.s.since));
+		float rate = abs (d) > 6.0 ? 120.0 : mix (2.0, 30.0, smoothstep (0.1, 0.3, state.s.since));
 		state.s.slow += clamp (d, -rate * pc.dt, rate * pc.dt);
-		target = mix (target, state.s.slow, pc.balance);
-	} else state.s.slow = target, state.s.since = 0.0;
-	float rate = target < cur ? pc.speedUp : pc.speedDown; // scene brighter: exposure falls
-	float adapt = (target - cur) * (1.0 - exp (-pc.dt * rate));
-	// (a lit wall coming into a dark view, up to 12 stops brighter: white for
-	// a moment only, the exposure closing 2.5 times as fast as otherwise;
-	// but no jump: what is gained so is at most 15 stops a second in all)
-	if (target < cur) adapt = min (adapt, max ((target - cur) * (1.0 - exp (-pc.dt * rate * (1.0 + 1.5 * lit))), -15.0 * pc.dt));
-	// (from the sunlight into the night it opens by 20 stops: over a few seconds, not in one)
-	// - and setting out gently: what is drawn as bright as the exposure asks (stars, displays) is drawn for the one
-	// of some frames ago, carried on (PostFX::ShownLogExposure)
-	if (pc.openRate > 0.0) {
-		adapt = min (adapt, min (pc.openRate, state.s.opening + 60.0 * pc.dt) * pc.dt);
-		state.s.opening = max (adapt, 0.0) / max (pc.dt, 1e-4);
-	} else state.s.opening = 0.0;
-	state.s.logExposure = cur + adapt;
-	state.s.darkLift += (lift - state.s.darkLift) * (1.0 - exp (-pc.dt * (lift > state.s.darkLift ? pc.speedUp : pc.speedDown)));
+	}
+	state.s.logExposure = pc.logExposure;
 	state.s.avgLogLum = avg;
 	state.s.count = mod (state.s.count + 1.0, 65536.0);
 }

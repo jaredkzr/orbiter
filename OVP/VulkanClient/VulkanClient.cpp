@@ -415,14 +415,7 @@ void VulkanClient::clbkRenderScene ()
 	if (!scene->RenderView ()) scene->RenderProbe (); // (a vessel's camera picture, in the probe's turn)
 	ctx.GpuMark ("probe");
 	ctx.BindScene (true);
-	float le = 0.0f;
-	if (postfx->autoExposure) {
-		float ll;
-		postfx->ExposureState (le, ll);
-		if (postfx->look.balanced) le = postfx->ShownLogExposure ();
-	}
-	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
-	scene->displayExposure = postfx->exposure * (postfx->autoExposure ? std::exp2 (le) : 1.0f);
+	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = scene->displayExposure;
 	{
 		// (from a white of 60 cd/m^2, an apron under lamps, to 600, a dull day; and not
 		// by night, where the flames themselves close the exposure as far)
@@ -437,7 +430,7 @@ void VulkanClient::clbkRenderScene ()
 	VkImageView sceneImage = scene->ResolveTemporal (sceneSize);
 	ctx.GpuMark ("temporal");
 	postfx->sunOnScreen = scene->SunOnScreen (postfx->sunUV);
-	CameraExposure ();
+	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
 	// relativistic view: the Doppler shift, before the exposure
 	postfx->rel.on = scene->RelView ();
 	if (postfx->rel.on) {
@@ -455,17 +448,16 @@ void VulkanClient::clbkRenderScene ()
 		static FILE *f = nullptr;
 		static long n = 0;
 		if (!f && (f = fopen (expLog, "w")))
-			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,min_exposure,max_exposure,meter_low,meter_high,meter_flames,adapt_strength,sky_boost_stops,subject_ev100,subject_weight\n");
+			fprintf (f, "frame,simt,metered_log2,metered_cdm2,log2_exposure,white_cdm2,ev100,place_log2,day,camera_lit,subject_lit,flame_power,flames_seen,flame_share,near_ground,in_air,at_lamps,sunlight,subject_on_screen,subject_seen,gas,asked_log2\n");
 		if (f) {
 			float le2 = 0.0f, ll2 = 0.0f;
 			postfx->ExposureState (le2, ll2);
-			double E = postfx->exposure * (postfx->autoExposure ? std::exp2 ((double)le2) : 1.0);
-			double white = 4.0e4 / std::max (E, 1e-30);
-			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.4g,%.4g,%.3f,%.3f,%.4f,%.2f,%.2f,%.2f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
-				std::log2 (E), white, std::log2 (white / 1.2), postfx->minExposure, std::min (postfx->maxExposure, postfx->sunCap), postfx->meterLow, postfx->meterHigh,
-				postfx->meterFlames, postfx->adaptStrength, 0.0, // (sky_boost_stops: none since the old model went)
-				// (the subject's reading as the EV100 it alone would give: log2 (8 L), L in cd/m^2)
-				std::log2 (4.0e4 * 8.0) + scene->subjectLogLum, scene->subjectWeight);
+			const double E = scene->displayExposure, white = 4.0e4 / std::max (E, 1e-30);
+			fprintf (f, "%ld,%.3f,%.3f,%.6g,%.3f,%.6g,%.2f,%.3f,%.2f,%.4g,%.4g,%.4g,%.4g,%.4f,%.3f,%.3f,%.3f,%.4g,%.3f,%.3f,%.3f,%.3f\n", n++, oapiGetSimTime (), ll2, 4.0e4 * std::exp2 ((double)ll2),
+				std::log2 (E), white, std::log2 (white / 1.2), autoExposure.Place (), autoExposure.Day (),
+				// (the light at the place, as the exposure is worked out from it)
+				scene->cameraLit, scene->subjectLit, scene->flamePower, scene->flamesSeen, postfx->meterFlames, scene->nearGround, scene->inAir, scene->AtLampLight (),
+				scene->CameraSunlight (), scene->subjectOnScreen, scene->subjectSeen, scene->subjectGas, postfx->AskedLogExposure ());
 			fflush (f);
 		}
 	}
@@ -478,166 +470,85 @@ void VulkanClient::clbkRenderScene ()
 
 void VulkanClient::CameraExposure ()
 {
-	// The camera (exposure plan M1, decisions D1-D8): one metered exposure
-	// for everything in view, fully compensated (PostFX::Meter), within the
-	// limits of a camera: from EV100 -8 (D2: wide open for the night sky,
-	// the brightest Milky Way at about 5 % of white) to EV100 +22. A camera's
-	// displayed white is L_max = 1.2 * 2^EV100 cd/m^2 (ISO 100, q 0.65), the
-	// scene's unit 4.0e4 cd/m^2: the exposure E = 4.0e4 / L_max.
-	// (ORBITER_VK_EV_LIMITS=lo,hi for the G1 sheets)
-	static double evLo = -8.0, evHi = 22.0;
-	static bool read = false;
-	if (!read) {
-		read = true;
-		if (const char *e = getenv ("ORBITER_VK_EV_LIMITS")) sscanf (e, "%lf,%lf", &evLo, &evHi);
-	}
+	// Exposures here are of a camera whose displayed white is L_max = 1.2 *
+	// 2^EV100 cd/m^2 (ISO 100, q 0.65), the scene's unit 4.0e4 cd/m^2:
+	// E = 4.0e4 / L_max
 	auto exposureAt = [](double ev) { return 4.0e4 / (1.2 * std::exp2 (ev)); };
-	// D7: a star's photosphere or an accretion disc filling much of the
-	// view is far beyond any camera's range (EV100 30-41): an automatic
-	// neutral-density (solar) filter engages, up to ND_STOPS darker
-	constexpr double ND_STOPS = 20.0;
+	const PostFX::Look &look = postfx->look;
+	const bool inside = oapiCameraInternal ();
+	const float outside = inside ? 0.0f : 1.0f;
+	exposure::Style style;
+	style.over = look.over, style.nightStep = look.shipNight;
+	style.open = std::log2 (exposureAt (look.nightEV)), style.openGas = std::min (std::log2 (exposureAt (look.gasEV)), style.open);
+
+	// the light at the camera, and on the ship in focus as far as it is seen
+	exposure::Light l;
+	{
+		const double cam = std::log2 (std::max ((double)scene->cameraLit, 3e-8)), ship = std::log2 (std::max ((double)scene->subjectLit, 3e-8));
+		l.place = std::exp2 (cam + (inside ? 1.0 : (double)scene->subjectSeen) * std::max (ship - cam, 0.0));
+	}
+	l.flames = scene->flamesSeen;
+	l.gas = std::max (scene->subjectSeen, 1.0f - outside) * std::clamp (scene->subjectGas / 0.5f, 0.0f, 1.0f);
+	// a star's disc large in the view: exposed for its strongest colour, not
+	// its luminance (a red or blue disc as bright as a white one washed out to
+	// pink or grey), a little under white, a red star deeper; a black hole's
+	// disc by the meter
 	double teff = 5772.0;
-	double sa = scene->StarDiscAngle (&teff);
-	double fill = std::clamp ((sa - 0.02) / 0.08, 0.0, 1.0);
-	fill = fill * fill * (3.0 - 2.0 * fill);
-	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
-	const double bigFlames = std::clamp ((std::log2 (std::max (scene->flamePower, 1e-9f)) - 11.0) / 2.0, 0.0, 1.0);
-	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo + std::max (postfx->look.nightEV - evLo, 0.0) * (1.0 - bigFlames));
-	// (close to a star, whatever the view: down to what its light on a ship
-	// asks for - EV100 15 by the Sun at 1 AU, a stop to spare)
-	const double lit = std::clamp (16.0 + std::log2 (std::max (scene->StarFlux (), 1e-9)) - evHi, 0.0, ND_STOPS);
-	postfx->minExposure = (float)exposureAt (evHi + std::max (nd, lit));
-	postfx->adaptStrength = 1.0f;
-	// an averaging meter over the lit samples (the darkest and the
-	// brightest few left out: glints, the Sun's disc), the photographic key
-	// on their mean; engine flames at night left out as before (exposure
-	// plan G2: metering modes)
-	postfx->meterLow = 0.1f, postfx->meterHigh = 0.95f;
-	double night = 1.0 - std::clamp (scene->CameraSunlight (), 0.0, 1.0);
+	const double sa = scene->StarDiscAngle (&teff);
+	l.hole = scene->LensDisc ();
+	l.discShare = l.hole ? 0.0 : std::clamp ((sa - 0.02) / 0.05, 0.0, 1.0);
+	if (l.discShare > 0.0) {
+		const double warm = std::clamp ((teff - 2800.0) / 3000.0, 0.0, 1.0), discKey = 0.55 + 0.45 * warm;
+		float tint[3], disc[3];
+		Scene::StarDiscRGB (teff, disc);
+		Scene::StarTint (teff, tint);
+		for (int k = 0; k < 3; k++) disc[k] *= tint[k];
+		l.disc = std::log2 (discKey / (std::max ({ disc[0], disc[1], disc[2], 1e-9f }) * 0.9 * Scene::StarBrightness ()));
+	}
+	postfx->starView = (float)(l.discShare * l.discShare * (3.0 - 2.0 * l.discShare));
+	l.asked = postfx->AskedLogExposure (), l.metered = postfx->Metered ();
+	const double now = std::chrono::duration<double> (std::chrono::steady_clock::now ().time_since_epoch ()).count ();
+	l.dt = exposureTime < 0.0 ? 0.0 : vkc::FrameDt (std::min (now - exposureTime, 0.5));
+	exposureTime = now;
+	// (the first half second and thirty frames, and at another place: at once)
+	if (scene->jumped) postfx->SnapExposure (20);
+	l.cut = postfx->Snapping ();
+	const float logE = postfx->autoExposure ? (float)autoExposure.Step (l, style) : 0.0f;
+	postfx->logExposure = logE;
+	scene->displayExposure = postfx->exposure * std::exp2 (logE);
+	scene->floorCap = (float)autoExposure.Place (); // (the floor of light: in full at what the light there allows, Scene::FillFrameUniforms)
+	postfx->maxExposure = postfx->floorExposure = (float)std::exp2 (style.open);
+
+	// the meter: the lit samples' mean, the darkest and the brightest few left
+	// out, engine flames by night; and by night what lamps light held under
+	// white, outside, for a ship's own lamps too (adapt.comp)
+	const double night = 1.0 - std::clamp (scene->CameraSunlight (), 0.0, 1.0);
 	double fl = 0.0;
 	if (PlumeRenderer *pr = scene->Plumes ())
 		fl = std::min (pr->SolidAngle () * scene->ProjX () * scene->ProjY () / 4.0, 0.9);
 	if (FireballRenderer *fb = scene->Fireballs ())
 		fl = std::min (fl + 0.6 * fb->ScreenShare (), 0.9);
 	postfx->meterFlames = (float)(fl * night);
-	// lit surfaces in a dark picture held below white (adapt.comp): outside
-	// only (a cockpit's instruments and lamps are not a floodlit wall); by
-	// night not where a launcher's flames light the scene (a glider's give
-	// 500 units, the Space Shuttle's 2e4 to 1e5: the night launch keeps the
-	// camera's own exposure, G2); in the sunlight not before a star's or an
-	// accretion disc
-	const float outside = oapiCameraInternal () ? 0.0f : 1.0f;
-	const double big = bigFlames;
-	postfx->litNight = outside * (float)(night * (1.0 - big)) * (postfx->look.balanced ? scene->inAir : scene->nearGround);
-	// (balanced: at any height, for what a ship's own lamps light on it)
-	if (postfx->look.balanced) postfx->litNight = std::max (postfx->litNight, outside * (float)(night * (1.0 - big)) * scene->subjectOnScreen);
-	postfx->litSun = outside * (float)((1.0 - night) * (1.0 - nd / ND_STOPS));
-	// (more in the sunlight, for glints; a ship's own lit windows, near; and flames, which meterFlames leaves out by night only)
+	postfx->litNight = outside * (float)night * std::max (scene->inAir, scene->subjectOnScreen);
 	postfx->litPart = (float)(0.2 - 0.14 * scene->AtLampLight ());
-	postfx->litLamps = (float)(0.0025 + 0.005 * scene->subjectOnScreen + (0.0005 + fl) * (1.0 - night));
-	// G1 (the user: the focused object properly exposed): the focused
-	// vessel metered by the light falling on it, in place of the frame's
-	// mean as far as it fills the screen (Scene::MeterSubject)
-	static const bool subjectOff = getenv ("ORBITER_VK_SUBJECT_METER") && !atoi (getenv ("ORBITER_VK_SUBJECT_METER"));
-	postfx->subjectLogLum = scene->subjectLogLum;
-	postfx->preExp = scene->preExp; // (the scene image holds P times the light, M3)
-	postfx->subjectWeight = subjectOff ? 0.0f : scene->subjectWeight;
-	// (ORBITER_VK_CABIN_METER=0: a cabin's own light metered as any)
-	static const bool cabinMeter = !getenv ("ORBITER_VK_CABIN_METER") || atoi (getenv ("ORBITER_VK_CABIN_METER"));
-	// the balanced picture (PostFX::Look), as far as it holds: a ship seen
-	// from outside is never more than shipOver stops over what the light on
-	// it asks for, however small it is; and the exposure opens steadily
-	const PostFX::Look &look = postfx->look;
-	const float bal = look.balanced ? (float)(1.0 - big) : 0.0f;
-	const float star = scene->LensDisc () ? 0.0f : (float)fill; // (a star's disc large in the view)
-	postfx->keyStops = 2.5f * star;
+	postfx->litLamps = 0.0025f + 0.005f * scene->subjectOnScreen;
 	// (what lamps light - a town, a base, the ground under a parked ship - a
 	// little under white: 1.5 stops over, houses and quays were white. Those
 	// are for a planet that lights the ground it stands over, which the local
 	// exposure brings in, and for a ship by its own lamps in flight)
-	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
-	postfx->balance = bal, postfx->brightPull = look.brightPull * bal * (1.0f - star), postfx->openRate = 20.0f * bal;
-	// (a ship in the glowing gas of its reentry: that light counts as a lit
-	// town's would, the exposure opens no further than GAS_EV. What is held to
-	// the exposure as drawn - the gas itself - does not close it: by night it
-	// opened as for the stars, the upper air grey and the jets white)
-	static const float gasEV = getenv ("ORBITER_VK_GAS_EV") ? (float)atof (getenv ("ORBITER_VK_GAS_EV")) : -1.0f;
-	if (const float g = bal * std::max (scene->subjectSeen, 1.0f - outside) * std::clamp (scene->subjectGas / 0.5f, 0.0f, 1.0f); g > 0.0f) {
-		const float now = std::log2 (postfx->maxExposure);
-		postfx->maxExposure = std::max (std::exp2 (now + g * std::min ((float)std::log2 (exposureAt (gasEV)) - now, 0.0f)), postfx->minExposure);
-	}
-	auto capFor = [&look](float lit) { return std::log2 (12.5f / 120.0f / std::max (lit, 1e-30f)) + look.shipOver; };
-	const float open = std::log2 (postfx->maxExposure);
-	if (bal > 0.0f && scene->subjectSeen > 0.0f && scene->subjectLit > 0.0f)
-		postfx->maxExposure = std::max (std::exp2 (open + bal * scene->subjectSeen * std::min (capFor (scene->subjectLit) - open, 0.0f)), postfx->minExposure);
-	// (and by a planet's light it is night: the ground, the ship under the
-	// Earth on the Moon no more over what that light asks for than leaves
-	// it so, and its bright slopes in detail. High in the air a part of that:
-	// still in the sunlight there, the ground below in the dusk stays dusky)
-	if (bal > 0.0f && outside > 0.0f && scene->cameraLit > 0.0f) {
-		const float over = look.shipNight * std::clamp (-8.3f - std::log2 (scene->cameraLit), 0.0f, 12.0f), cap = capFor (scene->cameraLit) - over, now = std::log2 (postfx->maxExposure);
-		postfx->maxExposure = std::max (std::exp2 (now + bal * std::max ({ scene->nearGround, scene->subjectSeen, 0.7f * scene->inAir }) * std::min (cap - now, 0.0f)), postfx->minExposure);
-	}
-	if (outside > 0.0f) postfx->subjectWeight *= 1.0f + (look.shipShare - 1.0f) * bal;
-	// the floor of light (Scene::floorCap): in full at the exposure that the
-	// light there - on the ship, or at the camera - allows; into a shadow
-	// after the exposure, never ahead of it (the ship had gone black there)
-	{
-		const float seen = outside > 0.0f ? scene->subjectSeen : scene->subjectLit > 0.0f ? 1.0f : 0.0f;
-		float cap = std::min (capFor (scene->cameraLit), open);
-		if (seen > 0.0f) cap += seen * (std::min (capFor (scene->subjectLit), open) - cap);
-		const float dt = (float)vkc::FrameDt (oapiGetSysStep ());
-		float &c = scene->floorCap;
-		c = scene->jumped || postfx->Snapping () ? cap : c + std::clamp (cap - c, -30.0f * dt, 2.0f * dt);
-	}
-	postfx->cabinExp = cabinMeter && oapiCameraInternal () ? scene->displayExposure : 0.0f;
+	postfx->litOver = (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
+	postfx->cabinExp = inside ? scene->displayExposure : 0.0f;
 	postfx->cabinLit = 4.0f * scene->subjectLit; // (white, square to the sun: 2.5 times the mean surface)
-	// the lens's stray light from the Sun (G1, M2: veil.glsl), a share of
-	// its light (ORBITER_VK_VEIL=share)
-	// (the picture style's lens: its veil a share of it)
+
+	// the lens's stray light from the Sun (veil.glsl), a share of its light
+	// (ORBITER_VK_VEIL=share)
 	static const char *veilEnv = getenv ("ORBITER_VK_VEIL");
-	const float veilShare = veilEnv ? (float)atof (veilEnv) : postfx->veilShare * postfx->look.veilScale;
+	const float veilShare = veilEnv ? (float)atof (veilEnv) : postfx->veilShare * look.veilScale;
 	double irr;
 	postfx->veilK = scene->SunAtLens (postfx->veilDir, irr) ? (float)(irr * veilShare) : 0.0f;
 	postfx->invProj[0] = (float)(1.0 / scene->ProjX ()), postfx->invProj[1] = (float)(-1.0 / scene->ProjY ());
-	// the Sun in the view (exposure plan G4): the camera opens no further
-	// than SUN_CAP stops past the exposure for a sunlit white (0.875 / the
-	// Sun's light at the lens) - it does not expose for its own glare
-	// (which had left a white blob in grey fog); fading out with the Sun
-	// 40 to 70 degrees off the axis (ORBITER_VK_SUN_CAP=stops, < 0: none)
-	static const double sunCap = getenv ("ORBITER_VK_SUN_CAP") ? atof (getenv ("ORBITER_VK_SUN_CAP")) : 3.0;
-	// (close to a star, wherever the camera looks: no further open than by the
-	// Sun at 1 AU, by the light's strength - with the star behind the camera it
-	// had opened as for the night, and the star coming into view turned the
-	// picture white)
-	if (const double near = scene->StarFlux () * scene->CameraSunlight (); near > 1.0 && !scene->LensDisc ())
-		postfx->maxExposure = std::min (postfx->maxExposure, std::max ((float)(postfx->floorExposure / near), postfx->minExposure));
-	if (star > 0.0f) {
-		const double full = std::clamp (2.0 * star, 0.0, 1.0);
-		// (a star's disc: exposed for its own light, whatever its corona and
-		// the dark about it ask for; by its strongest colour, not its
-		// luminance - a red or blue disc as bright as a white one washed out
-		// to pink or grey -, a little under white: its brightest places glow)
-		const double warm = std::clamp ((teff - 2800.0) / 3000.0, 0.0, 1.0), discKey = 0.55 + 0.45 * warm; // (a red star deeper)
-		float tint[3], disc[3];
-		Scene::StarDiscRGB (teff, disc);
-		Scene::StarTint (teff, tint);
-		for (int k = 0; k < 3; k++) disc[k] *= tint[k];
-		const double top = std::max ({ disc[0], disc[1], disc[2], 1e-9f }) * 0.9 * Scene::StarBrightness (), now = std::log2 (postfx->maxExposure);
-		postfx->maxExposure = (float)std::max (std::exp2 (now + full * std::min (std::log2 (discKey / top) - now, 0.0)), 1e-12);
-		postfx->minExposure = std::min (postfx->minExposure, postfx->maxExposure);
-	}
-	// (only as far as the exposure has closed on it: a star coming into a dark
-	// view had turned the picture white from one frame to the next)
-	postfx->starView = star * (float)std::clamp (1.0 - 0.5 * (std::log2 (std::max (scene->displayExposure, 1e-30f)) - std::log2 (postfx->maxExposure) - 0.5), 0.0, 1.0);
-	postfx->sunCap = postfx->maxExposure;
-	if (sunCap >= 0.0 && postfx->veilK > 0.0f && irr > 0.0) {
-		double len = std::sqrt ((double)postfx->veilDir[0] * postfx->veilDir[0] + (double)postfx->veilDir[1] * postfx->veilDir[1] + (double)postfx->veilDir[2] * postfx->veilDir[2]);
-		double ang = std::acos (std::clamp ((double)postfx->veilDir[2] / std::max (len, 1e-9), -1.0, 1.0)) * 57.29578;
-		double t = std::clamp ((70.0 - ang) / 30.0, 0.0, 1.0);
-		t = t * t * (3.0 - 2.0 * t);
-		// (in the picture style's sunset, less and less so as the Sun nears the horizon, where it is a dim disc:
-		// the picture had held its exposure to the last of it, then opened by four stops)
+	if (postfx->veilK > 0.0f) {
+		// (in the picture style's sunset, less and less so as the Sun nears the horizon, where it is a dim disc)
 		double over = 90.0;
 		const OBJHANDLE body = oapiCameraProxyGbody ();
 		const float sunset = scene->SunsetShare (body);
@@ -645,37 +556,19 @@ void VulkanClient::CameraExposure ()
 		double low = std::clamp (1.0 - over / (1.8 + 1.2 * scene->nearGround), 0.0, 1.0);
 		low = sunset * scene->inAir * (0.35 + 0.65 * outside) * low * low * (3.0 - 2.0 * low); // (less in the cockpit, whose window is mostly sky)
 		postfx->veilK *= (float)std::exp2 (-3.0 * low);
-		double cap = 0.875 * PI / irr * std::exp2 (sunCap + 4.5 * low);
-		if (cap < postfx->maxExposure)
-			postfx->sunCap = (float)std::exp2 (std::log2 ((double)postfx->maxExposure) * (1.0 - t) + std::log2 (cap) * t);
 	}
-	// near the ground, outside, that far only as leaves the ship in focus
-	// readable, and without one the ground (adapt.comp SunLimit;
-	// ORBITER_VK_SUN_SHUT=stops,open with a ship, stops,open without)
-	static const std::array<float, 4> shut = [] {
-		std::array<float, 4> s = { 2.0f, 7.0f, 3.0f, 3.5f };
-		if (const char *e = getenv ("ORBITER_VK_SUN_SHUT")) sscanf (e, "%f,%f,%f,%f", &s[0], &s[1], &s[2], &s[3]);
-		return s;
-	} ();
-	const float ship = scene->subjectOnScreen;
-	postfx->sunShut = shut[2] + (shut[0] - shut[2]) * ship;
-	postfx->sunOpen = (shut[3] + (shut[1] - shut[3]) * ship) * outside * scene->nearGround;
-	// (with the exposure as the eye has adapted to it, so that nothing jumps;
-	// ORBITER_VK_SUN_HOLD=0: not held)
-	static const bool hold = !getenv ("ORBITER_VK_SUN_HOLD") || atoi (getenv ("ORBITER_VK_SUN_HOLD"));
-	const float past = hold && postfx->autoExposure && postfx->sunCap < postfx->maxExposure ? std::log2 (scene->displayExposure / (postfx->exposure * postfx->sunCap)) : 0.0f;
-	if (scene->jumped) postfx->SnapExposure (20);
 	// (a star's disc filling the view: its stray light is no point's at its centre)
 	postfx->veilK *= 1.0f - postfx->starView;
-	postfx->sunHold = std::exp2 (-std::max (past, 0.0f) * outside * scene->nearGround);
 	// the Sun's disc on the screen [screen heights], for the flare's ghosts
 	postfx->sunDiscR = (float)(sa * scene->ProjY () * 0.5);
-	// the picture style's fill light (meshshade.glsl, tile_main.glsl)
-	scene->fillLight = postfx->look.fill;
-	scene->floorLight = look.floorLight * bal, scene->balanced = bal;
-	scene->starExposure = bal > 0.5f ? (float)exposureAt (look.starEV) : 0.0f;
+
+	// the picture style's part in the scene
+	const bool bal = look.balanced;
+	scene->fillLight = look.fill;
+	scene->floorLight = bal ? look.floorLight : 0.0f, scene->balanced = bal ? 1.0f : 0.0f;
+	scene->starExposure = bal ? (float)exposureAt (look.starEV) : 0.0f;
 	scene->sunsets = look.sunsets;
-	scene->bandShown = bal > 0.5f ? look.bandShown : 1.0f, scene->airglowShown = bal > 0.5f ? look.airglowShown : 1.0f;
+	scene->bandShown = bal ? look.bandShown : 1.0f, scene->airglowShown = bal ? look.airglowShown : 1.0f;
 }
 
 void VulkanClient::WarmUp ()

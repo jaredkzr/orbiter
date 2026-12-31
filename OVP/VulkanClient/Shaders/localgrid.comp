@@ -16,12 +16,11 @@ const int GX = 40, GY = 24, GZ = 40;     // cells: across, down, stops
 const float ZMIN = -16.0;                // the first one's brightness [stops over white] (localtone.glsl)
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
-layout(set = 0, binding = 1) readonly buffer State { float logExposure; } state;
 layout(set = 0, binding = 2) buffer Cells { uint cells[]; }; // (count, sum of (l - ZMIN) * 16)
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D grid;
 
 layout(push_constant) uniform Params {
-	float logScale;   // log2 of what the scene image is multiplied by besides the adapted exposure
+	float logScale;   // log2 of what the scene image is multiplied by to the display
 	int mode;         // 0: into the cells, 1: smoothed into the grid, 2: cleared
 } pc;
 
@@ -33,7 +32,7 @@ void main ()
 		// (every sixth pixel each way)
 		ivec2 size = textureSize (scene, 0), p = ivec2 (gl_GlobalInvocationID.xy) * 6 + 2;
 		if (p.x >= size.x || p.y >= size.y) return;
-		float l = log2 (max (dot (texelFetch (scene, p, 0).rgb, vec3 (0.2126, 0.7152, 0.0722)), 1e-30)) + pc.logScale + state.logExposure - ZMIN;
+		float l = log2 (max (dot (texelFetch (scene, p, 0).rgb, vec3 (0.2126, 0.7152, 0.0722)), 1e-30)) + pc.logScale - ZMIN;
 		if (l < 0.0) return; // (black)
 		l = min (l, float (GZ) - 0.01);
 		int k = At (ivec3 (p * ivec2 (GX, GY) / size, int (l)));

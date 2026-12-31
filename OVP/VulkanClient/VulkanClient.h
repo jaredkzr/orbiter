@@ -9,6 +9,7 @@
 #ifndef __VULKANCLIENT_H
 #define __VULKANCLIENT_H
 
+#include "Exposure.h"
 #include "GraphicsAPI.h"
 #include "VkContext.h"
 #include "VkTexture.h"
@@ -35,6 +36,9 @@ public:
 
 	vkc::Context *Ctx () { return &ctx; }
 	TextureManager *TexMgr () { return &texmgr; }
+	/// The exposure of the frame about to be drawn, from the light at the place (Exposure.h; by Scene::BeginFrame,
+	/// after Scene::MeterLight), and what goes with it: the meter's settings, the lens's stray light, the picture style's
+	void CameraExposure ();
 
 	// --- initialisation and session ---
 	bool clbkInitialise () override;
@@ -158,11 +162,11 @@ private:
 	/// stream the view's tiles, cities and scatter (the simulation held)
 	/// until they are in, at most ORBITER_VK_WARMUP_S (default 3; 0: none)
 	void WarmUp ();
-	/// the camera exposure's limits and metering for the frame (camera exposure plan)
-	void CameraExposure ();
 	void DrawHoldOverlay ();
 	void UploadGlyphs ();
 	bool warmedUp = false;
+	exposure::Automatic autoExposure;
+	double exposureTime = -1.0; // (its last step, wall clock [s])
 	void ApplyVideoMode ();
 	void CaptureBackbuffer (const std::string &path, bool async = false);
 	std::vector<std::future<void>> writers; // image files being written

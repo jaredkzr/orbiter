@@ -15,16 +15,15 @@
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
-layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak, slow, since, count, opening, darkLift; } autoExp; // (adapt.comp)
+layout(set = 2, binding = 0) readonly buffer Exposure { float logExposure, avgLogLum, sunSeen, sunPeak; } autoExp; // (adapt.comp)
 layout(set = 3, binding = 0) uniform sampler2D surround; // the light about each place (PostFX::eyeLevel)
 layout(set = 4, binding = 0) uniform sampler3D localGrid; // the light of each place (localgrid.comp)
 
 layout(push_constant) uniform Params {
-	float exposure;
+	float exposure;   // (of this frame: Exposure.h)
 	float bloomStrength;
 	float flareStrength;
 	float aspect;     // width / height
-	float autoExposure; // 1: scale by the adapted exposure
 	float sunU, sunV; // the sun on the screen (lens flare; floats: a vec2 would be aligned to 8 bytes)
 	float sunValid;   // 1: in front of the camera
 	float contrast;   // the picture style's print: contrast about mid-grey (1: none, the camera)
@@ -39,11 +38,10 @@ layout(push_constant) uniform Params {
 	float eyeStrength, eyeThreshold; // the eye's local adaptation (PostFX.h)
 	float eyeNorm;                   // 1 / the surround level's total weight
 	float whiteX;                    // the print's shoulder reaches white at this many times its span (0: never, the camera)
-	float floorLogExp;               // log2 of the exposure at the camera's EV floor (the print's contrast fades out near it)
-	float sunHold;                   // the share of the Sun's stray light and ghosts shown (PostFX::sunHold)
+	float floorStops;                // how many stops below the exposure for the night sky this one is (the print's contrast fades out near it)
 	float loSlope, hiSlope;          // the local exposure: how much of the contrast between the picture's dark and bright places is kept (1: all)
 	float loMost, hiPivot;           // a dark place is shown at most so many stops lighter; bright: from so many stops over mid-grey on
-	float balance;                   // how far the local exposure holds (0: the eye's adaptation in its place: a launcher's flames)
+	float balance;                   // 1: the local exposure (Cinematic), 0: the eye's adaptation in its place
 } pc;
 
 #include "veil.glsl"
@@ -53,7 +51,6 @@ layout(location = 0) out vec4 outColor;
 
 const float SHOULDER = 0.6;
 const float EYE_MAX_STOPS = 8.0;
-const float LIFT_STOPS = 2.0; // (the dark beside a lit surface: at most so much lighter)
 
 vec3 Curve (vec3 c)
 {
@@ -192,20 +189,20 @@ float LocalGain (vec3 c, float exposure)
 
 void main ()
 {
-	float exposure = pc.exposure * (pc.autoExposure > 0.5 ? exp2 (autoExp.logExposure) : 1.0);
+	float exposure = pc.exposure;
 	// the lens spreads a share of all light (bloomStrength) over its
 	// point-spread function (the bloom chain, normalised), the rest stays in
 	// place (c): energy kept; each flare ghost a fraction (flareStrength) of
 	// the Sun's light on the screen; and the Sun's stray light
 	vec3 c = texture (scene, vUV).rgb * ((1.0 - pc.bloomStrength) * pc.invPreExp);
 	vec3 glare = texture (bloom, vUV).rgb * (pc.bloomStrength / pc.bloomNorm * pc.invPreExp);
-	float seen = (pc.autoExposure > 0.5 ? autoExp.sunSeen : 1.0) * pc.sunHold;
+	float seen = autoExp.sunSeen;
 	if (pc.flareStrength > 0.0 && pc.sunValid > 0.5 && autoExp.sunPeak > 8.0)
 		glare += Flare (vUV, pc.flareStrength * autoExp.sunPeak * seen, exposure);
 	float veil = seen * SunVeil (vUV, vec3 (pc.veilX, pc.veilY, pc.veilZ), vec2 (pc.invProjX, pc.invProjY), pc.veilK);
 	glare += vec3 (veil);
 	vec3 glow = vec3 (0.0);
-	float local = 0.0, base = 0.0;
+	float local = 0.0;
 	if (pc.glow > 0.0 || pc.eyeStrength > 0.0) glow = Neighbourhood (c, exposure, local);
 	// the eye, unlike a camera, adapts to the light about each place: where
 	// that would be shown brighter than the threshold, the place is shown
@@ -233,8 +230,7 @@ void main ()
 		// had drawn a dark ring about the light)
 		glare *= EyeGain (L);
 		float k = EyeGain (min (L, local));
-		if (pc.balance > 0.0) k = exp2 (mix (log2 (k), log2 (LocalGain (c, exposure)), pc.balance));
-		base = exp2 (local) * k + dot (glare, LUM) * exposure;
+		if (pc.balance > 0.0) k = LocalGain (c, exposure);
 		c *= k;
 		glow *= min (k, 1.0); // (what the eye has adapted to does not glow over itself: floodlit walls had burnt out flat)
 	}
@@ -245,18 +241,10 @@ void main ()
 	// (the Milky Way, starlit hulls: no toe crushing what is barely shown),
 	// and saturation
 	if (pc.contrast != 1.0 || pc.saturation != 1.0) {
-		float floorFade = smoothstep (0.0, 2.0, pc.floorLogExp - (pc.autoExposure > 0.5 ? autoExp.logExposure : pc.floorLogExp - 2.0));
+		float floorFade = smoothstep (0.0, 2.0, pc.floorStops);
 		float k = mix (1.0, pc.contrast, floorFade);
 		float l = dot (c, vec3 (0.2126, 0.7152, 0.0722));
-		// (a lit surface in a dark picture, adapt.comp darkLift: no extra
-		// contrast below mid-grey, and what is more than 1.5 stops below it
-		// up to LIFT_STOPS lighter - by the light of the place, the mean of
-		// what is about as bright round the pixel: its detail is kept, and
-		// nothing bleeds over an edge)
-		float lift = pc.autoExposure > 0.5 && pc.eyeStrength > 0.0 && pc.balance <= 0.0 ? autoExp.darkLift : 0.0;
-		if (l < 0.18) k = mix (k, 1.0, lift);
 		float g = pow (clamp (l / 0.18, 1e-4, 4.0), k - 1.0);
-		if (lift > 0.0) g *= exp2 (LIFT_STOPS * lift * smoothstep (1.5, 7.0, -log2 (max (base, 1e-9) / 0.18)));
 		c = max (mix (vec3 (l), c, pc.saturation) * g, vec3 (0.0));
 	}
 	outColor = vec4 (Curve (c), 1.0);

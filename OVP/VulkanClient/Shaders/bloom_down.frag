@@ -12,25 +12,12 @@ layout(push_constant) uniform Params {
 	vec2 texel;      // source texel size
 	float threshold; // > 0: extract light above this level
 	float knee;      // soft transition width
-	float sunU, sunV; // the Sun's disc in the source,
-	float sunR;       // ... about how large with its blurred edge [heights; 0: none],
-	float sunHold;    // how much of its light the lens spreads (PostFX::sunHold)
-	float sunFrom;    // ... brighter than this: the disc, not what stands before it
 } pc;
 
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
 
-// the source; the Sun's disc with sunHold of its light (the ridges it lights
-// and the ship keep theirs)
-vec3 Src (vec2 uv)
-{
-	vec3 c = texture (src, uv).rgb;
-	if (pc.sunR <= 0.0) return c;
-	float d = length ((uv - vec2 (pc.sunU, pc.sunV)) * vec2 (pc.texel.y / pc.texel.x, 1.0)) / pc.sunR;
-	float m = max (c.r, max (c.g, c.b)) / pc.sunFrom;
-	return c * mix (1.0, pc.sunHold, (1.0 - smoothstep (1.0, 2.0, d)) * smoothstep (1.0, 2.0, m));
-}
+vec3 Src (vec2 uv) { return texture (src, uv).rgb; }
 
 void main ()
 {

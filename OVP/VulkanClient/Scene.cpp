@@ -2601,6 +2601,55 @@ double Scene::AirClear (OBJHANDLE hp, const VECTOR3 &p) const
 	return exp (-0.2 * prm.p / 101325.0 * am);
 }
 
+void Scene::MeterLight ()
+{
+	// where the camera is: over the ground, in an air
+	nearGround = inAir = atGround = 0.0f;
+	camHeight = 1e9;
+	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
+		VECTOR3 gp;
+		MATRIX3 R;
+		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
+		VECTOR3 P = tmul (R, camPos - gp);
+		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
+		if (alt < 15e3) {
+			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
+			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
+			atGround = (float)(t * t * (3.0 - 2.0 * t));
+			nearGround = inAir = (float)(g * g * (3.0 - 2.0 * g));
+		}
+		camHeight = alt;
+		if (camHeight < 40e3 && oapiPlanetHasAtmosphere (hp)) inAir = std::max (inAir, (float)std::clamp ((40e3 - camHeight) / 25e3, 0.0, 1.0));
+	}
+	// the lights near (as shown at the last exposure; collected again as they are drawn, FillFrameUniforms)
+	std::vector<LightSource> ls;
+	for (auto &it : Visuals ()) it.second->CollectLights (ls);
+	const bool localLights = LocalLights ();
+	if (!localLights) ls.erase (std::remove_if (ls.begin (), ls.end (), [](const LightSource &l) { return !l.cabin; }), ls.end ());
+	const size_t nCrash = ls.size (); // (from here on a crash's fires)
+	if (crashFires && localLights) crashFires->CollectLights (this, ls);
+	// engine flames: what they light in the view, by the mean of it. A ship's
+	// own, seen from its cockpit, light nothing there; an attitude jet's
+	// pulse moves no exposure
+	flamePower = flamesSeen = 0.0f;
+	const uint32_t inside = [&] { auto it = oapiCameraInternal () ? visuals.find (oapiCameraTarget ()) : visuals.end (); return it != visuals.end () ? it->second->Id () : 0u; } ();
+	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
+	const double corner = atan (tanAperture * sqrt (1.0 + (double)viewW * viewW / ((double)viewH * viewH)));
+	for (size_t i = 0; i < ls.size (); i++) {
+		const LightSource &l = ls[i];
+		if (!(l.flame || i >= nCrash) || l.att[2] <= 0.0) continue;
+		const double power = (0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2] / std::max (l.lit, 1e-10f);
+		flamePower += (float)power;
+		if (!l.flame || l.jet || (inside && l.owner == inside)) continue;
+		const VECTOR3 r = l.pos - camPos;
+		const double d = std::max (length (r), 5.0), off = acos (std::clamp (dotp (fwd, r / d), -1.0, 1.0));
+		const double x = std::clamp ((corner + 0.6 - off) / 0.6, 0.0, 1.0);
+		const double FLAME_SEEN = 2.7; // (RHO times 23, by a launch and a glider's take-off: smoke and ground throw their light about)
+		flamesSeen += (float)(FLAME_SEEN * power / (d * d) * x * x * (3.0 - 2.0 * x));
+	}
+	MeterSubject (ls);
+}
+
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
 	const double RHO = 12.5 * PI / 330.0;
@@ -2702,15 +2751,13 @@ void Scene::MeterSubject (const std::vector<LightSource> &ls)
 	uint32_t self = 0;
 	if (auto it = visuals.find (h); it != visuals.end ()) self = it->second->Id ();
 	for (const LightSource &l : ls) {
-		// (nor its own flames, exposure plan G4: they blow out, and what it
-		// flies over is shown - they had set the exposure at night, the city
-		// below black)
+		if (l.flame) continue; // (what flames light: flamesSeen, MeterLight)
 		if (l.owner == self && self) {
 			if (dbg) {
 				const VECTOR3 r = l.pos - p;
 				oapiWriteLogV ("subject meter: own light%s%s, %.1f m from its centre, colour %.3g %.3g %.3g, attenuation %.3g %.3g %.3g, range %.0f", l.flame ? ", flame" : "", l.spot ? ", spot" : "", length (r), l.col[0], l.col[1], l.col[2], l.att[0], l.att[1], l.att[2], l.range);
 			}
-			if (l.flame || !l.spot || (inside && l.room) || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
+			if (!l.spot || (inside && l.room) || length (l.pos + l.dir * (0.25 * R) - p) > 0.85 * R) continue;
 			double d2 = 0.09 * R * R, e = 0.12 * lum (l.col) * std::min (1.0 / std::max (l.att[0] + l.att[1] * sqrt (d2) + l.att[2] * d2, 1e-4), 1.0);
 			E += e, Etot += e;
 			continue;
@@ -2973,7 +3020,6 @@ float Scene::StarBrightness ()
 void Scene::BeginFrame ()
 {
 	preExpLast = preExp;
-	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 	if (waterFx) waterFx->Update (); // (before the producers: EmitDust, UpdateTracks)
 	uint32_t fi = ctx->FrameIndex();
 	UpdateShelter ();
@@ -3115,6 +3161,11 @@ void Scene::BeginFrame ()
 		for (auto &it : Visuals ()) it.second->CollectHeat (*plumes);
 		if (crashFires) crashFires->CollectHeat (this, *plumes);
 	}
+
+	// the exposure of this frame, from the light there (all that is drawn is drawn for it)
+	MeterLight ();
+	gc->CameraExposure ();
+	preExp = vkc::PreExposed () ? std::clamp (displayExposure * PRE_EXP_WHITE, 1e-6f, 1e10f) : 1.0f;
 
 	// frame uniforms
 	FrameUniforms fu{};
@@ -3334,25 +3385,8 @@ void Scene::FillFrameUniforms (void *pfu)
 		}
 	}
 	// (the stars' light on the ground and the bases: near the ground only, see frame.glsl)
-	if (!inProbe) nearGround = inAir = 0.0f;
-	double height = 1e9; // (of the camera over the ground)
-	if (OBJHANDLE hp = inProbe ? nullptr : oapiCameraProxyGbody ()) {
-		VECTOR3 gp;
-		MATRIX3 R;
-		oapiGetGlobalPos (hp, &gp), oapiGetRotationMatrix (hp, &R);
-		VECTOR3 P = tmul (R, camPos - gp);
-		double r = std::max (length (P), 1.0), alt = r - oapiGetSize (hp);
-		height = alt;
-		if (alt < 15e3) {
-			alt -= oapiSurfaceElevation (hp, atan2 (P.z, P.x), asin (std::clamp (P.y / r, -1.0, 1.0)));
-			double t = std::clamp ((150.0 - alt) / 120.0, 0.0, 1.0), g = std::clamp ((12e3 - alt) / 9e3, 0.0, 1.0);
-			fu.skyBodyDir[3] = (float)(t * t * (3.0 - 2.0 * t));
-			nearGround = inAir = (float)(g * g * (3.0 - 2.0 * g));
-			height = alt;
-		}
-		if (height < 40e3 && oapiPlanetHasAtmosphere (hp)) inAir = std::max (inAir, (float)std::clamp ((40e3 - height) / 25e3, 0.0, 1.0));
-	}
-	if (!inProbe) farHold = FarHold (height);
+	if (!inProbe) fu.skyBodyDir[3] = atGround;
+	if (!inProbe) farHold = FarHold (camHeight);
 	// (the picture style's floor of light: as bright as the exposure asks,
 	// like a cockpit's displays (CockpitGain); the real light is there besides)
 	{
@@ -3552,15 +3586,7 @@ void Scene::FillFrameUniforms (void *pfu)
 	// (EnableLocalLights = FALSE in Orbiter.cfg: none but a cabin's own, or it would be black)
 	const bool localLights = LocalLights ();
 	if (!localLights) ls.erase (std::remove_if (ls.begin (), ls.end (), [](const LightSource &l) { return !l.cabin; }), ls.end ());
-	const size_t nCrash = ls.size (); // (from here on a crash's fires)
 	if (crashFires && localLights) crashFires->CollectLights (this, ls);
-	if (!inProbe && !inView) {
-		flamePower = 0.0f;
-		for (size_t i = 0; i < ls.size (); i++) {
-			const LightSource &l = ls[i];
-			if ((l.flame || i >= nCrash) && l.att[2] > 0.0) flamePower += (float)((0.2126 * l.col[0] + 0.7152 * l.col[1] + 0.0722 * l.col[2]) / l.att[2]);
-		}
-	}
 	// lightning in a gas giant's storms (the flashes of the last frame)
 	for (const VolumetricClouds::Flash &fl : vclouds->Flashes ()) {
 		if (fl.brightness <= 0.01) continue;
@@ -3584,7 +3610,6 @@ void Scene::FillFrameUniforms (void *pfu)
 		l.owner = 0, l.shadowOfs = 0.0;
 		ls.push_back (l);
 	}
-	if (!inProbe) MeterSubject (ls);
 	std::sort (ls.begin(), ls.end(), [this](const LightSource &a, const LightSource &b) {
 		return length (a.pos - camPos) - std::max (a.range, a.sortRange) < length (b.pos - camPos) - std::max (b.range, b.sortRange);
 	});
