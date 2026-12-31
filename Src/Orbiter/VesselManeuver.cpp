@@ -128,7 +128,7 @@ double Vessel::TurnTowards (const Vector &gdir, const Vector &axis, double maxAn
 	const Matrix &R = GRot();
 	Vector a (mul (R, axis));
 	double err = acos (std::clamp (dotp (a, gdir), -1.0, 1.0));
-	if (err < 1e-9) return 0.0;
+	if (err < 1e-9) { SetAngVel (Vector (0, 0, 0)); return 0.0; } // (there: held)
 	// (the shortest turn: about a x gdir, towards gdir)
 	Vector k (crossp (a, gdir));
 	if (k.length() < 1e-9) {

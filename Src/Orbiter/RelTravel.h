@@ -24,6 +24,7 @@
 
 #include "Relativity.h"
 #include <string>
+#include <vector>
 
 class Vessel;
 class Body;
@@ -69,6 +70,22 @@ namespace reltravel {
 		double planned = 0.0;        ///< simulation time of the plan
 	};
 
+	/// A trip in figures, on both clocks: a plan's, or the one flown (kept
+	/// from the drive's start to after the arrival)
+	struct Profile {
+		bool ok = false;
+		double t0 = 0.0, tau0 = 0.0;    ///< the start: simulation time, the vessel's clock [s]
+		double time = 0.0, ship = 0.0;  ///< the trip's length, Solar System and vessel [s] (arrived: as flown)
+		double burnEnd = 0.0;           ///< on the vessel's clock from the start [s]: the first burn's end,
+		double brake = 0.0;             ///< the braking's start (a flyby: the arrival)
+		double vmax = 0.0, gammaMax = 1.0;
+		double properDv = 0.0;          ///< planned [m/s]
+		double used = 0.0;              ///< driven so far [m/s] (gravity's cancelling and corrections with it)
+	};
+
+	/// Why there is no trip
+	enum Problem { PROB_NONE, PROB_TARGET, PROB_DOCKED, PROB_TIME, PROB_TRIP };
+
 	class Controller {
 	public:
 		Controller (Vessel *v);
@@ -77,6 +94,38 @@ namespace reltravel {
 		/// The trip from the vessel's current state (for display; the
 		/// autopilot plans its own each step)
 		const Plan &Preview ();
+		/// The same, solved again at most every maxAge [s, wall clock]
+		const Plan &RecentPreview (double maxAge);
+		/// What keeps the trip last previewed from being flown
+		int GetProblem () const { return problem; }
+		/// PROB_TIME: the shortest trip time (Solar System) [s]
+		double Soonest () const { return soonest; }
+		/// The trip flown (or, before the drive starts, the plan) in figures
+		Profile GetProfile () const;
+		/// How far along it is, on the vessel's clock from the start [s]
+		/// (within the phase it is in), of total
+		double Progress (const Profile &p, double &total) const;
+		/// The next event ahead ("Braking in"), and the time to it on both
+		/// clocks [s]; false: none known
+		bool Next (const char *&what, double &t, double &ship) const;
+		/// Where the vessel will arrive and, if still ahead, where the first
+		/// burn ends and the braking starts; the way there (global frame)
+		struct Way {
+			std::vector<Vector> path;
+			bool hasTurn = false, hasBrake = false;
+			Vector turn, brake, arrive;
+		};
+		bool GetWay (Way &w) const;
+		/// The direction the drive is to push in (engaged)
+		const Vector &PushDir () const { return pushDir; }
+
+		/// Brake to rest relative to the target (none: the body the vessel is
+		/// by) and stop there; a trip under way ends. False: refused
+		bool BringToRest ();
+		bool Resting () const { return resting; }
+		const Body *RestBody () const { return restBody; }
+		/// Done with an arrival, or a failed trip: ready for a new one
+		void Reset ();
 		/// Engage or disengage the autopilot (false: refused, e.g. no target)
 		bool Engage (bool on);
 		bool Engaged () const { return phase != PH_IDLE && phase != PH_ARRIVED && phase != PH_FAILED; }
@@ -89,15 +138,19 @@ namespace reltravel {
 		double ArriveT () const { return tArrive; }  ///< fixed arrival time when engaged not fastest (0: fastest)
 		void SetArriveT (double t) { tArrive = t; }
 		const std::string &Message () const { return message; }
+		bool Alert () const { return alert; }        ///< (the message: something is wrong)
+		bool WarpLimited () const;                   ///< the time warp is held down for the arrival
 		/// Time to the arrival from now, Solar System and the vessel's clock
 		/// [s] (engaged: the autopilot's estimate; else the preview's)
 		bool Remaining (double &tSolar, double &tShip) const;
-		void SetPhase (int ph) { phase = ph; aligned = guided = stopped = holdSet = trimming = false; }
+		void SetPhase (int ph) { phase = ph; aligned = guided = stopped = holdSet = trimming = resting = false; }
 		void Abort (const char *msg); ///< stop the trip (e.g. on an impact)
 
 		/// The target (resolved): a body, else a named star
 		bool HasTarget () const { return settings.target || settings.star >= 0; }
-		std::string TargetName () const;
+		std::string TargetName () const;    ///< (a body: its identifier)
+		std::string DisplayName () const;   ///< (a star of the world: its common name)
+		static std::string DisplayName (const Body *b);
 		/// The target's state at simulation time t (global frame)
 		void TargetState (double t, Vector &x, Vector &v) const;
 		void SetTarget (const Body *b);
@@ -113,6 +166,11 @@ namespace reltravel {
 		/// Resolve a target known by name (read from a scenario); false: none
 		bool Resolve ();
 
+		/// (the trip flown, saved with the vessel)
+		const Profile &Flown () const { return flown; }
+		void SetFlown (const Profile &p) { flown = p; }
+		void SetRestName (const std::string &n) { restName = n; }
+
 	private:
 		bool Solve (Plan &p, double tArr, const Plan *warm = nullptr);
 		void Stop (int ph, const char *msg);
@@ -124,6 +182,24 @@ namespace reltravel {
 		void NewApproach (double miss);                // a rendezvous stopped off the arrival point: a fresh trip from here
 		void Hold ();                                  // at rest by a black hole: hovering on the drive
 		void Trim ();                                  // in orbit by a black hole: trimmed to its circular orbit
+		void Rest ();                                  // braking to rest (BringToRest)
+		double ClearDeparture (const Vector &dir) const; // time until the way along dir is clear [s] (< 0: not known)
+		double ShipClock () const;                     // the vessel's clock [s]
+		void CountDrive ();                            // the last step's drive
+		void ClearStale ();                            // settings changed after a trip's end: its message and figures go
+		void EndWarp ();                               // back to real time
+		bool resting = false;
+		const Body *restBody = nullptr;
+		std::string restName;          // (read from a scenario)
+		Vector pushDir;
+		Profile flown;
+		int problem = PROB_NONE;
+		double soonest = 0.0;
+		double previewT = -1e10;       // when last previewed (wall clock)
+		double clearAt = -1.0, clearCheck = -1e10; // the departure: when clear, when last looked ahead [simulation time]
+		bool alert = false;
+		bool late = false;             // the set arrival can't be made any more
+		double limitT = -1e10;         // when the time warp was last held down (wall clock)
 		bool trimming = false;
 		double trimStart = 0.0;
 		Vector Gravity (const Vector &x, const Vector &v) const; // what the drive takes out (a black hole's strong field: exact)
@@ -160,6 +236,8 @@ namespace reltravel {
 			}
 		} curKey;
 		PlanKey Key (double tArr) const;
+		PlanKey previewKey;
+		PlanKey endKey;                // the settings a trip ended with
 		std::string message;
 	};
 

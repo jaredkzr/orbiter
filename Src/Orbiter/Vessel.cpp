@@ -8157,9 +8157,21 @@ void Vessel::WriteDefault (ostream &ofs) const
 		std::string tn = rs.star >= 0 ? "star:" + reltrip->TargetName () : reltrip->TargetName ();
 		std::replace (tn.begin(), tn.end(), ' ', '_');
 		ofs << "  RELTRIP " << tn << ' ' << rs.arrival << ' ' << setprecision(10) << rs.altitude << ' ' << rs.accel
-			<< ' ' << (rs.fastest ? 1 : 0) << ' ' << rs.tripTime << ' ' << reltrip->GetPhase()
+			<< ' ' << (rs.fastest ? 1 : 0) << ' ' << rs.tripTime << ' ' << (reltrip->Resting () ? (int)reltravel::PH_IDLE : reltrip->GetPhase())
 			<< ' ' << setprecision(15) << (reltrip->ArriveT() > 0.0 ? td.MJD_ref + reltrip->ArriveT() / 86400.0 : 0.0) << endl;
 	}
+
+	// (the trip under way, as planned at its start: how long ago that was on
+	// both clocks, its length, the first burn's end, the braking's start, top
+	// speed, Lorentz factor, velocity change planned and so far; or braking to
+	// rest, relative to what)
+	if (reltrip && reltrip->Engaged () && !reltrip->Resting () && reltrip->Flown ().ok) {
+		const reltravel::Profile &f = reltrip->Flown ();
+		ofs << "  RELFLOWN " << setprecision(15) << td.SimT0 - f.t0 << ' ' << td.SimT0 + ClockOffset () - f.tau0 << ' ' << f.time << ' ' << f.ship
+			<< ' ' << f.burnEnd << ' ' << f.brake << ' ' << f.vmax << ' ' << f.gammaMax << ' ' << f.properDv << ' ' << f.used << endl;
+	}
+	if (reltrip && reltrip->Resting ())
+		ofs << "  RELSTOP " << reltrip->settings.accel << ' ' << (reltrip->RestBody () ? reltrip->RestBody ()->Name () : "*") << endl;
 
 	// parts lost (the number of parts first: they must match when read)
 	if (!part_lost.empty() && structure_.IsExplicit()) { // [parts] given parts: by their ids

@@ -808,6 +808,27 @@ DLLEXPORT bool oapiRelTripEngage (OBJHANDLE hVessel, bool on)
 	return v->RelTrip()->Engage (on);
 }
 
+DLLEXPORT bool oapiRelTripStop (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	return v && g_psys->isVessel (v) && v->RelTrip()->BringToRest ();
+}
+
+DLLEXPORT bool oapiRelTripProfile (OBJHANDLE hVessel, RELTRIPPROFILE *prof)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !prof || !g_psys->isVessel (v)) return false;
+	reltravel::Controller *c = v->RelTrip ();
+	if (!c->Engaged ()) c->Preview ();
+	reltravel::Profile p = c->GetProfile ();
+	if (!p.ok) return false;
+	double total;
+	prof->elapsed = c->Progress (p, total);
+	prof->time = p.time, prof->shipTime = p.ship, prof->vmax = p.vmax;
+	prof->properDv = p.properDv, prof->usedDv = p.used;
+	return true;
+}
+
 DLLEXPORT bool oapiRelTripInfo (OBJHANDLE hVessel, RELTRIPINFO *info)
 {
 	Vessel *v = (Vessel*)hVessel;

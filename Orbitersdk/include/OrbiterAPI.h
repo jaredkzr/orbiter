@@ -4030,6 +4030,33 @@ OAPIFUNC bool oapiRelTripEngage (OBJHANDLE hVessel, bool on);
  */
 OAPIFUNC bool oapiRelTripInfo (OBJHANDLE hVessel, RELTRIPINFO *info);
 
+/**
+ * \brief The trip as a whole: as planned when its drive started (kept until
+ *   a new trip is planned), before that the plan.
+ */
+typedef struct {
+	double time;       ///< its length [s] (Solar System time; after the arrival: as flown)
+	double shipTime;   ///< the same on the vessel's clock [s]
+	double elapsed;    ///< how far along it is, on the vessel's clock [s]
+	double vmax;       ///< top speed [m/s]
+	double properDv;   ///< acceleration x burn time, planned [m/s]
+	double usedDv;     ///< the same so far [m/s]
+} RELTRIPPROFILE;
+
+/**
+ * \brief The trip autopilot's trip as a whole.
+ * \return false: none planned
+ */
+OAPIFUNC bool oapiRelTripProfile (OBJHANDLE hVessel, RELTRIPPROFILE *prof);
+
+/**
+ * \brief Brakes a vessel to rest with the ideal drive, relative to the trip
+ *   autopilot's target (none: the body the vessel is by), at the trip's
+ *   acceleration. A trip under way ends.
+ * \return false if refused (docked or attached, by a black hole)
+ */
+OAPIFUNC bool oapiRelTripStop (OBJHANDLE hVessel);
+
 /// \brief oapiTransferSetRoute flag: one deep-space manoeuvre per leg (else powered flybys)
 #define TRANSFER_ROUTE_DSM 0x0001
 

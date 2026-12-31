@@ -415,6 +415,23 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 			else if (ph == reltravel::PH_HOLD) c->SetPhase (reltravel::PH_HOLD); // (held where it is)
 		}
 		return true;
+	} else if (!_strnicmp (line, "RELFLOWN", 8)) { // the trip under way, as planned at its start (after RELTRIP and CLOCK)
+		reltravel::Profile f;
+		double el, els;
+		if (sscanf (line+8, "%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf", &el, &els, &f.time, &f.ship, &f.burnEnd, &f.brake, &f.vmax, &f.gammaMax, &f.properDv, &f.used) == 10) {
+			f.ok = true, f.t0 = td.SimT0 - el, f.tau0 = td.SimT0 + ClockOffset () - els;
+			RelTrip ()->SetFlown (f);
+		}
+		return true;
+	} else if (!_strnicmp (line, "RELSTOP", 7)) { // braking to rest: acceleration, relative to what (*: the trip's target)
+		std::istringstream ss (line+7);
+		double a = 0.0;
+		std::string name;
+		if (ss >> a && std::getline (ss >> std::ws, name)) {
+			RelTrip ()->settings.accel = std::clamp (a, 0.0, reltravel::MAX_ACCEL);
+			RelTrip ()->SetRestName (name);
+		}
+		return true;
 	} else if (!_strnicmp (line, "CLOCK", 5)) { // the clock carried along less the simulation time [s]
 		double ofs = 0.0;
 		if (sscanf (line+5, "%lf", &ofs) == 1) SetClockOffset (ofs);

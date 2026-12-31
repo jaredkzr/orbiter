@@ -473,6 +473,8 @@ protected:
 	static int oapi_reltrip_set (lua_State *L);
 	static int oapi_reltrip_engage (lua_State *L);
 	static int oapi_reltrip_info (lua_State *L);
+	static int oapi_reltrip_stop (lua_State *L);
+	static int oapi_reltrip_profile (lua_State *L);
 	static int oapi_transfer_launches (lua_State *L);
 	static int oapi_transfer_route (lua_State *L);
 	static int oapi_transfer_flybys (lua_State *L);

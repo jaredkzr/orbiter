@@ -1021,6 +1021,8 @@ void Interpreter::LoadAPI ()
 		{"reltrip_set", oapi_reltrip_set},
 		{"reltrip_engage", oapi_reltrip_engage},
 		{"reltrip_info", oapi_reltrip_info},
+		{"reltrip_stop", oapi_reltrip_stop},
+		{"reltrip_profile", oapi_reltrip_profile},
 		{"transfer_launches", oapi_transfer_launches},
 		{"transfer_route", oapi_transfer_route},
 		{"transfer_flybys", oapi_transfer_flybys},
@@ -5386,6 +5388,43 @@ int Interpreter::oapi_reltrip_engage (lua_State *L)
 {
 	OBJHANDLE hv = lua_toObject (L, 1);
 	lua_pushboolean (L, hv && oapiRelTripEngage (hv, lua_toboolean (L, 2) != 0));
+	return 1;
+}
+
+/***
+Brake a vessel to rest with the ideal drive, relative to the trip
+autopilot's target (none: the body the vessel is by). A trip under way ends.
+
+@function reltrip_stop
+@tparam handle hVessel
+@treturn bool false if refused
+*/
+int Interpreter::oapi_reltrip_stop (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	lua_pushboolean (L, hv && oapiRelTripStop (hv));
+	return 1;
+}
+
+/***
+The trip autopilot's trip as a whole: as planned when its drive started (kept
+after the arrival, until a new trip is planned), before that the plan.
+
+@function reltrip_profile
+@tparam handle hVessel
+@treturn table fields time (Solar System [s]; after the arrival: as flown),
+  shiptime, elapsed (on the vessel's clock [s]), vmax [m/s], dv (planned),
+  used (so far) [m/s]; nil: no trip
+*/
+int Interpreter::oapi_reltrip_profile (lua_State *L)
+{
+	OBJHANDLE hv = lua_toObject (L, 1);
+	RELTRIPPROFILE p;
+	if (!hv || !oapiRelTripProfile (hv, &p)) { lua_pushnil (L); return 1; }
+	lua_newtable (L);
+	auto num = [&](const char *k, double v) { lua_pushnumber (L, v); lua_setfield (L, -2, k); };
+	num ("time", p.time); num ("shiptime", p.shipTime); num ("elapsed", p.elapsed);
+	num ("vmax", p.vmax); num ("dv", p.properDv); num ("used", p.usedDv);
 	return 1;
 }
 

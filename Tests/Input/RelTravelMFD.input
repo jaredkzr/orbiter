@@ -1,13 +1,18 @@
 # Relativistic Travel MFD (glass cockpit, Tests/Input/RelTravelMFD.scn): a
 # target picked from the list, the arrival and acceleration changed, the
-# trip engaged and disengaged, the drive by hand, the cost page.
+# trip engaged and disengaged, a trip time that can't be made refused, the
+# tabs, braking to rest, the drive by hand, the cost page.
 
 lua v = vessel.get_focusinterface ()
 lua hv = v:get_handle ()
 wait 10
 
 # the target: the first in the list (the Sun), then back to Mars by the scenario's
+# (the list opens at the target: up to its top)
 waitfor @mfd0.targets
+move @mfd0.targets
+wheel 40
+wait 5
 click @mfd0.targets.tl->@mfd0.targets.br*0.03
 wait 5
 lua ri = oapi.reltrip_info (hv)
@@ -34,6 +39,49 @@ lua ri = oapi.reltrip_info (hv)
 lua check ("accel", ri.accel > 1000 * 9.80665 * 1.2, string.format ("acceleration %.0f g", ri.accel / 9.80665))
 lua check ("plan", ri.ok and ri.time > 0, string.format ("a trip planned: %.0f s", ri.time))
 
+# a preset, and a trip time that can't be made: refused, the soonest offered
+click @mfd0.g1000
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("preset", math.abs (ri.accel / 9.80665 - 1000) < 0.01, "1000 g by its button")
+lua oapi.reltrip_set (hv, {target = "Mars", arrival = "orbit", alt = 500e3, accel = 1000 * 9.80665, time = 600})
+lua check ("tooshort", not oapi.reltrip_engage (hv, true), "ten minutes to Mars refused")
+lua ri = oapi.reltrip_info (hv)
+lua check ("tooshortmsg", ri.phase == "Idle" and ri.message == "Trip time too short", "why: " .. ri.message)
+waitfor @mfd0.soonest
+click @mfd0.soonest
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("soonest", ri.fastest and ri.ok and ri.message == "", "as soon as possible instead")
+
+# a star picked, and back to the Solar System's bodies by the tab
+click @mfd0.page.0
+waitfor @mfd0.kind.1
+click @mfd0.kind.1
+waitfor @mfd0.stars
+click @mfd0.stars.tl->@mfd0.stars.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("star", ri.star ~= nil or ri.target ~= oapi.get_objhandle ("Mars"), "a star picked: " .. tostring (ri.star))
+# a planet of another star by its name
+click @mfd0.find
+wait 20
+text Proxima b
+key Return
+wait 10
+waitfor @mfd0.findall
+click @mfd0.stars.tl->@mfd0.stars.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("find", ri.target == oapi.get_objhandle ("Proxima b") and ri.ok, "Proxima b found and picked")
+click @mfd0.findall
+click @mfd0.kind.0
+waitfor @mfd0.targets
+lua check ("tabback", true, "back to the bodies with a star the target")
+lua oapi.reltrip_set (hv, {target = "Mars", arrival = "orbit", alt = 500e3, accel = 1000 * 9.80665})
+click @mfd0.page.1
+waitfor @mfd0.engage
+
 # engage on the Trip page, disengage on the Flight page
 click @mfd0.engage
 wait 10
@@ -47,6 +95,8 @@ lua ri = oapi.reltrip_info (hv)
 lua check ("disengage", ri.phase == "Idle", "disengaged: " .. ri.phase)
 
 # the drive by hand
+waitfor @mfd0.manualrow
+click @mfd0.manualrow
 waitfor @mfd0.manual
 click @mfd0.manual
 wait 5
@@ -60,6 +110,19 @@ click @mfd0.manual
 wait 5
 lua rs = oapi.get_relstate (hv)
 lua check ("off", not rs.drive, "drive off")
+
+# at 300 km/s and more, brought to rest relative to the target
+lua oapi.set_reldrive (hv, 1000 * 9.80665, true)
+wait 1200
+lua oapi.set_reldrive (hv, 0, false)
+wait 10
+lua ri = oapi.reltrip_info (hv)
+lua check ("fast", ri.speed > 1.5e5, string.format ("%.0f km/s", ri.speed / 1000))
+waitfor @mfd0.stop
+click @mfd0.stop
+wait 10
+lua ri = oapi.reltrip_info (hv)
+lua check ("stopping", ri.phase == "Decelerating" and ri.message == "Braking to rest", ri.message)
 
 # the cost of the trip
 click @mfd0.page.3
