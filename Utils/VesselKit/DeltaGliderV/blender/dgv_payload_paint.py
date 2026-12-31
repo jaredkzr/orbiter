@@ -26,8 +26,8 @@ def main ():
 	def save (name, im, kind): p = os.path.join (work, name + '.png'); im.save (p, compress_level=1); jobs.append ((p, name, kind))
 	on = lambda q: not want or q in want
 	def tiled (name, c, dx, dy, s, m): save (name, u8 (c), 'fine'); save (name + '_norm', u8 (pack (dx, dy)), 'normal'); save (name + '_rghn', u8 (s), 'gray'); save (name + '_metal', u8 (m) if np.ptp (m) > .004 else u8 (m[:16, :16]), 'gray')
-	import dgv_payload_mats, dgv_payload_labels
-	dgv_payload_mats.paint (on, tiled, save, u8, P)
+	import dgv_payload_mats, dgv_payload_labels, dgv_warp_paint
+	dgv_payload_mats.paint (on, tiled, save, u8, P); dgv_warp_paint.paint (on, tiled, save, u8, P)
 	if on ('labels'): dgv_payload_labels.paint (save, P)
 	if on ('decal'):
 		K = 2; im = Image.new ('L', (DW * K, DH * K)); q = ImageDraw.Draw (im); col = np.zeros ((DH, DW, 3), np.float32); dark, red, white = hexc ('#23262b'), hexc ('#b3231b'), hexc ('#e9e9e6')
