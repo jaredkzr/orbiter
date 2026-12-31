@@ -56,7 +56,7 @@ TEST_CASE ("payload file: a bad one is refused with its reason", "[bay]")
 TEST_CASE ("the shipped payloads load, fit an empty bay and stay within it", "[bay][shipped]")
 {
 	PayloadBay b = Shipped ();
-	CHECK (b.Types ().size () == 6);
+	CHECK (b.Types ().size () == 7);
 	for (auto &t : b.Types ()) {
 		INFO (t.id);
 		CHECK (b.Place (t.id) == 0);

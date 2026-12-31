@@ -90,6 +90,11 @@ add_systems_test(Systems.Reactor)
 add_systems_test(Systems.Airlock)
 add_systems_test(Systems.PayloadBay)
 target_compile_definitions(Systems.PayloadBay PRIVATE DGV_PAYLOADS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads")
+# the DeltaGlider V's warp drive as the ship works it (DgvWarpDrive: no Orbiter), on its systems
+add_systems_test(DGV.WarpDrive)
+target_sources(DGV.WarpDrive PRIVATE ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/DgvWarpDrive.cpp)
+target_include_directories(DGV.WarpDrive PRIVATE ${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV)
+target_compile_definitions(DGV.WarpDrive PRIVATE DGV_PAYLOADS="${CMAKE_SOURCE_DIR}/Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads")
 # moving about in first person (Src/Person): alone, and in the DeltaGlider V's rooms as they are drawn
 foreach(name Person.Mover Person.Cabin Person.Loose)
 	add_executable(${name} ${name}.cpp)
@@ -743,6 +748,21 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVSetDownPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVSetDown)
+	# ... its warp drive: the ring, saved on its way, and played back
+	set_tests_properties(Scenario.DGVRingTest PROPERTIES TIMEOUT 180 FIXTURES_SETUP DGVRing)
+	add_test(
+		NAME Scenario.DGVRingLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVRingRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVRingLoadTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVRing)
+	set_tests_properties(Scenario.DGVRingRecordTest PROPERTIES FIXTURES_SETUP DGVRingRecording)
+	add_test(
+		NAME Scenario.DGVRingPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVRing.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVRingPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRingRecording)
 	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system
