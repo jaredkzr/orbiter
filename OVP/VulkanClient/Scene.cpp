@@ -2005,6 +2005,18 @@ void Scene::RenderNearStars (bool transparent)
 				DrawStar (ModelView (s.pos, R) * Mat4::Scale (1.45 * s.radius, 0.93 * s.radius, 0.97 * s.radius), d, s.teff, s.radius, s.seed, &tide, true);
 				continue;
 			}
+			// (a neutron star: its light bent, its disc looking larger, part of
+			// its far side seen; its real spin where the eye can follow it, else
+			// its hot poles smeared into rings: never a flicker)
+			if (s.body && s.radius < 1e5) {
+				double u = std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6);
+				double Pn = std::fabs (oapiGetPlanetPeriod (s.body)), ra = s.radius / std::sqrt (1.0 - u);
+				bool smear = Pn < 2.0 * std::max (oapiGetTimeAcceleration (), 1.0);
+				double an = smear ? 0.0 : std::fmod (oapiGetSimTime (), Pn) / Pn * 6.283185307179586;
+				MATRIX3 Rn = _M(std::cos (an), 0, -std::sin (an), 0, 1, 0, std::sin (an), 0, std::cos (an));
+				DrawStar (ModelView (s.pos, Rn) * Mat4::Scale (ra, ra, ra), d, s.teff, s.radius, s.seed, nullptr, false, u, smear);
+				continue;
+			}
 			DrawStar (ModelView (s.pos, R) * Mat4::Scale (s.radius, s.radius, s.radius), d, s.teff, s.radius, s.seed);
 			continue;
 		}
@@ -5057,7 +5069,7 @@ void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnl
 	if (!rtParts.empty()) rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
 }
 
-void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche)
+void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche, double compact, bool smear)
 {
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, starPipe);
@@ -5089,6 +5101,8 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 	}
 	pc.pbr[0] = 0.06f; // (a flare's angular radius on the star)
 	pc.maps[0] = 1e30f; // (the output's cap: none - PreExp holds the light in range)
+	pc.maps[3] = radius < 4e7 ? 1.0f : 0.0f; // (a white dwarf: smooth)
+	pc.maps[1] = (float)compact, pc.maps[2] = smear ? 1.0f : 0.0f;
 	if (tide) pc.heat[0] = (float)tide->x, pc.heat[1] = (float)tide->y, pc.heat[2] = (float)tide->z, pc.heat[3] = roche ? 2.0f : 1.0f;
 	vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDrawIndexed (cmd, sphereNIdx, 1, 0, 0, 0);

@@ -523,8 +523,10 @@ public:
 	/// a star's photosphere (Shaders/star.frag); modelView: its frame (an
 	/// ellipsoid: drawn out by a tide); tide: towards the companion in that
 	/// frame (null: none)
+	/// (compact: a neutron star's Schwarzschild radius over its own (0: another star), the mesh scaled to its
+	/// apparent size; smear: turning too fast to follow, its hot poles drawn as rings)
 	/// (roche: filling its Roche lobe about the hole, the tide's direction; the mesh scaled by star.frag's ROCHE_BOX)
-	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false);
+	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false, double compact = 0.0, bool smear = false);
 	/// a star's flares now (cool dwarfs: Proxima Centauri's ~ a few an hour,
 	/// rare large ones), deterministic in time: the two brightest (direction
 	/// in its frame, brightness relative to its disc's centre), the light's

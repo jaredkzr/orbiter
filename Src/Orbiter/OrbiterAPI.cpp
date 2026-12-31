@@ -788,7 +788,8 @@ DLLEXPORT bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec)
 	if (spec->hTarget || !spec->star) {
 		c->SetTarget ((const Body*)spec->hTarget);
 		const Body *b = (const Body*)spec->hTarget;
-		if (!(b && b->Type () == OBJTP_BLACKHOLE && spec->altitude <= 0.0)) rs.altitude = std::max (spec->altitude, 0.0);
+		bool own = b && (b->Type () == OBJTP_BLACKHOLE || (b->Type () == OBJTP_STAR && ((const Star*)b)->CatalogueIndex () >= 0)); // (a default of its own)
+		if (!(own && spec->altitude <= 0.0)) rs.altitude = std::max (spec->altitude, 0.0);
 	} else {
 		int i = startargets::Get ().Find (spec->star);
 		if (i < 0) return false;

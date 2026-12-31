@@ -5356,7 +5356,7 @@ int Interpreter::oapi_reltrip_set (lua_State *L)
 	if (lua_isstring (L, -1)) star = lua_tostring (L, -1), rs.hTarget = 0;
 	lua_pop (L, 1);
 	if (!rs.hTarget && !star.empty ()) rs.star = star.c_str (), rs.altitude = 0.0;
-	if (rs.hTarget && oapiGetObjectType (rs.hTarget) == OBJTP_BLACKHOLE) rs.altitude = 0.0; // (its default)
+	if (rs.hTarget && (oapiGetObjectType (rs.hTarget) == OBJTP_BLACKHOLE || (oapiGetObjectType (rs.hTarget) == OBJTP_STAR && rs.hTarget != oapiGetObjectByName ((char*)"Sun")))) rs.altitude = 0.0; // (its default)
 	lua_getfield (L, 2, "arrival");
 	if (lua_isstring (L, -1)) {
 		const char *a = lua_tostring (L, -1);

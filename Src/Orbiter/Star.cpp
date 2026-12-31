@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include "StarTargets.h"
+#include "StarClass.h"
 
 using namespace std;
 
@@ -76,6 +77,7 @@ Star::Star (char *fname)
 			for (int k = 0; k < 3; k++) e.vel[k] = uvw[k];
 		}
 		e.teff = teff;
+		if (starclass::Compact (Mass (), Size ()) == starclass::NEUTRON_STAR) e.spect = "NS";
 		e.mv = startargets::Catalogue::AbsMagV (lum, teff);
 		catIndex = startargets::AddEntry (e);
 	}

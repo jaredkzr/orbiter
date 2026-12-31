@@ -31,7 +31,7 @@ layout(push_constant) uniform Draw {
 	vec4 light;      // flare 2
 	vec4 pbr;        // x: a flare's angular radius [rad]
 	vec4 heat;       // xyz: towards the companion whose tide draws it out (star's frame), w: 1 (0: none; 2: filling its Roche lobe, the mesh scaled by ROCHE_BOX)
-	vec4 maps;       // x: the output's cap (the scene image's range)
+	vec4 maps;       // x: the output's cap (the scene image's range), y: a neutron star's Schwarzschild radius over its own (0: another star), z: 1: turning too fast to follow, w: 1: a white dwarf, smooth
 } draw;
 
 layout(location = 0) in vec3 vPosView;
@@ -172,6 +172,32 @@ void Spots (vec3 o, float act, float seed, float fw, out float umbra, out float 
 			}
 }
 
+// a neutron star: a smooth crust, hottest at its magnetic poles. Its light
+// is bent (Beloborodov 2002: 1 - cos alpha = (1 - cos psi) (1 - u)): the mesh
+// has its apparent size, and the disc shows more than half the surface
+vec3 NeutronStar (vec3 o, vec3 cam)
+{
+	float D = max (length (cam), 1.0001), u = draw.maps.y, seed = draw.emissive.w;
+	vec3 a = cam / D;
+	float ca = clamp ((dot (o, a) - 1.0 / D) / (1.0 - 1.0 / D), 0.0, 1.0);
+	float cp = clamp (1.0 - (1.0 - ca) / (1.0 - u), -1.0, 1.0);
+	vec3 t = o - a * dot (o, a);
+	o = a * cp + t / max (length (t), 1e-6) * sqrt (1.0 - cp * cp);
+	// (its magnetic axis, inclined to the spin axis y)
+	float inc = 0.5 + 0.7 * fract (seed * 0.137), w = 0.22, cap, m2;
+	if (draw.maps.z > 0.5) {
+		// (averaged over a turn)
+		float th = acos (clamp (abs (o.y), 0.0, 1.0)), q = (th - inc) / w;
+		cap = exp (-q * q) * w / (w + 3.1416 * sin (inc));
+		m2 = o.y * o.y * cos (inc) * cos (inc) + 0.5 * (1.0 - o.y * o.y) * sin (inc) * sin (inc);
+	} else {
+		float cm = dot (o, vec3 (sin (inc), cos (inc), 0.0)), q = acos (clamp (abs (cm), 0.0, 1.0)) / w;
+		cap = exp (-q * q);
+		m2 = cm * cm;
+	}
+	return draw.diffuse.rgb * (0.6 + 0.4 * ca) * (0.55 + 0.45 * m2 + 1.5 * cap);
+}
+
 void main ()
 {
 	// the surface's normal where the pixel's ray meets the star (exact: the
@@ -185,6 +211,10 @@ void main ()
 	float A = dot (rd, rd), b = dot (ro, rd), q = b * b - A * (dot (ro, ro) - 1.0);
 	if (q < 0.0) discard;
 	vec3 o = normalize (ro + rd * ((-b - sqrt (q)) / A)); // (the surface's direction in the star's frame: the pattern turns with it)
+	if (draw.maps.y > 0.0) {
+		outColor = vec4 (PreExp (min (NeutronStar (o, ro), vec3 (draw.maps.x))), 1.0);
+		return;
+	}
 	vec3 n = normalize (transpose (Mi) * o), v = -d;
 	bool roche = draw.heat.w > 1.5;
 	vec3 hH = vec3 (0.0), gH = vec3 (0.0, 0.0, 1.0);
@@ -221,18 +251,18 @@ void main ()
 	float fw = max (length (fwidth (o)), 1e-9); // [rad] of the surface a pixel spans
 	float g = 1.0;
 	float cell = draw.emissive.z;
-	float vis = 1.0 - smoothstep (0.25 * cell, cell, fw);
+	float vis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * cell, cell, fw);
 	if (vis > 0.0) {
 		float c = Cells (o / cell, t / 600.0);
 		g *= 1.0 + vis * 0.16 * (smoothstep (0.0, 0.45, c) - 0.6);
 	}
 	float scell = cell * 30.0;
-	float svis = 1.0 - smoothstep (0.25 * scell, scell, fw);
+	float svis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * scell, scell, fw);
 	if (svis > 0.0) g *= 1.0 + svis * 0.03 * (smoothstep (0.0, 0.5, Cells (o / scell + seed, t / 86400.0)) - 0.5);
 
 	// starspots in the active latitudes, faculae about them
-	float umbra, penumbra, plage;
-	Spots (o, act, seed, fw, umbra, penumbra, plage);
+	float umbra = 0.0, penumbra = 0.0, plage = 0.0;
+	if (draw.maps.w < 0.5) Spots (o, act, seed, fw, umbra, penumbra, plage);
 	float spot = 1.0 - 0.55 * penumbra - 0.4 * umbra;
 	float fac = plage * (1.0 - penumbra) * (0.05 + 0.6 * (1.0 - mu) * (1.0 - mu));
 

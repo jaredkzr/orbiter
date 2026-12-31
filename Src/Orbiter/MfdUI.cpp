@@ -850,6 +850,10 @@ bool Context::ListColumns (const char *id, const Rect &r, const char *const *ite
 			if (m.shape == ListMark::DISC || m.shape == ListMark::BEAMS) Circle (cx, cy, rad, m.col, 1.0f, true);
 			if (m.shape == ListMark::RING) Circle (cx, cy, rad, m.col, std::max (1.5f, rowH * 0.1f));
 			if (m.shape == ListMark::BEAMS) Line (cx - hr * 0.6f, cy + hr, cx + hr * 0.6f, cy - hr, m.col, 1.0f);
+			if (m.shape == ListMark::SHIP) {
+				FVECTOR2 p[3] = { FVECTOR2 (cx, cy - rad), FVECTOR2 (cx + rad * 0.75f, cy + rad), FVECTOR2 (cx - rad * 0.75f, cy + rad) };
+				FillPolygon (p, 3, m.col);
+			}
 			row.x0 += rowH;
 		}
 		if (ncols < 1) { TextIn (row, items[i], tc, ALIGN_LEFT|ALIGN_MIDDLE); continue; }

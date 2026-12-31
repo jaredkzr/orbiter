@@ -143,6 +143,8 @@ public:
 	// the body reached a black hole's inner horizon (lost: its state held from then on)
 	bool InStrongField () const { return StrongFieldHole () != nullptr; }
 	const class BlackHole *StrongFieldHole () const;
+	/// the neutron star whose tides may matter here (within 100,000 km), or null
+	const class Star *NeutronStarNear () const;
 	// within a black hole's strong field (Kerr flight): the hole
 	virtual void RelHorizon (const CelestialBody *hole) {}
 	// the body crossed a black hole's event horizon

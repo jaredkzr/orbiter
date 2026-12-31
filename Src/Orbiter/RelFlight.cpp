@@ -30,6 +30,7 @@
 #include "Relativity.h"
 #include "Kerr.h"
 #include "BlackHole.h"
+#include "StarClass.h"
 #include "Vessel.h"
 #include "RelTravel.h"
 #include "MenuInfoBar.h"
@@ -278,6 +279,16 @@ const BlackHole *RigidBody::StrongFieldHole () const
 		const Star *b = g_psys->GetStar ((int)i);
 		if (b->Type() == OBJTP_BLACKHOLE && s0->pos.dist (b->GPos()) < ((const BlackHole*)b)->StrongRange())
 			return (const BlackHole*)b;
+	}
+	return nullptr;
+}
+
+const Star *RigidBody::NeutronStarNear () const
+{
+	for (size_t i = 0; i < g_psys->nStar(); i++) {
+		const Star *b = g_psys->GetStar ((int)i);
+		if (b->Type() == OBJTP_STAR && starclass::Compact (b->Mass(), b->Size()) == starclass::NEUTRON_STAR && s0->pos.dist (b->GPos()) < 1e8)
+			return b;
 	}
 	return nullptr;
 }

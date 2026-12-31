@@ -688,6 +688,8 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
 	set_tests_properties(Scenario.BlackHoleTest PROPERTIES TIMEOUT 300)
+	# neutron stars: the pulsars of Config/Systems, an orbit, tides
+	set_tests_properties(Scenario.NeutronStarTest PROPERTIES TIMEOUT 200 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# DeltaGlider V: the Systems failures option, off (warnings only) and on (a second run of the same scenario)
 	set_tests_properties(Scenario.DGVFailuresTest PROPERTIES ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=0")
 	add_test(

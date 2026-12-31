@@ -194,6 +194,8 @@ namespace startargets {
 	double Catalogue::ArrivalDistance (int i) const
 	{
 		if (!stars[i].IsStar ()) return GC_ARRIVAL * galactic::PARSEC;
+		// (a neutron star shines in X-rays: near enough to see it, clear of its tides)
+		if (cls[i].kind == starclass::NEUTRON_STAR) return 0.02 * AU;
 		return std::clamp (std::sqrt (Luminosity (i)), 0.02, 1e4) * AU;
 	}
 

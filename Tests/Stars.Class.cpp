@@ -38,6 +38,7 @@ TEST_CASE ("Kinds a spectral type leaves open")
 	CHECK (L ("", 3800, 1e5) == "M supergiant");
 	CHECK (L ("", 28500, 3e4) == "B main sequence");         // S2
 	CHECK (L ("", 6500, 2e-4) == "white dwarf");
+	CHECK (L ("NS", 1e6, 0.1) == "neutron star");
 	CHECK (L ("", 0, 0) == "");
 }
 

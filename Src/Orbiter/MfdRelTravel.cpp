@@ -38,7 +38,6 @@ Instrument_RelTravel::SavePrm Instrument_RelTravel::saveprm;
 namespace {
 	const float UI_SCALE = 0.82f;            // text and widgets: smaller than standard, room between them
 	const double REST_FROM = 1e5;            // [m/s] fast enough to be brought to rest by the drive
-	const double WORLD_ENERGY_YEAR = 6.2e20; // [J] world primary energy use a year (~620 EJ, 2023)
 
 	void FmtDate (char *buf, size_t n, double mjd)
 	{
@@ -81,7 +80,7 @@ namespace {
 
 	void FmtMass (char *buf, size_t n, double kg)
 	{
-		if (!std::isfinite (kg) || kg > 1e300) snprintf (buf, n, "beyond any number");
+		if (!std::isfinite (kg) || kg > 1e300) snprintf (buf, n, "---");
 		else if (kg >= 1e12) snprintf (buf, n, "%.3g Mt", kg * 1e-9);
 		else if (kg >= 1e3) snprintf (buf, n, "%.3g t", kg * 1e-3);
 		else snprintf (buf, n, "%.3g kg", kg);
@@ -242,7 +241,7 @@ std::string Instrument_RelTravel::Status (DWORD &col)
 		if (c->Alert ()) col = ui.Colour (mfdui::ACCENT);
 		return buf;
 	}
-	if (!c->HasTarget ()) { col = ui.Colour (mfdui::DIM); return "No target: pick one on the Target page"; }
+	if (!c->HasTarget ()) { col = ui.Colour (mfdui::DIM); return "No target"; }
 	if (!c->Message ().empty () && (c->Alert () || page != PG_TRIP)) {
 		if (c->Alert ()) col = ui.Colour (mfdui::ALERT);
 		return c->Message ();
@@ -264,7 +263,7 @@ std::string Instrument_RelTravel::Trouble () const
 		FmtSpan (b2, sizeof (b2), c->Soonest ());
 		snprintf (buf, sizeof (buf), "Trip time too short: soonest %s", b2);
 		return buf;
-	case reltravel::PROB_TRIP: return "No trip found: try another acceleration";
+	case reltravel::PROB_TRIP: return "No solution at this acceleration";
 	}
 	return "";
 }
@@ -295,11 +294,13 @@ void Instrument_RelTravel::ListTargets (int kind)
 			const CelestialBody *c = g_psys->GetGravObj ((int)i);
 			if ((!c->ElRef () || c->ElRef () == c) && (!home || c->System () == home)) add (c, 0);
 		}
+		mfdui::ListMark ship;
+		ship.shape = mfdui::ListMark::SHIP, ship.col = UI ().Colour (mfdui::INFO), ship.size = 0.7f;
 		for (size_t i = 0; i < g_psys->nVessel (); i++) {
 			const Vessel *v = g_psys->GetVessel ((int)i);
 			if (v == vessel || !fits (v->Name ())) continue;
 			FmtDist (b2, sizeof (b2), (v->GPos () - here).length ());
-			entries.push_back ({ std::string ("[vessel] ") + v->Name () + '\t' + b2, v, -1, {} });
+			entries.push_back ({ std::string (v->Name ()) + '\t' + b2, v, -1, ship });
 		}
 		return;
 	}
@@ -382,7 +383,9 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 			info += "   " + (sb ? ClassOf (sb) : cat.ClassOf (si)).Label ();
 			if (sb && sb->Type () == OBJTP_BLACKHOLE) snprintf (buf, sizeof (buf), ", %.3g M_sun", sb->Mass () / 1.98847e30), info += buf;
 			else if (si >= 0 && cat.Stars ()[si].IsStar ()) {
-				snprintf (buf, sizeof (buf), cat.Luminosity (si) < 100.0 ? ", %.0f K, %.3g L_sun" : ", %.0f K, %.0f L_sun", cat.Stars ()[si].teff, cat.Luminosity (si));
+				double P = sb ? std::fabs (sb->RotT ()) : 0.0;
+				if (P > 0.0 && ClassOf (sb).kind == starclass::NEUTRON_STAR) snprintf (buf, sizeof (buf), P < 1.0 ? ", %.0f K, spin %.3g ms" : ", %.0f K, spin %.3g s", cat.Stars ()[si].teff, P < 1.0 ? P * 1e3 : P);
+				else snprintf (buf, sizeof (buf), cat.Luminosity (si) < 100.0 ? ", %.0f K, %.3g L_sun" : ", %.0f K, %.0f L_sun", cat.Stars ()[si].teff, cat.Luminosity (si));
 				info += buf;
 			}
 		}
@@ -399,7 +402,6 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		snprintf (buf, sizeof (buf), unit == 1e3 ? "%.0f %s" : "%.4g %s", s.altitude / unit, uname);
 		Row (ui, R(2), s.star >= 0 ? "Distance" : "Altitude", buf, ui.Colour (mfdui::TEXT));
 		ui.TextIn (R(3), info.c_str (), ui.Colour (mfdui::INFO), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
-		ui.TextIn (R(5), "Disengage to change the trip", ui.Colour (mfdui::DIM), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 		return;
 	}
 
@@ -447,12 +449,12 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 	int ar = s.arrival;
 	if (ui.Choice ("arrival", ra.Left (a.W() * 0.5f), arr, 3, &ar))
 		s.arrival = (noOrbit && ar == reltravel::ARRIVE_ORBIT) ? reltravel::ARRIVE_REST : ar;
-	ui.Tooltip ("Arrival: at rest relative to the target, in a circular orbit about it, or passing it at speed");
+	ui.Tooltip ("Arrival mode");
 	double alt = s.altitude;
 	if (ui.Number (star ? "distance" : "altitude", ra.CutLeft (a.W() * 0.53f), &alt,
 		mfdui::NumberSpec (0.1, star ? 0.001 * AU : 0.0, 1e7 * AU, unit == 1e3 ? "%.0f" : "%.4g", uname, 1.0 / unit, true)))
 		s.altitude = std::max (alt, 0.0);
-	ui.Tooltip (star ? "Distance from the star; at first where its light is as bright as the Sun's at Earth" : "Altitude above the target's surface");
+	ui.Tooltip (star ? "Arrival distance" : "Arrival altitude");
 	ui.TextIn (Rect (a.x0, a.y1 - rh, a.x1, a.y1 - gap), info.c_str (), ui.Colour (mfdui::INFO), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 }
 
@@ -497,11 +499,10 @@ void Instrument_RelTravel::DrawTrip (const RLayout &L)
 		Rect ar (R(0).CutLeft (lw));
 		if (ui.Number ("accel", ar.Left (ar.W() * 0.4f), &g, mfdui::NumberSpec (0.1, 0.01, reltravel::MAX_ACCEL / G0, "%.7g", "g", 1.0, true)))
 			s.accel = std::clamp (g, 0.01, reltravel::MAX_ACCEL / G0) * G0;
-		ui.Tooltip ("Proper acceleration, felt on board (the drive pushes either way: no turn at the midpoint)");
+		ui.Tooltip ("Proper acceleration");
 		static const struct { const char *id, *label; double g; } pre[3] = { { "g1", "1", 1.0 }, { "g10", "10", 10.0 }, { "g1000", "1000", 1000.0 } };
 		for (int i = 0; i < 3; i++) {
 			if (ui.Button (pre[i].id, ar.CutLeft (ar.W() * 0.42f).Col (i, 3, gap), pre[i].label, fabs (s.accel / G0 / pre[i].g - 1.0) < 1e-6)) s.accel = pre[i].g * G0;
-			ui.Tooltip (i == 0 ? "1 g: as on Earth's surface" : i == 1 ? "10 g: seconds only, for a crew" : "1000 g: no crew could survive it");
 		}
 		static const char *timing[2] = { "As soon as possible", "Trip time" };
 		int tm = s.fastest ? 0 : 1;
@@ -519,7 +520,7 @@ void Instrument_RelTravel::DrawTrip (const RLayout &L)
 			double unit = yr ? 365.25 * 86400.0 : day ? 86400.0 : 3600.0, h = s.tripTime / unit;
 			if (ui.Number ("triptime", tr.CutLeft (tr.W() * 0.52f), &h, mfdui::NumberSpec (0.05, 36.0 / unit, 1e9, "%.4g", yr ? "yr" : day ? "d" : "h", 1.0, true)))
 				s.tripTime = std::max (h * unit, 36.0);
-			ui.Tooltip ("Solar System time to the arrival: the burns are shorter, with a coast between");
+			ui.Tooltip ("Trip time, Solar System clock");
 		}
 	}
 
@@ -570,10 +571,10 @@ void Instrument_RelTravel::DrawTrip (const RLayout &L)
 	Rect br (a.x0, a.y1 - rh + gap, a.x0 + a.W() * 0.48f, a.y1);
 	bool done = c->GetPhase () == reltravel::PH_ARRIVED;
 	if (ui.Button ("engage", br, engaged ? "Disengage" : done ? "New trip" : "Engage", engaged, engaged || done || c->GetProblem () == reltravel::PROB_NONE)) Action (2);
-	ui.Tooltip (engaged ? "The drive off; the vessel flies on as it is" : done ? "Plan another trip" : "The autopilot flies the trip: it turns the vessel, drives, and stops at the arrival");
+	ui.Tooltip (engaged ? "Drive off" : done ? "Plan another trip" : "Autopilot flies the trip");
 	if (!engaged && c->GetProblem () == reltravel::PROB_TIME) {
 		if (ui.Button ("soonest", Rect (a.x0 + a.W() * 0.52f, br.y0, a.x1, br.y1), "Use soonest")) s.fastest = true, Refresh ();
-		ui.Tooltip ("Arrive as soon as the acceleration allows");
+		ui.Tooltip ("Earliest arrival");
 	}
 }
 
@@ -610,9 +611,9 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 	double g = d.on ? fabs (d.accel) / G0 : 0.0;
 	if (!d.on) Row (ui, R(row++), "Drive", "off", txt);
 	else if (c->Engaged () && c->GetPhase () == reltravel::PH_COAST && g < 0.01 * c->settings.accel / G0)
-		Row (ui, R(row++), "Drive", "coasting (gravity cancelled)", txt);
+		Row (ui, R(row++), "Drive", "coasting", txt);
 	else {
-		snprintf (buf, sizeof (buf), "%.4g g%s%s", g, d.accel < 0.0 ? " reversed" : "", g > 10.0 ? ": not survivable" : g > 3.0 ? ": hard on a crew" : "");
+		snprintf (buf, sizeof (buf), "%.4g g%s", g, d.accel < 0.0 ? " reversed" : "");
 		Row (ui, R(row++), "Drive", buf, g > 10.0 ? ui.Colour (mfdui::ALERT) : acc);
 	}
 
@@ -668,8 +669,8 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 	FmtDate (b2, sizeof (b2), td.MJD0 + ofs / 86400.0);
 	Row (ui, R(row++), "Ship clock", b2, txt);
 	if (!bh) {
-		FmtSpan (b3, sizeof (b3), ofs);
-		Row (ui, R(row++), "against Sol.Sys.", b3, txt);
+		FmtSpan (b3, sizeof (b3), std::fabs (ofs) < 0.005 ? 0.0 : ofs);
+		Row (ui, R(row++), "Clock offset", b3, txt);
 	}
 
 	// time warp on the ship's clock (Orbiter's follows: beyond 1e5 in deep space only)
@@ -679,7 +680,7 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 		Rect wv (wr.CutLeft (wr.W() * 0.24f));
 		bool ship = g_pOrbiter->ShipWarp () > 0.0;
 		if (ui.Toggle ("shipwarp", wv.Left (wv.W() * 0.28f), "Ship", &ship)) Action (8);
-		ui.Tooltip ("Time warp on the ship's clock: Solar System time runs faster by the time dilation (beyond 1e5 only in deep space, where vessels about the planets follow their orbits)");
+		ui.Tooltip ("Warp by the ship's clock");
 		if (ship) {
 			double w = g_pOrbiter->ShipWarp ();
 			if (ui.Number ("shipwarpv", wv.CutLeft (wv.W() * 0.28f).Left (wv.W() * 0.26f), &w, mfdui::NumberSpec (9.0, Orbiter::MinWarpLimit, Orbiter::ShipWarpLimit, "%.3g", "x", 1.0, true)))
@@ -703,16 +704,16 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 	if (!eng && c->HasTarget ()) c->RecentPreview (2.0);
 	if (ui.Button ("engage2", br.Col (0, 3, gap), eng ? "Disengage" : done ? "New trip" : "Engage", eng, eng || done || (c->HasTarget () && c->GetProblem () == reltravel::PROB_NONE))) Action (2);
 	if (ui.Button ("stop", br.Col (1, 3, gap), "Bring to rest", c->Resting (), !c->Resting () && !bh && v > REST_FROM)) c->BringToRest (), Refresh ();
-	ui.Tooltip (c->HasTarget () ? "Brake at the set acceleration to rest relative to the target; a trip under way ends" : "Brake at the set acceleration to rest relative to the body the vessel is by");
+	ui.Tooltip (c->HasTarget () ? "Brake to rest relative to the target" : "Brake to rest relative to the nearest body");
 	if (!eng) {
 		if (ui.Button ("manualrow", br.Col (2, 3, gap), "Manual", manual)) showManual = !showManual;
-		ui.Tooltip ("The drive by hand");
+		ui.Tooltip ("Manual drive");
 	}
 	if (manual) {
 		Rect mr (a.x0, a.y1 - rh, a.x1, a.y1);
 		bool on = d.on;
 		if (ui.Toggle ("manual", mr.Left (a.W() * 0.3f), "Drive", &on)) Action (on ? 6 : 7);
-		ui.Tooltip ("The drive by hand: along the vessel's +z axis (reversed: -z)");
+		ui.Tooltip ("Thrust along +Z (reverse: -Z)");
 		if (ui.Number ("manualg", mr.CutLeft (a.W() * 0.32f).Left (a.W() * 0.36f), &manualG, mfdui::NumberSpec (0.1, 0.001, Vessel::RELDRIVE_MAX_ACCEL / G0, "%.4g", "g", 1.0, true)) && d.on)
 			vessel->SetRelDrive ((manualRev ? -1.0 : 1.0) * manualG * G0, true);
 		if (ui.Toggle ("reverse", mr.CutLeft (a.W() * 0.7f), "Reverse", &manualRev) && d.on)
@@ -733,7 +734,7 @@ void Instrument_RelTravel::DrawCost (const RLayout &L)
 	char buf[160], b2[64];
 	DWORD txt = ui.Colour (mfdui::TEXT), acc = ui.Colour (mfdui::ACCENT);
 
-	ui.TextIn (R(0), "A real rocket for this trip (the drive needs none):", ui.Colour (mfdui::INFO), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
+	ui.TextIn (R(0), "Photon rocket equivalent", ui.Colour (mfdui::INFO), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 	if (!c->Engaged ()) c->Preview ();
 	reltravel::Profile p = c->GetProfile ();
 	if (!p.ok || c->Resting ()) { Row (ui, R(1), "Trip", "no trip planned", ui.Colour (mfdui::DIM)); return; }
@@ -747,29 +748,13 @@ void Instrument_RelTravel::DrawCost (const RLayout &L)
 
 	// photon rocket: matter and antimatter annihilated into a collimated beam
 	RocketCost pr = Rocket (dv, C, m);
-	ui.TextIn (R(3), "Photon rocket (matter and antimatter, ideal)", ui.Colour (mfdui::DIM), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 	snprintf (buf, sizeof (buf), "%.4g", pr.massRatio);
-	Row (ui, R(4), "Mass ratio", buf, acc);
+	Row (ui, R(3), "Mass ratio", buf, acc);
 	FmtMass (b2, sizeof (b2), pr.propellant);
 	snprintf (buf, sizeof (buf), "%s, half antimatter", b2);
-	Row (ui, R(5), "Propellant", buf, txt);
+	Row (ui, R(4), "Propellant", buf, txt);
 	snprintf (buf, sizeof (buf), "%.3g J", pr.energy);
-	Row (ui, R(6), "Energy", buf, txt);
-	double wy = pr.energy / WORLD_ENERGY_YEAR;
-	if (wy < 1.0 / 365.25) snprintf (buf, sizeof (buf), "%.3g hours", wy * 365.25 * 24.0);
-	else if (wy < 1.0) snprintf (buf, sizeof (buf), "%.3g days", wy * 365.25);
-	else snprintf (buf, sizeof (buf), "%.3g years", wy);
-	Row (ui, R(7), "World's use for", buf, txt);
-
-	// another exhaust speed
-	ui.TextIn (R(8).Left (a.W() * 0.38f), "Exhaust speed", ui.Colour (mfdui::DIM), mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
-	ui.Number ("exhaust", R(8).CutLeft (a.W() * 0.38f).Left (a.W() * 0.35f), &exhaust, mfdui::NumberSpec (0.1, 1e-5, 1.0, "%.3g", "c", 1.0, true));
-	ui.Tooltip ("Fusion exhaust: about 0.03-0.1 c; chemical: 1.5e-5 c");
-	RocketCost ec = Rocket (dv, exhaust * C, m);
-	snprintf (buf, sizeof (buf), "%.4g", ec.massRatio);
-	Row (ui, R(9), "Mass ratio", buf, std::isfinite (ec.massRatio) && ec.massRatio < 1e3 ? txt : ui.Colour (mfdui::ALERT));
-	FmtMass (b2, sizeof (b2), ec.propellant);
-	Row (ui, R(10), "Propellant", b2, txt);
+	Row (ui, R(5), "Energy", buf, txt);
 }
 
 // -----------------------------------------------------------------------
@@ -864,7 +849,6 @@ bool Instrument_RelTravel::ReadParams (std::ifstream &ifs)
 		pc = trim_string (cbuf);
 		if (!_strnicmp (pc, "END_MFD", 7)) break;
 		if (!_strnicmp (pc, "PAGE", 4)) page = std::clamp (atoi (pc + 4), 0, NPAGE - 1);
-		else if (!_strnicmp (pc, "EXHAUST", 7)) exhaust = std::clamp (atof (pc + 7), 1e-5, 1.0);
 	}
 	return true;
 }
@@ -874,5 +858,4 @@ void Instrument_RelTravel::WriteParams (std::ostream &ofs) const
 	// (the trip itself is the vessel's: RELTRIP)
 	ofs << "  TYPE RelTravel" << endl;
 	ofs << "  PAGE " << page << endl;
-	ofs << "  EXHAUST " << exhaust << endl;
 }

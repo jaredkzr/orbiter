@@ -146,8 +146,7 @@ wait 10
 lua ri = oapi.reltrip_info (hv)
 lua check ("stopping", ri.phase == "Decelerating" and ri.message == "Braking to rest", ri.message)
 
-# the cost of the trip
+# the cost of the trip: the page drawn
 click @mfd0.page.3
-waitfor @mfd0.exhaust
-lua check ("cost", true, "cost page")
+wait 5
 exit

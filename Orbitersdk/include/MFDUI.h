@@ -140,7 +140,7 @@ enum AreaFlag {
 /// Marker shapes
 /// A symbol before a list's item (Context::ListColumns)
 struct ListMark {
-	enum Shape { NONE, DISC, RING, BEAMS }; ///< BEAMS: a point with a line through it
+	enum Shape { NONE, DISC, RING, BEAMS, SHIP }; ///< BEAMS: a point with a line through it; SHIP: an arrowhead
 	int shape = NONE;
 	DWORD col = 0;
 	float size = 1.0f;                      ///< 0..1 of the room there is

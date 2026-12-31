@@ -184,6 +184,8 @@ namespace reltravel {
 	{
 		settings.target = b, settings.star = -1, settings.targetName.clear ();
 		if (settings.altitude > 1e12) settings.altitude = 1e6; // (from a star's distance)
+		if (b && b->Type () == OBJTP_STAR && ((const Star*)b)->CatalogueIndex () >= 0) // (a star's default distance)
+			settings.altitude = std::max (startargets::Get ().ArrivalDistance (((const Star*)b)->CatalogueIndex ()) - b->Size (), b->Size ());
 		if (b && b->Type () == OBJTP_BLACKHOLE) {
 			// (where the drive can hold the vessel: Newton's GM/r^2, a share of
 			// the drive's acceleration; out of the strongest field)
@@ -790,7 +792,9 @@ namespace reltravel {
 				Vector xt, vt;
 				arrival (now, xt, vt);
 				double miss = (xt - vessel->GPos ()).length ();
-				if (miss > REPLAN_MISS) { NewApproach (miss); return; }
+				// (far out by a star: a hundred-thousandth of its distance)
+				double rt = settings.target ? (xt - settings.target->GPos ()).length () : 0.0;
+				if (miss > std::max (REPLAN_MISS, 1e-5 * rt)) { NewApproach (miss); return; }
 			}
 			char buf[128];
 			snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());

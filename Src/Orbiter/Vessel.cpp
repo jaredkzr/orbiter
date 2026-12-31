@@ -4855,7 +4855,11 @@ void Vessel::CollectGroundContacts (const StateVectors &s, const StateVectors &s
 	const StateVectors &P0 = *proxybody->s0, &P1 = *proxybody->s1; // the planet at the start and end of the step
 	double alt = s.pos.dist (P0.pos) - proxybody->Size();
 	// (how close the points may come within the step)
-	double margin = (sp.groundspd + s.omega.length()*size)*h + 0.05;
+	// (a star has no terrain to run into: its own speed counts, not the
+	// turning surface's, which far from a pulsar is many times c: contacts
+	// were found millions of km out, and flung the vessel round with it)
+	double vnear = proxybody->Type() == OBJTP_STAR ? (s.vel - P0.vel).length() : sp.groundspd;
+	double margin = (vnear + s.omega.length()*size)*h + 0.05;
 	if (alt - sp.elev > 2.0*size + margin + 1e3) { // no danger of surface contact
 		std::fill (contact_warm.begin(), contact_warm.end(), 0.0);
 		return;
@@ -5882,12 +5886,25 @@ void Vessel::UpdateStructuralLoads ()
 			return;
 		}
 	}
-	// a black hole's tides: each part pulled relative to the centre of
+	// a black hole's or neutron star's tides: each part pulled relative to the centre of
 	// gravity (the ideal drive and gravity themselves load nothing)
 	tidal_load = 0.0f;
-	if (const BlackHole *bh = StrongFieldHole ()) {
+	{
 		BlackHole::Local loc;
-		if (!swallowed && bh->LocalState (s0->pos - bh->GPos(), s0->vel - bh->GVel(), loc)) {
+		bool pulled = false;
+		if (const BlackHole *bh = StrongFieldHole ())
+			pulled = !swallowed && bh->LocalState (s0->pos - bh->GPos(), s0->vel - bh->GVel(), loc);
+		else if (const Star *ns = NeutronStarNear ()) {
+			// (Newton's: G M / r^3 (3 n n - 1))
+			Vector n (s0->pos - ns->GPos());
+			double r = std::max (n.length(), ns->Size()), k = Ggrav * ns->Mass() / (r * r * r);
+			n.unify();
+			for (int a = 0; a < 3; a++)
+				for (int b = 0; b < 3; b++) loc.tidal[a][b] = k * (3.0 * n.data[a] * n.data[b] - (a == b ? 1.0 : 0.0));
+			loc.tidalMax = 2.0 * k;
+			pulled = true;
+		}
+		if (pulled) {
 			auto tide = [&] (const Vector &r) { // (vessel frame)
 				Vector g (mul (s0->R, r)), t;
 				t.x = loc.tidal[0][0]*g.x + loc.tidal[0][1]*g.y + loc.tidal[0][2]*g.z;

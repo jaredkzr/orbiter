@@ -8,7 +8,7 @@
 // along it is; engage), Flight (speed, Lorentz factor, the drive and its
 // g-load, what comes next, distance in both frames, the ship's clock, time
 // warp; brake to rest, a manual drive), Cost
-// (the rocket a real trip would need: photon rocket, other exhaust speeds).
+// (the photon rocket a real trip would need).
 // Drawn with the MFD widget toolkit (pointer input).
 // =======================================================================
 
@@ -62,7 +62,6 @@ private:
 	void Action (int what); // the buttons' and keys' functions
 
 	int page;
-	double exhaust = 0.1;  // Cost: the exhaust speed compared [c]
 	double manualG = 1.0;  // Flight: the manual drive [g]
 	bool manualRev = false;
 	bool showManual = false;

@@ -40,6 +40,7 @@ namespace starclass {
 			while (isdigit ((unsigned char)*e) || (*e == '.' && isdigit ((unsigned char)e[1]))) e++;
 			return std::string (p, e);
 		};
+		if (s[0] == 'N' && s[1] == 'S') { c.kind = NEUTRON_STAR; return c; }
 		if (s[0] == 'D' && s[1] && strchr ("ABCOQZGFX", s[1])) {
 			c.kind = WHITE_DWARF, c.type = std::string (s, 2) + number (s + 2);
 			return c;
