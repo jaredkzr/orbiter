@@ -26,6 +26,7 @@ private:
 	double way = 0, posed = -1;                              // 0 folded .. 1 the ring closed; as last drawn
 	bool broken = false;
 	double light = 0, phase = 0, shown = -1;                 // the field's as seen: it never jumps; its swell; as last put on the mesh
+	double sun = -1;                                         // the sunlight its field is seen in, followed slowly; -1: no field
 	VECTOR3 body = {0, 0, 0};                                // its moments of inertia, folded
 	VISHANDLE visual = nullptr;
 	UINT mast[4], turn, joint[12], leaf[13], rise, tilt, reach;

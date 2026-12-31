@@ -8,7 +8,8 @@
 using namespace dgvwarp;
 
 namespace {
-const double SHINE = 450, CHARGED = 7;                   // the emitters' light with the field up, and of full flywheels (1: 300 cd/m2)
+// the emitters with the field up, in sunlight and in the dark (there more would only sparkle in the hull), and of full flywheels (1: 300 cd/m2)
+const double SHINE = 450, SHINE_DARK = 60, CHARGED = 7;
 const double LIGHT_SLEW = 0.8;                           // [1/s] the field's light changes no faster, whatever the time runs at
 const double WAVE = 6, WAVE_DEPTH = 0.14;                // [s] a soft swell goes round the ring: well under 1 Hz
 const float BLUE[3] = {0.0f, 0.70f, 1.0f}, LAMP[3] = {0.02f, 0.52f, 1.0f};
@@ -75,12 +76,31 @@ void DgvWarpRing::Pose ()
 	v.SetSize (std::max (size, way > 0 ? size + LIFT + (REACH + 0.4 - size) * open : size));
 }
 
+// 0..1: how much sun falls on the ship (1: as at the Earth)
+static double Sunlight (const VESSEL4 &v)
+{
+	const OBJHANDLE sun = oapiGetGbodyByIndex (0), planet = v.GetSurfaceRef ();
+	if (!sun) return 0;
+	VECTOR3 r, p;
+	v.GetRelativePos (sun, r);
+	const double d = length (r), flux = std::min (1.0, AU * AU / (d * d));
+	if (!planet || planet == sun) return flux;
+	v.GetRelativePos (planet, p);
+	const VECTOR3 to = r / -d;
+	const double along = dotp (p, to);
+	if (along >= 0) return flux;
+	const double t = std::clamp ((length (p - to * along) - oapiGetSize (planet)) / 1e5 + 0.5, 0.0, 1.0);      // (its shadow, with a soft edge)
+	return flux * t * t * (3 - 2 * t);
+}
+
 void DgvWarpRing::Glow (double simdt, double field, double energy)
 {
 	const double dt = std::clamp (std::min (simdt, oapiGetSysStep ()), 0.0, 0.1);      // (with the flight's time, but never faster than the clock's)
 	light += std::clamp (field - light, -LIGHT_SLEW * dt, LIGHT_SLEW * dt);
 	const double e = light * light * (3 - 2 * light);
 	const bool swells = e > 0;
+	if (swells) sun = sun < 0 ? Sunlight (v) : sun + std::clamp (Sunlight (v) - sun, -0.25 * dt, 0.25 * dt);
+	else sun = -1;
 	const double key = e * 2 + energy;
 	if (!swells && std::fabs (key - shown) < 0.002) return;
 	shown = key;
@@ -88,7 +108,7 @@ void DgvWarpRing::Glow (double simdt, double field, double energy)
 	DEVMESHHANDLE dev = visual ? v.GetDevMesh (visual, mesh) : nullptr;
 	MESHHANDLE tpl = v.GetMeshTemplate (mesh);
 	if (dev && tpl) for (int i = 0; i <= LINKS; i++) if (MATERIAL *t = oapiMeshMaterial (tpl, GLOW[i])) {
-		const double b = CHARGED * energy * (1 - e) + SHINE * e * (1 + WAVE_DEPTH * std::sin (phase - PI2 * i / (LINKS + 1)));
+		const double b = CHARGED * energy * (1 - e) + (SHINE_DARK + (SHINE - SHINE_DARK) * sun) * e * (1 + WAVE_DEPTH * std::sin (phase - PI2 * i / (LINKS + 1)));
 		MATERIAL m = *t;
 		m.emissive.r = (float)(b * BLUE[0]), m.emissive.g = (float)(b * BLUE[1]), m.emissive.b = (float)(b * BLUE[2]);
 		oapiSetMaterial (dev, GLOW[i], &m);
