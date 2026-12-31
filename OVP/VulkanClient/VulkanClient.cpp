@@ -611,7 +611,7 @@ void VulkanClient::CameraExposure ()
 	// had opened as for the night, and the star coming into view turned the
 	// picture white)
 	if (const double near = scene->StarFlux () * scene->CameraSunlight (); near > 1.0 && !scene->LensDisc ())
-		postfx->maxExposure = std::max ((float)(postfx->maxExposure / near), std::min (postfx->minExposure, postfx->maxExposure));
+		postfx->maxExposure = std::min (postfx->maxExposure, std::max ((float)(postfx->floorExposure / near), postfx->minExposure));
 	if (star > 0.0f) {
 		const double full = std::clamp (2.0 * star, 0.0, 1.0);
 		// (a star's disc: exposed for its own light, whatever its corona and
