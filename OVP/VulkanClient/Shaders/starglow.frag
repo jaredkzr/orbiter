@@ -54,17 +54,21 @@ float Jets (vec3 d, float b, float tc)
 	float R = draw.ax.w, L = draw.jet.w, k = dot (d, A), den = max (1.0 - k * k, 1e-4);
 	// (where the ray passes nearest the axis: z along it)
 	float dc = dot (d, c), z = (k * dc - dot (A, c)) / den, t = dc + k * z;
-	if (t <= 0.0 || (b < 1.0 && t > tc)) return 0.0; // (behind the camera, or the star)
+	if (b < 1.0 && t > tc && tc > 0.0) return 0.0; // (behind the star)
+	float t0 = t;
+	if (t < 0.0) t = 0.0, z = -dot (A, c); // (behind the camera: what is about the camera, when it is in the jet)
 	float h = abs (z), rho = length (d * t - c - A * z), w = 0.3 * R + 0.035 * h;
 	if (rho > 3.0 * w || h > L) return 0.0;
+	float side = dot (cross (A, d), d * t - c) / (w * max (sqrt (den), 0.05)); // (across it, signed: no edge where it changes side)
 	float x = rho / w, s = sign (z), lh = log2 (h / R + 1.0);
 	// (alike at every scale: knots and wisps by the distance's logarithm)
 	float knots = 0.5 + 1.0 * Noise (vec3 (lh * 5.0 - draw.prm.y * 0.35, s * 5.0, draw.prm.z));
-	float wisp = 0.65 + 0.7 * Noise (vec3 (lh * 9.0 - draw.prm.y * 0.5, x * 2.5 * sign (dot (cross (A, d), d * t - c)), s * 9.0 + draw.prm.z));
+	float wisp = 0.65 + 0.7 * Noise (vec3 (lh * 9.0 - draw.prm.y * 0.5, side * 2.5, s * 9.0 + draw.prm.z));
 	float I = (0.55 * exp (-x * x) + 0.9 * exp (-x * x * 9.0)) * knots * wisp;
+	I *= 0.5 + 0.5 * t0 / (abs (t0) + w);
 	I *= smoothstep (0.5 * R, 1.6 * R, h) * (1.0 - smoothstep (0.25 * L, L, h));
 	// (seen nearly along it: fading towards where it runs past the camera)
-	return I * min (inversesqrt (den), 2.0) * smoothstep (0.03, 0.3, den) * (z * k < 0.0 ? smoothstep (0.02, 0.35, 1.0 - dot (d, -A * s)) : 1.0);
+	return I * min (inversesqrt (den), 2.0) * smoothstep (0.03, 0.3, den);
 }
 
 void main ()

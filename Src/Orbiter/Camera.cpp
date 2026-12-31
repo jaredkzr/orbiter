@@ -948,6 +948,10 @@ bool Camera::TrackModeAvailable (ExtCamMode mode) const
 		return target && (target->Type() == OBJTP_VESSEL || target->Type() == OBJTP_DEBRIS);
 	case CAMERA_GROUNDOBSERVER:
 		return false; // (not a tracking mode)
+	case CAMERA_LOCKED:
+		// (turning with a pulsar, up to hundreds of times a second: the
+		// picture would jump from frame to frame, a flicker)
+		return !CelestialTarget () || std::fabs (((const CelestialBody*)target)->RotT()) > 60.0 || !((const CelestialBody*)target)->RotT();
 	case CAMERA_ORBITAL: {
 		// (its up is the orbit's normal: in the air, near the ground, the
 		// horizon would stand on end - not offered there)
