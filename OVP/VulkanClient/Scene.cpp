@@ -2573,13 +2573,13 @@ float Scene::DiscHeld (OBJHANDLE hBody) const
 	return shown > DISC_SHOWN ? (float)std::pow (shown / DISC_SHOWN, -0.97 * balanced * x * x * (3.0 - 2.0 * x)) : 1.0f;
 }
 
-double Scene::DayLight (const VECTOR3 &p) const
+double Scene::DayLight (const VECTOR3 &p, double sunShare) const
 {
 	auto lum = [](const float c[3]) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 	const double lightFlux = light.flux * light.flare;
 	double E = lum (ambientRGB);
 	if (lightFlux <= 0.0) return E;
-	double f = lightFlux * SunVisibility (p) * DeckTransmittance (p, true);
+	double f = lightFlux * sunShare * SunVisibility (p) * DeckTransmittance (p, true);
 	if (OBJHANDLE hp = oapiCameraProxyGbody ()) {
 		if (hp != light.body && oapiPlanetHasAtmosphere (hp)) f *= AirClear (hp, p);
 		double rgb[3], tot;
@@ -2653,7 +2653,16 @@ void Scene::MeterLight ()
 void Scene::MeterSubject (const std::vector<LightSource> &ls)
 {
 	const double RHO = 12.5 * PI / 330.0;
-	cameraLit = (float)(RHO * DayLight (camPos));
+	// (over a ground with no air the Sun low lights the ground little, whatever it
+	// gives a wall that faces it: the Moon's dusk had been black. A sunlit ship
+	// in the picture still counts in full, subjectLit)
+	double sunShare = 1.0;
+	if (OBJHANDLE hp = oapiCameraProxyGbody (); hp && nearGround > 0.0f && hp != light.body && !oapiPlanetHasAtmosphere (hp)) {
+		VECTOR3 gp;
+		oapiGetGlobalPos (hp, &gp);
+		sunShare += nearGround * (std::clamp (2.0 * dotp (unit (camPos - gp), unit (light.pos - camPos)), 0.006, 1.0) - 1.0);
+	}
+	cameraLit = (float)(RHO * DayLight (camPos, sunShare));
 	subjectWeight = subjectOnScreen = subjectSeen = subjectLit = subjectGas = 0.0f;
 	OBJHANDLE h = oapiCameraTarget ();
 	// (the cockpit too, exposure plan G4: the same light shown the same in

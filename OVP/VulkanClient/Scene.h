@@ -313,7 +313,7 @@ public:
 	/// how many times brighter than the camera's exposure has them the stars are drawn
 	float StarsShown () const;
 	/// the light from all sides at p, without lamps: the star's, the planets', the sky's
-	double DayLight (const VECTOR3 &p) const;
+	double DayLight (const VECTOR3 &p, double sunShare = 1.0) const; // (sunShare: of the direct sunlight)
 	/// what the air of body hp leaves of the star's light at p
 	double AirClear (OBJHANDLE hp, const VECTOR3 &p) const;
 	double GroundFill (const VECTOR3 &gpos) const;
