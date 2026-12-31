@@ -49,6 +49,7 @@ namespace contact {
 		double *warm;       ///< impulses of the previous step (normal, t1, t2), for warm starting (or null)
 		int id = -1;        ///< which point of body a: a touchdown point's index (-1: none)
 		int what = GROUND;  ///< what it touches (Touches)
+		const void *onA = nullptr, *onB = nullptr; ///< the payload aboard a, b that is touched (null: the vessel itself)
 
 		// (solver)
 		double Kn, K1, K2;  // inverse effective mass along n, t1, t2

@@ -1854,6 +1854,7 @@ private:
 	DWORD npattach, ncattach;                    // list lengths
 	AttachmentSpec *attach;                      // the current attachment to a parent, if applicable
 	Matrix attach_rrot;                          // rotation matrix from vessel to current parent
+	Vector attach_Fc, attach_tc;                 // force of other bodies' contacts on it as a payload, this step, and its moment about the parent's centre of gravity (parent's frame)
 	Vector attach_rpos;                          // position of vessel in current parent's frame
 
 	// attached payloads in the vessel's dynamics (IncludeAttachedMass)

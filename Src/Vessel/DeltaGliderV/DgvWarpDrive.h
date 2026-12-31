@@ -17,7 +17,7 @@ public:
 		double energy = 0, feed = 0;                    // its flywheels: 0..1, and [W] going in
 	};
 
-	static constexpr double TRAVEL = 75;                // [s] the ring all the way
+	static constexpr double TRAVEL = 120;               // [s] the ring all the way
 	static constexpr double RISE = 20, FALL = 12, DROP = 4;   // [s] the field up, down, and down in trouble
 	static constexpr double FULL = 0.999;               // charged, as good as
 	static constexpr double AIR_MOST = 20, AIR_TEARS = 500;   // [Pa] it must fold; it is torn off

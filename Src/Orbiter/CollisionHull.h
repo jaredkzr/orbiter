@@ -29,6 +29,7 @@ namespace collision {
 		const Hull *hull;
 		Matrix R;   ///< hull's frame -> global
 		Vector pos; ///< position of the hull's frame (global)
+		const void *aboard = nullptr; ///< the attached payload it belongs to (null: the vessel itself)
 	};
 
 	/// A free docking port (global frame)

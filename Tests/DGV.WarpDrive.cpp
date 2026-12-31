@@ -69,11 +69,11 @@ TEST_CASE ("warp drive: the ring unfolds, stops, turns back and closes", "[dgv][
 	CHECK (r.d.Now () == State::Folding);
 	CHECK (r.d.Way () == Approx (at - 10 / DgvWarpDrive::TRAVEL).margin (1e-6));
 	r.o.unfold = true;
-	r.Run (100);
+	r.Run (DgvWarpDrive::TRAVEL);
 	CHECK (r.d.Now () == State::Deployed);
 	CHECK (r.d.Way () == 1);
 	r.o.unfold = false;
-	r.Run (80);
+	r.Run (DgvWarpDrive::TRAVEL + 1);
 	CHECK (r.d.Now () == State::Stowed);
 	CHECK (r.d.Way () == 0);
 

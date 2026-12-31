@@ -15,9 +15,38 @@ const double WAVE = 6, WAVE_DEPTH = 0.14;                // [s] a soft swell goe
 const float BLUE[3] = {0.0f, 0.70f, 1.0f}, LAMP[3] = {0.02f, 0.52f, 1.0f};
 const double LAMP_CD = 3.4e4;                            // [cd] what each of the six lamps that stand for the ring throws
 const double LAMP_RANGE = 40, LAMP_SIZE = 8;             // [m], [m2] (each stands for metres of ring: near it the light grows no further)
+const double SPAN = 24;                                  // [m] more than a link travels: what its animations run over
+const double SHAPE_STEP = 0.0015;                        // its hulls follow it in steps of this much of the way: 0.2 s, 0.15 m at the ring's ends
 const double RING_MASS = 2700, RING_RADIUS2 = 58;        // [kg], [m2] for the moments of inertia
 
 double Ease (double way, const Span &s) { const double u = std::clamp ((way - s.from) / (s.to - s.from), 0.0, 1.0); return u * u * (3 - 2 * u); }
+
+// Where the ring's links stand while the magazines feed it out (dgv_warp_ring.py feed): of link i its first pin's way from
+// its place in the stack, along the feeder and up, and its heading, downwards. The top link runs out along the feeder, the
+// ring before it by a place each; the stack goes up by one, and the next link's far pin comes into the hooks of the last
+struct Place { double along, up, head; };
+double Heading (double p)                                // a link's, p places on from the feeder
+{
+	const int k = std::min (LINKS - 1, (int)p);
+	return k == LINKS - 1 ? HEADING[k] : HEADING[k] + (k ? p - k : Ease (p, {BEND, 1})) * (HEADING[k + 1] - HEADING[k]);
+}
+void Feed (double way, Place (&at)[LINKS])
+{
+	const double c = std::clamp ((way - FEED_AT.from) / (FEED_AT.to - FEED_AT.from), 0.0, 1.0) * (LINKS - 1);
+	const int j = std::min (LINKS - 2, (int)c);
+	const double run = j + Ease (c - j, SLIDE), up = j + Ease (c - j, RISE);
+	double x = LINK_LENGTH, y = 0;                       // the next link's first pin
+	bool first = true;
+	for (int i = 0; i < LINKS; i++) {                    // from the feeder outwards
+		const int before = LINKS - 1 - i;                // (so many go before it)
+		if (run <= before) { at[i] = {0, PITCH * std::min (up, (double)before), 0}; continue; }
+		const double h = Heading (run - before);
+		if (first && run - before < 1) x = LINK_LENGTH * (run - before);
+		first = false;
+		at[i] = {x, PITCH * before + y, h};
+		x += LINK_LENGTH * std::cos (h), y -= LINK_LENGTH * std::sin (h);
+	}
+}
 
 // how far the mast's stage k (0: the outmost that moves) has run out with the hub at `up`: the inner ones first, each beginning softly
 double Stage (int k, double up)
@@ -36,16 +65,22 @@ DgvWarpRing::DgvWarpRing (VESSEL4 &v_, UINT mesh_, double mass_, double size_) :
 	ANIMATIONCOMPONENT_HANDLE hub = nullptr;                 // (it stands on the last stage)
 	for (int k = 0; k < STAGES; k++) mast[k] = v.CreateAnimation (0), hub = v.AddAnimationComponent (mast[k], 0, 1, moved (MAST[k], LIFT));
 	turn = v.CreateAnimation (0);
-	for (UINT &a : joint) a = v.CreateAnimation (0);
+	for (int i = 0; i < LINKS; i++) along[i] = v.CreateAnimation (0), raised[i] = v.CreateAnimation (0), head[i] = v.CreateAnimation (0);
+	tray = v.CreateAnimation (0), posts = v.CreateAnimation (0);
 	for (UINT &a : leaf) a = v.CreateAnimation (0);
 	hub = v.AddAnimationComponent (turn, 0, 1, turned (HUB, TURN), hub);
 	for (Leaf &l : HUB_LEAF) v.AddAnimationComponent (leaf[0], 0, 1, turned (l.part, l.hinge), hub);
-	for (auto &side : LINK) {
-		ANIMATIONCOMPONENT_HANDLE on = hub;
-		for (int i = 0; i < LINKS; i++) {
-			on = v.AddAnimationComponent (joint[i], 0, 1, turned (side[i].part, side[i].hinge), on);
-			for (Leaf &l : side[i].leaf) v.AddAnimationComponent (leaf[i + 1], 0, 1, turned (l.part, l.hinge), on);
+	for (int s = 0; s < 2; s++) {
+		Magazine &m = MAGAZINE[s];
+		for (int i = 0; i < LINKS; i++) {                    // (each on the hub, not on the link before it)
+			Link &l = LINK[s][i];
+			ANIMATIONCOMPONENT_HANDLE on = v.AddAnimationComponent (along[i], 0, 1, Keep (new MGROUP_TRANSLATE (mesh, nullptr, 0, _V(0, 0, m.out * SPAN))), hub);
+			on = v.AddAnimationComponent (raised[i], 0, 1, Keep (new MGROUP_TRANSLATE (mesh, nullptr, 0, Y * SPAN)), on);
+			on = v.AddAnimationComponent (head[i], 0, 1, Keep (new MGROUP_ROTATE (mesh, l.part.grp, l.part.n, l.pin, l.axis, (float)PI)), on);
+			for (Leaf &f : l.leaf) v.AddAnimationComponent (leaf[i + 1], 0, 1, turned (f.part, f.hinge), on);
 		}
+		v.AddAnimationComponent (tray, 0, 1, moved (m.tray, PITCH * (LINKS - 1)), hub);
+		for (int k = 0; k < 2; k++) v.AddAnimationComponent (posts, 0, 1, turned (m.post[k], m.fold[k]), hub);
 	}
 	rise = v.CreateAnimation (0), tilt = v.CreateAnimation (0), reach = v.CreateAnimation (0);
 	for (Boom &b : BOOM) {
@@ -67,13 +102,56 @@ void DgvWarpRing::Pose ()
 	const double first = FIRST_LIFT / LIFT, up = LIFT * (first * Ease (way, LIFT1_AT) + (1 - first) * Ease (way, LIFT2_AT));
 	for (int k = 0; k < STAGES; k++) v.SetAnimation (mast[k], Stage (k, up) / LIFT);
 	v.SetAnimation (turn, Ease (way, TURN_AT));
-	for (int i = 0; i < LINKS; i++) v.SetAnimation (joint[i], Ease (way, JOINT_AT[i]));
+	Place at[LINKS];
+	Feed (way, at);
+	for (int i = 0; i < LINKS; i++) v.SetAnimation (along[i], at[i].along / SPAN), v.SetAnimation (raised[i], at[i].up / SPAN), v.SetAnimation (head[i], at[i].head / PI);
+	v.SetAnimation (tray, at[0].up / (PITCH * (LINKS - 1))), v.SetAnimation (posts, Ease (way, POSTS_AT));
 	for (int i = 0; i <= LINKS; i++) v.SetAnimation (leaf[i], Ease (way, LEAF_AT[i]));
 	v.SetAnimation (rise, Ease (way, RISE_AT)), v.SetAnimation (tilt, Ease (way, TILT_AT)), v.SetAnimation (reach, Ease (way, REACH_AT));
-	const double open = std::clamp ((way - JOINT_AT[0].from) / (JOINT_AT[LINKS - 1].to - JOINT_AT[0].from), 0.0, 1.0);
+	const double open = std::clamp ((way - FEED_AT.from) / (FEED_AT.to - FEED_AT.from), 0.0, 1.0);
 	const double k = RING_MASS / mass * RING_RADIUS2 * open * open;
 	v.SetPMI (body + _V(0.35 * k, 0.65 * k, k));
 	v.SetSize (std::max (size, way > 0 ? size + LIFT + (REACH + 0.4 - size) * open : size));
+}
+
+// what other ships run into: the stores in the bay, the mast and its hub, every link where it stands, the booms
+void DgvWarpRing::Shape ()
+{
+	const VECTOR3 o = TURN.at;                               // (the mast's axis; the ship's y = o.y + 0.325)
+	const double base = o.y - 0.545, first = FIRST_LIFT / LIFT, lift = LIFT * (first * Ease (way, LIFT1_AT) + (1 - first) * Ease (way, LIFT2_AT));
+	const double angle = TURN.angle * Ease (way, TURN_AT), cs = std::cos (angle), sn = std::sin (angle);
+	auto box = [&](VECTOR3 lo, VECTOR3 hi) {
+		VECTOR3 p[8];
+		for (int i = 0; i < 8; i++) p[i] = _V(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z);
+		v.AddCollisionHull (p, 8);
+	};
+	auto onhub = [&](VECTOR3 p) { p -= o; return o + _V(cs * p.x + sn * p.z, p.y + lift, cs * p.z - sn * p.x); };
+	v.ClearCollisionHulls ();
+	box (_V(-0.93, base, o.z - 2.35), _V(0.93, base + 0.1, o.z + 2.38));
+	for (int s : {-1, 1}) box (_V(s > 0 ? 0.51 : -0.93, base, o.z - 2.35), _V(s > 0 ? 0.93 : -0.51, base + 1.63, o.z + 2.38));
+	box (_V(-0.31, base, o.z - 0.24), _V(0.31, base + 1.5 + lift, o.z + 0.24));
+	const double top = LINK[0][LINKS - 1].pin.y, rail = 0.32 + 1.95;
+	VECTOR3 p[8];
+	for (int i = 0; i < 8; i++) p[i] = onhub (_V(i & 1 ? 0.52 : -0.52, top + (i & 2 ? 0.10 : 0), o.z + (i & 4 ? rail : -rail)));
+	v.AddCollisionHull (p, 8);
+	Place at[LINKS];
+	Feed (way, at);
+	for (int s = 0; s < 2; s++) for (int i = 0; i < LINKS; i++) {
+		const VECTOR3 &pin = LINK[s][i].pin;
+		const double ch = std::cos (at[i].head), sh = std::sin (at[i].head), leaves = Ease (way, LEAF_AT[i + 1]);
+		for (int k = 0; k < 8; k++) {
+			const double a = k & 1 ? LINK_LENGTH : 0, c = (k & 2 ? 1 : -1) * (k & 4 ? 0.455 + 0.08 * leaves : 0.455), n = k & 4 ? 0.138 + 0.40 * leaves : 0;      // (from its first pin)
+			p[k] = onhub (_V(c, pin.y + at[i].up - a * sh + n * ch, pin.z + MAGAZINE[s].out * (at[i].along + a * ch + n * sh)));
+		}
+		v.AddCollisionHull (p, 8);
+	}
+	if (way > RISE_AT.from) for (const Boom &b : BOOM) {
+		const double t = b.tilt.angle * Ease (way, TILT_AT), len = 1.6 + b.reach * Ease (way, REACH_AT);
+		const VECTOR3 foot = b.tilt.at + _V(0, BOOM_RISE * Ease (way, RISE_AT), 0), to = _V(-std::sin (t), std::cos (t), 0), side = _V(to.y, -to.x, 0) * 0.05;
+		for (int k = 0; k < 8; k++) p[k] = foot + to * (k & 1 ? len : 0.0) + side * (k & 2 ? 1.0 : -1.0) + _V(0, 0, k & 4 ? 0.14 : -0.14);
+		v.AddCollisionHull (p, 8);
+	}
+	shaped = way;
 }
 
 // 0..1: how much sun falls on the ship (1: as at the Earth)
@@ -120,7 +198,9 @@ void DgvWarpRing::Step (double simdt, OBJHANDLE ship)
 {
 	double field = 0, energy = 0;
 	if (ship) oapiVesselChannel (ship, "dgv:warp:way", &way), oapiVesselChannel (ship, "dgv:warp:field", &field), oapiVesselChannel (ship, "dgv:warp:energy", &energy);
-	if (way != posed) Pose (), posed = way;
+	const bool moves = way != posed;
+	if (moves) Pose (), posed = way;
+	if (shaped < 0 || std::fabs (way - shaped) > SHAPE_STEP || (!moves && way != shaped)) Shape ();
 	Glow (simdt, field, energy);
 }
 

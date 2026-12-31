@@ -4274,6 +4274,7 @@ void Vessel::UpdateBodyForces ()
 		contact_tau.Set (0,0,0);
 		part_tc.assign (np, Vector (0,0,0));
 		contact_sr = 1.0;
+		for (DWORD j = 0; j < ncattach; j++) if (cattach[j]->mate) cattach[j]->mate->attach_Fc.Set (0,0,0), cattach[j]->mate->attach_tc.Set (0,0,0);
 		part_vx.assign (np, Vector (0,0,0));
 		part_jx.assign (np, 0.0);
 		part_hit.assign (np, 0.0);
@@ -5817,7 +5818,11 @@ void Vessel::ContactsResolved (const std::vector<contact::Point> &pts, int index
 		if (p.a != index) Jp = -Jp;
 		Vector F (tmul (s0->R, Jp) * (sr/h));
 		Vector rv (tmul (s0->R, r));
-		int part = sm.PartAt (rv);
+		// (on a payload aboard: its attachment, on the core, carries the blow, not the
+		// part of the vessel nearest to it - a ring about the ship tore its fins off)
+		const Vessel *aboard = (const Vessel*)(p.a == index ? p.onA : p.onB);
+		if (aboard) for (DWORD j = 0; j < ncattach; j++) if (cattach[j]->mate == aboard) cattach[j]->mate->attach_Fc += F, cattach[j]->mate->attach_tc += crossp (F, rv - dmg.cg);
+		int part = aboard ? 0 : sm.PartAt (rv);
 		if (part < 0 || part >= (int)part_Fc.size()) continue;
 		// [impl13] (a point where a part has gone - the cells of a jettisoned tank under the pod -
 		// is on the part it hung from: the forces on lost parts were left out of the loads)
@@ -5965,7 +5970,12 @@ void Vessel::UpdateStructuralLoads ()
 	Vector tau (Amom + contact_tau);
 	Vector alpha (tau.x / I.x, tau.y / I.y, tau.z / I.z);
 	const Vector &w = s0->omega;
-	StackBreak::AttachmentLoads (this, a, alpha, w); // (its payloads: torn loose when overloaded)
+	if (StackBreak::AttachmentLoads (this, a, alpha, w)) { // (its payloads: torn loose when overloaded - and what struck one no longer moves the vessel)
+		F.Set (0,0,0);
+		for (size_t j = 0; j < np; j++) F += part_F[j] + part_Fc[j];
+		a = F / mass, tau = Amom + contact_tau;
+		alpha.Set (tau.x / (pmi.x * mass), tau.y / (pmi.y * mass), tau.z / (pmi.z * mass));
+	}
 	double mextra = mass - StructMass(); // (propellant and payloads: at the core)
 
 	// the load of each joint: what accelerates the parts beyond it beyond
@@ -6661,7 +6671,9 @@ void Vessel::CollectHulls (const StateVectors &s, std::vector<collision::HullRef
 		sc.pos = s.pos + mul (s.R, c->attach_rpos);
 		sc.R.Set (s.R);
 		sc.R.postmul (c->attach_rrot);
+		const size_t own = hl.size ();
 		c->CollectHulls (sc, hl);
+		for (size_t k = own; k < hl.size (); k++) hl[k].aboard = c;
 	}
 }
 

@@ -53,6 +53,8 @@ def link (n): return (n[0], int (''.join (c for c in n[1:] if c.isdigit ()))) if
 def pinned (a, b):
 	if {a, b} in ({'R12', 'L12'}, {'R2', 'BoomR3'}, {'L2', 'BoomL3'}): return True          # (the ring's lock; the booms' heads in their cups)
 	(s, i), (t, j) = link (a), link (b)
+	if 'Hub' in (a, b) and (a + b).replace ('Hub', '')[:4] in ('Post', 'Tray'): return True          # (the posts' pivots)
+	if a[:4] in ('Post', 'Tray') and b[:4] in ('Post', 'Tray'): return a[4:5] == b[4:5]          # (the tray's shoes run on its posts)
 	if i is None or j is None: return {a, b} in ({'Mast4', 'Hub'},) or a[:5] == b[:5] == 'BoomR' or a[:5] == b[:5] == 'BoomL'
 	return abs (i - j) <= 1 and (s == t or 0 in (i, j)) and not (a[-1] in 'pm' and b[-1] in 'pm') or a.rstrip ('pm') == b.rstrip ('pm')
 def itself (P, pose, skip=()):

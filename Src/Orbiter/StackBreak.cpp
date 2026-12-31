@@ -367,19 +367,24 @@ void StackBreak::ReleaseChildren (Vessel *v, bool destroy, const char *reason, c
 	}
 }
 
-void StackBreak::AttachmentLoads (Vessel *v, const Vector &a, const Vector &alpha, const Vector &w)
+bool StackBreak::AttachmentLoads (Vessel *v, const Vector &a, const Vector &alpha, const Vector &w)
 {
-	if (!v->ncattach || v->destroyed) return;
+	bool struck = false;
+	if (!v->ncattach || v->destroyed) return struck;
 	for (DWORD j = 0; j < v->ncattach; j++) {
 		AttachmentSpec *as = v->cattach[j];
 		Vessel *c = as->mate;
 		if (!c) continue;
+		const Vector Fc (c->attach_Fc), tc (c->attach_tc);
+		c->attach_Fc.Set (0,0,0), c->attach_tc.Set (0,0,0);
 		double m = 0.0, I[3][3] = {{0,0,0},{0,0,0},{0,0,0}};
 		c->AccumulatePayload (Vector (0,0,0), Matrix (1,0,0, 0,1,0, 0,0,1), m, I);
 		if (m <= 0.0) continue;
 		Vector r (c->attach_rpos - v->dmg.cg);
 		Vector ac (a + crossp (r, alpha) + crossp (crossp (r, w), w));
-		double L = m * ac.length();
+		// (what holds it: what moves it, less what other bodies press on it)
+		const Vector Q (Fc - ac * m); // (what it presses on the vessel with)
+		double L = Q.length();
 		// (a carrier built for more than the default has latches to match: six tenths of it, so that they give before it does)
 		const double lf = v->StructureReady() ? std::max (structure::LOADFACTOR, 0.6 * v->Structure().LoadFactor()) : structure::LOADFACTOR;
 		double S = structure::SAFETY * structure::G0 * lf * m * Spread (v->Name(), c->Name());
@@ -395,9 +400,34 @@ void StackBreak::AttachmentLoads (Vessel *v, const Vector &a, const Vector &alph
 			snprintf (detail, sizeof (detail), "%s, from %s at %.1f g", c->Name(), v->Name(), ac.length() / structure::G0);
 			flightevent::Post (flightevent::WARNING, "Payload torn loose", detail);
 		}
+		const double M = v->mass, share = 1.0 - S / L;
+		const Vector Iv (v->pmi * M);
+		const Matrix rrot (c->attach_rrot);
 		if (!v->DetachChild (as, 0.0)) continue;
-		if (dv.length2() > 0.0 && std::isfinite (dv.x + dv.y + dv.z)) c->AddVelocity (dv);
+		if (Fc.length2() > 0.0 && v->mass > 0.0 && !v->supervessel && !v->attach) {
+			// struck itself: the vessel took no more of the blow than the
+			// attachment's strength, and gives back what it was given with the
+			// payload fast to it; the payload has the rest (the whole impulse
+			// of the contacts, not the share of it taken as force in the step)
+			const double hJ = td.SimDT / std::max (v->contact_sr, 1e-6);
+			const Vector Qs (Q * (S / L)), was (Fc * (hJ / M));
+			const Vector dV (Qs * (hJ / v->mass) - was), dC ((Fc - Qs) * (hJ / m) - was);
+			const Vector back (tc.x / Iv.x, tc.y / Iv.y, tc.z / Iv.z), own (tmul (rrot, tc - crossp (Fc, r)));
+			const Vector Ic (c->pmi * c->mass);
+			const Vector dwV (back * (-share * hJ)), dwC (Vector (own.x / Ic.x, own.y / Ic.y, own.z / Ic.z) * (share * hJ) + tmul (rrot, dwV));
+			if (std::isfinite (dV.x + dV.y + dV.z + dC.x + dC.y + dC.z + dwV.x + dwV.y + dwV.z + dwC.x + dwC.y + dwC.z)) {
+				v->AddVelocity (mul (v->s0->R, dV));
+				c->AddVelocity (mul (v->s0->R, dC));
+				v->s0->omega += dwV, c->s0->omega += dwC;
+			}
+			// (and its parts' loads: what the attachment still pressed on it with)
+			if (v->part_Fc.size()) v->part_Fc[0] += Qs - Fc;
+			if (v->part_tc.size()) v->part_tc[0] -= tc * share;
+			v->contact_tau -= tc * share;
+			struck = true;
+		} else if (dv.length2() > 0.0 && std::isfinite (dv.x + dv.y + dv.z)) c->AddVelocity (dv);
 	}
+	return struck;
 }
 
 // =======================================================================

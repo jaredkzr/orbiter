@@ -756,6 +756,8 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVRingLoadTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVRing)
+	# ... and hit by others: it stops them, or is torn loose
+	set_tests_properties(Scenario.DGVRingHitTest PROPERTIES TIMEOUT 60 ENVIRONMENT "ORBITER_DAMAGE=1")
 	set_tests_properties(Scenario.DGVRingRecordTest PROPERTIES FIXTURES_SETUP DGVRingRecording)
 	add_test(
 		NAME Scenario.DGVRingPlaybackTest

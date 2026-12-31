@@ -4,8 +4,8 @@
 """The warp drive: a payload that fills the DG-V's bay and folds out into a ring round the ship. Drawn folded, in the ship's frame; how it
 moves: dgv_warp_ring.py; its textures: dgv_warp_paint.py. Called by dgv_payloads.py, which also writes DgvWarpMesh.h with header ().
 
-Parts that move as one: Mast1-4 (the first stage stands on the base), Hub, R1-R12 and L1-L12 (the links), each of these with two emitter leaves
-(..p, ..m), BoomRC (the carriage), BoomR0-3, and the left ones. Body is what stays in the bay: base, mast foot, flywheels, tanks, power, pipes."""
+Parts that move as one: Mast1-4 (the first stage stands on the base), Hub (with the feeder's rails), R1-R12 and L1-L12 (the links), each of these
+with two emitter leaves (..p, ..m), TrayR, PostR0, PostR1 (a magazine: what lifts the stack, its two pairs of posts), BoomRC (the carriage), BoomR0-3, and the left ones. Body is what stays in the bay: base, mast foot, flywheels, tanks, power, pipes."""
 
 import math
 import numpy as np
@@ -109,8 +109,11 @@ def leaf (M, part, f, e, glow, a0=A0, a1=A1):
 		a = -lx / 2 + lx * (k + .5) / n; i = len (g.v); b = Fr (f ((a0 + a1) / 2 + a - .055, e * W.LEAF_AT[0], W.LEAF_AT[1]), f.n, f.c, f.a); S.turned (g, b, [(.0085, 0), (.0085, .110)], 'plate', 8, (1, 1)); mapped (g, i, plain ('steel', b))
 		i = len (g.v); S.slab (g, Fr (f ((a0 + a1) / 2 + a, e * (CW - .010), .0445), f.a, f.c, f.n), .10, .030, -.0015, .0, 'plate', .004, .0005, 1, 1); mapped (g, i, plain ('steel', b))
 
-def body (M, part, f, odd, i, side, glow):
-	"""a link's frame, coils, pipes and hinges. odd: its first pin lies over the outer face, its last under the inner one"""
+def hook (g, f):
+	"""half a hinge, open below and behind: the next link's pin comes up into it, and a pin it lies on slides out backwards"""
+	for P in (((-.013, -.0475), (.058, -.0475), (.058, HI - .004), (.046, HI - .004), (-.004, -.026)), ((.0145, -.080), (.020, -.0855), (.040, -.0855), (.052, -.060), (.052, -.040), (.0145, -.040))): solid (g, [[f (*p, z) for p in P] for z in (-.010, .010)], 'plate')
+def body (M, part, f, i, side, glow):
+	"""a link's frame, coils, pipes and hinges: open hooks where it begins, the pin and its drive where it ends, both under the inner face"""
 	wh, dk, an, mi, cu, gl = M ('white', part), M ('anodark', part), M ('anod', part), M ('milled', part), M ('coil', part), M (glow, part)
 	mid = (LO + HI) / 2; dep = HI - LO; duct = Fr (f (0, 0, -.008), f.c, f.n, f.a); DW_, DH_, DR = .43, .074, .034
 	for e in (1, -1):          # longerons: composite boxes, their joints sleeved
@@ -138,10 +141,13 @@ def body (M, part, f, odd, i, side, glow):
 	for c, r, mt in ((.262, .0085, 'he'), (.286, .0085, 'he'), (-.258, .0070, 'orange'), (-.276, .0070, 'orange'), (-.294, .0055, 'rubber')):
 		g = M (mt, part); q = .024; P = [f (A0 + .005, c, q - .012), f (A0 + .10, c, q), f (A1 - .10, c, q), f (A1 - .005, c, q - .012)]; j = len (g.v); S.tube (g, P, r, 'plate', 6, (0, 0)); Kit._mark (g, j, 'path', np.array (P), None)
 	for k in range (7): [bar_ (mi, f (.19 + (L - .38) * k / 6, c - .031, .0252), f (.19 + (L - .38) * k / 6, c + .031, .0252), .016, .021, f.n, .003) for c in (.274, -.276)]
-	# the hinges: lugs, by turns the link's own and its neighbour's; the last pin's drive is this link's
-	for a, s, over, off in ((0.0, 1, odd, .024), (L, -1, not odd, 0.0))[:1 if i == W.K else 2]:
-		n_ = W.EO if over else -W.EI; foot = [(s * .058, LO + .006), (s * .058, HI - .004)]
-		for c in (-.392, -.205, .181, .368): fr = Fr (f (a, c + off, 0), f.a, f.n, f.c); lug (an, fr, foot, (0, n_), .027, .020)
+	# the hinges: hooks at its beginning; at its end lugs, the pin and the drive
+	for a, s, off in ((0.0, 1, .024), (L, -1, 0.0))[:1 if i == W.K else 2]:
+		n_ = -W.EI; foot = [(s * .058, LO + .006), (s * .058, HI - .004)]
+		for c in (-.392, -.205, .181, .368):
+			fr = Fr (f (a, c + off, 0), f.a, f.n, f.c)
+			if s > 0: hook (an, fr)
+			else: lug (an, fr, foot, (0, n_), .027, .020)
 		if s < 0:
 			ax = Fr (f (a, 0, n_), f.a, f.n, f.c); turned (mi, Fr (f (a, -.425, n_), f.a, f.n, f.c), [(.0105, 0), (.0125, .003), (.0125, .847), (.0105, .850)], 'plate', 10, (1, 1))
 			rr = min (.0395, .0395); turned (M ('white', part), Fr (f (a, -.118, n_), f.a, f.n, f.c), [(rr - .005, 0), (rr, .004), (rr, .100), (rr - .006, .106), (rr - .006, .130), (rr, .136), (rr, .232), (rr - .005, .236)], 'plate', 18, (1, 1)); turned (dk, Fr (f (a, -.012, n_), f.a, f.n, f.c), [(rr - .0055, .001), (rr - .0015, .004), (rr - .0015, .020), (rr - .0055, .023)], 'plate', 18, (0, 0))
@@ -166,10 +172,20 @@ def hub (M):
 	f = At (R.hub ()); h = 'Hub'; wh, dk, an, mi = M ('white', h), M ('anodark', h), M ('anod', h), M ('milled', h); e_ = .258
 	beam (wh, Fr (f (0, 0, -.052), f.a, f.c, f.n), 2 * e_, 2 * CW - .06, 0, HI + .052, .010); beam (dk, Fr (f (0, 0, -.030), f.a, f.c, f.n), 2 * e_ + .006, 2 * CW - .04, 0, .030, .003)
 	for s in (1, -1):
-		for c in (-.392, -.205, .181, .368): lug (an, Fr (f (s * W.S0, c * s, 0), f.a * -s, f.n, f.c), [(.056, LO + .006), (.056, HI - .004)], (0, W.EO), .027, .020)
-		turned (mi, Fr (f (s * W.S0, -.425, W.EO), f.a, f.n, f.c), [(.0105, 0), (.0125, .003), (.0125, .847), (.0105, .850)], 'plate', 10, (1, 1)); turned (wh, Fr (f (s * W.S0, -.118, W.EO), f.a, f.n, f.c), [(.0345, 0), (.0395, .004), (.0395, .100), (.0335, .106), (.0335, .130), (.0395, .136), (.0395, .232), (.0345, .236)], 'plate', 18, (1, 1))
+		for c in (-.27, .27): b = Fr (f (s * e_, c, -.012), f.c, f.n, f.a * s); beam (an, b, .17, .062, 0, .024, .004); [turned (mi, on (b, x, 0, .023), [(.013, 0), (.013, .014), (.009, .019), (0, .019)], 'plate', 14) for x in (-.05, .05)]          # (the lock that keeps the last link in the feeder)
 		for c in (1, -1): plate (M, 'emitter', f.side (.0, c * (CW - .0299), -.004, c), .13, h, .0012)
 	for e, n in ((1, 'p'), (-1, 'm')): leaf (M, 'Hub' + n, f, e, 'glow0', -e_ + .004, e_ - .004)
+	# the feeder: a rail on each side that carries the link lying between them, its rollers, and the brackets the magazines' posts hang from
+	for e in (1, -1):
+		q = 1.95 + W.S0; beam (wh, Fr (f (0, e * .506, -.020), f.c, f.n, f.a), .026, .070, -q, q, .004)
+		for sg in (1, -1):
+			beam (an, Fr (f (sg * .17, e * .424, -.022), f.a, f.n, f.c * e), .11, .046, 0, .070, .003); fast (M, [f (sg * .17 + a, e * .5195, -.022 + b) for a in (-.035, .035) for b in (-.012, .012)], f.c * e, 'hexa', .013, up=f.n, part=h)
+			for a in (.14, .60, 1.02, 1.50, 1.93):
+				b = Fr (f (sg * (W.S0 + a), e * .4755, 0), f.a, f.c, f.n); turned (dk, b, [(.0165, -.044), (.0165, -.006)], 'plate', 14, (1, 1)); beam (mi, Fr (f (sg * (W.S0 + a), e * .4830, -.050), f.a, f.c, f.n), .030, .040, -.003, .003, .001)
+			for a, c in W.POSTS:
+				b = Fr (f (sg * (W.S0 + a), e * .4925, 0), f.a, f.n, f.c * e); solid (an, [[b (x, y, z) for x, y in ((-.045, -.050), (.045, -.050), (.022, W.POST_N - .018), (-.022, W.POST_N - .018))] for z in (0, .012)], 'plate')
+				turned (mi, Fr (f (sg * (W.S0 + a), e * (c - .009), W.POST_N), f.a, f.n, f.c * e), [(.008, 0), (.010, .002), (.010, .5135 - c), (.008, .5155 - c)], 'plate', 12, (1, 1)); turned (wh, Fr (f (sg * (W.S0 + a), e * .5045, W.POST_N), f.a, f.n, f.c * e), [(.017, 0), (.017, .022), (.013, .026)], 'plate', 16)
+		plate (M, 'mast', f.side (.62, e * .5195, -.020, e), .085, h)
 	# its outer face: two screwed covers over the ring's cross connections, flat: the folded leaves lie 6 mm above it
 	u = f.up (0, 0, HI)
 	for c in (1, -1): t = on (u, 0, c * .205); slab (an, t, .40, .36, 0, .0026, 'plate', .016, .0008, 1, 2); fast (M, [t (a, b, .0026) for a, b in frame_line (.40, .36, .016, .09)], u.z, 'torx', .0105, up=u.x, part=h)
@@ -180,6 +196,21 @@ def hub (M):
 	i = len (dk.v); S.solid (dk, [[b ((.199 + .006 * (j % 2)) * math.cos (2 * math.pi * j / (2 * k)), (.199 + .006 * (j % 2)) * math.sin (2 * math.pi * j / (2 * k)), z) for j in range (2 * k)] for z in (.026, .048)], 'plate', (1, 1)); Kit._mark (dk, i, 'free')
 	for s in (1, -1): d = Fr (f (0, s * .30, -.052), X, Z, -Y); slab (an, d, .13, .13, 0, .016, 'plate', .02, .003, 1, 2); turned (M ('white', h), d, [(.050, .012), (.050, .060), (.046, .066), (.034, .070), (.034, .120), (.030, .125)], 'plate', 24); pipe (M ('orange', h), [d (.0, .045, .05), d (.0, .085, .055), d (.03, .10, .03), d (.05, .10, .0)], .006, 6)
 
+def magazine (M, side):
+	"""what a stack stands in: the tray that lifts it, two pairs of posts it climbs, each with its rack; drawn folded, the tray at the bottom"""
+	top, f = At (R.link (side, W.K)), At (R.link (side, 1)); t = 'Tray' + side; an, mi, dk, wh = (M (n, t) for n in ('anod', 'milled', 'anodark', 'polyw'))
+	for k, (a, c) in enumerate (W.POSTS):
+		beam (an, Fr (f (a, 0, LO - .017), f.n, f.a, f.c), .022, .056, -(c - .0085), c - .0085, .003)
+		for x in (-.31, .31): beam (wh, f.up (a, x, LO - .006, 1), .050, .10, 0, .0045, .002)
+		for e in (1, -1):
+			for s in (1, -1): beam (an, Fr (f (a + s * .0245, e * (c - .010), LO - .017), f.n, f.a, f.c * e), .022, .007, 0, .017, .001)
+			turned (dk, Fr (f (a - .050, e * (c - .070), LO - .017), f.n, f.a * -1, f.c * e), [(.011, 0), (.011, .050), (.007, .053), (.007, .062)], 'plate', 12)          # (its climbing drive)
+		p = 'Post%s%d' % (side, k); pa, pm, pd = M ('white', p), M ('milled', p), M ('anodark', p); d = -1 if k == 0 else 1
+		for e in (1, -1):
+			q = Fr (top (a, e * c, W.POST_N), top.a, top.c, -top.n); beam (pa, q, .038, .011, .012, W.POST_LEN, .002); turned (pm, Fr (top (a, e * c - .0055, W.POST_N), top.a, top.n, top.c), [(.019, 0), (.019, .011)], 'plate', 16)
+			for y in np.arange (.05, W.POST_LEN - .05, .024): flat (pd, Fr (q (0, -e * .0055, y), top.a, -top.n, top.c * -e), .020, .011, .0005)
+		beam (pa, Fr (top (a + d * .027, 0, W.POST_N - W.POST_LEN + .009), top.a, top.n, top.c), .016, .016, -c - .0055, c + .0055, .002)
+	bar_ (an, f (W.POSTS[0][0], 0, LO - .017), f (W.POSTS[1][0], 0, LO - .017), .07, .020, f.n, .004)
 MS, MC = (.232, .207, .182, .157, .132), (.300, .272, .244, .216, .188)          # the mast's stages: half their depth and width
 MB, MTOP = -.505, .955
 def mast (M):
@@ -267,7 +298,7 @@ def guides (M):
 	for z in (W.Z0 + .62, W.Z0 + 1.75, W.Z0 - .62, W.Z0 - 1.75):
 		for s in (1, -1):
 			x = s * .492; bar_ (an, A3 (x, DK, z), A3 (x, top, z), .014, .060, Z, .003); slab (wh, Fr (A3 (s * .4850, (DK + top) / 2 + .06, z), Z, Y, -X * s), .044, top - DK - .20, 0, .0065, 'plate', .004, .002, 1, 1)
-		b = R.link ('R', W.K)[0][1] - W.EO + .0035; [box (wh, (x - .045, b - .034, z - .05), (x + .045, b - .006, z + .05), .010, .006, 2) for x in (-.36, .36)]; [turned (dk, Fr (A3 (x, DK, z), X, Z, Y), [(.030, 0), (.030, .008), (.018, .012), (.018, b - .034 - DK)], 'plate', 18, (0, 0)) for x in (-.36, .36)]
+		b = R.link ('R', 1)[0][1] + LO + .005; [box (wh, (x - .045, b - .034, z - .05), (x + .045, b - .006, z + .05), .010, .006, 2) for x in (-.36, .36)]; [turned (dk, Fr (A3 (x, DK, z), X, Z, Y), [(.030, 0), (.030, .008), (.018, .012), (.018, b - .034 - DK)], 'plate', 18, (0, 0)) for x in (-.36, .36)]
 		bar_ (an, A3 (-.49, DK + .02, z), A3 (.49, DK + .02, z), .05, .04, Y, .005)
 def stores (M):
 	an, dk, mi, wh, cu, he, orng, ru, al = (M (n) for n in ('anod', 'anodark', 'milled', 'white', 'copper', 'he', 'orange', 'rubber', 'alu')); T1, T2 = .075, .640
@@ -322,13 +353,14 @@ def warp (M):
 	keep = Kit.TOL[0]; Kit.TOL[0] = .0007
 	stores (M); mast (M); hub (M); booms (M)
 	for side in 'RL':
+		magazine (M, side)
 		for i in range (1, W.K + 1):
-			f = At (R.link (side, i)); n = '%s%d' % (side, i); body (M, n, f, i % 2 == 1, i, side, 'glow%d' % i)
+			f = At (R.link (side, i)); n = '%s%d' % (side, i); body (M, n, f, i, side, 'glow%d' % i)
 			for e, k in ((1, 'p'), (-1, 'm')): leaf (M, n + k, f, e, 'glow%d' % i)
 	Kit.TOL[0] = keep
 
 # what it weighs: kg, z [m] of each thing's middle
-MASS = {'base, frames, guides': (500, .40), 'mast': (360, .40), 'hub': (120, .40), 'links': (24 * 70, .40), 'booms, rails': (190, .40), 'pipes, cables': (100, .40), 'flywheels': (4 * 130, 1.21), 'power conditioners': (190, 1.26),
+MASS = {'base, frames, guides': (500, .40), 'mast': (330, .40), 'hub, magazines': (150, .40), 'links': (24 * 70, .40), 'booms, rails': (190, .40), 'pipes, cables': (100, .40), 'flywheels': (4 * 130, 1.21), 'power conditioners': (190, 1.26),
 	'tanks ahead, above': (220, 1.90), 'tanks ahead, below': (240, 2.27), 'tanks behind, above': (230, -.93), 'tanks behind, below': (240, -1.43), 'cryocoolers': (120, -.24), 'pumps': (90, -.66), 'heat exchangers': (100, -.44)}
 def weight (): m = sum (a for a, _ in MASS.values ()); return m, sum (a * z for a, z in MASS.values ()) / m
 def header (g, mats, move):
@@ -337,15 +369,17 @@ def header (g, mats, move):
 	for n, i in g.items (): parts.setdefault (n.split ('_')[0], []).append (i)
 	v = lambda p: '{%.4f, %.4f, %.4f}' % tuple (np.asarray (p, float) + move + 0.0); d = lambda p: '{%g, %g, %g}' % tuple (np.asarray (p, float) + 0.0); most = max (len (l) for n, l in parts.items () if n != 'Body')
 	P = lambda n: '{{%s}, %d}' % (', '.join (map (str, parts[n])), len (parts[n])); J = lambda at, ax, an: '{%s, %s, %.5f}' % (v (at), d (ax), an); T_ = lambda n: '{%.4f, %.4f}' % W.TIMES[n]
-	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The warp drive's moving parts (Meshes/DeltaGliderV/Payloads/warp_drive.msh): groups, hinges and times, in its frame, as modelled:", '// folded. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_payloads.py from dgv_warp_ring.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvwarp {',
-		'struct Part { UINT grp[%d]; UINT n; };' % most, 'struct Hinge { VECTOR3 at, axis; double angle; };     // [rad]', 'struct Leaf { Part part; Hinge hinge; };', 'struct Link { Part part; Hinge hinge; Leaf leaf[2]; };     // hinge: on the link before it, the first on the hub', 'struct Boom { Part carriage, stage[4]; Hinge tilt; double reach; };     // [m] how much longer it gets', 'struct Span { double from, to; };     // shares of the whole way',
+	o = ['// Copyright (c) Martin Schweiger', '// Licensed under the MIT License', '', "// The warp drive's moving parts (Meshes/DeltaGliderV/Payloads/warp_drive.msh): groups, hinges, places and times, in its frame, as modelled:", '// folded. Written by Utils/VesselKit/DeltaGliderV/blender/dgv_payloads.py from dgv_warp_ring.py. Do not edit by hand.', '', '#pragma once', '#include "Orbitersdk.h"', '', 'namespace dgvwarp {',
+		'struct Part { UINT grp[%d]; UINT n; };' % most, 'struct Hinge { VECTOR3 at, axis; double angle; };     // [rad]', 'struct Leaf { Part part; Hinge hinge; };', 'struct Link { Part part; VECTOR3 pin, axis; Leaf leaf[2]; };     // pin: at its beginning, in the stack; a turn about the axis heads it down', 'struct Magazine { Part tray, post[2]; Hinge fold[2]; double out; };     // out: which way its links run, along z', 'struct Boom { Part carriage, stage[4]; Hinge tilt; double reach; };     // [m] how much longer it gets', 'struct Span { double from, to; };     // shares of the whole way; of one link\'s turn',
 		'const int LINKS = %d, STAGES = %d;' % (W.K, W.STAGES - 1), 'const double LIFT = %.4f, FIRST_LIFT = %.4f, BOOM_RISE = %.4f;     // [m] the mast, before the hub turns; the booms\' carriages' % (R.lift, W.FIRST_LIFT, W.BOOM_RISE)]
 	o += ['static Part MAST[STAGES] = {%s};' % ', '.join (P ('Mast%d' % k) for k in range (1, W.STAGES)), 'static Part HUB = %s;' % P ('Hub'), 'const Hinge TURN = %s;' % J ((0, 0, W.Z0), (0, 1, 0), math.pi / 2)]
 	leaf_ = lambda n, fr, e, k: '{%s, %s}' % (P (n + k), J (*R.leaf (fr, e))); two = lambda n, fr: '{%s, %s}' % (leaf_ (n, fr, 1, 'p'), leaf_ (n, fr, -1, 'm'))
 	o += ['static Leaf HUB_LEAF[2] = %s;' % two ('Hub', R.hub ()), 'static Link LINK[2][LINKS] = {     // right, left']
-	for s in 'RL': o += ['	{'] + ['		{%s, %s, %s},' % (P ('%s%d' % (s, i)), J (*R.pin (s, i)), two ('%s%d' % (s, i), R.link (s, i))) for i in range (1, W.K + 1)] + ['	},']
+	for s in 'RL': o += ['	{'] + ['		{%s, %s, %s},' % (P ('%s%d' % (s, i)), v (R.pin (s, i)[0]) + ', ' + d (R.pin (s, i)[1]), two ('%s%d' % (s, i), R.link (s, i))) for i in range (1, W.K + 1)] + ['	},']
 	o += ['};', 'static Boom BOOM[2] = {'] + ['	{%s, {%s}, %s, %.4f},' % (P ('Boom%sC' % s), ', '.join (P ('Boom%s%d' % (s, k)) for k in range (4)), J (R.boom (s)[0], (0, 0, 1), R.boom (s)[1]), R.boom (s)[2]) for s in 'RL'] + ['};']
-	o += ['const Span %s = %s;' % (a, T_ (b)) for a, b in (('LIFT1_AT', 'lift1'), ('TURN_AT', 'turn'), ('LIFT2_AT', 'lift2'), ('RISE_AT', 'rise'), ('TILT_AT', 'tilt'), ('REACH_AT', 'reach'))] + ['const Span JOINT_AT[LINKS] = {%s};' % ', '.join (T_ ('joint%d' % i) for i in range (1, W.K + 1)), 'const Span LEAF_AT[LINKS + 1] = {%s};     // the hub\'s, the links\'' % ', '.join (T_ ('leaf%d' % i) for i in range (W.K + 1))]
+	o += ['static Magazine MAGAZINE[2] = {'] + ['	{%s, {%s, %s}, {%s, %s}, %d},' % (P ('Tray' + s), P ('Post%s0' % s), P ('Post%s1' % s), J (*R.post (s, 0)), J (*R.post (s, 1)), 1 if s == 'R' else -1) for s in 'RL'] + ['};']
+	o += ['const double LINK_LENGTH = %.4f, PITCH = %.4f, BEND = %.2f;     // [m] from pin to pin, from link to link in the stack; so much of a place a link runs straight' % (R.L, W.PITCH, W.BEND), 'const double HEADING[LINKS] = {%s};     // [rad] of the ring\'s places, from the feeder on' % ', '.join ('%.6f' % h for h in R.head), 'const Span FEED_AT = {%.6f, %.6f}, SLIDE = {%g, %g}, RISE = {%g, %g};' % (*W.FEED, *W.SLIDE, *W.RISE)]
+	o += ['const Span %s = %s;' % (a, T_ (b)) for a, b in (('POSTS_AT', 'posts'), ('LIFT1_AT', 'lift1'), ('TURN_AT', 'turn'), ('LIFT2_AT', 'lift2'), ('RISE_AT', 'rise'), ('TILT_AT', 'tilt'), ('REACH_AT', 'reach'))] + ['const Span LEAF_AT[LINKS + 1] = {%s};     // the hub\'s, the links\'' % ', '.join (T_ ('leaf%d' % i) for i in range (W.K + 1))]
 	C = R._chain (R.head); q = [C[i - 1][0] + C[i - 1][1] * R.L / 2 + C[i - 1][2] * .30 for i in (2, 6, 10)]
 	o += ['const UINT GLOW[LINKS + 1] = {%s};     // the materials that shine: the hub\'s, the links\'' % ', '.join (str (mats['glow%d' % i]) for i in range (W.K + 1)), 'const VECTOR3 LIGHT[6] = {%s};     // the open ring\'s light on the ship' % ', '.join (v ((s * a, b, W.Z0)) for s in (1, -1) for a, b in q), 'const double REACH = %.2f;     // [m] from its middle to the open ring\'s far side' % (max (float (np.hypot (o_[0] + R.L, 0)) for o_, _, _ in C) if 0 else 10.75), '', '} // namespace dgvwarp', '']
 	return '\n'.join (o)

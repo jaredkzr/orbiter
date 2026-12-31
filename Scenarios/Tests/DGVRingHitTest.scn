@@ -1,0 +1,96 @@
+BEGIN_DESC
+The DeltaGlider V's warp drive hit by others: a crate stopped by its ring, one through its opening, one where the half open ring is not yet, a glider that tears it loose
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/DGVRingHitTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship HA
+END_FOCUS
+
+BEGIN_SHIPS
+HA:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 280.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  RADIATOR 1 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS CTRL wd_unfold 1
+  WARPDRIVE 1 0 0
+  PAYLOAD warp_drive 0
+END
+PA:DGV_crate_medium
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 284.0 51982.6685767396
+  AROT 180 0 0
+END
+HB:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 281.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  RADIATOR 1 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS CTRL wd_unfold 1
+  WARPDRIVE 1 0 0
+  PAYLOAD warp_drive 0
+END
+PB:DGV_crate_medium
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 285.0 51982.6685767396
+  AROT 180 0 0
+END
+HC:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 282.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  RADIATOR 1 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS CTRL wd_unfold 1
+  WARPDRIVE 0.45 0 0
+  PAYLOAD warp_drive 0
+END
+PC:DGV_crate_medium
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 286.0 51982.6685767396
+  AROT 180 0 0
+END
+HD:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 283.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  RADIATOR 1 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS CTRL wd_unfold 1
+  WARPDRIVE 1 0 0
+  PAYLOAD warp_drive 0
+END
+PD:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 287.0 51982.6685767396
+  AROT 180 0 0
+END
+END_SHIPS

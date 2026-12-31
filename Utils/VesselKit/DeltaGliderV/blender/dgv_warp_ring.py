@@ -3,10 +3,12 @@
 
 """The warp drive's ring: its shape, how it folds, and when each part moves. No drawing here: numpy only.
 
-Folded, twelve links lie in a stack ahead of the mast (R) and twelve behind it (L), each on rigid hinges at its ends, the pins by turns on
-the link's inner and outer face. The mast lifts both stacks out of the bay, the hub on it turns them a quarter turn, then the hinges open
-one after the other from the hub outwards: a closed ring round the ship, in the plane z = Z0. Then two emitter leaves rise from every
-link, and a boom on each side rides up its rail, tilts and reaches out to the second link.
+Folded, twelve links lie in a stack ahead of the mast (R) and twelve behind it (L), all the same way up, each stack in a magazine of four
+posts that hangs from the hub. The mast lifts both out of the bay and the hub on it turns them a quarter turn; then they stay where they are.
+The top link lies in the feeder, two rails out from the hub: it runs out along them, the ring's end first; the stack goes up by one, and the next
+link's far pin comes up into the open hooks at the end of the one before. So the ring grows out of the feeder, each link following the one before
+it along the ring's own line; a hinge never turns by more than from one place's angle to the next. When the last link is in, the empty posts fold
+up under the rails, two emitter leaves rise from every link, and a boom on each side rides up its rail, tilts and reaches out to the second link.
 
 A link's own frame: a along it from the hub on, n away from the ring's middle, c across; a x c = n (as numbers, in Orbiter's axes)."""
 
@@ -16,8 +18,9 @@ import numpy as np
 Z0 = .40                              # [m, the ship's frame] the mast; the ring's plane
 S0 = .32                              # the first hinges: this far from the mast
 K = 12                                # links a side
-EO, EI = .080, .062                   # the pins: over the outer face, under the inner one
-Y1 = 1.18                             # the first link's height in the stack
+EI = .062                             # the pins: under the inner face
+PITCH = .140                          # from link to link in the stack
+Y1 = 1.18                             # the top link's height in the stack: the feeder's
 CY, A, B, E = .25, 10.19, 4.77, 2.3  # the ring's middle, its half axes along the links, its shape (2: an ellipse)
 LEAF_AT = .463, .040                  # a leaf's hinge: c, n
 LEAF_OPEN = 100                       # [deg]
@@ -27,6 +30,10 @@ BOOM = .66, -.38                      # a boom's foot: x, y
 BOOM_RISE = 1.50
 BOOM_LINK, BOOM_A, BOOM_N = 2, .17, -.062      # it holds this link, so far before its end, at its inner face
 BOOM_LEN = 1.60                       # folded, from its foot's pivot to its tip
+SLIDE, RISE = (0, .64), (.60, 1)      # of one link's turn: the ring runs out by a link, the stack goes up by one
+BEND = .30                            # so much of its way a link runs straight, in the rails, before it turns
+POSTS = (.50, .4655), (1.76, .4820)   # a magazine's posts, a pair each: a, +-c of their pivots; they fold towards each other
+POST_N, POST_LEN = -.112, 1.535       # their pivots' height by the feeder's link; how far down they reach
 
 X, Y, Z = np.eye (3)
 
@@ -54,27 +61,39 @@ class Ring:
 		s.L = round (lo, 4); q = walk (lo); s.top = float (y[q[0]])
 		h = np.array ([math.atan2 (-(y[b] - y[a]), x[b] - x[a]) % (2 * math.pi) for a, b in zip (q, q[1:])])
 		for _ in range (30):          # the least change of the headings that shuts the ring with these hinges
-			e = s._end (h)[0]; J = np.array ([(s._end (h + 1e-6 * (np.arange (K) == i))[0] - e) / 1e-6 for i in range (K)]); h = h - J * e / (J @ J)
+			h[0] = 0; e = s._end (h)[0]; J = np.array ([(s._end (h + 1e-6 * (np.arange (K) == i))[0] - e) / 1e-6 if i else 0 for i in range (K)]); h = h - J * e / (J @ J)          # (the first lies in the feeder: level)
 		s.head = h; s.turn = np.diff (np.r_[0, h])          # clockwise, 0 outwards; the turn at each hinge
 	def _end (s, h): o, d, n = s._chain (h)[-1]; return o + d * s.L
 	def _chain (s, h):
 		"""where the links lie open, in the ring's plane (x outwards, y up): their beginnings, directions, outward normals"""
-		q = np.array ((S0, s.top + EO)); out = []
-		for i in range (K):
-			d, n = np.array ((math.cos (h[i]), -math.sin (h[i]))), np.array ((math.sin (h[i]), math.cos (h[i]))); a, b = (EO, -EI) if i % 2 == 0 else (-EI, EO)
-			o = q - n * a; out.append ((o, d, n)); q = o + d * s.L + n * b
+		q = np.array ((S0, s.top - EI)); out = []
+		for i in range (K): d, n = np.array ((math.cos (h[i]), -math.sin (h[i]))), np.array ((math.sin (h[i]), math.cos (h[i]))); out.append ((q + n * EI, d, n)); q = q + d * s.L
 		return out
 	def link (s, side, i):
-		"""link i's frame, folded: origin, a, c, n (side: 'R', 'L'; i from 1)"""
-		f = 1 if side == 'R' else -1; odd = i % 2; y = Y1 - sum (2 * (EI if k % 2 else EO) for k in range (1, i)); u = 1 if odd else -1
-		o = np.array ((0, y, Z0 + f * (S0 if odd else S0 + s.L))); return o, Z * f * u, X * f, Y * u
+		"""link i's frame, folded: origin, a, c, n (side: 'R', 'L'; i from 1, at the bottom)"""
+		f = 1 if side == 'R' else -1; return np.array ((0, Y1 - (K - i) * PITCH, Z0 + f * S0)), Z * f, X * f, Y
 	def pin (s, side, i):
-		"""the hinge between link i - 1 (the hub: 0) and link i: a point of it, its axis, the angle it opens by [rad]"""
-		o, a, c, n = s.link (side, i); at = o + n * (EO if i % 2 else -EI); t = s.turn[i - 1]
-		return at, X * (-1 if side == 'R' else 1), -t if i == 1 else math.pi - t if i % 2 == 0 else -math.pi - t
+		"""the hinge at link i's beginning: a point of it, folded, and its axis: a turn about it heads the link down"""
+		o, a, c, n = s.link (side, i); return o - n * EI, X * (1 if side == 'R' else -1)
+	def heading (s, p):
+		"""a link's, p places on from the feeder"""
+		k = min (K - 1, int (p)); q = p - k if k else ease (p, BEND, 1); return s.head[k] if k == K - 1 else s.head[k] + q * (s.head[k + 1] - s.head[k])
+	def feed (s, u):
+		"""u: 0..1, the feeding. [(along, up, heading)] of links 1..K: how far each one's first pin has gone from its place in the stack"""
+		c = min (u, 1) * (K - 1); j = min (K - 2, int (c)); run, up = j + ease (c - j, *SLIDE), j + ease (c - j, *RISE); out = [None] * K; q = None
+		for i in range (1, K + 1):          # from the feeder outwards
+			w = K - i          # (so many go before it)
+			if run <= w: out[i - 1] = (0.0, PITCH * min (up, w), 0.0); q = np.array ((s.L, 0.0)) if run == w else None; continue          # in its stack, or waiting in the feeder
+			h = s.heading (run - w)
+			if q is None: q = np.array ((s.L * (run - w), 0.0))
+			out[i - 1] = (float (q[0]), PITCH * w + float (q[1]), h); q = q + s.L * np.array ((math.cos (h), -math.sin (h)))
+		return out
 	def leaf (s, frame, e):
 		"""the hinge of the leaf at c = e * .. (e: 1, -1) of a link's (or the hub's) frame"""
 		o, a, c, n = frame; return o + c * e * LEAF_AT[0] + n * LEAF_AT[1], a, math.radians (-LEAF_OPEN * e)
+	def post (s, side, k):
+		"""the hinge of a magazine's pair of posts (k: 0 near the hub, 1 the far one): folded up they point at each other"""
+		o, a, c, n = s.link (side, K); return o + a * POSTS[k][0] + n * POST_N, X * (1 if side == 'R' else -1), -math.pi / 2 if k == 0 else math.pi / 2
 	hub = staticmethod (lambda: (np.array ((0, Y1, Z0)), Z, X, Y))
 	@property
 	def lift (s): return s.top - Y1
@@ -84,9 +103,10 @@ class Ring:
 		return np.array ((w * BOOM[0], BOOM[1], Z0)), -w * math.atan2 (v[0], v[1]), float (np.hypot (*v)) - BOOM_LEN
 
 # when each thing moves, as shares of the whole way (0: folded, 1: open); each with a soft start and end
-TIMES = {'lift1': (0, .19), 'turn': (.17, .28), 'lift2': (.27, .36), 'rise': (.76, .83), 'tilt': (.82, .90), 'reach': (.89, 1.0)}
-TIMES.update ({'joint%d' % i: (.35 + .43 * (i - 1) / (K + 1), .35 + .43 * (i + 1) / (K + 1)) for i in range (1, K + 1)})
-TIMES.update ({'leaf%d' % i: (.76 + .15 * i / (K + 1), .84 + .15 * i / (K + 1)) for i in range (0, K + 1)})
+TRAVEL = 120                          # [s] the whole way (DgvWarpDrive.h)
+TIMES = {k: (a / TRAVEL, b / TRAVEL) for k, (a, b) in {'lift1': (0, 14), 'turn': (12, 21), 'lift2': (20, 27), 'posts': (95, 102), 'rise': (97, 103), 'tilt': (102, 108), 'reach': (107, 116)}.items ()}
+FEED = 27 / TRAVEL, 95 / TRAVEL       # (not softened: each link's step is)
+TIMES.update ({'leaf%d' % i: ((102 + i * .9) / TRAVEL, (109 + i * .9) / TRAVEL) for i in range (0, K + 1)}); TIMES['leaf%d' % K] = ((102 + K * .9) / TRAVEL, 1.0)
 def ease (t, a, b): u = min (1, max (0, (t - a) / (b - a))); return u * u * (3 - 2 * u)
 
 def stage (R, k, lift):
@@ -101,9 +121,12 @@ def pose (R, t):
 	def leaves (name, W, frame, i):
 		for sg, n in ((1, 'p'), (-1, 'm')): at, ax, an = R.leaf (frame, sg); P[name + n] = W @ rot (ax, an * e ('leaf%d' % i), at)
 	leaves ('Hub', H, R.hub (), 0)
+	F = R.feed ((t - FEED[0]) / (FEED[1] - FEED[0]) if t > FEED[0] else 0)
 	for side in 'RL':
-		W = H
-		for i in range (1, K + 1): at, ax, an = R.pin (side, i); W = W @ rot (ax, an * e ('joint%d' % i), at); P['%s%d' % (side, i)] = W; leaves ('%s%d' % (side, i), W, R.link (side, i), i)
+		f = 1 if side == 'R' else -1
+		for i in range (1, K + 1): at, ax = R.pin (side, i); x, y, h = F[i - 1]; W = H @ shift (Z * f * x + Y * y) @ rot (ax, h, at); P['%s%d' % (side, i)] = W; leaves ('%s%d' % (side, i), W, R.link (side, i), i)
+		P['Tray' + side] = H @ shift (Y * F[0][1])
+		for k in range (2): at, ax, an = R.post (side, k); P['Post%s%d' % (side, k)] = H @ rot (ax, an * e ('posts'), at)
 		at, an, more = R.boom (side); U = shift (Y * BOOM_RISE * e ('rise')); P['Boom%sC' % side] = U; U = U @ rot (Z, an * e ('tilt'), at)
 		for k in range (4): P['Boom%s%d' % (side, k)] = U @ shift (Y * more * e ('reach') * k / 3)
 	return P
@@ -112,5 +135,9 @@ if __name__ == '__main__':
 	R = Ring (); print ('link %.4f  hub %.3f  lift %.3f' % (R.L, R.top, R.lift)); print ('turns', np.degrees (R.turn).round (1), 'last heading', math.degrees (R.head[-1]))
 	C = R._chain (R.head); tip = np.array ([o + d * a + n * .49 for o, d, n in C for a in (.055, R.L - .055)]); print ('tips', tip.max (0), tip.min (0), 'width', 2 * tip[:, 0].max (), 'height', tip[:, 1].max () - tip[:, 1].min ())
 	print ('end', R._end (R.head)); print ('stack', [round (float (R.link ('R', i)[0][1]), 3) for i in range (1, 13)]); print ('boom', R.boom ('R'), 'far pin z', Z0 + S0 + R.L, Z0 - S0 - R.L)
-	P = pose (R, 1); o, a, c, n = R.link ('R', 12); print (P['R12'] @ np.r_[o + a * R.L, 1], P['L12'] @ np.r_[R.link ('L', 12)[0] + R.link ('L', 12)[1] * R.L, 1])
+	P = pose (R, 1)
+	for sd in 'RL': o, a, c, n = R.link (sd, K); print (sd, 'end', (P['%s%d' % (sd, K)] @ np.r_[o + a * R.L, 1])[:3])
+	for i in range (K): o, a, c, n = R.link ('R', i + 1); w = (P['R%d' % (i + 1)] @ np.r_[o, 1])[:2]; assert np.abs (w - C[i][0]).max () < 1e-6, (i, w, C[i][0])
+	ts = np.linspace (*FEED, 6801); A_ = np.array ([[q for q in R.feed ((t - FEED[0]) / (FEED[1] - FEED[0]))] for t in ts]); dt = (ts[1] - ts[0]) * TRAVEL; v = np.hypot (*np.moveaxis (np.diff (A_[..., :2], axis=0), -1, 0)) / dt; hd = A_[..., 2]
+	out = A_[:, :, 0] > 0; j = np.degrees (np.abs (np.diff (hd, axis=1))); print ('fastest pin %.2f m/s, a hinge turns at most %.1f deg/s, stands at most at %.1f deg' % (v.max (), np.abs (np.diff (j, axis=0)).max () / dt, j.max ()))
 	o, a, c, n = R.link ('R', 2); print ('boom tip', (P['BoomR3'] @ np.r_[BOOM[0], BOOM[1] + BOOM_LEN, Z0, 1])[:3], 'cup', (P['R2'] @ np.r_[o + a * (R.L - BOOM_A) + n * BOOM_N, 1])[:3])
