@@ -31,6 +31,7 @@ const char *DgvWarpDrive::Refusal (Order what, const Ship &s) const
 	if (way < 1) return "unfold the ring first";
 	if (trouble != Trouble::None) return Name (trouble);
 	if (what == Order::Field) return s.energy < FULL && field <= 0 ? "charge it first" : nullptr;
+	if (s.energy >= 1) return "the flywheels are full";
 	if (s.radiator < 1) return "extend the radiator first";
 	return s.reactors ? nullptr : "the reactors are off";
 }
@@ -62,7 +63,7 @@ void DgvWarpDrive::Step (double dt, const Ship &s, Orders &o)
 	const bool open = way >= 1 && o.unfold;
 	if (!open || ill) o.charge = o.field = false;
 	if (o.field && Refusal (Order::Field, s)) o.field = false;
-	if (o.charge && s.radiator < 1) o.charge = false;
+	if (o.charge && (s.radiator < 1 || s.energy >= 1)) o.charge = false;
 	if (o.field) field = std::min (1.0, field + dt / RISE);
 	else field = std::max (0.0, field - dt / (ill ? DROP : FALL));
 	feeds = o.charge && s.power;

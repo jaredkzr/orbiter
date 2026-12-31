@@ -131,6 +131,8 @@ TEST_CASE ("warp drive: charge, ready, field up and down", "[dgv][warp]")
 	r.s.energy = 1;
 	r.Run (1);
 	CHECK (r.d.Now () == State::Ready);
+	CHECK_FALSE (r.o.charge);                               // full: done
+	CHECK (r.d.Refusal (Order::Charge, r.s));
 	r.o.field = true;
 	r.Run (0.5 * DgvWarpDrive::RISE);
 	CHECK (r.d.Now () == State::FieldUp);
@@ -157,6 +159,9 @@ TEST_CASE ("warp drive: charge, ready, field up and down", "[dgv][warp]")
 		CHECK (r.d.Way () < 1);
 	}
 	SECTION ("no charging with the radiator in") {
+		r.s.energy = 0.5, r.o.charge = true;
+		r.Run (0.1);
+		CHECK (r.d.Feeds ());
 		r.s.radiator = 0.9;
 		r.Run (0.1);
 		CHECK_FALSE (r.o.charge);

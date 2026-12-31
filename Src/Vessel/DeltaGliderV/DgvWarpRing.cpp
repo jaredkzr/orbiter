@@ -8,7 +8,7 @@
 using namespace dgvwarp;
 
 namespace {
-const double SHINE = 170, CHARGED = 7;                   // the emitters' light with the field up, and of full flywheels (1: 300 cd/m2)
+const double SHINE = 450, CHARGED = 7;                   // the emitters' light with the field up, and of full flywheels (1: 300 cd/m2)
 const double LIGHT_SLEW = 0.8;                           // [1/s] the field's light changes no faster, whatever the time runs at
 const double WAVE = 6, WAVE_DEPTH = 0.14;                // [s] a soft swell goes round the ring: well under 1 Hz
 const float BLUE[3] = {0.0f, 0.70f, 1.0f}, LAMP[3] = {0.02f, 0.52f, 1.0f};
