@@ -199,6 +199,12 @@ public:
 	// coupling terms
 
 	Vector EulerInv_zero (const Vector &tau, const Vector &omega) const;
+
+	/// Over a step too long for any torque to be resolved (a ship-time
+	/// warp's, of hours or days): the body turns on evenly, at the rate it
+	/// had. A torque held over such a step (the air's trace in a low orbit)
+	/// spun it up until it was torn apart. Returns false for shorter steps.
+	bool CoastAttitude ();
 	// Trivial angular acceleration calculation: ignores cross-axis
 	// coupling terms and torque, and always returns zero
 

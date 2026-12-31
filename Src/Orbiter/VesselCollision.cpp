@@ -10,6 +10,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include "Psys.h"
+
+extern PlanetarySystem *g_psys;
 
 extern TimeData td;
 
@@ -108,6 +111,15 @@ void VesselCollider::Begin (const std::vector<VesselBase*> &bodies, double h)
 			double d = a.v->s0->pos.dist (b.v->s0->pos);
 			double reach = a.r + b.r + SpeedBound (a.v, b.v, a.r, b.r)*h + 0.1;
 			if (!(d <= reach)) continue; // (also a state gone bad: not paired with every vessel)
+			// (the contacts take the paths over the step as straight. Where gravity
+			// bends them apart by more than the vessels' size within it - at a high
+			// time acceleration, vessels on different orbits - they say nothing of
+			// a meeting: ships left in orbit "collided" across a planet, and were
+			// thrown out of their orbits)
+			if (d > a.r + b.r && h > 1.0) {
+				double bend = 0.5 * (g_psys->Gacc (a.v->s0->pos) - g_psys->Gacc (b.v->s0->pos)).length() * h * h;
+				if (bend > a.r + b.r) continue;
+			}
 			pairs.push_back ({a.v, b.v});
 			for (const Cand *c : {&a, &b})
 				if (c->dyn && std::find (dynamic.begin(), dynamic.end(), c->v) == dynamic.end()) {

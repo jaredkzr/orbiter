@@ -248,7 +248,7 @@ void RigidBody::RelativisticUpdate ()
 	// frame: the moments evaluate the gravity sources' ephemerides)
 	Vector accDummy, tau;
 	GetIntermediateMoments (accDummy, tau, *s1, 1.0, dt);
-	arot.Set (EulerInv_full (tau, s1->omega));
+	if (!CoastAttitude ()) arot.Set (EulerInv_full (tau, s1->omega));
 	// (the new state as the step's change from the old, the base reset to it:
 	// accumulated over a trip, the increments would grow to parsecs, each
 	// step's change rounded to metres there, a drift of hundreds of m/s)
