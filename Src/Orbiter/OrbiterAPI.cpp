@@ -683,7 +683,10 @@ DLLEXPORT bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info)
 	info->donor = NULL;
 	for (size_t k = 0; g_psys && k < g_psys->nStar (); k++) {
 		const Star *s = g_psys->GetStar ((int)k);
-		if (s->OrbitPrimary () == bh && bh->DiscRate () > 0.0) { info->donor = (OBJHANDLE)s; break; }
+		if (s->OrbitPrimary () != bh || bh->DiscRate () <= 0.0) continue;
+		// (one near filling its lobe (Eggleton 1983): not the S-stars, far out from Sgr A*)
+		double q3 = std::cbrt (s->Mass () / bh->Mass ()), lobe = 0.49 * q3 * q3 / (0.6 * q3 * q3 + std::log1p (q3)) * s->GPos ().dist (bh->GPos ());
+		if (s->Size () > 0.5 * lobe) { info->donor = (OBJHANDLE)s; break; }
 	}
 	return true;
 }
@@ -788,7 +791,8 @@ DLLEXPORT bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec)
 	if (spec->hTarget || !spec->star) {
 		c->SetTarget ((const Body*)spec->hTarget);
 		const Body *b = (const Body*)spec->hTarget;
-		if (!(b && b->Type () == OBJTP_BLACKHOLE && spec->altitude <= 0.0)) rs.altitude = std::max (spec->altitude, 0.0);
+		bool own = b && (b->Type () == OBJTP_BLACKHOLE || (b->Type () == OBJTP_STAR && ((const Star*)b)->CatalogueIndex () >= 0)); // (a default of its own)
+		if (!(own && spec->altitude <= 0.0)) rs.altitude = std::max (spec->altitude, 0.0);
 	} else {
 		int i = startargets::Get ().Find (spec->star);
 		if (i < 0) return false;
@@ -806,6 +810,27 @@ DLLEXPORT bool oapiRelTripEngage (OBJHANDLE hVessel, bool on)
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !g_psys->isVessel (v)) return false;
 	return v->RelTrip()->Engage (on);
+}
+
+DLLEXPORT bool oapiRelTripStop (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	return v && g_psys->isVessel (v) && v->RelTrip()->BringToRest ();
+}
+
+DLLEXPORT bool oapiRelTripProfile (OBJHANDLE hVessel, RELTRIPPROFILE *prof)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !prof || !g_psys->isVessel (v)) return false;
+	reltravel::Controller *c = v->RelTrip ();
+	if (!c->Engaged ()) c->Preview ();
+	reltravel::Profile p = c->GetProfile ();
+	if (!p.ok) return false;
+	double total;
+	prof->elapsed = c->Progress (p, total);
+	prof->time = p.time, prof->shipTime = p.ship, prof->vmax = p.vmax;
+	prof->properDv = p.properDv, prof->usedDv = p.used;
+	return true;
 }
 
 DLLEXPORT bool oapiRelTripInfo (OBJHANDLE hVessel, RELTRIPINFO *info)

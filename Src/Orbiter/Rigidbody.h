@@ -143,6 +143,8 @@ public:
 	// the body reached a black hole's inner horizon (lost: its state held from then on)
 	bool InStrongField () const { return StrongFieldHole () != nullptr; }
 	const class BlackHole *StrongFieldHole () const;
+	/// the neutron star whose tides may matter here (within 100,000 km), or null
+	const class Star *NeutronStarNear () const;
 	// within a black hole's strong field (Kerr flight): the hole
 	virtual void RelHorizon (const CelestialBody *hole) {}
 	// the body crossed a black hole's event horizon
@@ -199,6 +201,12 @@ public:
 	// coupling terms
 
 	Vector EulerInv_zero (const Vector &tau, const Vector &omega) const;
+
+	/// Over a step too long for any torque to be resolved (a ship-time
+	/// warp's, of hours or days): the body turns on evenly, at the rate it
+	/// had. A torque held over such a step (the air's trace in a low orbit)
+	/// spun it up until it was torn apart. Returns false for shorter steps.
+	bool CoastAttitude ();
 	// Trivial angular acceleration calculation: ignores cross-axis
 	// coupling terms and torque, and always returns zero
 

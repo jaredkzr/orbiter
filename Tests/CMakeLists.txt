@@ -255,6 +255,14 @@ set_target_properties(Relativity.Kinematics PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_test(NAME Relativity.Kinematics COMMAND $<TARGET_FILE:Relativity.Kinematics>)
 set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 
+# Kinds of stars (the Relativistic Travel MFD's list of targets)
+add_executable(Stars.Class Stars.Class.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/StarClass.cpp)
+target_include_directories(Stars.Class PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Stars.Class Catch2::Catch2WithMain)
+set_target_properties(Stars.Class PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Stars.Class COMMAND $<TARGET_FILE:Stars.Class>)
+set_tests_properties(Stars.Class PROPERTIES TIMEOUT 60)
+
 # The cities' maps load, their pavements are drawn whole (CityKerbs.h)
 add_executable(Cities.Kerbs Cities.Kerbs.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/CityOsm.cpp)
 target_include_directories(Cities.Kerbs PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
@@ -680,6 +688,8 @@ if (ORBITER_TEST_EXE)
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
 	set_tests_properties(Scenario.BlackHoleTest PROPERTIES TIMEOUT 300)
+	# neutron stars: the pulsars of Config/Systems, an orbit, tides
+	set_tests_properties(Scenario.NeutronStarTest PROPERTIES TIMEOUT 200 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# DeltaGlider V: the Systems failures option, off (warnings only) and on (a second run of the same scenario)
 	set_tests_properties(Scenario.DGVFailuresTest PROPERTIES ENVIRONMENT "ORBITER_SYSTEMS_FAILURES=0")
 	add_test(

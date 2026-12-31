@@ -1,0 +1,38 @@
+BEGIN_HYPERDESC
+<h1>Neutron stars: spin, tides, arrival</h1>
+The neutron stars of the world: their masses, sizes, spins, the companion
+of PSR J0437-4715 on its orbit. A delta-glider keeps a circular orbit
+20,000 km from the Vela Pulsar; another, 1000 km from it, is torn
+apart by its tides.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+  Script Tests/NeutronStarTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DS
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DS
+  MODE Extern
+  POS 4 0 -20
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_SHIPS
+DS:DeltaGlider
+  STATUS Orbiting Sun
+  ELEMENTS 3.0e14 0.00000 0.0 0.0 0.0 90.0 51982.6685767396
+  AROT 0 0 0
+END
+LOW:DeltaGlider
+  STATUS Orbiting Earth
+  ELEMENTS 7.0e6 0.00000 0.0 0.0 0.0 0.0 51982.6685767396
+  AROT 0 0 0
+END
+END_SHIPS

@@ -11,6 +11,9 @@
 #include "Trajectory.h"
 #include "Maneuver.h"
 #include "Transfer.h"
+#include "RelTravel.h"
+#include "Relativity.h"
+#include "Pane.h"
 #include "Astro.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +24,7 @@ extern Camera *g_camera;
 extern Vessel *g_focusobj;
 extern PlanetarySystem *g_psys;
 extern TimeData td;
+extern Pane *g_pane;
 
 namespace {
 	const ImU32 COL_PATH      = IM_COL32( 60, 200, 255, 255); // trajectory before the first node
@@ -56,6 +60,24 @@ namespace {
 		else if (fabs (d) < 1e8) snprintf (buf, sizeof(buf), "%.1f km", d * 1e-3);
 		else snprintf (buf, sizeof(buf), "%.0f km", d * 1e-3);
 		return buf;
+	}
+
+	// a time to go, from seconds to millennia
+	std::string TripTimeStr (double dt)
+	{
+		char buf[64];
+		if (dt > 365.25 * 86400.0) { snprintf (buf, sizeof(buf), "%.2f years", dt / (365.25 * 86400.0)); return buf; }
+		long s = (long)std::max (dt, 0.0);
+		if (s >= 86400) snprintf (buf, sizeof(buf), "%ldd %02ld:%02ld:%02ld", s / 86400, (s / 3600) % 24, (s / 60) % 60, s % 60);
+		else snprintf (buf, sizeof(buf), "%02ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
+		return buf;
+	}
+
+	// the vessel's trip autopilot, if it has a target
+	reltravel::Controller *RelTripOf (Vessel *v)
+	{
+		reltravel::Controller *c = v ? v->RelTrip (false) : nullptr;
+		return c && (c->HasTarget () || c->Resting ()) ? c : nullptr;
 	}
 
 	float Dist2 (const ImVec2 &a, const ImVec2 &b) { float x = a.x - b.x, y = a.y - b.y; return x*x + y*y; }
@@ -96,14 +118,29 @@ void MapView::SetOn (bool o)
 
 		mapRef = ReferenceBody (g_focusobj);
 		if (!mapRef) return;
+		// (on a relativistic trip: the body both the vessel and the target
+		// are about, the way there in view)
+		const reltravel::Controller *trip = RelTripOf (g_focusobj);
+		bool under = trip && trip->Engaged ();
+		double rtrip = 0.0;
+		if (under && trip->settings.target) {
+			for (const CelestialBody *c = mapRef; c && rtrip <= 0.0; c = c->Primary())
+				for (const Body *q = trip->settings.target; q; ) {
+					const CelestialBody *p = q->ElRef ();
+					if (q == c || p == c) { mapRef = c, rtrip = std::max (c->Size(), (trip->settings.target->GPos() - c->GPos()).length()); break; }
+					if (!p || p == q) break;
+					q = p;
+				}
+		}
 		// extent of the predicted trajectory (or of the current orbit) about the body
 		Vector r (g_focusobj->GPos() - mapRef->GPos()), v (g_focusobj->GVel() - mapRef->GVel());
 		double mu = Ggrav * mapRef->Mass();
 		double energy = 0.5 * dotp (v, v) - mu / r.length();
-		double rmax = r.length();
-		if (energy < 0.0) rmax = std::max (rmax, std::min (-mu / energy, 4.0 * r.length())); // (apoapsis)
+		double rmax = std::max (r.length(), rtrip);
+		if (under) { if (rtrip <= 0.0) rmax *= 3.0; } // (leaving the system: room to go)
+		else if (energy < 0.0) rmax = std::max (rmax, std::min (-mu / energy, 4.0 * r.length())); // (apoapsis)
 		trajectory::Predictor *pr = g_pOrbiter->Predictor();
-		if (auto pred = pr ? pr->Latest() : nullptr) {
+		if (auto pred = pr && !under ? pr->Latest() : nullptr) {
 			for (const auto &seg : pred->segs) {
 				Vector ofs (seg.ref->GPos() - mapRef->GPos());
 				for (const auto &p : seg.pts) rmax = std::max (rmax, (ofs + p.r).length());
@@ -284,7 +321,10 @@ void MapView::Display ()
 	labels.clear();
 	marked.clear();
 	if (on) DrawMap (pred.get());
-	else DrawBurnCue (pred.get());
+	else {
+		DrawBurnCue (pred.get());
+		DrawTripCue ();
+	}
 }
 
 void MapView::UpdateWarp ()
@@ -327,7 +367,10 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 	bool overUi = ImGui::IsWindowHovered (ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemActive () ||
 		ImGui::IsPopupOpen ("", ImGuiPopupFlags_AnyPopupId);
 	bool mouseFree = !overUi || drag != Drag::NONE;
-	if (pred) {
+	// (on a relativistic trip: its own way drawn instead. The prediction
+	// keeps the drive as it is now, past where it will reverse)
+	const reltravel::Controller *trip = RelTripOf (g_focusobj);
+	if (pred && !(trip && trip->Engaged () && g_focusobj->Relativistic ())) {
 		for (const auto &seg : pred->segs) {
 			std::vector<Vector> pts;
 			std::vector<double> ts;
@@ -422,6 +465,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 		if (tgt->Type() == OBJTP_VESSEL) DrawMarker (dl, tgt->GPos(), COL_TARGET, tgt->Name(), SHAPE_TRIANGLE);
 
 	DrawTransferPlan (dl);
+	DrawRelTrip (dl);
 	DrawNodes (dl, pred);
 
 	// add a node: click on the trajectory
@@ -496,6 +540,13 @@ void MapView::Centre (const CelestialBody *cb)
 			for (const CelestialBody *q = b; q; q = q->Primary())
 				if (q->Primary() == cb) { rmax = std::max (rmax, (q->GPos() - cb->GPos()).length()); break; }
 	}
+	if (const reltravel::Controller *c = RelTripOf (g_focusobj)) // (a relativistic trip's target, about this body)
+		for (const Body *q = c->settings.target; q; ) {
+			const CelestialBody *p = q->ElRef ();
+			if (p == cb) { rmax = std::max (rmax, (q->GPos() - cb->GPos()).length()); break; }
+			if (!p || p == q) break;
+			q = p;
+		}
 	for (DWORD i = 0; i < cb->nSecondary() && rmax <= 0.0; i++)
 		rmax = std::max (rmax, (cb->Secondary (i)->GPos() - cb->GPos()).length());
 	mapRef = cb;
@@ -622,6 +673,78 @@ void MapView::DrawTransferPlan (ImDrawList *dl)
 			DrawMarker (dl, c + s.vinfDepVec.unit() * len, IM_COL32 (255, 255, 255, 160), "Departure asymptote", SHAPE_CROSS);
 		}
 	}
+}
+
+void MapView::DrawRelTrip (ImDrawList *dl)
+{
+	reltravel::Controller *c = RelTripOf (g_focusobj);
+	if (!c) return;
+	if (!c->Engaged ()) c->RecentPreview (1.0);
+	reltravel::Controller::Way w;
+	if (!c->GetWay (w)) return;
+	const ImU32 COL = IM_COL32 (110, 255, 170, 230);
+	DrawPath (dl, w.path, COL, 2.0f, !c->Engaged ());
+	if (w.hasTurn) DrawMarker (dl, w.turn, COL, w.hasBrake || c->settings.arrival == reltravel::ARRIVE_FLYBY ? "Coast" : "Drive reverses", SHAPE_DIAMOND);
+	if (w.hasBrake) DrawMarker (dl, w.brake, COL, "Brake", SHAPE_DIAMOND);
+	std::string label = c->DisplayName ();
+	double ts, tt;
+	if (c->Remaining (ts, tt)) label += " at arrival, " + TripTimeStr (ts);
+	DrawMarker (dl, w.arrive, COL, label.c_str (), SHAPE_SQUARE);
+}
+
+void MapView::DrawTripCue ()
+{
+	reltravel::Controller *c = RelTripOf (g_focusobj);
+	if (!c || !c->Engaged () || !g_camera->IsInternal () || !g_pane || g_pane->GetHUDMode () == HUD_NONE) return;
+	const ImU32 COL = IM_COL32 (110, 255, 170, 255);
+	ImDrawList *dl = ImGui::GetBackgroundDrawList ();
+	ImVec2 s;
+	if (c->HasTarget () && !c->Resting ()) {
+		// the target where it is seen: a body where its light left it, both
+		// shifted by the vessel's speed (aberration, in the relativistic view)
+		Vector x, v, o (g_focusobj->GPos ()), ov (g_focusobj->GVel ());
+		c->TargetState (td.SimT0, x, v);
+		if (c->settings.star < 0) {
+			VECTOR3 pe;
+			oapiGetObservedPos ((OBJHANDLE)c->settings.target, _V(o.x, o.y, o.z), _V(ov.x, ov.y, ov.z), &pe);
+			x.Set (pe.x, pe.y, pe.z);
+		}
+		Vector d ((x - o).unit ());
+		if (ov.length () >= 1e-3 * relativity::C) d = relativity::Aberrate (d, ov);
+		if (Project (camPos + d * 1e3, s)) {
+			const float r = 12.0f, k = 5.0f;
+			for (int i = 0; i < 4; i++) { // (a box's corners)
+				float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f;
+				dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * (r - k), s.y + sy * r), COL, 2.0f);
+				dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * r, s.y + sy * (r - k)), COL, 2.0f);
+			}
+			dl->AddText (ImVec2 (s.x + r + 5.0f, s.y - 7.0f), COL, c->DisplayName ().c_str ());
+		}
+	}
+	// turning: where the nose (or the tail: the drive pushes either way) goes
+	if (c->AttitudeError () > 2.0 * RAD && c->PushDir ().length () > 0.5) {
+		Vector z (mul (g_focusobj->GRot (), Vector (0, 0, 1)));
+		Vector d (dotp (z, c->PushDir ()) < 0.0 ? -c->PushDir () : c->PushDir ());
+		if (Project (camPos + d * 1e3, s)) dl->AddCircle (s, 14.0f, COL, 24, 2.5f);
+	}
+	const char *what;
+	double t, ship;
+	bool astern = false;
+	if (c->HasTarget () && !c->Resting ()) { // (the drive pushes either way: the target may be behind the tail)
+		Vector x, v;
+		c->TargetState (td.SimT0, x, v);
+		astern = dotp (mul (g_focusobj->GRot (), Vector (0, 0, 1)), x - g_focusobj->GPos ()) < 0.0;
+	}
+	std::string line (c->Resting () ? "Stopping" : reltravel::PhaseName (c->GetPhase ()));
+	if (c->Next (what, t, ship)) line += std::string ("   ") + what + " " + TripTimeStr (t);
+	if (astern) line += "   " + c->DisplayName () + " astern";
+	ImGuiIO &io = ImGui::GetIO ();
+	ImVec2 sz = ImGui::CalcTextSize (line.c_str ());
+	// (below a manoeuvre's cue)
+	ImVec2 p (0.5f * (io.DisplaySize.x - sz.x), g_focusobj->ManeuverNodes ().empty () ? 40.0f : 90.0f);
+	dl->AddText (ImVec2 (p.x + 1.0f, p.y + 1.0f), IM_COL32 (0, 0, 0, 200), line.c_str ());
+	dl->AddText (p, COL, line.c_str ());
+	uianchor::Set ("reltrip.cue", p.x, p.y);
 }
 
 void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
@@ -757,8 +880,16 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 	ImGui::SetNextWindowBgAlpha (0.75f);
 	if (ImGui::Begin ("Map##info", nullptr, flags | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove)) {
 		const CelestialBody *ref = ReferenceBody (g_focusobj);
-		ImGui::Text ("%s orbiting %s", g_focusobj->Name(), ref ? ref->Name() : "-");
-		if (ref) {
+		if (g_focusobj->Relativistic ()) {
+			// (no conic describes it)
+			double v = ref ? (g_focusobj->GVel() - ref->GVel()).length() : g_focusobj->GVel().length();
+			ImGui::Text ("%s   %.5f c", g_focusobj->Name(), v / relativity::C);
+			const reltravel::Controller *c = RelTripOf (g_focusobj);
+			const char *what;
+			double t, ship;
+			if (c && c->Engaged () && c->Next (what, t, ship)) ImGui::Text ("%s %s", what, TripTimeStr (t).c_str());
+		} else ImGui::Text ("%s orbiting %s", g_focusobj->Name(), ref ? ref->Name() : "-");
+		if (ref && !g_focusobj->Relativistic ()) {
 			Vector r (g_focusobj->GPos() - ref->GPos()), v (g_focusobj->GVel() - ref->GVel());
 			double mu = Ggrav * ref->Mass(), rl = r.length();
 			double energy = 0.5 * dotp (v, v) - mu / rl;

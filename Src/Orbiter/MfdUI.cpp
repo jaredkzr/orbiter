@@ -93,7 +93,8 @@ struct Context::Impl {
 	oapi::Font *font[NFONTS] = {};
 	float fontPx[NFONTS] = {};
 	float cellH[NFONTS] = {};
-	float fontForH = 0.0f;
+	float fontForH = 0.0f, fontForScale = 1.0f;
+	float scale = 1.0f;
 
 	DWORD col[NROLES];
 
@@ -125,6 +126,7 @@ struct Context::Impl {
 		bool init = false;
 		float scroll = 0.0f;                         // list scroll [pixels]
 		float dragRem = 0.0f;                        // number: drag not yet a whole step
+		int shown = -1;                              // list: the selection last scrolled to
 	};
 	std::unordered_map<uint32_t, State> state;
 
@@ -141,6 +143,7 @@ struct Context::Impl {
 	int resultIndex = -1;
 
 	std::string tooltip;
+	bool tipDocked = false;          // (at the display's edge, else at the pointer)
 
 	// current plot
 	struct Plot {
@@ -175,11 +178,14 @@ struct Context::Impl {
 
 	void MakeFonts ()
 	{
-		if (fontForH == h && font[0]) return;
+		if (fontForH == h && fontForScale == scale && font[0]) return;
 		ReleaseFonts ();
-		fontForH = h;
+		fontForH = h, fontForScale = scale;
 		float base = std::max (9.0f, h * 9.0f / 200.0f); // as the standard MFD font
-		fontPx[FONT_SMALL] = std::max (8.0f, base * 0.8f);
+		fontPx[FONT_SMALL] = std::max (8.0f, base * 0.8f * std::min (std::sqrt (scale), 1.0f));
+		// (scaled down: not below what reads on a small display)
+		base = std::max (std::min (base, 12.0f), base * scale);
+		fontPx[FONT_SMALL] = std::min (fontPx[FONT_SMALL], base * 0.95f);
 		fontPx[FONT_NORMAL] = base;
 		fontPx[FONT_LARGE] = base * 1.4f;
 		fontPx[FONT_MONO] = base;
@@ -381,17 +387,36 @@ void Context::End ()
 	if (d->skp) {
 		d->ClipTo (nullptr);
 		d->DrawPopups ();
-		if (!d->tooltip.empty() && d->inside) {
+		if (!d->tooltip.empty() && d->inside && d->popup == Impl::POP_NONE) {
 			float u = d->Unit ();
-			float tw = d->TextW (d->tooltip.c_str(), FONT_SMALL) + u * 0.6f;
-			float th = d->cellH[FONT_SMALL] + u * 0.3f;
+			// (in as many lines as it takes)
+			std::vector<std::string> lines;
+			float wmax = d->w - u * 0.8f, tw = 0.0f;
+			std::string line, word;
+			for (const char *c = d->tooltip.c_str(); ; c++) {
+				if (*c && *c != ' ' && *c != '\n') { word += *c; continue; }
+				std::string t = line.empty() ? word : line + ' ' + word;
+				if (!line.empty() && d->TextW (t.c_str(), FONT_SMALL) > wmax) lines.push_back (line), line = word;
+				else line = t;
+				word.clear();
+				if (*c == '\n' || !*c) lines.push_back (line), line.clear();
+				if (!*c) break;
+			}
+			for (const std::string &l : lines) tw = std::max (tw, d->TextW (l.c_str(), FONT_SMALL));
+			tw = std::min (tw + u * 0.6f, d->w);
+			float lh = d->cellH[FONT_SMALL], th = lh * lines.size() + u * 0.3f;
 			float x = std::clamp (d->px + u * 0.6f, 0.0f, std::max (0.0f, d->w - tw));
 			float y = d->py + u * 0.9f;
-			if (y + th > d->h) y = d->py - th - u * 0.3f;
+			if (d->tipDocked) {
+				const Impl::Item *it = d->Find (d->hover);
+				x = 0.0f, tw = d->w;
+				y = it && it->r.y1 > d->h - th ? 0.0f : d->h - th;
+			} else if (y + th > d->h) y = std::max (0.0f, d->py - th - u * 0.3f);
 			Rect r (x, y, x + tw, y + th);
 			d->Fill (r, 0x101010);
 			d->Frame (r, d->col[DIM], 1.0f);
-			d->Txt (r.x0 + u * 0.3f, r.CY(), d->tooltip.c_str(), d->col[BRIGHT], ALIGN_MIDDLE, FONT_SMALL);
+			for (size_t i = 0; i < lines.size(); i++)
+				d->Txt (r.x0 + u * 0.3f, r.y0 + u * 0.15f + lh * i, lines[i].c_str(), d->col[BRIGHT], ALIGN_TOP, FONT_SMALL);
 		}
 		d->skp->SetPen (nullptr);
 		d->skp->SetBrush (nullptr);
@@ -405,6 +430,7 @@ void Context::End ()
 	d->skp = nullptr;
 }
 
+void Context::SetScale (float scale) { d->scale = std::clamp (scale, 0.5f, 2.0f); }
 oapi::Sketchpad *Context::Skp () const { return d->skp; }
 Rect Context::Area () const { return Rect (0.0f, 0.0f, d->w, d->h); }
 float Context::Unit () const { return d->Unit (); }
@@ -774,6 +800,11 @@ bool Context::Number (const char *id, const Rect &r, double *v, const NumberSpec
 
 bool Context::List (const char *id, const Rect &r, const char *const *items, int n, int *sel)
 {
+	return ListColumns (id, r, items, n, sel, nullptr, 0);
+}
+
+bool Context::ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols, const ListMark *marks)
+{
 	Impl &s = *d;
 	uint32_t h = Hash (id);
 	s.Add (h, r, K_LIST, id);
@@ -791,8 +822,14 @@ bool Context::List (const char *id, const Rect &r, const char *const *items, int
 	if (s.TakeClick (h, &cx, &cy)) {
 		int i = (int)std::floor ((cy - r.y0 + st.scroll) / rowH);
 		if (i >= 0 && i < n && i != *sel) *sel = i, changed = true;
+		st.shown = *sel;
 	}
-	// keep the selection in view when it changed from outside
+	// the selection in view when it changed from outside
+	if (*sel != st.shown) {
+		st.shown = *sel;
+		float y = *sel * rowH - st.scroll;
+		if (*sel >= 0 && (y < 0.0f || y + rowH > r.H())) st.scroll = (*sel + 0.5f) * rowH - 0.5f * r.H();
+	}
 	st.scroll = std::clamp (st.scroll, 0.0f, maxScroll);
 
 	s.Fill (r, s.col[BACK]);
@@ -806,7 +843,37 @@ bool Context::List (const char *id, const Rect &r, const char *const *items, int
 		bool hovRow = s.hover == h && s.inside && row.Contains (s.px, s.py);
 		if (i == *sel) s.Fill (row, s.col[ACTIVE]);
 		else if (hovRow) s.Fill (row, Scale (s.col[FILL], 1.6f));
-		TextIn (row, items[i], i == *sel ? s.col[ACCENT] : s.col[TEXT], ALIGN_LEFT|ALIGN_MIDDLE);
+		DWORD tc = i == *sel ? s.col[ACCENT] : s.col[TEXT];
+		if (marks) {
+			const ListMark &m = marks[i];
+			float hr = rowH * 0.42f, cx = row.x0 + rowH * 0.5f, cy = y0 + rowH * 0.5f, rad = std::max (1.5f, hr * m.size);
+			if (m.shape == ListMark::DISC || m.shape == ListMark::BEAMS) Circle (cx, cy, rad, m.col, 1.0f, true);
+			if (m.shape == ListMark::RING) Circle (cx, cy, rad, m.col, std::max (1.5f, rowH * 0.1f));
+			if (m.shape == ListMark::BEAMS) Line (cx - hr * 0.6f, cy + hr, cx + hr * 0.6f, cy - hr, m.col, 1.0f);
+			if (m.shape == ListMark::SHIP) {
+				FVECTOR2 p[3] = { FVECTOR2 (cx, cy - rad), FVECTOR2 (cx + rad * 0.75f, cy + rad), FVECTOR2 (cx - rad * 0.75f, cy + rad) };
+				FillPolygon (p, 3, m.col);
+			}
+			row.x0 += rowH;
+		}
+		if (ncols < 1) { TextIn (row, items[i], tc, ALIGN_LEFT|ALIGN_MIDDLE); continue; }
+		const char *p = items[i];
+		for (int k = 0; k < ncols && p; k++) {
+			const char *e = strchr (p, '\t');
+			std::string t = e ? std::string (p, e) : std::string (p);
+			p = e ? e + 1 : nullptr;
+			// (up to where the next one begins, or the end of the column before)
+			Rect c (row);
+			if (cols[k] < 0.0f) {
+				c.x1 = row.x0 - cols[k] * row.W();
+				if (k > 0) c.x0 = row.x0 + fabs (cols[k-1]) * row.W();
+			} else {
+				c.x0 = row.x0 + cols[k] * row.W();
+				if (k + 1 < ncols && cols[k+1] >= 0.0f && e) c.x1 = row.x0 + cols[k+1] * row.W();
+				else if (k + 1 < ncols && e) c.x1 = row.x0 - cols[k+1] * row.W() - s.TextW (std::string (p, strcspn (p, "\t")).c_str(), FONT_SMALL) - s.Unit () * 0.4f;
+			}
+			TextIn (c, t.c_str(), tc, (cols[k] < 0.0f ? ALIGN_RIGHT : ALIGN_LEFT)|ALIGN_MIDDLE, k ? FONT_SMALL : FONT_NORMAL);
+		}
 	}
 	s.ClipTo (nullptr);
 	if (maxScroll > 0.0f) { // scroll bar
@@ -859,12 +926,12 @@ bool Context::Hovered () const { return d->last && d->hover == d->last; }
 
 void Context::Tooltip (const char *text)
 {
-	if (Hovered () && text && !d->active) d->tooltip = text;
+	if (Hovered () && text && !d->active) d->tooltip = text, d->tipDocked = true;
 }
 
 void Context::ShowTooltip (const char *text)
 {
-	if (text) d->tooltip = text;
+	if (text) d->tooltip = text, d->tipDocked = false;
 }
 
 // =======================================================================

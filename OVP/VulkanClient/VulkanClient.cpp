@@ -503,7 +503,10 @@ void VulkanClient::CameraExposure ()
 	double nd = scene->LensDisc () ? ND_STOPS : ND_STOPS * fill;
 	const double bigFlames = std::clamp ((std::log2 (std::max (scene->flamePower, 1e-9f)) - 11.0) / 2.0, 0.0, 1.0);
 	postfx->maxExposure = postfx->floorExposure = (float)exposureAt (evLo + std::max (postfx->look.nightEV - evLo, 0.0) * (1.0 - bigFlames));
-	postfx->minExposure = (float)exposureAt (evHi + nd);
+	// (close to a star, whatever the view: down to what its light on a ship
+	// asks for - EV100 15 by the Sun at 1 AU, a stop to spare)
+	const double lit = std::clamp (16.0 + std::log2 (std::max (scene->StarFlux (), 1e-9)) - evHi, 0.0, ND_STOPS);
+	postfx->minExposure = (float)exposureAt (evHi + std::max (nd, lit));
 	postfx->adaptStrength = 1.0f;
 	// an averaging meter over the lit samples (the darkest and the
 	// brightest few left out: glints, the Sun's disc), the photographic key
@@ -546,12 +549,14 @@ void VulkanClient::CameraExposure ()
 	// it asks for, however small it is; and the exposure opens steadily
 	const PostFX::Look &look = postfx->look;
 	const float bal = look.balanced ? (float)(1.0 - big) : 0.0f;
+	const float star = scene->LensDisc () ? 0.0f : (float)fill; // (a star's disc large in the view)
+	postfx->keyStops = 1.6f * star;
 	// (what lamps light - a town, a base, the ground under a parked ship - a
 	// little under white: 1.5 stops over, houses and quays were white. Those
 	// are for a planet that lights the ground it stands over, which the local
 	// exposure brings in, and for a ship by its own lamps in flight)
 	postfx->litOver = bal * (float)(1.5 - 1.75 * scene->inAir * (1.0 - scene->PlanetInSky () * (1.0 - scene->AtLampLight ())));
-	postfx->balance = bal, postfx->brightPull = look.brightPull * bal, postfx->openRate = 20.0f * bal;
+	postfx->balance = bal, postfx->brightPull = look.brightPull * bal * (1.0f - star), postfx->openRate = 20.0f * bal;
 	// (a ship in the glowing gas of its reentry: that light counts as a lit
 	// town's would, the exposure opens no further than GAS_EV. What is held to
 	// the exposure as drawn - the gas itself - does not close it: by night it

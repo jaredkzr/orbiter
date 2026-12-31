@@ -523,8 +523,14 @@ public:
 	/// a star's photosphere (Shaders/star.frag); modelView: its frame (an
 	/// ellipsoid: drawn out by a tide); tide: towards the companion in that
 	/// frame (null: none)
+	/// (compact: a neutron star's Schwarzschild radius over its own (0: another star), the mesh scaled to its
+	/// apparent size)
 	/// (roche: filling its Roche lobe about the hole, the tide's direction; the mesh scaled by star.frag's ROCHE_BOX)
-	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false);
+	void DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide = nullptr, bool roche = false, double compact = 0.0);
+	/// what surrounds a star seen close: its corona, a neutron star's jets (Shaders/starglow.frag). pos: global;
+	/// R: its frame (y: the spin axis); rgb: its disc's radiance (scene); jets: how much of them (0: none);
+	/// bent: its apparent radius over its own (a neutron star's, its light bent)
+	void DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets = 0.0, double bent = 1.0);
 	/// a star's flares now (cool dwarfs: Proxima Centauri's ~ a few an hour,
 	/// rare large ones), deterministic in time: the two brightest (direction
 	/// in its frame, brightness relative to its disc's centre), the light's
@@ -585,6 +591,7 @@ public:
 	/// the angular radius [rad] of the largest star disc (the Sun's or a near
 	/// star's) in or about the view (0: none); the exposure adapts to a large one
 	double StarDiscAngle (double *teff = nullptr) const;
+	double StarFlux () const { return light.flux; } ///< the brightest star's light at the camera [the Sun's at 1 AU]
 	struct StarLight {
 		VECTOR3 pos{};          ///< global position
 		double radius = 0.0;    ///< [m]
@@ -693,7 +700,7 @@ private:
 	void KeepDisplays ();    ///< what they show, for the next frame (outside rendering scopes)
 	VkPipeline CreateMeshPipeline (bool blend, bool additive, bool depthWrite, bool prepass = false, bool instanced = false, bool impostor = false,
 		MeshShader shader = MeshShader::Mesh, bool depthEqual = false);
-	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false);
+	VkPipeline CreateParticlePipeline (bool additive, bool lamps = false, bool starGlow = false);
 	void UpdateCamera ();
 	void BuildSphere ();
 
@@ -759,6 +766,8 @@ private:
 	VkPipeline farOpaque = VK_NULL_HANDLE, farPrepass = VK_NULL_HANDLE; // those far off
 	VkPipeline buildPrepass = VK_NULL_HANDLE;
 	VkPipeline lampPipe = VK_NULL_HANDLE;         // street lamps
+	VkPipeline starGlowPipe = VK_NULL_HANDLE; // (starglow.frag)
+	VkPipelineLayout starGlowLayout = VK_NULL_HANDLE;
 	VkPipelineLayout lampLayout = VK_NULL_HANDLE;
 	std::unique_ptr<class AmbientOcclusion> ao;
 	std::unique_ptr<class ScreenReflections> ssr;

@@ -30,6 +30,7 @@
 #include "Relativity.h"
 #include "Kerr.h"
 #include "BlackHole.h"
+#include "StarClass.h"
 #include "Vessel.h"
 #include "RelTravel.h"
 #include "MenuInfoBar.h"
@@ -248,7 +249,7 @@ void RigidBody::RelativisticUpdate ()
 	// frame: the moments evaluate the gravity sources' ephemerides)
 	Vector accDummy, tau;
 	GetIntermediateMoments (accDummy, tau, *s1, 1.0, dt);
-	arot.Set (EulerInv_full (tau, s1->omega));
+	if (!CoastAttitude ()) arot.Set (EulerInv_full (tau, s1->omega));
 	// (the new state as the step's change from the old, the base reset to it:
 	// accumulated over a trip, the increments would grow to parsecs, each
 	// step's change rounded to metres there, a drift of hundreds of m/s)
@@ -278,6 +279,16 @@ const BlackHole *RigidBody::StrongFieldHole () const
 		const Star *b = g_psys->GetStar ((int)i);
 		if (b->Type() == OBJTP_BLACKHOLE && s0->pos.dist (b->GPos()) < ((const BlackHole*)b)->StrongRange())
 			return (const BlackHole*)b;
+	}
+	return nullptr;
+}
+
+const Star *RigidBody::NeutronStarNear () const
+{
+	for (size_t i = 0; i < g_psys->nStar(); i++) {
+		const Star *b = g_psys->GetStar ((int)i);
+		if (b->Type() == OBJTP_STAR && starclass::Compact (b->Mass(), b->Size()) == starclass::NEUTRON_STAR && s0->pos.dist (b->GPos()) < 1e8)
+			return b;
 	}
 	return nullptr;
 }

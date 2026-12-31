@@ -283,6 +283,7 @@ void RigidBody::Update (bool force)
 			FlushRVel();
 			s1->R.Set (s1->Q);
 			GetIntermediateMoments (acc, tau, *s1, 1, dt);
+			CoastAttitude ();
 			el_valid = bOrbitStabilised = true;
 			SurfaceImpact (); // (the ground: a stabilised step is long)
 
@@ -580,6 +581,25 @@ Vector RigidBody::EulerInv_simple (const Vector &tau, const Vector &omega) const
 	// Used at high time acceleration to avoid instabilities.
 
 	return Vector (tau.x/pmi.x, tau.y/pmi.y, tau.z/pmi.z);
+}
+
+// =======================================================================
+
+bool RigidBody::CoastAttitude ()
+{
+	const double LONG_STEP = 3600.0; // [s] (longer than any step without a ship-time warp)
+	if (td.SimDT < LONG_STEP) return false;
+	s1->Q.Set (s0->Q);
+	const double w = s0->omega.length();
+	if (w > 0.0) {
+		// (Quaternion::Rotate takes small angles: the whole turns left out, in parts)
+		const double ang = fmod (w * td.SimDT, Pi2);
+		for (int i = 0; i < 64; i++) s1->Q.Rotate (s0->omega * (ang / (64.0 * w)));
+	}
+	s1->R.Set (s1->Q);
+	s1->omega.Set (s0->omega);
+	arot.Set (0,0,0);
+	return true;
 }
 
 // =======================================================================

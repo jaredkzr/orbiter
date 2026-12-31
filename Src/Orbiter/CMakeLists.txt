@@ -119,6 +119,7 @@ set(common_src
 	Conics.cpp
 	RelTravel.cpp
 	RelFlight.cpp
+	StarClass.cpp
 	StarTargets.cpp
 	Relativity.cpp
 	Kerr.cpp

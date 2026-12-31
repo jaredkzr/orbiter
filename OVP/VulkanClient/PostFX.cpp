@@ -650,7 +650,7 @@ void PostFX::Meter ()
 	// the histogram over 68 stops (the sky's 2^-30 to an accretion disc's
 	// 2^+26), black below what any exposure shows (the darkest sky
 	// 2^-33) or a sensor's range below the image's brightest part
-	ap.key = look.key;
+	ap.key = look.key * std::exp2 (keyStops);
 	ap.arithmetic = 1.0f;
 	// (the balanced picture: 90 % in half a second - the eye is not kept waiting at each turn of the view)
 	ap.speedUp = ap.speedDown = 1.5f + 3.5f * (look.balanced ? balance : 0.0f);

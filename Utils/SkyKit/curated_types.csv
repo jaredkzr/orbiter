@@ -1,0 +1,25 @@
+# Spectral types of named stars (build_names.py) where the Hipparcos catalogue's
+# is missing, a blend of a multiple star or at odds with the star (as given by
+# SIMBAD for the brightest component). teff [K]: where the catalogue's follows
+# from the wrong type.
+name,spect,teff
+Capella,G8III,
+Dubhe,K0III,
+Almach,K3II,
+Izar,K0II-III,
+Dabih,K0II-III,
+Mebsuta,G8Ib,
+Sadalbari,G8III,
+Subra,F8III,
+Sheliak,B8II,
+Mira,M7IIIe,
+Barnard's Star,M4V,
+Luyten's Star,M3.5V,
+Kapteyn's Star,sdM1,
+Struve 2398 A,M3V,
+Struve 2398 B,M3.5V,
+Van Maanen's Star,DZ8,
+Guniibuu,K2V,
+Sharjah,M3V,
+TRAPPIST-1,M8V,
+Bubup,G0V,6000

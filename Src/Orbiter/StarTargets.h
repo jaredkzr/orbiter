@@ -21,6 +21,7 @@
 #define __STARTARGETS_H
 
 #include "Vecmat.h"
+#include "StarClass.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,6 +39,7 @@ namespace startargets {
 		double vel[3] = {0, 0, 0}; ///< [km/s]
 		double mv = 0.0;         ///< absolute visual magnitude
 		double teff = 0.0;       ///< effective temperature [K] (0: not a star)
+		std::string spect;       ///< spectral type (may be empty)
 		int follow = -1;         ///< an entry of a world's star orbiting another (Primary =): the other's place (its own: the body's)
 		bool IsStar () const { return teff > 0.0; }
 	};
@@ -63,6 +65,8 @@ namespace startargets {
 		double Luminosity (int i) const;
 		/// Radius [m] of star i (from its luminosity and temperature)
 		double Radius (int i) const;
+		/// What star i is
+		const starclass::Class &ClassOf (int i) const { return cls[i]; }
 		/// Add an entry (a star or black hole of the world placed by its
 		/// configuration, Config/Systems); its index (one of the name: replaced)
 		int Add (const Star &s);
@@ -71,8 +75,10 @@ namespace startargets {
 
 	private:
 		std::vector<Star> stars;
+		std::vector<starclass::Class> cls; // (ClassOf's, per star)
 		std::vector<double> lum; // (Luminosity's, per star: constant, and asked for every frame)
 		static double LuminosityOf (const Star &s);
+		static starclass::Class Classified (const Star &s);
 		void Luminosities ();
 		double epoch = 2016.0;
 	};

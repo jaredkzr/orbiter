@@ -29,9 +29,9 @@ layout(push_constant) uniform Draw {
 	vec4 emissive;   // x: activity (0..1), y: time [s], z: granule size [rad], w: seed
 	vec4 specular;   // flare 1: direction (star's frame), w: brightness (of the disc's centre; 0: none)
 	vec4 light;      // flare 2
-	vec4 pbr;        // x: a flare's angular radius [rad]
+	vec4 pbr;        // x: a flare's angular radius [rad], y: effective temperature [K], z: radius [Rsun]
 	vec4 heat;       // xyz: towards the companion whose tide draws it out (star's frame), w: 1 (0: none; 2: filling its Roche lobe, the mesh scaled by ROCHE_BOX)
-	vec4 maps;       // x: the output's cap (the scene image's range)
+	vec4 maps;       // x: the output's cap (the scene image's range), y: a neutron star's Schwarzschild radius over its own (0: another star), w: 1: a white dwarf
 } draw;
 
 layout(location = 0) in vec3 vPosView;
@@ -172,6 +172,91 @@ void Spots (vec3 o, float act, float seed, float fw, out float umbra, out float 
 			}
 }
 
+// noise of the surface from frequency f up, octave by octave as far as a
+// pixel (fw [rad]) resolves it: about -1..1
+float Detail (vec3 o, float f, float fw)
+{
+	float s = 0.0, a = 0.55;
+	vec3 p = o * f + draw.emissive.w * 0.73;
+	for (int k = 0; k < 9; k++) {
+		float vis = 1.0 - smoothstep (0.25, 0.8, f * fw);
+		if (vis <= 0.0) break;
+		s += a * vis * (2.0 * ValueNoise (p) - 1.0);
+		p = p.yzx * 2.07 + 3.1, f *= 2.07, a *= 0.62;
+	}
+	return s;
+}
+float Ridge (vec3 o, float f, float fw) { return 1.0 - abs (Detail (o, f, fw)) * 2.2; }
+
+// the surface's brightness by its kind (1: the mean), at places the eye
+// makes out from afar. Artistic: stronger than real contrasts
+float Look (vec3 o, float teff, float rsun, float act, float t, float fw)
+{
+	float giant = smoothstep (6.0, 25.0, rsun), hot = smoothstep (6800.0, 9500.0, teff), g = 1.0;
+	vec3 q = o + 0.10 * vec3 (Detail (o.yzx, 3.0, fw), Detail (o.zxy + 5.0, 3.0, fw), Detail (o + 9.0, 3.0, fw)); // (stirred)
+	if (hot < 1.0) {
+		// convective: a dwarf's network of cells, lanes and dark filaments,
+		// stronger on an active star; a giant's few cells, huge and uneven
+		float net = Detail (q, 7.0, fw), fine = Ridge (q, 26.0, fw);
+		float dwarf = 1.0 + (0.30 + 0.30 * act) * net + (0.16 + 0.12 * act) * (fine - 0.55);
+		float fil = smoothstep (0.93, 0.99, Ridge (q, 2.6, fw)) * smoothstep (0.0, 0.35, Detail (o + 2.0, 2.0, fw));
+		dwarf *= 1.0 - 0.5 * fil;
+		float big = 1.0;
+		if (giant > 0.0) {
+			float c = Cells (q * 2.6 + draw.emissive.w, t / 2e5), c2 = Cells (q * 8.0 + 4.0, t / 6e4);
+			big = 0.42 + 0.75 * smoothstep (0.0, 0.55, c) + 0.22 * smoothstep (0.0, 0.5, c2) + 0.38 * net;
+		}
+		g = mix (dwarf, big, giant);
+	}
+	if (hot > 0.0) {
+		// radiative: turning fast, its poles hotter than its equator, soft
+		// bands and eddies; the hottest mottled all over
+		float band = Detail (vec3 (q.x * 0.35, q.y * 2.4, q.z * 0.35), 5.0, fw), mott = Detail (q, 11.0, fw);
+		float o_ = smoothstep (15000.0, 30000.0, teff);
+		float h = 0.72 + 0.45 * o.y * o.y + 0.42 * band + (0.18 + 0.26 * o_) * mott;
+		g = mix (g, h, hot);
+	}
+	return max (g, 0.05);
+}
+
+// a white dwarf: smooth, waves running over it (its pulsations)
+float WhiteDwarf (vec3 o, float t, float fw)
+{
+	float s = draw.emissive.w, w = 0.0;
+	for (int k = 0; k < 4; k++) {
+		vec3 a = normalize (Hash33 (vec3 (s, float (k), 3.0)) - 0.5);
+		w += sin (dot (o, a) * (7.0 + 3.0 * float (k)) + t * 6.2832 / (100.0 + 60.0 * float (k)));
+	}
+	return 1.0 + 0.10 * w + 0.12 * Detail (o, 4.0, fw);
+}
+
+// a neutron star: a crust of plates, glowing along its cracks, hottest at
+// its magnetic poles. Its light is bent (Beloborodov 2002: 1 - cos alpha =
+// (1 - cos psi) (1 - u)): the mesh has its apparent size, and the disc shows
+// more than half the surface
+vec3 NeutronStar (vec3 o, vec3 cam)
+{
+	float D = max (length (cam), 1.0001), u = draw.maps.y, seed = draw.emissive.w;
+	vec3 a = cam / D;
+	float ca = clamp ((dot (o, a) - 1.0 / D) / (1.0 - 1.0 / D), 0.0, 1.0);
+	float cp = clamp (1.0 - (1.0 - ca) / (1.0 - u), -1.0, 1.0);
+	vec3 t = o - a * dot (o, a);
+	o = a * cp + t / max (length (t), 1e-6) * sqrt (max (1.0 - cp * cp, 0.0));
+	float fw = max (length (fwidth (o)), 1e-9);
+	// (its magnetic axis, inclined to the spin axis y)
+	float inc = 0.5 + 0.7 * fract (seed * 0.137);
+	float cm = dot (o, vec3 (sin (inc), cos (inc), 0.0)), q = acos (clamp (abs (cm), 0.0, 1.0)) / 0.2;
+	float cap = exp (-q * q);
+	vec3 w = o + 0.05 * vec3 (Detail (o, 6.0, fw), Detail (o.yzx, 6.0, fw), Detail (o.zxy, 6.0, fw));
+	float e1 = Cells (w * 3.2 + seed, 0.0), e2 = Cells (w * 9.0 + seed, 0.0);
+	// (no thinner than a pixel, fainter there)
+	float w1 = max (0.045, 7.0 * fw), w2 = max (0.06, 18.0 * fw);
+	float crack = (1.0 - smoothstep (0.0, w1, e1)) * 0.045 / w1, crack2 = (1.0 - smoothstep (0.0, w2, e2)) * 0.06 / w2;
+	float g = 0.34 + 0.35 * cm * cm + 0.34 * Detail (o, 3.0, fw) + 0.55 * crack + 0.16 * crack2 + 1.3 * cap;
+	// (hotter: whiter)
+	return draw.diffuse.rgb * (0.6 + 0.4 * ca) * max (g, 0.05) * mix (vec3 (0.72, 0.9, 1.12), vec3 (1.0), clamp (g - 0.4, 0.0, 1.0));
+}
+
 void main ()
 {
 	// the surface's normal where the pixel's ray meets the star (exact: the
@@ -185,6 +270,10 @@ void main ()
 	float A = dot (rd, rd), b = dot (ro, rd), q = b * b - A * (dot (ro, ro) - 1.0);
 	if (q < 0.0) discard;
 	vec3 o = normalize (ro + rd * ((-b - sqrt (q)) / A)); // (the surface's direction in the star's frame: the pattern turns with it)
+	if (draw.maps.y > 0.0) {
+		outColor = vec4 (PreExp (min (NeutronStar (o, ro), vec3 (draw.maps.x))), 1.0);
+		return;
+	}
 	vec3 n = normalize (transpose (Mi) * o), v = -d;
 	bool roche = draw.heat.w > 1.5;
 	vec3 hH = vec3 (0.0), gH = vec3 (0.0, 0.0, 1.0);
@@ -215,28 +304,40 @@ void main ()
 
 	// limb darkening (quadratic, per colour)
 	vec3 u1 = vec3 (0.38, 0.47, 0.60), u2 = vec3 (0.24, 0.23, 0.18);
+	// (a hot star's: weaker, hardly coloured)
+	float hotLimb = smoothstep (6500.0, 9500.0, draw.pbr.y);
+	u1 = mix (u1, vec3 (0.34, 0.31, 0.27), hotLimb), u2 = mix (u2, vec3 (0.20, 0.18, 0.15), hotLimb);
 	vec3 ld = 1.0 - u1 * (1.0 - mu) - u2 * (1.0 - mu) * (1.0 - mu);
 
 	// granulation and supergranulation, faded in as a pixel spans few cells
 	float fw = max (length (fwidth (o)), 1e-9); // [rad] of the surface a pixel spans
 	float g = 1.0;
 	float cell = draw.emissive.z;
-	float vis = 1.0 - smoothstep (0.25 * cell, cell, fw);
+	float vis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * cell, cell, fw);
 	if (vis > 0.0) {
 		float c = Cells (o / cell, t / 600.0);
 		g *= 1.0 + vis * 0.16 * (smoothstep (0.0, 0.45, c) - 0.6);
 	}
 	float scell = cell * 30.0;
-	float svis = 1.0 - smoothstep (0.25 * scell, scell, fw);
+	float svis = draw.maps.w > 0.5 ? 0.0 : 1.0 - smoothstep (0.25 * scell, scell, fw);
 	if (svis > 0.0) g *= 1.0 + svis * 0.03 * (smoothstep (0.0, 0.5, Cells (o / scell + seed, t / 86400.0)) - 0.5);
 
 	// starspots in the active latitudes, faculae about them
-	float umbra, penumbra, plage;
-	Spots (o, act, seed, fw, umbra, penumbra, plage);
+	float umbra = 0.0, penumbra = 0.0, plage = 0.0;
+	if (draw.maps.w < 0.5) Spots (o, act, seed, fw, umbra, penumbra, plage);
+	// (giants and hot stars: none)
+	float spotty = (1.0 - smoothstep (6.0, 25.0, draw.pbr.z)) * (1.0 - smoothstep (7000.0, 8500.0, draw.pbr.y));
+	umbra *= spotty, penumbra *= spotty, plage *= spotty;
 	float spot = 1.0 - 0.55 * penumbra - 0.4 * umbra;
 	float fac = plage * (1.0 - penumbra) * (0.05 + 0.6 * (1.0 - mu) * (1.0 - mu));
 
+	// (its look by its kind; what is cooler redder, on the cooler stars)
+	float look = draw.maps.w > 0.5 ? WhiteDwarf (o, t, fw) : Look (o, draw.pbr.y, draw.pbr.z, act, t, fw);
 	vec3 col = draw.diffuse.rgb * ld * g * spot * (1.0 + fac);
+	// (the colour deeper than a white-hot disc's, so that the kinds are told apart)
+	float lm = dot (col, vec3 (0.2126, 0.7152, 0.0722));
+	col = max (mix (vec3 (lm), col, 1.25 + 0.65 * (1.0 - smoothstep (3500.0, 6000.0, draw.pbr.y)) + 0.55 * hotLimb), 0.0);
+	col *= pow (vec3 (look), mix (vec3 (0.75, 1.1, 1.7), vec3 (1.05, 1.0, 0.95), smoothstep (6500.0, 9500.0, draw.pbr.y)));
 	// (drawn out by a tide: gravity darkening, the surface's gravity least
 	// towards the inner Lagrange point, its flux as g^0.32 (convective))
 	if (roche) {

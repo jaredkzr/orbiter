@@ -12,11 +12,13 @@ arrives where the client draws the star close by.
 
 Output (CSV): name, designation, constellation, index in stars.bin,
 identifier, Hipparcos number, heliocentric Galactic position [pc] (epoch of
-stars.bin) and velocity [km/s], M_V, effective temperature [K].
+stars.bin) and velocity [km/s], M_V, effective temperature [K], spectral type
+(the Hipparcos catalogue's, fetch.py hip; else or better curated_types.csv).
 """
 
 import argparse
 import csv
+import glob
 import math
 import os
 import re
@@ -115,15 +117,27 @@ def main():
             if i not in named:
                 named[i] = (row['name'], desig, '')
 
+    spect = {}  # Hipparcos number -> spectral type
+    for p in sorted(glob.glob(os.path.join(a.cache, 'hip', 'hip1997_*.csv'))):
+        with open(p) as f:
+            for row in csv.DictReader(f):
+                spect[int(row['hip'])] = row['sptype'].strip()
+    with open(os.path.join(here, 'curated_types.csv')) as f:
+        better = {row['name']: (row['spect'], row['teff']) for row in csv.DictReader(line for line in f if not line.startswith('#'))}
+    unused = set(better) - {v[0] for v in named.values()}
+    if unused:
+        print('curated types of no named star: ' + ', '.join(sorted(unused)), file=sys.stderr)
+
     with open(out + '.part', 'w', encoding='utf-8') as f:
         f.write('# Named stars (build_names.py): IAU Catalog of Star Names (WGSN, CC BY 4.0) and curated_names.csv;\n')
         f.write('# positions heliocentric Galactic [pc] at the epoch of stars.bin, velocities [km/s]\n')
-        f.write('name,designation,con,index,id,hip,x,y,z,vx,vy,vz,mv,teff\n')
+        f.write('name,designation,con,index,id,hip,x,y,z,vx,vy,vz,mv,teff,spect\n')
         for i in sorted(named, key=lambda k: dist[k]):
             n, d, c = named[i]
-            f.write('"%s","%s",%s,%d,%d,%d,%.15g,%.15g,%.15g,%.6g,%.6g,%.6g,%.4f,%.1f\n' % (
+            sp, te = better.get(n, (spect.get(int(r['hip'][i]), ''), ''))
+            f.write('"%s","%s",%s,%d,%d,%d,%.15g,%.15g,%.15g,%.6g,%.6g,%.6g,%.4f,%.1f,"%s"\n' % (
                 n.replace('"', "'"), d, c, r['index'][i], ids[i], r['hip'][i], pos[i, 0], pos[i, 1], pos[i, 2],
-                r['vx'][i], r['vy'][i], r['vz'][i], r['mv'][i], r['teff'][i]))
+                r['vx'][i], r['vy'][i], r['vz'][i], r['mv'][i], float(te or r['teff'][i]), sp))
     os.replace(out + '.part', out)
     print(f'{out}: {len(named)} named stars; {len(miss)} IAU names unmatched (fainter than the catalogue\'s Hipparcos/nearby reference)')
     if miss:

@@ -67,6 +67,10 @@ namespace reltravel {
 		const double TRIM_TIME = 2.0;          // [s] an orbit by a black hole trimmed to circular: the velocity's correction time,
 		const double TRIM_TOL = 1e-5;          // until within this part of the orbital speed,
 		const double TRIM_MAX = 120.0;         // [s] or for at most this long
+		const double RCS_WARP = 10.0;          // time warp beyond which the ideal drive turns the vessel
+		const double REST_SPEED = 1.0;         // [m/s] braking to rest: at rest
+		const double CLEAR_LOOK = 10.0;        // [s] waiting for a clear departure: looked ahead again after this
+		const double WARP_NOTE = 1.0;          // [s] the time warp reported as held down for this long
 
 		/// Arrival later than the soonest (T0 from now) by this, for a coast
 		/// of FLIP_COAST between the burns: the coast grows as sqrt (2 T0 dT)
@@ -75,16 +79,26 @@ namespace reltravel {
 			return std::clamp (FLIP_COAST * FLIP_COAST / (2.0 * std::max (T0, 1.0)), 0.5, FLIP_COAST);
 		}
 
+		/// A coast worth telling of (else the drive just reverses)
+		bool LongCoast (const Trip &t)
+		{
+			double dtau = t.burns.size () > 1 ? t.burns[1].tau0 - t.burns[0].dtau : 0.0;
+			return dtau > std::max (60.0, 0.03 * t.tauArrive);
+		}
+
 		/// Whether a straight burn from x along dir keeps clear of the bodies:
 		/// it passes none closer than it is now, or than its radius and a
 		/// margin (from a low orbit: the path must lead outwards). The trip's
 		/// target aside (the arrival keeps clear of it).
-		bool ClearPath (const Vector &x, const Vector &dir, const Body *target, const Body *&blocker)
+		/// only: that body alone, where it is at simulation time t.
+		bool ClearPath (const Vector &x, const Vector &dir, const Body *target, const Body *&blocker, const Body *only = nullptr, double t = 0.0)
 		{
 			for (size_t i = 0; i < g_psys->nGrav(); i++) {
 				const CelestialBody *b = g_psys->GetGravObj ((int)i);
-				if (b == target) continue;
-				Vector rel (x - b->GPos());
+				if (b == target || (only && b != only)) continue;
+				Vector bp (b->GPos()), bv;
+				if (only) Controller::BodyState (b, t, bp, bv);
+				Vector rel (x - bp);
 				double s = -dotp (rel, dir);
 				if (s <= 0.0) continue; // (heading away)
 				double d = (rel + dir * s).length();
@@ -141,6 +155,24 @@ namespace reltravel {
 		return settings.target ? settings.target->Name () : settings.targetName;
 	}
 
+	std::string Controller::DisplayName (const Body *b)
+	{
+		if (!b) return "";
+		for (size_t k = 0; g_psys && k < g_psys->nStar (); k++) {
+			const Star *st = g_psys->GetStar ((int)k);
+			if (st != b) continue;
+			int i = st->CatalogueIndex ();
+			const auto &cat = startargets::Get ().Stars ();
+			if (i >= 0 && i < (int)cat.size ()) return cat[i].name;
+		}
+		return b->Name ();
+	}
+
+	std::string Controller::DisplayName () const
+	{
+		return settings.star < 0 && settings.target ? DisplayName (settings.target) : TargetName ();
+	}
+
 	void Controller::TargetState (double t, Vector &x, Vector &v) const
 	{
 		if (settings.star >= 0) startargets::Get ().State (settings.star, t, x, v);
@@ -152,6 +184,8 @@ namespace reltravel {
 	{
 		settings.target = b, settings.star = -1, settings.targetName.clear ();
 		if (settings.altitude > 1e12) settings.altitude = 1e6; // (from a star's distance)
+		if (b && b->Type () == OBJTP_STAR && ((const Star*)b)->CatalogueIndex () >= 0) // (a star's default distance)
+			settings.altitude = std::max (startargets::Get ().ArrivalDistance (((const Star*)b)->CatalogueIndex ()) - b->Size (), b->Size ());
 		if (b && b->Type () == OBJTP_BLACKHOLE) {
 			// (where the drive can hold the vessel: Newton's GM/r^2, a share of
 			// the drive's acceleration; out of the strongest field)
@@ -176,7 +210,7 @@ namespace reltravel {
 		const BlackHole *bh = vessel->StrongFieldHole ();
 		Vector rp, rv, vc;
 		char buf[128];
-		snprintf (buf, sizeof (buf), "Arrived at %s", TargetName ().c_str());
+		snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());
 		if (bh) rp = vessel->GPos () - bh->GPos (), rv = vessel->GVel () - bh->GVel ();
 		if (!bh || !bh->CircularVelocity (rp, vc)) { trimming = false; Stop (PH_ARRIVED, buf); return; }
 		Vector dv (vc - rv);
@@ -227,7 +261,7 @@ namespace reltravel {
 		attErr = Point (alpha.unit ());
 		Drive (alpha, td.SimT1 + 1.0);
 		char buf[128];
-		snprintf (buf, sizeof (buf), "Holding at rest by %s: %.3g g", tb->Name (), alpha.length () / G0);
+		snprintf (buf, sizeof (buf), "Holding at rest by %s: %.3g g", DisplayName (tb).c_str (), alpha.length () / G0);
 		message = buf;
 	}
 
@@ -336,8 +370,158 @@ namespace reltravel {
 
 	const Plan &Controller::Preview ()
 	{
-		Solve (preview, settings.fastest ? 0.0 : td.SimT0 + settings.tripTime);
+		ClearStale ();
+		previewT = td.UiT0;
+		previewKey = Key (settings.fastest ? 0.0 : settings.tripTime);
+		soonest = 0.0;
+		problem = PROB_NONE;
+		if (!Solve (preview, settings.fastest ? 0.0 : td.SimT0 + settings.tripTime)) {
+			problem = Resolve () ? PROB_TRIP : PROB_TARGET;
+			Plan p;
+			if (problem == PROB_TRIP && !settings.fastest && Solve (p, 0.0)) {
+				soonest = p.trip.tArrive - td.SimT0;
+				if (settings.tripTime < soonest * 1.001) problem = PROB_TIME;
+			}
+		}
+		if (problem != PROB_TARGET && (vessel->SuperStruct () || vessel->isAttached ())) problem = PROB_DOCKED;
 		return preview;
+	}
+
+	const Plan &Controller::RecentPreview (double maxAge)
+	{
+		// (other settings: at once)
+		bool same = previewKey == Key (settings.fastest ? 0.0 : settings.tripTime);
+		return !same || td.UiT0 - previewT > maxAge || td.UiT0 < previewT ? Preview () : preview;
+	}
+
+	void Controller::Reset ()
+	{
+		if (Engaged ()) return;
+		phase = PH_IDLE;
+		message.clear ();
+		alert = false;
+		flown = Profile ();
+	}
+
+	void Controller::ClearStale ()
+	{
+		if (Engaged () || (message.empty () && phase == PH_IDLE)) return;
+		PlanKey k = Key (settings.fastest ? 0.0 : settings.tripTime);
+		if (!(k == endKey)) Reset ();
+	}
+
+	double Controller::ShipClock () const
+	{
+		return td.SimT0 + vessel->ClockOffset ();
+	}
+
+	Profile Controller::GetProfile () const
+	{
+		if (flown.ok) return flown;
+		const Plan &p = Engaged () ? cur : preview;
+		Profile f;
+		if (!(f.ok = p.ok)) return f;
+		f.t0 = p.planned, f.tau0 = ShipClock () - (td.SimT0 - p.planned) / GammaOfU (p.spec.start.u);
+		f.time = p.trip.tArrive - p.planned, f.ship = p.trip.tauArrive;
+		f.burnEnd = p.trip.burns[0].dtau;
+		f.brake = p.trip.burns.size () > 1 ? p.trip.burns[1].tau0 : f.ship;
+		f.vmax = p.trip.vmax, f.gammaMax = p.trip.gammaMax, f.properDv = p.trip.properDv;
+		return f;
+	}
+
+	double Controller::Progress (const Profile &p, double &total) const
+	{
+		total = p.ship;
+		if (phase == PH_ARRIVED || phase == PH_HOLD) return total;
+		if (!flown.ok || !Engaged ()) return 0.0;
+		double e = std::max (0.0, ShipClock () - p.tau0), ts, tt;
+		if (phase == PH_BURN1) e = std::min (e, p.burnEnd);
+		else if (phase == PH_COAST) e = std::clamp (e, p.burnEnd, std::max (p.burnEnd, p.brake));
+		else if (phase == PH_BURN2 && Remaining (ts, tt)) e = std::clamp (total - tt, std::min (p.brake, total), total);
+		return std::min (e, total);
+	}
+
+	bool Controller::Next (const char *&what, double &t, double &ship) const
+	{
+		if (!Engaged () || phase == PH_HOLD) return false;
+		double now = td.SimT0, gam = GammaOfU (vessel->ProperVel ()), ts, tt;
+		if (resting) {
+			what = "At rest in", t = tStop, ship = C / std::max (aBrake, 1e-9) * std::asinh (uRel / C);
+			return true;
+		}
+		if (phase == PH_ALIGN) {
+			if (clearAt <= now) return false;
+			what = "Departure in", t = clearAt - now, ship = t / gam;
+			return true;
+		}
+		if (trimming || !Remaining (ts, tt)) return false;
+		if (phase == PH_BURN1) {
+			if (!cur.ok) return false;
+			bool two = cur.trip.burns.size () > 1;
+			what = two && !LongCoast (cur.trip) ? "Drive reverses in" : "Coasting in";
+			t = curBurnEnd - now;
+			ship = cur.trip.burns[0].dtau - (now - cur.planned) / GammaOfU (cur.spec.start.u);
+			// (the plan's age counted at its start's speed: near enough, it is
+			// solved again every hundredth of the burn)
+			t = std::max (t, 0.0), ship = std::max (ship, 0.0);
+			return true;
+		}
+		if (phase == PH_COAST && settings.arrival != ARRIVE_FLYBY) {
+			what = "Braking in", t = std::max (0.0, tArrive - now - tStop), ship = t / gam;
+			return true;
+		}
+		what = settings.arrival == ARRIVE_FLYBY ? "Passing in" : "Arrival in", t = ts, ship = tt;
+		return true;
+	}
+
+	bool Controller::GetWay (Way &w) const
+	{
+		w = Way ();
+		if (!HasTarget () || resting) return false;
+		const Vector x (vessel->GPos ());
+		double now = td.SimT0;
+		if (Engaged () && guided) {
+			double ts, tt;
+			if (!arrival || !Remaining (ts, tt)) return false;
+			Vector v;
+			arrival (now + ts, w.arrive, v);
+			if (phase == PH_COAST && settings.arrival != ARRIVE_FLYBY)
+				w.hasBrake = true, w.brake = x + vessel->GVel () * std::max (0.0, tArrive - now - tStop);
+			// (straight: the burns are along the way but for their first and last moments)
+			const int n = 200;
+			for (int i = 0; i <= n; i++) {
+				double f = (double)i / n;
+				f = f < 0.5 ? 0.5 * std::pow (2.0 * f, 6.0) : 1.0 - 0.5 * std::pow (2.0 * (1.0 - f), 6.0);
+				w.path.push_back (x + (w.arrive - x) * f);
+			}
+			return true;
+		}
+		const Plan &p = Engaged () ? cur : preview;
+		if (!p.ok || phase == PH_ARRIVED || phase == PH_HOLD) return false;
+		// (positions relative to where the plan has the vessel now: the
+		// global frame's origin may have moved since)
+		double e = std::max (0.0, now - p.planned) / GammaOfU (p.spec.start.u), T = p.trip.tauArrive;
+		Vector o (x - TripState (p.spec, p.trip, e).x);
+		// (sideways motion counts at low speed only: else straight)
+		if (p.trip.gammaMax > 1.5) {
+			w.arrive = o + TripState (p.spec, p.trip, T).x;
+			for (int i = 0; i <= 200; i++) {
+				double f = i / 200.0;
+				f = f < 0.5 ? 0.5 * std::pow (2.0 * f, 6.0) : 1.0 - 0.5 * std::pow (2.0 * (1.0 - f), 6.0);
+				w.path.push_back (x + (w.arrive - x) * f);
+			}
+		}
+		const int n = 120;
+		for (int i = 0; i <= n && p.trip.gammaMax <= 1.5; i++) {
+			double f = (double)i / n;
+			f = f < 0.5 ? 0.5 * std::pow (2.0 * f, 3.0) : 1.0 - 0.5 * std::pow (2.0 * (1.0 - f), 3.0);
+			w.path.push_back (o + TripState (p.spec, p.trip, e + std::max (0.0, T - e) * f).x);
+		}
+		w.arrive = w.path.back ();
+		const auto &b = p.trip.burns;
+		if (b[0].dtau > e) w.hasTurn = true, w.turn = o + TripState (p.spec, p.trip, b[0].dtau).x;
+		if (b.size () > 1 && LongCoast (p.trip)) w.hasBrake = true, w.brake = o + TripState (p.spec, p.trip, b[1].tau0).x;
+		return true;
 	}
 
 	bool Controller::Engage (bool on)
@@ -346,8 +530,21 @@ namespace reltravel {
 			if (Engaged ()) Stop (PH_IDLE, "Disengaged");
 			return true;
 		}
-		if (!Resolve ()) { message = "No target"; return false; }
-		if (!vessel->SetRelDrive (settings.accel, false)) { message = "Refused: docked or attached"; return false; }
+		// (a set time that can't be made, a stack: refused, and said why)
+		Preview ();
+		auto refuse = [&](const std::string &msg) {
+			message = msg, alert = true;
+			endKey = Key (settings.fastest ? 0.0 : settings.tripTime);
+			return false;
+		};
+		if (problem == PROB_TARGET) return refuse ("No target");
+		if (problem == PROB_DOCKED) return refuse ("Docked or attached: undock first");
+		if (problem == PROB_TIME) return refuse ("Trip time too short");
+		if (Engaged ()) vessel->SetRelDrive (settings.accel, false);
+		flown = Profile ();
+		resting = late = alert = false;
+		clearAt = -1.0, clearCheck = -1e10;
+		vessel->SetRelDrive (settings.accel, false);
 		for (int i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++)
 			if (i != NAVMODE_HOLDALT) vessel->ClrNavMode (i);
 		tArrive = settings.fastest ? 0.0 : td.SimT0 + settings.tripTime;
@@ -367,11 +564,113 @@ namespace reltravel {
 		if (Engaged ()) Stop (PH_FAILED, msg);
 	}
 
+	void Controller::CountDrive ()
+	{
+		// (the drive as set for the last step, over it on the vessel's clock;
+		// cut off within it: to there)
+		const Vessel::RelDrive &d = vessel->GetRelDrive ();
+		if (!flown.ok || !d.on) return;
+		double dt = d.until > 0.0 ? std::clamp (d.until - (td.SimT0 - td.SimDT0), 0.0, td.SimDT0) : td.SimDT0;
+		flown.used += fabs (d.accel) * dt / GammaOfU (vessel->ProperVel ());
+	}
+
+	void Controller::EndWarp ()
+	{
+		if (vessel != g_focusobj) return;
+		if (g_pOrbiter->ShipWarp () > 0.0) g_pOrbiter->SetShipWarp (0.0);
+		if (td.Warp () > 1.0) g_pOrbiter->SetWarpFactor (1.0);
+		warpRestore = warpLastSet = 0.0;
+	}
+
+	bool Controller::BringToRest ()
+	{
+		Resolve ();
+		const Body *b = settings.target ? settings.target : settings.star < 0 ? vessel->ElRef () : nullptr;
+		if (vessel->SuperStruct () || vessel->isAttached ()) {
+			message = "Docked or attached: undock first", alert = true;
+			endKey = Key (settings.fastest ? 0.0 : settings.tripTime);
+			return false;
+		}
+		if ((!b && settings.star < 0) || vessel->StrongFieldHole ()) return false;
+		for (int i = NAVMODE_KILLROT; i <= NAVMODE_HOLDATT; i++)
+			if (i != NAVMODE_HOLDALT) vessel->ClrNavMode (i);
+		vessel->SetRelDrive (settings.accel, false);
+		restBody = b;
+		resting = true, aligned = guided = stopped = trimming = holdSet = false, alert = false;
+		flown = Profile ();
+		cur = Plan ();
+		attErr = Pi, tArrive = 0.0;
+		tStop = uRel = aBrake = 0.0;
+		phase = PH_BURN2;
+		message = "Braking to rest";
+		LOGOUT ("Relativistic travel: %s braking to rest relative to %s", vessel->Name (), b ? b->Name () : TargetName ().c_str ());
+		return true;
+	}
+
+	void Controller::Rest ()
+	{
+		// against the velocity relative to the body, gravity cancelled; the
+		// last steps at what stops the vessel within the step
+		Vector xb, vb;
+		if (restBody) BodyState (restBody, td.SimT0, xb, vb);
+		else TargetState (td.SimT0, xb, vb);
+		if (vessel->StrongFieldHole ()) { Stop (PH_FAILED, "Can't brake to rest by a black hole"); return; }
+		Vector u (RelativeU (vb, vessel->ProperVel ()));
+		double us = u.length ();
+		if (us < REST_SPEED) {
+			std::string msg = "At rest relative to " + (restBody ? DisplayName (restBody) : DisplayName ());
+			Stop (PH_IDLE, msg.c_str ());
+			return;
+		}
+		double a = settings.accel, dtau = td.SimDT / GammaOfU (vessel->ProperVel ());
+		a = std::min (a, us / std::max (dtau, 1e-9));
+		uRel = us, aBrake = a, tStop = us / a;
+		Vector alpha (u * (-a / us) - Gravity (vessel->GPos (), vessel->GVel ()));
+		attErr = Point (alpha.unit ());
+		Drive (alpha, td.SimT1 + 1.0);
+		phase = PH_BURN2;
+		LimitWarp (td.SimT0 + us / settings.accel);
+	}
+
+	double Controller::ClearDeparture (const Vector &dir) const
+	{
+		// the vessel's orbit followed for up to one revolution, the way out
+		// along dir (which hardly turns in that time) checked against the
+		// body it is about
+		const CelestialBody *b = vessel->ElRef ();
+		if (!b || b == settings.target || vessel->GroundContact ()) return -1.0;
+		Vector r (vessel->GPos () - b->GPos ()), v (vessel->GVel () - b->GVel ());
+		double mu = Ggrav * b->Mass (), en = 0.5 * v.length2 () - mu / r.length ();
+		if (en >= 0.0) return -1.0;
+		double sma = -mu / (2.0 * en), T = 2.0 * Pi * std::sqrt (sma * sma * sma / mu);
+		const int n = 180;
+		for (int i = 1; i <= n; i++) {
+			double dt = T * i / n;
+			Vector x, vx;
+			BodyState (vessel, td.SimT0 + dt, x, vx);
+			const Body *blocker = nullptr;
+			if (ClearPath (x, dir, settings.target, blocker, b, td.SimT0 + dt)) return dt;
+		}
+		return -1.0;
+	}
+
+	bool Controller::WarpLimited () const
+	{
+		return Engaged () && td.UiT0 - limitT < WARP_NOTE;
+	}
+
 	void Controller::Stop (int ph, const char *msg)
 	{
 		vessel->SetRelDrive (settings.accel, false);
 		phase = ph;
 		message = msg;
+		alert = ph == PH_FAILED;
+		resting = trimming = false;
+		restBody = nullptr;
+		endKey = Key (settings.fastest ? 0.0 : settings.tripTime);
+		if (ph == PH_ARRIVED && flown.ok) flown.time = td.SimT0 - flown.t0, flown.ship = ShipClock () - flown.tau0;
+		else if (ph != PH_ARRIVED) flown = Profile ();
+		EndWarp ();
 		LOGOUT ("Relativistic travel: %s %s", vessel->Name(), msg);
 		if (vessel == g_focusobj)
 			flightevent::Post (ph == PH_ARRIVED ? flightevent::SUCCESS : ph == PH_FAILED ? flightevent::WARNING : flightevent::INFO,
@@ -386,6 +685,7 @@ namespace reltravel {
 		}
 		// (the drive pushes either way along z: the end nearer the direction,
 		// kept unless the other is much nearer, so a reversal needs no turn)
+		pushDir = dir;
 		Vector zg (mul (vessel->GRot(), Vector (0, 0, 1)));
 		double cz = dotp (zg, dir);
 		if (cz < -REVERSE_HYST) driveSign = -1.0;
@@ -402,11 +702,13 @@ namespace reltravel {
 		// (attitude thrusters can't hold an attitude over steps this long on
 		// the vessel's clock; under a ship-time warp the trip is the drive's
 		// throughout, the final corrections too)
+		// (nor over a time warp's steps beyond RCS_WARP times real time: the
+		// attitude swung past the drive's limits, and it cut out)
 		// (holding by a black hole, the drive's thousands of g want the
 		// attitude exact: a hundredth of a degree off pushes sideways at tens
 		// of m/s^2)
 		double shipStep = td.SimDT / GammaOfU (vessel->ProperVel ());
-		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || phase == PH_HOLD;
+		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || td.Warp () > RCS_WARP * 1.001 || phase == PH_HOLD;
 	}
 
 	void Controller::Drive (const Vector &alpha, double tEnd)
@@ -427,8 +729,7 @@ namespace reltravel {
 
 	void Controller::LimitWarp (double tEvent)
 	{
-		// time warp: lowered ahead of an event (a burn's end, the arrival), and
-		// while turning far. A ship-time warp lowered for an event is raised
+		// time warp: lowered ahead of an event (a burn's end, the arrival). A ship-time warp lowered for an event is raised
 		// back once the next is far (a trip of years spans many events' worth
 		// of steps); one the user changed is left as set.
 		double w = td.Warp();
@@ -440,13 +741,14 @@ namespace reltravel {
 		// hop), left the vessel short, or falling in)
 		{
 			Vector tx, tv;
-			TargetState (td.SimT0, tx, tv);
+			if (resting && restBody) BodyState (restBody, td.SimT0, tx, tv);
+			else TargetState (td.SimT0, tx, tv);
 			double r = (vessel->GPos () - tx).length (), vr = (vessel->GVel () - tv).length ();
 			if (vr > 0.0) frames = std::min (frames, r / vr / std::max (td.SimDT, 1e-9));
 			// (and its gravity's change over a step, ~2 g v dt / r, at most
 			// GRAD_SHARE of the drive: approaching a massive hole at 1 g,
 			// steps of minutes changed it by more than the drive)
-			if (settings.target && vr > 0.0 && r > 0.0) {
+			if (!resting && settings.target && vr > 0.0 && r > 0.0) {
 				double g = Ggrav * settings.target->Mass () / (r * r);
 				double dtMax = GRAD_SHARE * settings.accel * r / (2.0 * g * vr);
 				if (g > 0.0) frames = std::min (frames, EVENT_FRAMES * dtMax / std::max (td.SimDT, 1e-9));
@@ -458,9 +760,7 @@ namespace reltravel {
 			// (to the event in EVENT_FRAMES steps: approached geometrically)
 			if (sw > 0.0 && warpRestore <= 0.0) warpRestore = sw;
 			g_pOrbiter->CapWarp (std::max (1.0, w * std::max (0.1, frames / EVENT_FRAMES)));
-		} else if (w > 10.0 && attErr > 5.0 * RAD && !IdealTurns ()) {
-			if (sw > 0.0 && warpRestore <= 0.0) warpRestore = sw;
-			g_pOrbiter->CapWarp (10.0);
+			limitT = td.UiT0;
 		} else if (sw > 0.0 && warpRestore > sw && frames > 10.0 * RESTORE_FRAMES) {
 			g_pOrbiter->SetShipWarp (std::min (warpRestore, sw * 10.0));
 		}
@@ -470,7 +770,15 @@ namespace reltravel {
 
 	void Controller::Update ()
 	{
+		if (!restName.empty ()) { // (read from a scenario)
+			const Body *b = g_psys->GetObj (restName.c_str (), true);
+			bool point = restName == "*"; // (the target, a star's point)
+			restName.clear ();
+			if ((b || point) && BringToRest () && b) restBody = b;
+		}
 		if (!Engaged ()) return;
+		if (resting) { Rest (); return; }
+		CountDrive ();
 		if (!Resolve ()) { Stop (PH_FAILED, "No target"); return; }
 		double now = td.SimT0;
 
@@ -484,10 +792,12 @@ namespace reltravel {
 				Vector xt, vt;
 				arrival (now, xt, vt);
 				double miss = (xt - vessel->GPos ()).length ();
-				if (miss > REPLAN_MISS) { NewApproach (miss); return; }
+				// (far out by a star: a hundred-thousandth of its distance)
+				double rt = settings.target ? (xt - settings.target->GPos ()).length () : 0.0;
+				if (miss > std::max (REPLAN_MISS, 1e-5 * rt)) { NewApproach (miss); return; }
 			}
 			char buf[128];
-			snprintf (buf, sizeof (buf), "Arrived at %s", TargetName ().c_str());
+			snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());
 			// (at rest by a black hole, or a star (its gravity: falling in
 			// else): held there)
 			const BlackHole *bh = settings.target && settings.target->Type () == OBJTP_BLACKHOLE ? (const BlackHole*)settings.target : nullptr;
@@ -495,7 +805,9 @@ namespace reltravel {
 			if (settings.arrival == ARRIVE_REST && ((bh && vessel->StrongFieldHole () == bh) || star)) {
 				LOGOUT ("Relativistic travel: %s %s: holding there", vessel->Name(), buf);
 				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position there");
+				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
 				phase = PH_HOLD;
+				EndWarp ();
 				holdPos = vessel->GPos () - settings.target->GPos (), holdSet = true;
 				Hold ();
 				return;
@@ -553,6 +865,8 @@ namespace reltravel {
 				return;
 			}
 			fails = 0;
+			// (waiting for the departure, the set arrival went by)
+			if (tArr > 0.0 && p.spec.tArrive <= 0.0 && !aligned) late = true, tArrive = tArr = 0.0;
 			cur = p;
 			curBurnEnd = TripState (cur.spec, cur.trip, cur.trip.burns[0].dtau).t;
 			curKey = Key (tArr);
@@ -572,12 +886,34 @@ namespace reltravel {
 			const Body *blocker = nullptr;
 			if (!ClearPath (vessel->GPos(), dir, settings.target, blocker)) {
 				message = std::string ("Waiting for a clear departure (") + blocker->Name() + ")";
+				if (now - clearCheck > CLEAR_LOOK || now < clearCheck) {
+					double dt = ClearDeparture (dir);
+					clearAt = dt >= 0.0 ? now + dt : -1.0, clearCheck = now;
+				}
 				vessel->SetRelDrive (settings.accel, false);
 				return;
 			}
+			// (nor on through the body the target is about: a vessel in low
+			// orbit, at the arrival on its far side. It comes round)
+			const Body *tp = settings.target ? settings.target->ElRef () : nullptr;
+			if (tp && tp != settings.target) {
+				Vector xa, va;
+				cur.spec.target (tr.tArrive, xa, va);
+				if (!ClearPath (xa, (vessel->GPos () - xa).unit (), settings.target, blocker, tp, tr.tArrive)) {
+					message = "Waiting for a clear arrival (" + DisplayName (tp) + ")";
+					clearAt = -1.0, clearCheck = -1e10;
+					vessel->SetRelDrive (settings.accel, false);
+					return;
+				}
+			}
 			if (attErr > ALIGN_LIMIT) { message = "Aligning"; vessel->SetRelDrive (settings.accel, false); return; }
 			aligned = true;
-			message = "Under way";
+			message = late ? "Set arrival missed: as soon as possible" : "Under way";
+			alert = late;
+			if (!flown.ok) {
+				flown = GetProfile ();
+				flown.t0 = now, flown.tau0 = ShipClock ();
+			}
 			// (a rendezvous: the soonest arrival, and a margin, fixed; a flyby
 			// at full drive has no slack: solved as soon as possible throughout.
 			// Nor one far beyond a Lorentz factor of 100: half a second later
@@ -678,10 +1014,12 @@ namespace reltravel {
 			bool starRest = settings.arrival == ARRIVE_REST && settings.target && settings.target->Type () == OBJTP_STAR;
 			if (starRest && tFinal <= 0.0 && phase == PH_BURN2 && miss > STOP_DIST && miss < HOLD_CATCH * settings.altitude && areq < REPLAN_BRAKE * settings.accel) {
 				char buf[128];
-				snprintf (buf, sizeof (buf), "Arrived at %s", TargetName ().c_str());
+				snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());
 				LOGOUT ("Relativistic travel: %s %s (%.3g km short): holding there", vessel->Name(), buf, miss * 1e-3);
 				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position there");
+				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
 				phase = PH_HOLD, guided = false;
+				EndWarp ();
 				holdPos = xt - vt * tgo - settings.target->GPos (), holdSet = true;
 				Hold ();
 				return;

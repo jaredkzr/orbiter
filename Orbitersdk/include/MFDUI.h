@@ -138,6 +138,14 @@ enum AreaFlag {
 };
 
 /// Marker shapes
+/// A symbol before a list's item (Context::ListColumns)
+struct ListMark {
+	enum Shape { NONE, DISC, RING, BEAMS, SHIP }; ///< BEAMS: a point with a line through it; SHIP: an arrowhead
+	int shape = NONE;
+	DWORD col = 0;
+	float size = 1.0f;                      ///< 0..1 of the room there is
+};
+
 enum Marker { MARK_CIRCLE, MARK_CROSS, MARK_DIAMOND, MARK_SQUARE, MARK_TRIANGLE };
 
 /**
@@ -153,6 +161,9 @@ public:
 	//@{
 	/// Start drawing the display (w x h pixels) on a sketchpad
 	void Begin (oapi::Sketchpad *skp, float w, float h);
+	/// Smaller (< 1) or larger text and widgets than standard, from the next
+	/// Begin on (Unit follows; small text shrinks less, to stay readable)
+	void SetScale (float scale);
 	/// Finish drawing (draws open popups)
 	void End ();
 	oapi::Sketchpad *Skp () const;
@@ -213,6 +224,10 @@ public:
 	bool Number (const char *id, const Rect &r, double *v, const NumberSpec &spec);
 	/// A scrolling list; *sel: the selected item (-1: none)
 	bool List (const char *id, const Rect &r, const char *const *items, int n, int *sel);
+	/// The same with columns: the parts of an item between tabs, each drawn
+	/// from its place cols[k] (0..1 of the width; negative: ending there)
+	/// marks: a symbol before each item (null: none)
+	bool ListColumns (const char *id, const Rect &r, const char *const *items, int n, int *sel, const float *cols, int ncols, const struct ListMark *marks = 0);
 	/// An interactive area the MFD draws itself (graphs, markers). Areas
 	/// registered later are on top of earlier ones. Returns AreaFlag bits.
 	int Area (const char *id, const Rect &r, float *dx = 0, float *dy = 0, float *wheel = 0);
@@ -222,7 +237,8 @@ public:
 	void ClickPos (float *x, float *y) const;
 	/// Was the last widget hovered by the pointer?
 	bool Hovered () const;
-	/// Tooltip shown while the last widget is hovered
+	/// Tooltip shown while the last widget is hovered (along the display's
+	/// bottom edge, or its top edge for a widget down there)
 	void Tooltip (const char *text);
 	/// Tooltip shown at the pointer in this frame (for Areas)
 	void ShowTooltip (const char *text);
