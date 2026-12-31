@@ -257,10 +257,12 @@ void VesselCollider::Resolve (double h)
 				p.what = contact::VESSEL;
 				if (dynX) {
 					p.a = index[X], p.ra = g - cgX, p.n = mf.n;   // (out of y, towards x)
+					p.onA = x.aboard, p.onB = y.aboard;
 					if (dynY) p.b = index[Y], p.rb = g - cgY;
 					else      p.b = -1, p.vs = LandedVel (Y, g + O);
 				} else {    // (X at rest: the contact acts on Y)
 					p.a = index[Y], p.ra = g - cgY, p.n = -mf.n;
+					p.onA = y.aboard;
 					p.b = -1, p.vs = LandedVel (X, g + O);
 				}
 				contact::Tangents (p.n, Vector(1,0,0), p.t1, p.t2);
@@ -357,6 +359,7 @@ void VesselCollider::Resolve (double h)
 					p.warm = nullptr;
 					p.what = contact::STRUCTURE;
 					p.a = index[A], p.ra = g - cgA, p.n = mf.n; // (out of the structure)
+					p.onA = x.aboard;
 					p.b = -1;
 					Vector pl (tmul (cb->s0->R, g + O - cb->s0->pos));
 					p.vs = cb->s1->vel + mul (cb->s1->R, Vector (-pl.z*wrot, 0, pl.x*wrot));

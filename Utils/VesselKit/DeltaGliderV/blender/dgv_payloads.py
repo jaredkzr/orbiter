@@ -8,7 +8,7 @@
 Drawn in the ship's frame as they stand at the bay's front (x right, y up, z ahead; u = 2.9 - z runs aft from there), then moved to
 each payload's own origin, its centre of mass. A payload's body keeps to the box its file draws (Config/DeltaGliderV/Payloads); see
 check (). The living module has two meshes: its outside, and living_module_in, a cabin's inside with what day and night move.
-Textures: dgv_payload_paint.py. Writes DgvPayloadMesh.h: groups and hinges."""
+Textures: dgv_payload_paint.py. Writes DgvPayloadMesh.h: groups and hinges. The warp drive: dgv_warp.py."""
 
 import json, math, os, sys
 import numpy as np
@@ -18,6 +18,7 @@ from dgv_panel_kit import Grp, CLS, ROOT
 from dgv_seat import A3, unit, Fr, loop, smooth
 from dgv_payload_kit import *
 from dgv_payload_kit import places
+import dgv_warp
 sys.path.insert (0, os.path.join (ROOT, 'Utils', 'BlenderMsh'))
 import orbiter_msh as om
 
@@ -522,6 +523,7 @@ def arrays (g):
 EMER = .60, 1.96          # [z] the emergency lamps
 PX, KEYS = -.600, (-.135, 0, .135)          # the panel's three keys: day or night, the lamps, the emergency lamps
 FIRST = {'Body': 0}
+MTRL = {}          # the last mesh's materials, by name
 def export (M, name, shift, cabin=False):
 	m = om.MeshFile (); mats, texs = {}, {}; order = sorted (M.g.values (), key=lambda g: (g.mat in ALPHA, -ALPHA.get (g.mat, 1), g.part, g.mat)); ids = {}
 	for g in order:
@@ -538,14 +540,17 @@ def export (M, name, shift, cabin=False):
 			G.tex = texs[tx]
 		else: G.tex = -1
 		ids[g.name] = len (m.groups); m.groups.append (G)
-	path = os.path.join (ROOT, 'Meshes', 'DeltaGliderV', 'Payloads', name + '.msh'); om.write_msh (path, m); allv = np.array ([v[:3] for g in m.groups for v in g.vtx]); print ('%-18s %3d groups %7d triangles  x %.3f..%.3f y %.3f..%.3f z %.3f..%.3f' % (name, len (m.groups), sum (len (g.tri) for g in m.groups), *np.stack ([allv.min (0), allv.max (0)], 1).ravel ())); return ids, texs, allv
-MAKE = {'living_module': module_out, 'satellite': satellite, 'crate_medium': lambda M: crate (M, 'crate_medium'), 'crate_small': lambda M: crate (M, 'crate_small'), 'supply_pack': supply, 'hydrogen_tank': tank}
+	path = os.path.join (ROOT, 'Meshes', 'DeltaGliderV', 'Payloads', name + '.msh'); om.write_msh (path, m); allv = np.array ([v[:3] for g in m.groups for v in g.vtx]); MTRL.clear (); MTRL.update (mats); print ('%-18s %3d groups %7d triangles  x %.3f..%.3f y %.3f..%.3f z %.3f..%.3f' % (name, len (m.groups), sum (len (g.tri) for g in m.groups), *np.stack ([allv.min (0), allv.max (0)], 1).ravel ())); return ids, texs, allv
+MAKE = {'living_module': module_out, 'satellite': satellite, 'crate_medium': lambda M: crate (M, 'crate_medium'), 'crate_small': lambda M: crate (M, 'crate_small'), 'supply_pack': supply, 'hydrogen_tank': tank, 'warp_drive': dgv_warp.warp}
 def main (work, ids):
 	for id in ids or MAKE:
 		j = json.load (open (os.path.join (ROOT, 'Src/Vessel/DeltaGliderV/Config/DeltaGliderV/Payloads', id + '.json'))); R = [s[2:6] for s in j['side'] if s[1] == 'body']; T = [s[2:6] for s in j['top'] if s[1] == 'body']; y0, y1 = min (r[1] for r in R), max (r[3] for r in R); cg = j.get ('cg', j['length'] / 2); shift = A3 (0, -(y0 + y1) / 2, -(FRONT - cg))
 		M = Mesh (id); TOL[0] = .0004; MAKE[id] (M); g, _, v = export (M, id, shift)
 		if id == 'satellite': sat_header (g, shift)
-		v = v - shift; lim = A3 (.98, 1.18, FRONT + .002), A3 (-.98, -.551, FRONT - j['length'] - .002); bad = [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.max (0), lim[0]) if w > l] + [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.min (0), lim[1]) if w < l]
+		if id == 'warp_drive':
+			open (os.path.join (ROOT, 'Src/Vessel/DeltaGliderV/DgvWarpMesh.h'), 'w').write (dgv_warp.header (g, MTRL, shift)); m, z = dgv_warp.weight (); print ('   %d kg, centre of mass at u %.3f, z %.3f' % (m, FRONT - z, z))
+			if abs (m - j['mass']) > .5 or abs (FRONT - z - cg) > .002: print ('   NOT WHAT ITS FILE SAYS:', j['mass'], cg)
+		v = v - shift; lim = A3 (.98, 1.31 if id == 'warp_drive' else 1.18, FRONT + .002), A3 (-.98, -.551, FRONT - j['length'] - .002); bad = [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.max (0), lim[0]) if w > l] + [(a, round (float (w), 3)) for a, w, l in zip ('xyz', v.min (0), lim[1]) if w < l]
 		if bad: print ('   OUT OF ITS PLACE:', bad)
 		if id == 'living_module':
 			keep = dict (MATS); indoors (); M = Mesh (id); TOL[0] = .00026; module_in (M); g, tex, _ = export (M, 'living_module_in', shift, True); header (g, tex, shift); MATS.clear (); MATS.update (keep)

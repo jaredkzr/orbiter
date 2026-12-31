@@ -219,7 +219,7 @@ plane with its full section and a flat end face; the nacelle fillet ends so at t
 ## The payloads
 
 `dgv_payload_paint.py <work> <Textures dir> [names]` paints the materials (`dgvl_*`), labels and displays; `dgv_payloads.py`
-builds all six payloads and the living module's inside:
+builds all seven payloads and the living module's inside:
 
     python dgv_payload_paint.py out/payload/tex Textures
     blender -b --factory-startup -P dgv_payloads.py -- out/payload [ids]
@@ -234,6 +234,13 @@ stand off its true curve; each script sets its own, so lower it for things held 
 tiling materials and `dgvl_parts` (PART: fasteners, stitching, zips, seat track, wear, as decals with a normal map); `dgv_payload_labels.py` the
 printed labels (LABELS). Paint a few with their names: `dgv_payload_paint.py out/payload/tex Textures foil,labels`.
 Run `dgv_payloads.py`, `dgv_loose.py`, `dgv_safety.py`, `dgv_fittings.py` and `dgv_lockers.py` again after a change to the kit's shapes or MATS.
+
+The warp drive is `dgv_warp.py` (parts), `dgv_warp_ring.py` (the ring's geometry, and its motion as `DgvWarpRing.cpp` does it) and
+`dgv_warp_paint.py` (`dgvl_warp*`, `dgvl_wind*`: `dgv_payload_paint.py ... warp,wind,warpglow`); its groups, hinges and lamps go to `DgvWarpMesh.h`.
+How near it comes to the ship, stowed and at every step of its travel, and whether it crosses itself (20 s):
+
+    blender -b dgv.blend -P dgv_warp_check.py -- 20 stowed,open,travel,self
+
 A material without maps of its own is no metal in the game, whatever its specular colour (a mirror: `chrome`). `TRUE_METAL` in the kit:
 False gives metal and foil in the cabin matt finishes, for a renderer whose lamps make no highlights.
 

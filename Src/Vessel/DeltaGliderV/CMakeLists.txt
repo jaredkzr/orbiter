@@ -11,6 +11,7 @@ add_library(DeltaGliderV SHARED
 	SystemsMfd.cpp
 	DgvCameras.cpp
 	DgvPayloadWindow.cpp
+	DgvWarpDrive.cpp
 	DgvGimbalPanel.cpp
 	DgvRoam.cpp
 	DgvLoose.cpp
@@ -52,7 +53,7 @@ add_dependencies(DeltaGliderV
 )
 
 # the bay's payloads: a class each (Config/Vessels/DGV_*.cfg), one module
-add_library(DgvPayload SHARED DgvPayload.cpp DgvSatellite.cpp ${VESSEL_COMMON_DIR}/SystemsHost.cpp ${VESSEL_COMMON_DIR}/SystemsEnv.cpp ${VESSEL_COMMON_DIR}/SystemsHostMfd.cpp)
+add_library(DgvPayload SHARED DgvPayload.cpp DgvSatellite.cpp DgvWarpRing.cpp ${VESSEL_COMMON_DIR}/SystemsHost.cpp ${VESSEL_COMMON_DIR}/SystemsEnv.cpp ${VESSEL_COMMON_DIR}/SystemsHostMfd.cpp)
 set_target_properties(DgvPayload PROPERTIES FOLDER Vessels)
 target_include_directories(DgvPayload PUBLIC ${ORBITER_SOURCE_SDK_INCLUDE_DIR} ${VESSEL_COMMON_DIR})
 target_link_libraries(DgvPayload ${ORBITER_LIB} ${ORBITER_SDK_LIB} OrbiterSystems)

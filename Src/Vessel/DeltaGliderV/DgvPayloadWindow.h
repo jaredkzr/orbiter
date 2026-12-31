@@ -18,6 +18,7 @@ private:
 	void Payloads (bool above, ImDrawList *dl, ImVec2 o, float s);
 	void AddList (bool open);
 	void Sums ();
+	void WarpDrive ();
 	DeltaGliderV &ship;
 	osys::PayloadBay draft;
 	int selected = -1;                                          // its section

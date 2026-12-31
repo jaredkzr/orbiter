@@ -330,10 +330,13 @@ def docking_page ():
 	p.cap (36, 474, 696, 'CARGO BAY', 20)
 	for x, n, l, u, d in ((140, 'Bay', 'BAY|DOORS', 'OPEN', 'CLOSE'), (370, 'BayPower', 'BAY|POWER', 'ON', 'OFF')): p.toggle ('Tog' + n, x, 812, l, u, d, z=17); p.window ('Win' + n, x - 62, 876, x + 62, 908)
 	p.line (140, 913, 140, 936); p.t (140, 958, 'DYNAMIC PRESSURE', 15); p.window ('ReadInterlock', 80, 972, 200, 1012); p.t (212, 999, 'kPa    DOORS MAX 5', 15, an='l')
-	p.cap (536, 1580, 696, 'CARGO', 20); p.key ('KeyPayload', 1748, 684, 230, 52, 'PAYLOAD WINDOW', 17)
-	for i in range (4):
-		x = 682 + i * 350; p.t (x, 788, 'SLOT %d' % (i + 1), 19); p.window ('WinCargo%d' % (i + 1), x - 146, 804, x + 146, 890)
-		p.key ('KeyArm%d' % (i + 1), x - 82, 950, 128, 62, 'ARM', 17); p.gkey ('BtnRelease%d' % (i + 1), x + 80, 950, 'RELEASE', 118, 62, z=16)
+	# the payloads: a key a slot, the one chosen on the display, and beside it five keys whose legends the payload gives (its file's "panel")
+	p.cap (536, 1580, 696, 'PAYLOAD', 20); p.key ('KeyPayload', 1748, 684, 230, 52, 'PAYLOAD WINDOW', 17)
+	X0, Y0, X1, Y1 = 676, 742, 1384, 1046; p.window ('WinPayload', X0, Y0, X1, Y1, 5, k=2.0)
+	for i in range (4): y = Y0 + (Y1 - Y0) * (i + .5) / 4; p.key ('KeySlot%d' % (i + 1), 598, y - 22, 92, 44); p.line (650, y, 667, y, w=2.5); p.t (534, y + 7, str (i + 1), 20)
+	for i in range (5): y = Y0 + (Y1 - Y0) * (i + .5) / 5; p.key ('KeyFn%d' % (i + 1), 1466, y - 22, 92, 44); p.line (1393, y, 1414, y, w=2.5)
+	p.cap (1552, 1884, 784, 'LATCHES', 17); p.window ('WinLatch', 1580, 806, 1856, 862)
+	p.key ('KeyArm', 1640, 930, 128, 62, 'ARM', 17); p.gkey ('BtnRelease', 1796, 930, 'RELEASE', 118, 62, z=16)
 	p.finish (); return p
 
 def bar_page ():
@@ -504,10 +507,10 @@ def unwrap (DS, places):
 		new = [i for i in isl if i[3] not in at]; n = ATLAS // 4; new.sort (key=lambda i: (i[2][0][0]['k'] < .5, -i[0] * i[1])); small = 0          # (the largest first; plain metal seen from further off comes last: it takes what room is left, coarser)
 		for i in new:
 			w, h, ps, k = i; I = np.zeros ((n + 1, n + 1), np.int32); I[1:, 1:] = full_.cumsum (0).cumsum (1); z = 1.0
-			while True:
+			while True:          # (a strip a few texels wide may be coarser along its length)
 				a, b = -(-w // 4), -(-h // 4); q = I[b:, a:] - I[:-b, a:] - I[b:, :-a] + I[:-b, :-a]; f = int ((q == 0).argmax ())
 				if not q.flat[f]: break
-				if z < (.5 if ps[0][0]['k'] >= .5 else .1): raise ValueError ('the atlas is full: %d x %d finds no room' % (w, h))
+				if z < (.5 if ps[0][0]['k'] >= .5 and min (i[:2]) > 16 else .1): raise ValueError ('the atlas is full: %d x %d finds no room' % (w, h))
 				z *= .75; w, h = [math.ceil ((m - 6) * .75) + 6 for m in (w, h)]
 			if z < 1: small += 1; i = fit (i, w, h); ps = i[2]
 			y, x = divmod (f, q.shape[1]); full_[y:y + b, x:x + a] = 1; put (ps, x * 4, y * 4); done.append (i)

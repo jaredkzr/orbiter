@@ -1,0 +1,53 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V: Warp drive</h1>
+<p>The DeltaGlider V in a 400 km orbit with the warp drive in its bay: the doors open, the radiator out, the drive's flywheels charged. {payload_window} opens the payload window: <i>Unfold</i> runs its mast out and closes its ring round the ship in 75 seconds, <i>Field up</i> lights it, <i>Fold</i> takes it back. While the ring is out only the RCS works.</p>
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  POS 3.20 150.00 -20.00
+  TRACKMODE TargetRelative
+  FOV 50.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+  REF AUTO
+END_HUD
+
+BEGIN_MFD Left
+  TYPE Orbit
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Map
+  REF Earth
+END_MFD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 38.5 51982.6685767396
+  AROT -138.403 -31.967 72.882
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+  RADIATOR 1.0000 1
+  BAY 1.0000 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS ACC warp 100000000
+  PAYLOAD warp_drive 0
+END
+END_SHIPS

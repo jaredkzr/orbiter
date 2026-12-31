@@ -1,0 +1,64 @@
+BEGIN_HYPERDESC
+<h1>DeltaGlider V payload section input test scene</h1>
+For Tests/Input/DGVPayloadPanel.input: one ship with the warp drive, one with a living module and a satellite.
+END_HYPERDESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Cockpit
+  FOV 40.00
+END_CAMERA
+
+BEGIN_HUD
+  TYPE Orbit
+  REF AUTO
+END_HUD
+
+BEGIN_MFD Left
+  TYPE Orbit
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Map
+  REF Earth
+END_MFD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 38.5 51982.6685767396
+  AROT -138.403 -31.967 72.882
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+  RADIATOR 1.0000 1
+  BAY 1.0000 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS ACC warp 40000000
+  PAYLOAD warp_drive 0
+END
+DGV-2:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 38.6 51982.6685767396
+  AROT -138.403 -31.967 72.882
+  PRPLEVEL 0:0.500 1:1.000
+  GEAR 0.0000 0
+  RADIATOR 1.0000 1
+  BAY 1.0000 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  PAYLOAD living_module 0 satellite 3
+END
+END_SHIPS

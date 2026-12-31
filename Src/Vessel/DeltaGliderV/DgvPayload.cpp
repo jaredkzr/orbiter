@@ -6,6 +6,7 @@
 #include "DgvDraw.h"
 #include "DgvPayloadMesh.h"
 #include "DgvSatellite.h"
+#include "DgvWarpRing.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -16,14 +17,14 @@ class DgvPayload : public VESSEL4 {
 public:
 	DgvPayload (OBJHANDLE h, int fm) : VESSEL4 (h, fm) {}
 	void clbkSetClassCaps (FILEHANDLE cfg) override;
-	void clbkPreStep (double simt, double simdt, double mjd) override { if (sat) sat->Step (simt, simdt, GetAttachmentStatus (hook)); }
+	void clbkPreStep (double simt, double simdt, double mjd) override { if (sat) sat->Step (simt, simdt, GetAttachmentStatus (hook)); if (ring) ring->Step (simdt, GetAttachmentStatus (hook)); }
 	void clbkPostCreation () override { if (sat) sat->Created (); }
 	void clbkLoadStateEx (FILEHANDLE scn, void *vs) override;
-	void clbkSaveState (FILEHANDLE scn) override { VESSEL4::clbkSaveState (scn); if (sat) sat->Save (scn); if (living) SaveLiving (scn); }
+	void clbkSaveState (FILEHANDLE scn) override { VESSEL4::clbkSaveState (scn); if (sat) sat->Save (scn); if (ring) ring->Save (scn); if (living) SaveLiving (scn); }
 	bool clbkPlaybackEvent (double simt, double event_t, const char *type, const char *event) override { return sat && sat->Playback (simt, type, event); }
 	void clbkPostStep (double simt, double simdt, double mjd) override;
-	void clbkVisualCreated (VISHANDLE vis, int refcount) override { if (living) living->visual = vis, living->fresh = true; }
-	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override { if (living && living->visual == vis) living->visual = nullptr; }
+	void clbkVisualCreated (VISHANDLE vis, int refcount) override { if (living) living->visual = vis, living->fresh = true; if (ring) ring->Visual (vis); }
+	void clbkVisualDestroyed (VISHANDLE vis, int refcount) override { if (living && living->visual == vis) living->visual = nullptr; if (ring) ring->Visual (nullptr); }
 	int clbkGeneric (int msgid, int prm, void *context) override;
 
 private:
@@ -50,6 +51,7 @@ private:
 	};
 	std::unique_ptr<Living> living;
 	std::unique_ptr<DgvSatellite> sat;
+	std::unique_ptr<DgvWarpRing> ring;
 	ATTACHMENTHANDLE hook = nullptr;
 	void MakeLiving ();
 	void SaveLiving (FILEHANDLE scn);
@@ -96,6 +98,7 @@ void DgvPayload::clbkSetClassCaps (FILEHANDLE cfg)
 	const UINT mesh = p.mesh.empty () ? 0 : AddMesh (oapiLoadMeshGlobal (p.mesh.c_str ()));
 	if (p.beds) MakeLiving ();
 	if (!p.systems.empty () && !p.mesh.empty ()) sat = std::make_unique<DgvSatellite> (*this, mesh, p.systems.c_str (), p.mass, GetSize ());
+	if (p.warp && !p.mesh.empty ()) ring = std::make_unique<DgvWarpRing> (*this, mesh, p.mass, GetSize ());
 	hook = CreateAttachment (true, _V(0,0,0), _V(0,-1,0), _V(0,0,1), "DGVBAY");
 	SetEnableFocus (false);                                 // (nothing to fly; F3 would list it)
 }
@@ -103,7 +106,7 @@ void DgvPayload::clbkSetClassCaps (FILEHANDLE cfg)
 void DgvPayload::clbkLoadStateEx (FILEHANDLE scn, void *vs)
 {
 	char *line;
-	while (oapiReadScenario_nextline (scn, line)) if (!(sat && sat->ParseLine (line)) && !(living && ParseLiving (line))) ParseScenarioLineEx (line, vs);
+	while (oapiReadScenario_nextline (scn, line)) if (!(sat && sat->ParseLine (line)) && !(ring && ring->ParseLine (line)) && !(living && ParseLiving (line))) ParseScenarioLineEx (line, vs);
 }
 
 // "ROOM <night> <table: away, how far> <right bed: down, how far> <left bed> <the four reading lamps>", and what stands
@@ -302,6 +305,8 @@ bool DgvPayload::Use (const char *id)
 // "dgv:night"; "at:<id>" how far open, down or away a part is, "on:<id>" what its last use asked for; the action "use:<id>"
 int DgvPayload::clbkGeneric (int msgid, int prm, void *context)
 {
+	if (ring && msgid == VMSG_PARTLOST) { ring->Break (); return 0; }
+	if (ring && msgid == VMSG_CHANNEL_GET && !std::strcmp (((VESSELCHANNEL*)context)->name, "ring:broken")) { ((VESSELCHANNEL*)context)->value = ring->Broken (); return 1; }
 	if (living && msgid == VMSG_ACTION && !std::strncmp ((const char*)context, "use:", 4)) return Use ((const char*)context + 4) ? 1 : 0;
 	if (living && msgid == VMSG_CHANNEL_GET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;

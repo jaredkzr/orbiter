@@ -64,7 +64,8 @@ public:
 	/// The loads of v's attached children: v accelerating at a (vessel frame,
 	/// at its centre of gravity, without gravity), turning at w with angular
 	/// acceleration alpha; overloaded ones are torn loose
-	static void AttachmentLoads (Vessel *v, const Vector &a, const Vector &alpha, const Vector &w);
+	/// \return true if one struck by another body was torn loose: the forces on the vessel have changed
+	static bool AttachmentLoads (Vessel *v, const Vector &a, const Vector &alpha, const Vector &w);
 
 	/// The water model of stack sv (its components' posed hulls about its
 	/// centre of gravity; cell and panel parts: the components)

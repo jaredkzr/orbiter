@@ -655,7 +655,7 @@ wait 1
 lua got ("sys", 1051, "GuardNoseOuter", 1051)
 lua all ("sys", 52)
 
-# dock: 20 controls
+# dock: 23 controls
 wait 70
 lua at (-0.9147, 0.5374, 5.7189)
 wait 2
@@ -717,47 +717,62 @@ wait 2
 click @vc.511
 wait 1
 lua got ("dock", 2011, "KeyPayload", 2011)
-lua at (-0.7276, 0.4009, 5.8294)
+lua at (-0.7765, 0.4468, 5.8436)
 wait 2
 click @vc.512
 wait 1
-lua got ("dock", 2012, "KeyArm1", 2012)
-lua at (-0.7117, 0.4005, 5.8824)
+lua got ("dock", 2012, "KeySlot1", 2012)
+lua at (-0.7581, 0.4295, 5.8380)
 wait 2
 click @vc.513
 wait 1
-lua got ("dock", 2013, "BtnRelease1", 2013)
-lua at (-0.6926, 0.4009, 5.9436)
+lua got ("dock", 2013, "KeySlot2", 2013)
+lua at (-0.7396, 0.4121, 5.8324)
 wait 2
 click @vc.514
 wait 1
-lua got ("dock", 2014, "KeyArm2", 2014)
-lua at (-0.6768, 0.4005, 5.9966)
+lua got ("dock", 2014, "KeySlot3", 2014)
+lua at (-0.7212, 0.3948, 5.8267)
 wait 2
 click @vc.515
 wait 1
-lua got ("dock", 2015, "BtnRelease2", 2015)
-lua at (-0.6577, 0.4009, 6.0578)
+lua got ("dock", 2015, "KeySlot4", 2015)
+lua at (-0.6917, 0.4486, 6.1275)
 wait 2
 click @vc.516
 wait 1
-lua got ("dock", 2016, "KeyArm3", 2016)
-lua at (-0.6419, 0.4005, 6.1108)
+lua got ("dock", 2016, "KeyFn1", 2016)
+lua at (-0.6770, 0.4347, 6.1230)
 wait 2
 click @vc.517
 wait 1
-lua got ("dock", 2017, "BtnRelease3", 2017)
-lua at (-0.6228, 0.4009, 6.1720)
+lua got ("dock", 2017, "KeyFn2", 2017)
+lua at (-0.6623, 0.4208, 6.1184)
 wait 2
 click @vc.518
 wait 1
-lua got ("dock", 2018, "KeyArm4", 2018)
-lua at (-0.6070, 0.4005, 6.2250)
+lua got ("dock", 2018, "KeyFn3", 2018)
+lua at (-0.6475, 0.4069, 6.1139)
 wait 2
 click @vc.519
 wait 1
-lua got ("dock", 2019, "BtnRelease4", 2019)
-lua all ("dock", 20)
+lua got ("dock", 2019, "KeyFn4", 2019)
+lua at (-0.6328, 0.3930, 6.1094)
+wait 2
+click @vc.520
+wait 1
+lua got ("dock", 2020, "KeyFn5", 2020)
+lua at (-0.6286, 0.4055, 6.1703)
+wait 2
+click @vc.521
+wait 1
+lua got ("dock", 2021, "KeyArm", 2021)
+lua at (-0.6134, 0.4051, 6.2213)
+wait 2
+click @vc.522
+wait 1
+lua got ("dock", 2022, "BtnRelease", 2022)
+lua all ("dock", 23)
 
 # rx: 24 controls
 wait 70

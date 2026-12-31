@@ -1,0 +1,115 @@
+# The DeltaGlider V's payload section in the cockpit (Docking page): a slot chosen, what its payload shows and does by its
+# file's "panel" (Config/DeltaGliderV/Payloads), and its latches. The first ship has the warp drive, the second a living
+# module and a satellite. (Tests/Input/DGVPayloadPanel.scn; a control's number changes when the panel is exported with others.)
+lua v = vessel.get_focusinterface ()
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+lua ch = function (c) return v:get_channel (c) end
+lua look = function (x, y, z) x, y, z = x - ch ("dgv:eye_x"), y - ch ("dgv:eye_y"), z - ch ("dgv:eye_z"); oapi.set_cameracockpitdir (-math.atan2 (x, z), math.atan2 (y, math.sqrt (x*x + z*z))) end
+wait 10
+key F8
+wait 60
+lua is ("first_loaded", ch ("dgv:payload_slot"), 1)
+
+# the warp drive: charge, unfold, stop, fold; the field is refused while the ring is in
+lua look (-0.6623, 0.4208, 6.1184)
+wait 2
+click @vc.518
+wait 5
+lua is ("no_field_yet", ch ("sys:ctrl:wd_field"), 0)
+lua is ("field_not_offered", ch ("dgv:warp:can_field"), 0)
+lua is ("unfold_next", ch ("dgv:warp:next"), 0)
+lua look (-0.6917, 0.4486, 6.1275)
+wait 2
+click @vc.516
+wait 30
+lua is ("unfolding", ch ("dgv:warp:state"), 1)
+lua is ("stop_next", ch ("dgv:warp:next"), 1)
+lua look (-0.6917, 0.4486, 6.1275)
+wait 2
+click @vc.516
+wait 30
+lua is ("stopped", ch ("dgv:warp:state"), 9)
+lua is ("fold_next", ch ("dgv:warp:next"), 2)
+lua look (-0.6917, 0.4486, 6.1275)
+wait 2
+click @vc.516
+wait 30
+lua is ("folding", ch ("dgv:warp:state"), 8)
+# keys it gives nothing to do nothing; an empty slot can be chosen; the drive is fixed to the ship
+lua look (-0.6328, 0.3930, 6.1094)
+wait 2
+click @vc.520
+wait 5
+lua look (-0.6286, 0.4055, 6.1703)
+wait 2
+click @vc.521
+wait 5
+lua is ("fixed", ch ("sys:ctrl:cargo_arm1"), 0)
+lua look (-0.7581, 0.4295, 5.8380)
+wait 2
+click @vc.513
+wait 5
+lua is ("empty_slot", ch ("dgv:payload_slot"), 2)
+lua look (-0.6917, 0.4486, 6.1275)
+wait 2
+click @vc.516
+wait 5
+
+# the other ship: the living module
+lua v = vessel.get_interface ("DGV-2"); oapi.set_focusobject (v:get_handle ())
+wait 60
+lua night, light = ch ("sys:ctrl:mod_night"), ch ("sys:ctrl:mod_light")
+lua look (-0.6917, 0.4486, 6.1275)
+wait 2
+click @vc.516
+wait 5
+lua is ("beds", ch ("sys:ctrl:mod_night"), 1 - night)
+lua look (-0.6770, 0.4347, 6.1230)
+wait 2
+click @vc.517
+wait 5
+lua is ("lights", ch ("sys:ctrl:mod_light"), 1 - light)
+
+# the satellite: its own systems, then armed and released
+lua look (-0.7581, 0.4295, 5.8380)
+wait 2
+click @vc.513
+wait 5
+lua is ("second", ch ("dgv:payload_slot"), 2)
+lua sat = vessel.get_interface ("DGV-2-satellite")
+lua is ("radio_off", sat:get_channel ("sys:ctrl:radio"), 0)
+lua look (-0.6475, 0.4069, 6.1139)
+wait 2
+click @vc.519
+wait 5
+lua is ("radio_on", sat:get_channel ("sys:ctrl:radio"), 1)
+lua is ("lights_kept", ch ("sys:ctrl:mod_light"), 1 - light)
+lua look (-0.6134, 0.4051, 6.2213)
+wait 2
+click @vc.522
+wait 5
+lua is ("not_armed", ch ("dgv:payloads"), 2)
+lua look (-0.6286, 0.4055, 6.1703)
+wait 2
+click @vc.521
+wait 5
+lua is ("armed", ch ("sys:ctrl:cargo_arm2"), 1)
+lua look (-0.7765, 0.4468, 5.8436)
+wait 2
+click @vc.512
+wait 5
+lua look (-0.6134, 0.4051, 6.2213)
+wait 2
+click @vc.522
+wait 5
+lua is ("not_the_other", ch ("dgv:payloads"), 2)
+lua look (-0.7581, 0.4295, 5.8380)
+wait 2
+click @vc.513
+wait 5
+lua look (-0.6134, 0.4051, 6.2213)
+wait 2
+click @vc.522
+wait 20
+lua is ("released", ch ("dgv:payloads"), 1)
+exit

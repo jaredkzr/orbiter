@@ -53,10 +53,31 @@ TEST_CASE ("payload file: a bad one is refused with its reason", "[bay]")
 	CHECK (Refused (R"({"id":"b","name":"B","length":1,"mass":5,"top":[["rect","line",0,0,1,1]],"side":[["rect","body",0,0,1,1]]})").rfind ("top, side:", 0) == 0);
 }
 
+TEST_CASE ("payload file: what it shows and does on the cockpit's payload section", "[bay][panel]")
+{
+	auto with = [](const std::string &panel) { return File (R"("id":"b","name":"B","length":1,"mass":5,"panel":)" + panel); };
+	PayloadType p; std::string e;
+	REQUIRE (LoadPayload (File (R"("id":"b","name":"B","length":1,"mass":5)"), p, e));
+	CHECK (p.lines.empty ()); CHECK (p.keys.empty ());
+	REQUIRE (LoadPayload (with (R"({"status":[{"label":"TEMP","channel":"t","offset":-273.15,"digits":1,"unit":"C"},{"label":"DOOR","channel":"ship:d","names":["SHUT","OPEN"]}],
+		"keys":[{"label":["OPEN","SHUT"],"by":"d","action":"toggle:d","lit":"d","ready":"r"},{"label":"PING","action":"ping"}]})"), p, e));
+	REQUIRE (p.lines.size () == 2); CHECK (p.lines[0].scale == 1); CHECK (p.lines[0].offset == -273.15); CHECK (p.lines[0].full == 0); CHECK (p.lines[1].names.size () == 2);
+	REQUIRE (p.keys.size () == 2); CHECK (p.keys[0].label[1] == "SHUT"); CHECK (p.keys[0].by == "d"); CHECK (p.keys[1].label.size () == 1); CHECK (p.keys[1].ready.empty ());
+	const std::string key = R"({"label":"A","action":"a"})";
+	CHECK (Refused (with ("[]")).rfind ("panel:", 0) == 0);
+	CHECK (Refused (with (R"({"keys":{}})")).rfind ("panel.keys:", 0) == 0);
+	CHECK (Refused (with (R"({"keys":[)" + key + "," + key + "," + key + "," + key + "," + key + "," + key + "]}")).rfind ("panel.keys:", 0) == 0);
+	CHECK (Refused (with (R"({"keys":[)" + key + R"(,{"label":"B"}]})")) == "panel.keys[1]: action: missing");
+	CHECK (Refused (with (R"({"keys":[{"label":["A","B"],"action":"a"}]})")).rfind ("panel.keys[0]: by:", 0) == 0);
+	CHECK (Refused (with (R"({"keys":[{"label":"FAR TOO LONG A LABEL","action":"a"}]})")).rfind ("panel.keys[0]: label:", 0) == 0);
+	CHECK (Refused (with (R"({"status":[{"label":"A"}]})")) == "panel.status[0]: channel: missing");
+	CHECK (Refused (with (R"({"status":[7]})")) == "panel.status[0]: must be an object");
+}
+
 TEST_CASE ("the shipped payloads load, fit an empty bay and stay within it", "[bay][shipped]")
 {
 	PayloadBay b = Shipped ();
-	CHECK (b.Types ().size () == 6);
+	CHECK (b.Types ().size () == 7);
 	for (auto &t : b.Types ()) {
 		INFO (t.id);
 		CHECK (b.Place (t.id) == 0);

@@ -8,6 +8,7 @@
 #pragma once
 #include "Orbitersdk.h"
 #include "DgvCameras.h"
+#include "DgvWarpDrive.h"
 #include "Airlock.h"
 #include "PayloadBay.h"
 #include "SystemsHost.h"
@@ -84,6 +85,21 @@ public:
 	bool ArmCargo (int key, bool on);                   // key 1..4: the payloads from the front, as they were loaded
 	bool ReleaseCargo (int key);                        // springs it out of the bay
 	bool CargoArmed (int key) const;
+	// the cockpit's payload section: one slot is chosen, its payload says what is shown and what the five keys do (PayloadType::lines, keys)
+	int CargoSlot () const;                             // 1..4: the pilot's choice, before that the first one loaded
+	void ChooseCargo (int key) { cargoSlot = key; }
+	const osys::PayloadType *CargoType (int key) const; // nullptr: empty
+	bool CargoValue (int key, const std::string &channel, double &v) const;   // "ship:...": the ship's own
+	std::string CargoLegend (int key, const osys::PayloadKey &k) const;
+	bool CargoFunction (int key, int n);                // its n-th key, from 1
+	// The warp drive, while it is aboard (DgvWarpDrive.h): its ring round the ship, its flywheels, its field
+	const DgvWarpDrive &Warp () const { return warp; }
+	bool HasWarpDrive () const { return WarpItem () >= 0; }
+	double WarpEnergy () const;                         // 0..1 in its flywheels
+	const char *WarpRefusal (DgvWarpDrive::Order what) { return warp.Refusal (what, WarpShip ()); }   // nullptr: it can now
+	bool WarpOrder (DgvWarpDrive::Order what, bool on = true);
+	bool WarpHold (bool on);                            // the ring stops where it is, or goes on
+	bool WarpRing ();                                   // one key: unfolds or folds it, stops it on its way, and sends it back
 	OBJHANDLE Payload (int section) const { return slot[section] ? GetAttachmentStatus (slot[section]) : nullptr; }
 
 	// The main engines' gimbals [deg], left and right: pitch (+: pushes the nose up) and yaw (+: to the right), within
@@ -176,6 +192,7 @@ private:
 	void ApplyLoad (const osys::PayloadBay &next);
 	double EmptyMass () const;                                  // [kg] without propellant and payloads
 	double TanksMax () const;                                   // [kg]
+	int cargoSlot = 0;                                  // the payload section's, 0: not chosen yet
 	std::unique_ptr<DgvPayloadWindow> window;
 	Gimbal gimbal[2], gimbalBase[2];                            // as they are; without the steering
 	struct { double pitch = 0, yaw = 0, roll = 0; } steer, steered;   // [deg] the engines' steering, asked for and as it is
@@ -217,6 +234,12 @@ private:
 	bool PutDown (int section, const VECTOR3 &at);              // (also played back)
 	bool PutAboard (OBJHANDLE h, const std::string &type);
 	void FeedFromBay (double simdt);                            // the payloads' oxygen, food and hydrogen into the ship's own
+	DgvWarpDrive warp;
+	bool portShut = false;                                      // (the docking port takes no ship while the ring is out)
+	bool broken = false;                                        // a part of the ship has broken off
+	int WarpItem () const;                                      // of the bay's items, -1: none
+	DgvWarpDrive::Ship WarpShip ();
+	void WarpStep (double simdt);
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 
 	int modelidx;

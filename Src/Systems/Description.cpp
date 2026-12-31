@@ -105,7 +105,7 @@ void Parse(const json& j, Description& d)
 	if (!j.is_object()) Fail("description", "must be a JSON object");
 	if (Num(j, "description", "format", 0, true) != 1) Fail("description.format", "only format 1 is known");
 
-	Ids controls{"control"}, stores{"store"}, buses{"bus"}, sources{"source"}, loads{"load"},
+	Ids controls{"control"}, stores{"store"}, buses{"bus"}, sources{"source"}, accumulators{"accumulator"}, loads{"load"},
 		nodes{"node"}, radiators{"radiator"}, loops{"loop"}, volumes{"volume"};
 
 	for (size_t i = 0; i < Arr(j, "controls", "").size(); i++) {
@@ -210,6 +210,16 @@ void Parse(const json& j, Description& d)
 			break;
 		}
 		d.sources.push_back(s);
+	}
+	for (size_t i = 0; i < Arr(el, "accumulators", "electrical").size(); i++) {
+		const json& o = el["accumulators"][i]; std::string w = At("accumulators", i);
+		AccumulatorDesc a; a.id = Str(o, w, "id", true); accumulators.Add(w, a.id);
+		a.bus = Str(o, w, "bus"); buses.Need(w, "bus", a.bus);
+		a.control = Str(o, w, "control"); controls.Need(w, "control", a.control, true);
+		a.heatNode = Str(o, w, "heatNode"); nodes.Need(w, "heatNode", a.heatNode, true);
+		a.capacity = NumMin(o, w, "capacity", 0, 0, true, true); a.maxRate = NumMin(o, w, "maxRate", 0, 0, false, true);
+		a.efficiency = Efficiency(o, w, 1); a.initial = Num(o, w, "initial", 0);
+		d.accumulators.push_back(a);
 	}
 	for (size_t i = 0; i < Arr(el, "loads", "electrical").size(); i++) {
 		const json& o = el["loads"][i]; std::string w = At("loads", i);

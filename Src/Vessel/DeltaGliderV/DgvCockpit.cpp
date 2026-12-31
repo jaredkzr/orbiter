@@ -563,8 +563,10 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "BtnRx1Scram" || name == "BtnRx2Scram") { const int i = name[5] - '1'; scram[i] = ship.Host ().SetControl (i ? "rx2_scram" : "rx1_scram", 1); return; }
 	if (name == "BtnRx1Hold" || name == "BtnRx2Hold") { ship.Host ().SetControl (name[5] == '2' ? "rx2_cool" : "rx1_cool", 1); return; }
 	if (name == "KeyPayload") { ship.PayloadWindow (); return; }
-	if (Starts (name.c_str (), "KeyArm")) { const int k = name[6] - '0'; ship.ArmCargo (k, !ship.CargoArmed (k)); return; }
-	if (Starts (name.c_str (), "BtnRelease")) { ship.ReleaseCargo (name[10] - '0'); return; }
+	if (Starts (name.c_str (), "KeySlot")) { if (Power ("avionics")) ship.ChooseCargo (name[7] - '0'); return; }
+	if (Starts (name.c_str (), "KeyFn")) { if (Power ("avionics")) ship.CargoFunction (ship.CargoSlot (), name[5] - '0'); return; }
+	if (name == "KeyArm") { const int k = ship.CargoSlot (); ship.ArmCargo (k, !ship.CargoArmed (k)); return; }
+	if (name == "BtnRelease") { ship.ReleaseCargo (ship.CargoSlot ()); return; }
 	if (name == "LeverDockRelease") { drawing = true; return; }   // (it undocks at the end of its way: StepPage)
 	for (int i = 0; i < DgvCameras::NCAM; i++) if (name == CAMKEY[i]) { ship.cameras.at = i; return; }
 	if (name == "KeyExtViewer") { ViewerKey (); return; }
@@ -1247,7 +1249,14 @@ void DgvCockpit::StepPage (double dt, bool power)
 	Lit ("BtnMasterWarning", lampWarn);                    // (on their own cells: they light without power too)
 	Lit ("BtnMasterCaution", lampCaution);
 	for (const char *k : {"KeyHudColour", "KeyReset"}) Lit (k, false);
-	for (int k = 1; k <= 4; k++) Lit ("KeyArm" + std::to_string (k), power && ship.CargoArmed (k));
+	const int slot = ship.CargoSlot ();
+	const osys::PayloadType *cargo = ship.CargoType (slot);
+	for (int k = 1; k <= 4; k++) Lit ("KeySlot" + std::to_string (k), power && k == slot);
+	for (int k = 1; k <= osys::PayloadType::KEYS; k++) {
+		double v = 0;
+		Lit ("KeyFn" + std::to_string (k), power && cargo && k <= (int)cargo->keys.size () && ship.CargoValue (slot, cargo->keys[k - 1].lit, v) && v > 0);
+	}
+	Lit ("KeyArm", power && ship.CargoArmed (slot));
 	Lit ("KeyPayload", power && ship.PayloadWindowOpen ());
 	Lit ("KeyLampTest", false);
 	Lit ("KeyExtViewer", power && CameraMfd::Open (&ship));
@@ -1301,10 +1310,10 @@ void DgvCockpit::Draw ()
 // the side consoles' windows are larger than what is written in them was laid out for: by how much
 double DgvCockpit::Larger (const Glass &q) const
 {
-	if (at != DOCKING && at != REACTORS) return 1;
+	if ((at != DOCKING && at != REACTORS) || q.name == "WinPayload") return 1;
 	const double h = (q.y1 - q.y0) / q.scale + 2;
 	const auto is = [&](const char *with) { return Starts (q.name.c_str (), with); };
-	const double as = is ("WinCargo") ? 66 : is ("Gimbals") ? 154 : is ("ReadInterlock") ? 32 : is ("Win") && !is ("WinRx") ? 24 : h;
+	const double as = is ("Gimbals") ? 154 : is ("ReadInterlock") ? 32 : is ("Win") && !is ("WinRx") ? 24 : h;
 	return std::max (1.0, h / as);
 }
 

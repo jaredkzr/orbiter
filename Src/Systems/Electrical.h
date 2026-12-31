@@ -45,6 +45,11 @@ public:
 	bool SetBatteryEnergy(const std::string& id, double joules);
 	void SetFuelCellState(const std::string& id, FcState s, double startElapsed);
 	const std::vector<std::string>& BatteryIds() const { return batteryIds; }
+	std::vector<std::string> AccumulatorIds() const;
+	double AccumulatorEnergy(const std::string& id) const;      // J
+	double AccumulatorCapacity(const std::string& id) const;    // J
+	double AccumulatorFeed(const std::string& id) const;        // W taken from its bus last step
+	bool SetAccumulatorEnergy(const std::string& id, double joules);   // also what its consumer has left in it
 	const std::vector<std::string>& GeneratorIds() const { return generatorIds; }
 
 	// reactors (bimodal: power when idling, hot hydrogen when thrusting)
@@ -73,10 +78,12 @@ private:
 		// how long a manual start has been too fast, the node's heat capacity
 		double power = 0.03, core = 1, extra = 0, coolFlow = 0, fast = 0, nodeC = 0; bool manual = false;
 	};
+	struct Accumulator { AccumulatorDesc d; int bus; double energyJ = 0, feed = 0; };
 	struct Load { LoadDesc d; int bus; bool on = false, powered = false, blown = false; double power = 0; };
 	struct Tie { int a, b; std::string control; };
 
 	int BusIndex(const std::string& id) const;
+	const Accumulator* FindAccumulator(const std::string& id) const;
 	const Source* FindSource(const std::string& id) const;
 	Source* FindSource(const std::string& id);
 	double GeneratorCapacity(const Source& s, double dt) const; // W a fuel cell/APU can give this step
@@ -86,6 +93,7 @@ private:
 	std::vector<std::string> busIds;
 	std::vector<Tie> ties;
 	std::vector<Source> sources;
+	std::vector<Accumulator> accumulators;
 	std::vector<Load> loads;
 	std::vector<bool> busPowered;
 	std::vector<std::string> batteryIds, generatorIds, reactorIds;

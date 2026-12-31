@@ -346,3 +346,50 @@ TEST_CASE("A load runs on a sound fuse only", "[electrical]")
 	fuse = 2; step(); CHECK((!e.LoadPowered("fan") && e.BlownLoads().empty()));      // (pulled: as the crew wants it)
 	fuse = 0, sw = 0; step(); CHECK(e.BlownLoads().empty());
 }
+
+TEST_CASE("an accumulator takes only what the generators have left", "[systems][electrical][accumulator]")
+{
+	const char* json = R"({"format":1,
+	 "controls":[{"id":"fc","positions":2,"initial":1},{"id":"sun","positions":2,"initial":1},{"id":"bat","positions":2,"initial":1},{"id":"fill","positions":2,"initial":1}],
+	 "stores":[{"id":"o2","kind":"o2","capacity":100},{"id":"h2","kind":"h2","capacity":100}],
+	 "electrical":{"buses":[{"id":"main"}],
+	  "sources":[{"id":"fc","type":"fuelcell","bus":"main","control":"fc","maxPower":5000,"o2PerJ":1e-9,"h2PerJ":1e-10,"startTime":0},
+	   {"id":"plug","type":"external","bus":"main","control":"sun","maxPower":1000},
+	   {"id":"bat","type":"battery","bus":"main","control":"bat","capacity_Wh":1000,"maxRate":3000,"initial":1}],
+	  "accumulators":[{"id":"wheel","bus":"main","control":"fill","capacity":1e6,"maxRate":4000,"efficiency":0.9,"heatNode":"hull"}],
+	  "loads":[{"id":"av","bus":"main","power":2500}]},
+	 "thermal":{"nodes":[{"id":"hull","capacity":1000}]}})";
+	Rig r(json);
+	r.Step(1), r.Step(1);                                        // (the fuel cell starts)
+	const double had = r.el.AccumulatorEnergy("wheel");
+	r.Step(1);
+	CHECK(r.el.AccumulatorFeed("wheel") == Approx(3500));        // 5000 less the 1500 the plug leaves of the load
+	CHECK(r.el.AccumulatorEnergy("wheel") - had == Approx(0.9 * 3500));
+	CHECK(r.el.LoadHeat("hull") == Approx(0.1 * 3500));
+	CHECK(r.el.SourceOutput("fc") == Approx(5000));
+	CHECK(r.el.BatterySoc("bat") == 1);
+	r.ctl["fc"] = 0;
+	r.Step(10);
+	CHECK(r.el.AccumulatorFeed("wheel") == 0);                   // the plug and the battery give it nothing
+	CHECK(r.el.LoadPowered("av"));
+	r.ctl["fc"] = 1;
+	r.Step(1);
+	for (int i = 0; i < 100; i++) r.Step(60);
+	CHECK(r.el.AccumulatorEnergy("wheel") == Approx(1e6));
+	CHECK(r.el.AccumulatorFeed("wheel") == Approx(0).margin(1e-6));
+	CHECK(r.el.SourceOutput("fc") == Approx(1500));
+	r.el.SetAccumulatorEnergy("wheel", 0);
+	r.ctl["fill"] = 0;
+	r.Step(1);
+	CHECK(r.el.AccumulatorEnergy("wheel") == 0);
+}
+
+TEST_CASE("an accumulator without a capacity is an error", "[systems][description][accumulator]")
+{
+	Description d;
+	std::string err;
+	CHECK_FALSE(LoadDescription(R"({"format":1,"electrical":{"buses":[{"id":"main"}],"accumulators":[{"id":"w","bus":"main","maxRate":10}]}})", d, err));
+	CHECK(err.find("accumulators[0].capacity") != std::string::npos);
+	CHECK_FALSE(LoadDescription(R"({"format":1,"electrical":{"buses":[{"id":"main"}],"accumulators":[{"id":"w","bus":"none","maxRate":10,"capacity":5}]}})", d, err));
+	CHECK(err.find("accumulators[0].bus") != std::string::npos);
+}

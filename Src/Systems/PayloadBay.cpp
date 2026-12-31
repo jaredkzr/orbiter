@@ -76,6 +76,59 @@ std::vector<PayloadShape> Drawing (const json &j, const char *key)
 	return out;
 }
 
+// text that fits the panel; one, or (many) also a list
+std::vector<std::string> Words (const json &j, const char *key, size_t most)
+{
+	std::vector<std::string> out;
+	auto it = j.find (key);
+	if (it == j.end ()) return out;
+	for (const json &s : it->is_array () ? *it : json::array ({*it})) {
+		if (!s.is_string ()) throw Bad{std::string (key) + ": must be text"};
+		out.push_back (s.get<std::string> ());
+		if (out.back ().empty () || out.back ().size () > most) throw Bad{std::string (key) + ": 1 to " + std::to_string (most) + " letters"};
+	}
+	return out;
+}
+
+void Panel (const json &j, PayloadType &p)
+{
+	auto it = j.find ("panel");
+	if (it == j.end ()) return;
+	if (!it->is_object ()) throw Bad{"panel: must be an object"};
+	auto each = [&](const char *key, int most, auto read) {
+		auto list = it->find (key);
+		if (list == it->end ()) return;
+		if (!list->is_array () || (int)list->size () > most) throw Bad{std::string ("panel.") + key + ": a list of up to " + std::to_string (most)};
+		for (size_t n = 0; n < list->size (); n++) {
+			try { if (!(*list)[n].is_object ()) throw Bad{"must be an object"}; read ((*list)[n]); }
+			catch (const Bad &e) { throw Bad{std::string ("panel.") + key + "[" + std::to_string (n) + "]: " + e.msg}; }
+		}
+	};
+	each ("status", PayloadType::LINES, [&](const json &s) {
+		PayloadLine l;
+		const auto label = Words (s, "label", 9);
+		if (label.size () != 1) throw Bad{"label: one is needed"};
+		l.label = label[0];
+		l.channel = Str (s, "channel", true);
+		l.unit = Str (s, "unit", false);
+		l.scale = Num (s, "scale", 1, -1e12, 1e12), l.offset = Num (s, "offset", 0, -1e12, 1e12);
+		l.digits = Whole (s, "digits", 0, 0, 3);
+		l.full = Num (s, "full", 0, 0, 1e12);
+		l.names = Words (s, "names", 18);
+		p.lines.push_back (l);
+	});
+	each ("keys", PayloadType::KEYS, [&](const json &s) {
+		PayloadKey k;
+		k.label = Words (s, "label", 12);
+		k.by = Str (s, "by", false);
+		if (k.label.empty ()) throw Bad{"label: missing"};
+		if ((k.label.size () > 1) == k.by.empty ()) throw Bad{"by: the channel that picks one of several labels"};
+		k.action = Str (s, "action", true);
+		k.lit = Str (s, "lit", false), k.ready = Str (s, "ready", false);
+		p.keys.push_back (k);
+	});
+}
+
 } // namespace
 
 PayloadBox BodyBox (const PayloadType &t)
@@ -115,6 +168,7 @@ bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 		p.cg = Num (j, "cg", 0.5 * p.length, 0, p.length);
 		p.releasable = Flag (j, "releasable");
 		p.atAirlock = Flag (j, "atAirlock");
+		p.warp = Flag (j, "warp");
 		p.beds = Whole (j, "beds", 0, 0, 100);
 		p.food = Num (j, "food", 0, 0, 1e5);
 		p.o2 = Num (j, "o2", 0, 0, p.mass);
@@ -122,6 +176,7 @@ bool LoadPayload (const std::string &text, PayloadType &out, std::string &error)
 		if (p.o2 + p.hydrogen > p.mass) throw Bad{"mass: less than what it holds"};
 		p.top = Drawing (j, "top");
 		p.side = Drawing (j, "side");
+		Panel (j, p);
 		const PayloadBox b = BodyBox (p);
 		if (!(b.half > 0 && b.u1 > b.u0 && b.y1 > b.y0)) throw Bad{"top, side: each needs a body"};
 		out = std::move (p);

@@ -460,17 +460,58 @@ void DgvCockpit::DrawDocking (const std::string &name, DgvDraw &d)
 	else if (name == "WinSeal") { const bool s = ship.DockCount () && ship.DockingStatus (0); Window (d, s ? "SEALED" : "NO SEAL", true, s ? D::GREEN : D::WHITE); }
 	else if (name == "WinBayPower") { const bool on = Power ("bay_power"); Window (d, on ? "1.5 kW" : "OFF", true, on ? D::GREEN : D::WHITE); }
 	else if (name == "ReadInterlock") { const double q = ship.GetDynPressure () / 1e3; d.Text (d.W - 8, d.H / 2 + 6, Fmt (q < 99.95 ? "%.1f" : "%.0f", q), 16, q > 5 ? D::AMBER : D::GREEN, 1); }
-	else if (Starts (name.c_str (), "WinCargo")) {          // what is in the slot, and how it is held
-		const int key = name[8] - '0', i = ship.Bay ().ByKey (key);
-		const osys::PayloadType *t = i < 0 ? nullptr : ship.Bay ().Type (ship.Bay ().Items ()[i].type);
-		std::string what = t ? t->name : "EMPTY";
-		for (char &c : what) c = (char)std::toupper ((unsigned char)c);
-		const bool armed = t && ship.CargoArmed (key), ready = armed && ship.door[DeltaGliderV::BAY].pos >= 1;
-		d.Text (d.W / 2, t ? 26 : d.H / 2 + 5, what, 15, t ? D::GREEN : DIM);
-		std::string held = !t || !t->releasable ? "FIXED" : ready ? "READY TO RELEASE" : armed ? "ARMED: DOORS SHUT" : "LATCHED";
-		double charge = 0;                                    // (one with a battery of its own: the satellite)
-		if (t && !armed && !t->systems.empty () && ship.Payload (ship.Bay ().Items ()[i].at) && oapiVesselChannel (ship.Payload (ship.Bay ().Items ()[i].at), "sys:bat:bat", &charge)) held += Fmt ("  BAT %.0f%%", 100 * charge);
-		if (t) d.Text (d.W / 2, 49, held, 12, ready ? D::GREEN : armed ? D::AMBER : D::WHITE);
+	else if (name == "WinLatch") {                          // how the chosen slot holds its payload
+		const int key = ship.CargoSlot ();
+		const osys::PayloadType *t = ship.CargoType (key);
+		const bool armed = t && ship.CargoArmed (key), open = ship.door[DeltaGliderV::BAY].pos >= 1;
+		Window (d, !t ? "EMPTY" : !t->releasable ? "FIXED" : !armed ? "LATCHED" : open ? "ARMED" : "DOORS SHUT", true, !t ? DIM : armed ? open ? D::GREEN : D::AMBER : D::WHITE);
+	}
+	else if (name == "WinPayload") DrawPayload (d);
+}
+
+// the payload section's display: the slots beside their keys, the chosen payload's values, its keys' legends beside them
+void DgvCockpit::DrawPayload (DgvDraw &d)
+{
+	const int key = ship.CargoSlot ();
+	const double A = 192, B = d.W - 168;
+	const DWORD off = D::RGB_ (112, 118, 124);            // empty, or not now: still to be read
+	auto upper = [](std::string s) { for (char &c : s) c = (char)std::toupper ((unsigned char)c); return s; };
+	for (int k = 1; k <= 4; k++) {
+		const osys::PayloadType *t = ship.CargoType (k);
+		const double y = d.H * (k - 0.5) / 4;
+		if (k == key) d.Box (6, y - 24, A - 18, 48, D::RGB_ (14, 70, 32));
+		const bool armed = t && ship.CargoArmed (k);
+		d.Text (14, y + (armed ? 0 : 7), t ? upper (t->name) : "EMPTY", 19, !t ? off : k == key ? D::WHITE : D::GREEN, -1);
+		if (armed) d.Text (14, y + 18, "ARMED", 14, D::AMBER, -1);
+	}
+	d.Line (A, 8, A, d.H - 8, DIM), d.Line (B, 8, B, d.H - 8, DIM);
+	const osys::PayloadType *t = ship.CargoType (key);
+	if (!t) { d.Text ((A + B) / 2, d.H / 2 + 7, "EMPTY", 20, off); return; }
+	const osys::BayItem &item = ship.Bay ().Items ()[ship.Bay ().ByKey (key)];
+	double y = 38;
+	auto row = [&](const std::string &label, const std::string &value, double part) {   // part: of its bar, under 0: none
+		d.Text (A + 14, y, label, 17, D::WHITE, -1);
+		d.Text (B - 14, y, value, 19, D::GREEN, 1);
+		if (part >= 0) { d.Frame (A + 122, y - 13, 112, 13, DIM); d.Box (A + 124, y - 11, 108 * std::clamp (part, 0.0, 1.0), 9, D::GREEN); }
+		y += 46;
+	};
+	for (const osys::PayloadLine &l : t->lines) {
+		double v = 0;
+		if (!ship.CargoValue (key, l.channel, v)) { row (l.label, "- - -", -1); continue; }
+		if (!l.names.empty ()) { row (l.label, l.names[(size_t)std::clamp (v, 0.0, (double)l.names.size () - 1)], -1); continue; }
+		v = v * l.scale + l.offset;
+		char s[48];
+		std::snprintf (s, sizeof s, "%.*f %s", l.digits, v, l.unit.c_str ());
+		row (l.label, s, l.full > 0 ? v / l.full : -1);
+	}
+	if (t->hydrogen > 0) row ("HYDROGEN", Fmt ("%.0f kg", item.hydrogen), item.hydrogen / t->hydrogen);
+	if (t->o2 > 0) row ("OXYGEN", Fmt ("%.1f kg", item.o2), item.o2 / t->o2);
+	if (t->food > 0) row ("FOOD", Fmt ("%.0f %%", 100 * item.food / t->food), item.food / t->food);
+	if (y < d.H) row ("MASS", Fmt ("%.0f kg", ship.Bay ().ItemMass (item)), -1);
+	for (int k = 0; k < (int)t->keys.size (); k++) {
+		double v = 1;
+		const bool ready = t->keys[k].ready.empty () || (ship.CargoValue (key, t->keys[k].ready, v) && v > 0);
+		d.Text (d.W - 12, d.H * (k + 0.5) / osys::PayloadType::KEYS + 7, ship.CargoLegend (key, t->keys[k]), 19, ready ? D::GREEN : off, 1);
 	}
 }
 

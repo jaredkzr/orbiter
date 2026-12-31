@@ -469,10 +469,13 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
   is one picture, the same on every screen, about 20 times a second, and taken only while a screen shows it (channels
   `dgv:camera`: 0 off, 1 to 5, and `dgv:pictures`: how many were taken). The cameras set their own exposure. They do not show
   volumetric clouds, city buildings, ground plants, stars, smoke or volumetric engine plumes (flames are plain).
-- CARGO: a window for each of the bay's payloads, numbered from the front as they were loaded (a number stays with its
-  payload when another has gone): its name and FIXED, LATCHED, ARMED: DOORS SHUT or READY TO RELEASE. ARM needs bay power;
-  RELEASE springs the armed payload out at 0.3 m/s, in flight with the bay doors open. Living module, supply pack and
-  hydrogen tank are fixed to the ship.
+- PAYLOAD: the keys 1 to 4 choose a slot (the bay's payloads, numbered from the front as they were loaded; a number stays with
+  its payload when another has gone). The display shows the chosen payload's values, and beside the five keys on its right what
+  they do; a grey legend cannot be done now, and pressed says why. What is shown and done is the payload's own (`panel` in its
+  file, see The payload bay): warp drive (unfold, stop, fold, charge, field), living module (day and night, lights, emergency
+  lights), satellite (battery, heater, wheels, radio, camera). LATCHES, for the chosen slot: FIXED, LATCHED, DOORS SHUT (armed) or
+  ARMED. ARM needs bay power; RELEASE springs the armed payload out at 0.3 m/s, in flight with the bay doors open. Living module,
+  supply pack, hydrogen tank and warp drive are fixed to the ship.
 
 The cabin sounds as its systems run: the cabin pump's and the scrubber's fans run up and down with their power, and fade
 with the cabin's air (`Audio.DGVCabin`).
@@ -586,7 +589,7 @@ tank and supply pack are fixed to the ship.
 
 **The satellite** has ship systems of its own (`Config/DeltaGliderV/Systems/satellite.json`): a 1.6 kWh battery, two wings,
 computer, receiver, reaction wheels, heater, radio, camera. In the bay the ship feeds it (200 W from main bus A, bay breaker);
-its slot on the Docking page shows its charge. A minute after its release its computer folds the wings out (40 s) and
+the PAYLOAD section shows its charge and works its switches. A minute after its release its computer folds the wings out (40 s) and
 switches wheels, radio and camera on. The wings turn after the sun about their long axis; with the sun along that axis they give nothing,
 so turn the satellite. Take it over with F3: the wheels turn it (no thrusters; KILLROT works), its Systems MFD
 shows power, heat and alerts and works its switches. Folded, its battery lasts about 14 hours. Like every ship's, its
@@ -629,6 +632,54 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
   since then hydrogen moves aft during the take-off run and it leaves the ground at -0.75).
 - A new payload: `Config/DeltaGliderV/Payloads/<id>.json` (sizes, mass, contents, its drawing), a class file
   `Config/Vessels/DGV_<id>.cfg` like the others and a mesh. `Systems.PayloadBay` checks the file and every combination.
+- **`panel`**, in a payload's file: what it shows and does on the cockpit's PAYLOAD section. No code is needed for what the ship or
+  the payload's systems already offer; a payload with a vessel class of its own answers its own names (`VMSG_CHANNEL_GET`,
+  `VMSG_ACTION`). A channel or action is asked of the payload, with `ship:` before it of the ship.
+  - `status`, up to 4 lines: `label`, `channel`; the value is shown as `value * scale + offset` with `digits` and `unit`, with a bar if
+    `full` (the shown value of a full one) is given, or as `names[value]`. Its hydrogen, oxygen, food and mass are added by themselves.
+  - `keys`, up to 5: `label` and `action`; `lit` and `ready`, channels (over 0: the key's light is on; it can be done now). Several labels
+    in a list: `by` is the channel that picks one.
+
+```json
+"panel": {
+ "status": [{"label": "BATTERY", "channel": "sys:bat:bat", "scale": 100, "unit": "%", "full": 100}],
+ "keys": [{"label": "RADIO", "action": "toggle:radio", "lit": "sys:ctrl:radio"},
+          {"label": ["OPEN", "SHUT"], "by": "my:door", "action": "my:door"}]
+}
+```
+- Actions `payload_slot:<1 to 4>` and `payload_key:<1 to 5>` do what the section's keys do (channel `dgv:payload_slot`).
+
+### The warp drive
+
+`warp_drive`, 4900 kg, takes the whole bay. A mast and two struts carry a ring of 24 links, 21.4 m wide and 10.6 m high, that
+unfolds round the ship: the mast lifts and turns two stacks of 12 links, which stay upright under the hub; the top link of each runs
+out on rollers, the next rises into its place and hooks onto it, till the two ends meet below the ship. Four flywheels hold 100 MJ. So far the field is a value and a light: it does not move the ship.
+Demo: Scenarios, DeltaGlider V, Warp drive.
+
+- **PAYLOAD section** (Docking page): state, ring, flywheels, field; UNFOLD / STOP / FOLD, CHARGE, FIELD.
+- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down. A greyed
+  one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field; they have no keys at first.
+- It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
+  134 s each way in simulated time; it can be stopped and turned back anywhere.
+- While any of it stands outside: main, hover and retro engines give nothing, bay doors and radiator do not close, the docking port takes
+  nobody. The RCS works. (Its jets do not harm the ring.)
+- The ring, mast, stores and booms collide with other vessels and with buildings, as far out as they are at the time. A light knock
+  pushes the ship; a hard one tears the whole drive loose at its attachment (single links do not break off).
+- Charging takes what the reactors have left after everything else, 20 kW at most, 95 % of it stored: about 1.5 hours. The rest
+  is heat in the coolant loop. Nothing comes from the battery.
+- The field needs full flywheels and the closed ring; it rises in 20 s and falls in 12. It uses none of the charge yet.
+- Trouble (a part of the ship lost, the ring damaged, more than 20 Pa of air, the bay doors not open; no bay power while the field is up)
+  brings the field down in 4 s and raises WARP DRIVE. The ring can still be folded, and must be before it is used again.
+  Above 500 Pa it is torn off.
+- States (`dgv:warp:state`): 0 stowed, 1 unfolding, 2 unfolded, 3 charging, 4 ready, 5 field up, 6 field collapsing, 7 fault, 8 folding,
+  9 stopped. Also `dgv:warp:way` (0 stowed, 1 closed), `:field` (0..1), `:energy` (0..1), `:trouble` (0 none, 1 damage, 2 air, 3 doors,
+  4 power).
+- Orders: channels `sys:ctrl:wd_unfold`, `wd_hold`, `wd_charge`, `wd_field` (0 or 1; refused with the reason in a message) and
+  actions `toggle:wd_...`. The flight recorder keeps them.
+- Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`; the payload's own line `RING <way> <broken>`.
+- `DgvWarpDrive` is what it does (no Orbiter in it), `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
+  systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`,
+  `DGVRingHitTest` (collisions).
 
 ## The airlock to the bay
 

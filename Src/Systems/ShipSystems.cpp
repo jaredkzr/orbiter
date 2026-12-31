@@ -248,6 +248,7 @@ std::vector<std::string> ShipSystems::SaveLines() const
 	for (size_t i = 0; i < desc.controls.size(); i++) out.push_back("SYS CTRL " + desc.controls[i].id + " " + Num(controls[i]));
 	for (size_t i = 0; i < stores.Count(); i++) out.push_back("SYS STORE " + stores.Id((int)i) + " " + Num(stores.Mass((int)i)));
 	for (auto& id : elec.BatteryIds()) out.push_back("SYS BAT " + id + " " + Num(elec.BatteryEnergy(id)));
+	for (auto& id : elec.AccumulatorIds()) out.push_back("SYS ACC " + id + " " + Num(elec.AccumulatorEnergy(id)));
 	for (auto& id : elec.GeneratorIds())
 		out.push_back("SYS FC " + id + " " + std::to_string((int)elec.FuelCellState(id)) + " " + Num(elec.FuelCellElapsed(id)));
 	for (auto& id : elec.ReactorIds()) {
@@ -300,6 +301,7 @@ bool ShipSystems::ParseLine(const std::string& line)
 		if (!ReadNum(in, v) || !AtEnd(in)) return false;
 		return elec.SetBatteryEnergy(id, v);
 	}
+	if (kind == "ACC") return ReadNum(in, v) && AtEnd(in) && elec.SetAccumulatorEnergy(id, v);
 	if (kind == "FC") {
 		double st, el;
 		auto& g = elec.GeneratorIds();
