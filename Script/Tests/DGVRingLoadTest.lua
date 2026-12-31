@@ -21,7 +21,7 @@ local function main()
 	A:set_thrustergrouplevel(THGROUP.MAIN, 0)
 	check("other ship", ch(D, "dgv:warp:way") == 1 and ch(D, "dgv:warp:state") ~= 0, "WD's ring stands unfolded")
 	local t0 = oapi.get_simtime()
-	while ch(A, "dgv:warp:way") > 0 and oapi.get_simtime() - t0 < 130 do proc.wait_frames(1) end
+	while ch(A, "dgv:warp:way") > 0 and oapi.get_simtime() - t0 < 145 do proc.wait_frames(1) end
 	proc.wait_frames(2)
 	check("stowed", ch(A, "dgv:warp:state") == 0, string.format("stowed after %.0f s", oapi.get_simtime() - t0))
 	check("doors", A:set_channel("dgv:bay", 0) and A:set_channel("dgv:radiator", 0), "doors and radiator free again")

@@ -61,7 +61,7 @@ local function main()
 	A:set_channel("dgv:rcover", 1)                    -- (the retro doors: open, so that only the drive is in the retros' way)
 	check("unfold", A:do_action("toggle:wd_unfold"), "ordered")
 	proc.wait_simdt(10)
-	check("on its way", state(A) == DEPLOYING and near(way(A), 10 / 120, 0.002), string.format("%.4f after 10 s", way(A)))
+	check("on its way", state(A) == DEPLOYING and near(way(A), 10 / 134, 0.002), string.format("%.4f after 10 s", way(A)))
 	local m, h, r = thrust(A, THGROUP.MAIN), thrust(A, THGROUP.HOVER), thrust(A, THGROUP.RETRO)
 	check("engines locked", m == 0 and h == 0 and r == 0, string.format("main %.0f N, hover %.0f N, retro %.0f N", m, h, r))
 	local w0 = A:get_angvel().x
@@ -76,7 +76,7 @@ local function main()
 	proc.wait_simdt(3)
 	check("stopped", state(A) == STOPPED and way(A) == at and at > 0.2, string.format("at %.4f", way(A)))
 	A:do_action("toggle:wd_unfold"); proc.wait_simdt(2)
-	check("back", state(A) == FOLDING and near(way(A), at - 2 / 120, 0.002), string.format("the next press sends it back: %.4f", way(A)))
+	check("back", state(A) == FOLDING and near(way(A), at - 2 / 134, 0.002), string.format("the next press sends it back: %.4f", way(A)))
 	A:set_channel("sys:ctrl:wd_unfold", 1)
 
 	-- the port of an unfolded ship takes nobody
@@ -116,7 +116,7 @@ local function main()
 	-- WA: unfolded by now (it goes on while another ship is flown); the reactors charge it
 	focus(A)
 	local t0 = oapi.get_simtime()
-	while way(A) < 1 and oapi.get_simtime() - t0 < 150 do proc.wait_frames(1) end
+	while way(A) < 1 and oapi.get_simtime() - t0 < 165 do proc.wait_frames(1) end
 	proc.wait_frames(2)
 	check("open", state(A) == DEPLOYED and way(A) == 1, "the ring is closed")
 	check("field early", not A:set_channel("sys:ctrl:wd_field", 1), "no field without a charge")
@@ -136,7 +136,7 @@ local function main()
 	-- back, saved on the way
 	check("fold", A:do_action("toggle:wd_unfold"), "ordered")
 	proc.wait_simdt(20)
-	check("folding", state(A) == FOLDING and near(way(A), 1 - 20 / 120, 0.003), string.format("%.4f", way(A)))
+	check("folding", state(A) == FOLDING and near(way(A), 1 - 20 / 134, 0.003), string.format("%.4f", way(A)))
 	check("save", oapi.savescenario("Tests/DGVRingRoundtrip", "Saved by DGVRingTest"), "scenario saved")
 	local f = io.open("DGVRing.values", "w")
 	f:write(string.format("%.6f %.9f\n", way(A), ch(A, "sys:acc:warp"))); f:close()

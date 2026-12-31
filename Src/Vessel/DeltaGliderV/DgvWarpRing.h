@@ -31,7 +31,7 @@ private:
 	double sun = -1;                                         // the sunlight its field is seen in, followed slowly; -1: no field
 	VECTOR3 body = {0, 0, 0};                                // its moments of inertia, folded
 	VISHANDLE visual = nullptr;
-	UINT mast[4], turn, along[12], raised[12], head[12], tray, posts, leaf[13], rise, tilt, reach;
+	UINT mast[4], turn, along[12], raised[12], head[12], tray, truck, posts, leaf[13], rise, tilt, reach;
 	LightEmitter *lamp[6];
 	std::vector<std::unique_ptr<MGROUP_TRANSFORM>> parts;
 };

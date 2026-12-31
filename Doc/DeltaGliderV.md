@@ -640,7 +640,7 @@ Demo: Scenarios, DeltaGlider V, Warp drive.
 - **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down. A greyed
   one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field; they have no keys at first.
 - It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
-  120 s each way in simulated time; it can be stopped and turned back anywhere.
+  134 s each way in simulated time; it can be stopped and turned back anywhere.
 - While any of it stands outside: main, hover and retro engines give nothing, bay doors and radiator do not close, the docking port takes
   nobody. The RCS works. (Its jets do not harm the ring.)
 - The ring, mast, stores and booms collide with other vessels and with buildings, as far out as they are at the time. A light knock

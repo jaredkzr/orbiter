@@ -5,8 +5,9 @@
 
 Folded, twelve links lie in a stack ahead of the mast (R) and twelve behind it (L), all the same way up, each stack in a magazine of four
 posts that hangs from the hub. The mast lifts both out of the bay and the hub on it turns them a quarter turn; then they stay where they are.
-The top link lies in the feeder, two rails out from the hub: it runs out along them, the ring's end first; the stack goes up by one, and the next
-link's far pin comes up into the open hooks at the end of the one before. So the ring grows out of the feeder, each link following the one before
+The top link lies in the feeder between two rails out from the hub. A carriage on each rail takes it by the pins at its tail and runs it out, the
+ring's end first; it holds it there while the stack goes up by one and the next link's far pin comes up into the open hooks of the one before.
+Then the carriages go back for the next. So the ring grows out of the feeder, each link following the one before
 it along the ring's own line; a hinge never turns by more than from one place's angle to the next. When the last link is in, the empty posts fold
 up under the rails, two emitter leaves rise from every link, and a boom on each side rides up its rail, tilts and reaches out to the second link.
 
@@ -30,7 +31,7 @@ BOOM = .66, -.38                      # a boom's foot: x, y
 BOOM_RISE = 1.50
 BOOM_LINK, BOOM_A, BOOM_N = 2, .17, -.062      # it holds this link, so far before its end, at its inner face
 BOOM_LEN = 1.60                       # folded, from its foot's pivot to its tip
-SLIDE, RISE = (0, .64), (.60, 1)      # of one link's turn: the ring runs out by a link, the stack goes up by one
+SLIDE, RISE, BACK = (0, .56), (.55, .79), (.79, 1)      # of one link's turn: the carriages run the ring out by a link, the stack goes up by one, they go back
 BEND = .30                            # so much of its way a link runs straight, in the rails, before it turns
 POSTS = (.50, .4655), (1.76, .4820)   # a magazine's posts, a pair each: a, +-c of their pivots; they fold towards each other
 POST_N, POST_LEN = -.112, 1.535       # their pivots' height by the feeder's link; how far down they reach
@@ -88,6 +89,9 @@ class Ring:
 			if q is None: q = np.array ((s.L * (run - w), 0.0))
 			out[i - 1] = (float (q[0]), PITCH * w + float (q[1]), h); q = q + s.L * np.array ((math.cos (h), -math.sin (h)))
 		return out
+	def truck (s, u):
+		"""how far out along the rails the carriages stand"""
+		c = min (u, 1) * (K - 1); j = min (K - 2, int (c)); return s.L * (ease (c - j, *SLIDE) - ease (c - j, *BACK))
 	def leaf (s, frame, e):
 		"""the hinge of the leaf at c = e * .. (e: 1, -1) of a link's (or the hub's) frame"""
 		o, a, c, n = frame; return o + c * e * LEAF_AT[0] + n * LEAF_AT[1], a, math.radians (-LEAF_OPEN * e)
@@ -103,10 +107,10 @@ class Ring:
 		return np.array ((w * BOOM[0], BOOM[1], Z0)), -w * math.atan2 (v[0], v[1]), float (np.hypot (*v)) - BOOM_LEN
 
 # when each thing moves, as shares of the whole way (0: folded, 1: open); each with a soft start and end
-TRAVEL = 120                          # [s] the whole way (DgvWarpDrive.h)
-TIMES = {k: (a / TRAVEL, b / TRAVEL) for k, (a, b) in {'lift1': (0, 14), 'turn': (12, 21), 'lift2': (20, 27), 'posts': (95, 102), 'rise': (97, 103), 'tilt': (102, 108), 'reach': (107, 116)}.items ()}
-FEED = 27 / TRAVEL, 95 / TRAVEL       # (not softened: each link's step is)
-TIMES.update ({'leaf%d' % i: ((102 + i * .9) / TRAVEL, (109 + i * .9) / TRAVEL) for i in range (0, K + 1)}); TIMES['leaf%d' % K] = ((102 + K * .9) / TRAVEL, 1.0)
+TRAVEL = 134                          # [s] the whole way (DgvWarpDrive.h)
+TIMES = {k: (a / TRAVEL, b / TRAVEL) for k, (a, b) in {'lift1': (0, 14), 'turn': (12, 21), 'lift2': (20, 27), 'posts': (109, 116), 'rise': (111, 117), 'tilt': (116, 122), 'reach': (121, 130)}.items ()}
+FEED = 27 / TRAVEL, 109 / TRAVEL       # (not softened: each link's step is)
+TIMES.update ({'leaf%d' % i: ((116 + i * .9) / TRAVEL, (123 + i * .9) / TRAVEL) for i in range (0, K + 1)}); TIMES['leaf%d' % K] = ((116 + K * .9) / TRAVEL, 1.0)
 def ease (t, a, b): u = min (1, max (0, (t - a) / (b - a))); return u * u * (3 - 2 * u)
 
 def stage (R, k, lift):
@@ -121,11 +125,11 @@ def pose (R, t):
 	def leaves (name, W, frame, i):
 		for sg, n in ((1, 'p'), (-1, 'm')): at, ax, an = R.leaf (frame, sg); P[name + n] = W @ rot (ax, an * e ('leaf%d' % i), at)
 	leaves ('Hub', H, R.hub (), 0)
-	F = R.feed ((t - FEED[0]) / (FEED[1] - FEED[0]) if t > FEED[0] else 0)
+	u = (t - FEED[0]) / (FEED[1] - FEED[0]) if t > FEED[0] else 0; F = R.feed (u)
 	for side in 'RL':
 		f = 1 if side == 'R' else -1
 		for i in range (1, K + 1): at, ax = R.pin (side, i); x, y, h = F[i - 1]; W = H @ shift (Z * f * x + Y * y) @ rot (ax, h, at); P['%s%d' % (side, i)] = W; leaves ('%s%d' % (side, i), W, R.link (side, i), i)
-		P['Tray' + side] = H @ shift (Y * F[0][1])
+		P['Tray' + side] = H @ shift (Y * F[0][1]); P['Truck' + side] = H @ shift (Z * f * R.truck (u))
 		for k in range (2): at, ax, an = R.post (side, k); P['Post%s%d' % (side, k)] = H @ rot (ax, an * e ('posts'), at)
 		at, an, more = R.boom (side); U = shift (Y * BOOM_RISE * e ('rise')); P['Boom%sC' % side] = U; U = U @ rot (Z, an * e ('tilt'), at)
 		for k in range (4): P['Boom%s%d' % (side, k)] = U @ shift (Y * more * e ('reach') * k / 3)

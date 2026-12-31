@@ -23,7 +23,8 @@ double Ease (double way, const Span &s) { const double u = std::clamp ((way - s.
 
 // Where the ring's links stand while the magazines feed it out (dgv_warp_ring.py feed): of link i its first pin's way from
 // its place in the stack, along the feeder and up, and its heading, downwards. The top link runs out along the feeder, the
-// ring before it by a place each; the stack goes up by one, and the next link's far pin comes into the hooks of the last
+// ring before it by a place each, pushed by the carriages on the rails; the stack goes up by one, and the next link's far pin
+// comes into the hooks of the last; then the carriages go back
 struct Place { double along, up, head; };
 double Heading (double p)                                // a link's, p places on from the feeder
 {
@@ -48,6 +49,13 @@ void Feed (double way, Place (&at)[LINKS])
 	}
 }
 
+double Truck (double way)                                // how far out the carriages stand
+{
+	const double c = std::clamp ((way - FEED_AT.from) / (FEED_AT.to - FEED_AT.from), 0.0, 1.0) * (LINKS - 1);
+	const int j = std::min (LINKS - 2, (int)c);
+	return LINK_LENGTH * (Ease (c - j, SLIDE) - Ease (c - j, BACK));
+}
+
 // how far the mast's stage k (0: the outmost that moves) has run out with the hub at `up`: the inner ones first, each beginning softly
 double Stage (int k, double up)
 {
@@ -66,7 +74,7 @@ DgvWarpRing::DgvWarpRing (VESSEL4 &v_, UINT mesh_, double mass_, double size_) :
 	for (int k = 0; k < STAGES; k++) mast[k] = v.CreateAnimation (0), hub = v.AddAnimationComponent (mast[k], 0, 1, moved (MAST[k], LIFT));
 	turn = v.CreateAnimation (0);
 	for (int i = 0; i < LINKS; i++) along[i] = v.CreateAnimation (0), raised[i] = v.CreateAnimation (0.5), head[i] = v.CreateAnimation (0);
-	tray = v.CreateAnimation (0), posts = v.CreateAnimation (0);
+	tray = v.CreateAnimation (0), truck = v.CreateAnimation (0), posts = v.CreateAnimation (0);
 	for (UINT &a : leaf) a = v.CreateAnimation (0);
 	hub = v.AddAnimationComponent (turn, 0, 1, turned (HUB, TURN), hub);
 	for (Leaf &l : HUB_LEAF) v.AddAnimationComponent (leaf[0], 0, 1, turned (l.part, l.hinge), hub);
@@ -80,6 +88,7 @@ DgvWarpRing::DgvWarpRing (VESSEL4 &v_, UINT mesh_, double mass_, double size_) :
 			for (Leaf &f : l.leaf) v.AddAnimationComponent (leaf[i + 1], 0, 1, turned (f.part, f.hinge), on);
 		}
 		v.AddAnimationComponent (tray, 0, 1, moved (m.tray, PITCH * (LINKS - 1)), hub);
+		v.AddAnimationComponent (truck, 0, 1, Keep (new MGROUP_TRANSLATE (mesh, m.truck.grp, m.truck.n, _V(0, 0, m.out * LINK_LENGTH))), hub);
 		for (int k = 0; k < 2; k++) v.AddAnimationComponent (posts, 0, 1, turned (m.post[k], m.fold[k]), hub);
 	}
 	rise = v.CreateAnimation (0), tilt = v.CreateAnimation (0), reach = v.CreateAnimation (0);
@@ -105,7 +114,7 @@ void DgvWarpRing::Pose ()
 	Place at[LINKS];
 	Feed (way, at);
 	for (int i = 0; i < LINKS; i++) v.SetAnimation (along[i], at[i].along / SPAN), v.SetAnimation (raised[i], 0.5 + at[i].up / (2 * SPAN)), v.SetAnimation (head[i], at[i].head / PI);
-	v.SetAnimation (tray, at[0].up / (PITCH * (LINKS - 1))), v.SetAnimation (posts, Ease (way, POSTS_AT));
+	v.SetAnimation (tray, at[0].up / (PITCH * (LINKS - 1))), v.SetAnimation (posts, Ease (way, POSTS_AT)), v.SetAnimation (truck, Truck (way) / LINK_LENGTH);
 	for (int i = 0; i <= LINKS; i++) v.SetAnimation (leaf[i], Ease (way, LEAF_AT[i]));
 	v.SetAnimation (rise, Ease (way, RISE_AT)), v.SetAnimation (tilt, Ease (way, TILT_AT)), v.SetAnimation (reach, Ease (way, REACH_AT));
 	const double open = std::clamp ((way - FEED_AT.from) / (FEED_AT.to - FEED_AT.from), 0.0, 1.0);
