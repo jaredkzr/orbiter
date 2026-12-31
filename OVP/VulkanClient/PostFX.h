@@ -28,6 +28,7 @@ public:
 	void SessionEnd ();
 
 	float exposure = 1.0f;
+	float keyStops = 0.0f;       ///< the metered mean shown this many stops brighter (a star's disc: near white, not grey)
 	/// the lens's point-spread function - the share of all light scattered
 	/// (veiling glare: the Lens glare setting; ORBITER_VK_GLARE=share,falloff),
 	/// spread over the bloom chain's levels with weights falloff^level (the

@@ -55,6 +55,8 @@
 #include "ring.vert.h"
 #include "ring.frag.h"
 #include "star.frag.h"
+#include "starglow.vert.h"
+#include "starglow.frag.h"
 #include "ringshadow.frag.h"
 #include "displaymask.frag.h"
 #include "prepass.vert.h"
@@ -652,12 +654,13 @@ void Scene::Shutdown ()
 	if (probe) probe->Shutdown ();
 	if (viewCam) viewCam->Shutdown ();
 	probe.reset();
-	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, farOpaque, farPrepass, lampPipe, particleAdditive, particleBlend };
+	VkPipeline pipes[] = { starPipe, meshOpaque, meshBlend, meshAdditive, displayMask, ringPipe, ringShadowPipe, meshPrepass, meshOpaqueInst, meshPrepassInst, meshOpaqueImp, meshPrepassImp, meshEqualInst, meshEqualImp, buildOpaque, buildPrepass, farOpaque, farPrepass, lampPipe, starGlowPipe, particleAdditive, particleBlend };
 	for (auto p : pipes) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	vkDestroyPipelineLayout (ctx->device, meshLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, particleLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, displayLayout, nullptr);
 	vkDestroyPipelineLayout (ctx->device, lampLayout, nullptr);
+	vkDestroyPipelineLayout (ctx->device, starGlowLayout, nullptr);
 	gc->TexMgr()->Release (exhaustTex);
 	gc->TexMgr()->Release (glowTex);
 	if (shelterTex) gc->TexMgr()->Release (shelterTex);
@@ -882,13 +885,20 @@ void Scene::CreatePipelines ()
 	plci2.pPushConstantRanges = &lpcr;
 	VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci2, nullptr, &lampLayout));
 	lampPipe = CreateParticlePipeline (true, true);
+	// a star's surroundings: the whole view, all in its push constants
+	VkPushConstantRange spcr{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8 * 16 };
+	VkPipelineLayoutCreateInfo splci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+	splci.pushConstantRangeCount = 1;
+	splci.pPushConstantRanges = &spcr;
+	VK_CHECK(vkCreatePipelineLayout (ctx->device, &splci, nullptr, &starGlowLayout));
+	starGlowPipe = CreateParticlePipeline (true, false, true);
 }
 
-VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
+VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps, bool starGlow)
 {
-	VkShaderModule vs = lamps ? ctx->CreateShaderModule (spv_lamp_vert, spv_lamp_vert_size)
+	VkShaderModule vs = starGlow ? ctx->CreateShaderModule (spv_starglow_vert, spv_starglow_vert_size) : lamps ? ctx->CreateShaderModule (spv_lamp_vert, spv_lamp_vert_size)
 	                          : ctx->CreateShaderModule (spv_particle_vert, spv_particle_vert_size);
-	VkShaderModule fs = lamps ? ctx->CreateShaderModule (spv_lamp_frag, spv_lamp_frag_size)
+	VkShaderModule fs = starGlow ? ctx->CreateShaderModule (spv_starglow_frag, spv_starglow_frag_size) : lamps ? ctx->CreateShaderModule (spv_lamp_frag, spv_lamp_frag_size)
 	                          : ctx->CreateShaderModule (spv_particle_frag, spv_particle_frag_size);
 	VkPipelineShaderStageCreateInfo stages[2] = {
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main" },
@@ -913,6 +923,7 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 		vi.vertexAttributeDescriptionCount = 1;
 		vi.pVertexAttributeDescriptions = &lattr;
 	}
+	if (starGlow) vi.vertexBindingDescriptionCount = vi.vertexAttributeDescriptionCount = 0;
 	VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 	ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	VkPipelineViewportStateCreateInfo vps{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -931,7 +942,7 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 	VkPipelineColorBlendAttachmentState cba{};
 	cba.colorWriteMask = 0xF;
 	cba.blendEnable = VK_TRUE;
-	cba.srcColorBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
+	cba.srcColorBlendFactor = lamps || starGlow ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
 	cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 	cba.colorBlendOp = VK_BLEND_OP_ADD;
 	cba.srcAlphaBlendFactor = lamps ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO; // (lamp.frag: for the meter)
@@ -960,7 +971,7 @@ VkPipeline Scene::CreateParticlePipeline (bool additive, bool lamps)
 	gpi.pDepthStencilState = &ds;
 	gpi.pColorBlendState = &cb;
 	gpi.pDynamicState = &dy;
-	gpi.layout = lamps ? lampLayout : particleLayout;
+	gpi.layout = starGlow ? starGlowLayout : lamps ? lampLayout : particleLayout;
 	VkPipeline pipe = VK_NULL_HANDLE;
 	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &gpi, nullptr, &pipe));
 	vkDestroyShaderModule (ctx->device, vs, nullptr);
@@ -1977,6 +1988,19 @@ void Scene::RenderNearStars (bool transparent)
 		float c[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		StarDiscRGB (s.teff, c);
 		RelShiftColour (s.pos, c);
+		// (its photosphere, turning: a G star in ~25 days, cool dwarfs slower;
+		// a neutron star about its own axis, no faster than the eye can follow
+		// (as a strobe shows it): really many turns a frame, a flicker)
+		const bool neutron = s.body && s.radius < 1e5;
+		double P = (s.teff < 4000.0 ? 80.0 : s.teff < 5300.0 ? 40.0 : 25.0) * 86400.0;
+		if (neutron) P = std::max (std::fabs (oapiGetPlanetPeriod (s.body)), 12.0 * std::max (oapiGetTimeAcceleration (), 1.0));
+		double ang = std::fmod (oapiGetSimTime (), P) / P * 6.283185307179586;
+		MATRIX3 R = _M(std::cos (ang), 0, -std::sin (ang), 0, 1, 0, std::sin (ang), 0, std::cos (ang));
+		if (neutron) {
+			MATRIX3 tilt; // (its spin axis)
+			oapiGetPlanetObliquityMatrix (s.body, &tilt);
+			R = mul (tilt, R);
+		}
 		if (!transparent) {
 			if (PixelSize (s.radius, s.dist) < 0.5) continue;
 			// (a black hole's donor seen close behind it: its images about the
@@ -1990,10 +2014,6 @@ void Scene::RenderNearStars (bool transparent)
 			}
 			const float sb = StarBrightness ();
 			float d[3] = { c[0] * sb, c[1] * sb, c[2] * sb };
-			// (its photosphere, turning: a G star in ~25 days, cool dwarfs slower)
-			double P = (s.teff < 4000.0 ? 80.0 : s.teff < 5300.0 ? 40.0 : 25.0) * 86400.0;
-			double ang = std::fmod (oapiGetSimTime (), P) / P * 6.283185307179586;
-			MATRIX3 R = _M(std::cos (ang), 0, -std::sin (ang), 0, 1, 0, std::sin (ang), 0, std::cos (ang));
 			// (a black hole's donor, filling its Roche lobe: turning with its
 			// orbit, drawn out towards the hole, its x axis; y the orbit's axis)
 			VECTOR3 hx, hy;
@@ -2006,19 +2026,22 @@ void Scene::RenderNearStars (bool transparent)
 				continue;
 			}
 			// (a neutron star: its light bent, its disc looking larger, part of
-			// its far side seen; its real spin where the eye can follow it, else
-			// its hot poles smeared into rings: never a flicker)
-			if (s.body && s.radius < 1e5) {
-				double u = std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6);
-				double Pn = std::fabs (oapiGetPlanetPeriod (s.body)), ra = s.radius / std::sqrt (1.0 - u);
-				bool smear = Pn < 2.0 * std::max (oapiGetTimeAcceleration (), 1.0);
-				double an = smear ? 0.0 : std::fmod (oapiGetSimTime (), Pn) / Pn * 6.283185307179586;
-				MATRIX3 Rn = _M(std::cos (an), 0, -std::sin (an), 0, 1, 0, std::sin (an), 0, std::cos (an));
-				DrawStar (ModelView (s.pos, Rn) * Mat4::Scale (ra, ra, ra), d, s.teff, s.radius, s.seed, nullptr, false, u, smear);
+			// its far side seen)
+			if (neutron) {
+				double u = std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6), ra = s.radius / std::sqrt (1.0 - u);
+				DrawStar (ModelView (s.pos, R) * Mat4::Scale (ra, ra, ra), d, s.teff, s.radius, s.seed, nullptr, false, u);
 				continue;
 			}
 			DrawStar (ModelView (s.pos, R) * Mat4::Scale (s.radius, s.radius, s.radius), d, s.teff, s.radius, s.seed);
 			continue;
+		}
+		{
+			const float sb = StarBrightness (), d[3] = { c[0] * sb, c[1] * sb, c[2] * sb };
+			auto ramp = [](double x) { x = std::clamp (x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+			// (the jets come in as the star does: NEAR_FLUX)
+			VECTOR3 hx, hy;
+			if (!DonorFrame (s.body, s.pos, hx, hy)) DrawStarGlow (s.pos, R, d, s.teff, s.radius, s.seed, neutron ? ramp ((s.flux / NEAR_FLUX - 1.0) / 3.0) : 0.0,
+				neutron ? 1.0 / std::sqrt (1.0 - std::min (2.0 * 6.6743e-11 * oapiGetMass (s.body) / (299792458.0 * 299792458.0 * s.radius), 0.6)) : 1.0);
 		}
 		VECTOR3 vp = RelApparentView (ViewPos (s.pos));
 		if (vp.z <= 0.0) continue;
@@ -5069,7 +5092,7 @@ void Scene::AddMeshRT (const VkMesh *mesh, const Mat4 &modelView, bool shadowOnl
 	if (!rtParts.empty()) rt->AddInstance (rtParts.data(), (uint32_t)rtParts.size(), modelView);
 }
 
-void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche, double compact, bool smear)
+void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, double radius, uint32_t seed, const VECTOR3 *tide, bool roche, double compact)
 {
 	VkCommandBuffer cmd = ctx->Cmd();
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, starPipe);
@@ -5102,10 +5125,48 @@ void Scene::DrawStar (const Mat4 &modelView, const float rgb[3], double teff, do
 	pc.pbr[0] = 0.06f; // (a flare's angular radius on the star)
 	pc.maps[0] = 1e30f; // (the output's cap: none - PreExp holds the light in range)
 	pc.maps[3] = radius < 4e7 ? 1.0f : 0.0f; // (a white dwarf: smooth)
-	pc.maps[1] = (float)compact, pc.maps[2] = smear ? 1.0f : 0.0f;
+	pc.maps[1] = (float)compact;
+	pc.pbr[1] = (float)teff, pc.pbr[2] = (float)(radius / 6.957e8);
 	if (tide) pc.heat[0] = (float)tide->x, pc.heat[1] = (float)tide->y, pc.heat[2] = (float)tide->z, pc.heat[3] = roche ? 2.0f : 1.0f;
 	vkCmdPushConstants (cmd, meshLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdDrawIndexed (cmd, sphereNIdx, 1, 0, 0, 0);
+}
+
+void Scene::DrawStarGlow (const VECTOR3 &pos, const MATRIX3 &R, const float rgb[3], double teff, double radius, uint32_t seed, double jets, double bent)
+{
+	if (inProbe) return;
+	constexpr double JET_LENGTH = 1.5e9; // [m] (0.01 AU: across the view from where a trip arrives)
+	const VECTOR3 vp = RelApparentView (ViewPos (pos));
+	const double dist = length (vp), rs = radius / 6.957e8;
+	if (dist <= 1.02 * radius) return;
+	// (the corona: where the disc is large enough on the screen to have one)
+	double show = std::clamp ((PixelSize (radius, dist) - 12.0) / 28.0, 0.0, 1.0);
+	if (vp.z < -6.0 * radius) show = 0.0;
+	if (show <= 0.0 && jets <= 0.0) return;
+	const int kind = radius < 1e5 ? 4 : radius < 4e7 ? 3 : rs > 15.0 && teff < 7500.0 ? 2 : teff > 7500.0 ? 1 : 0;
+	// (as shown: the disc's light as far as it is not far over white)
+	const double E = std::max ((double)displayExposure, 1e-30), lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+	const double k = show * std::min (1.0, 1.1 / std::max (lum * E, 1e-30)) * OutP ();
+	struct { float ax[4], ay[4], az[4], centre[4], colour[4], proj[4], prm[4], jet[4]; } pc{};
+	const VECTOR3 a[3] = { _V(R.m11, R.m21, R.m31), _V(R.m12, R.m22, R.m32), _V(R.m13, R.m23, R.m33) };
+	float *ax[3] = { pc.ax, pc.ay, pc.az };
+	for (int i = 0; i < 3; i++) {
+		VECTOR3 v = ViewDir (a[i]);
+		ax[i][0] = (float)v.x, ax[i][1] = (float)v.y, ax[i][2] = (float)v.z;
+	}
+	pc.ax[3] = (float)(radius * bent);
+	pc.centre[0] = (float)vp.x, pc.centre[1] = (float)vp.y, pc.centre[2] = (float)vp.z, pc.centre[3] = (float)kind;
+	for (int i = 0; i < 3; i++) pc.colour[i] = (float)(std::max (lum + 1.6 * (rgb[i] - lum), 0.0) * k); // (deeper: no grey haze)
+	pc.proj[0] = proj[0], pc.proj[1] = proj[5], pc.proj[2] = proj[8], pc.proj[3] = proj[9];
+	pc.prm[0] = (float)std::min (nearPlane / std::max (dist - 1.02 * radius, nearPlane), 1.0);
+	pc.prm[1] = (float)std::fmod (oapiGetSimTime () / std::max (oapiGetTimeAcceleration (), 1.0), 36000.0), pc.prm[2] = (float)(seed % 997);
+	pc.prm[3] = teff < 3900.0 ? 0.8f : teff < 5300.0 ? 0.45f : 0.3f;
+	const double j = jets * 0.75 / E * OutP ();
+	pc.jet[0] = (float)(0.5 * j), pc.jet[1] = (float)(0.75 * j), pc.jet[2] = (float)(1.25 * j), pc.jet[3] = jets > 0.0 ? (float)JET_LENGTH : 0.0f;
+	VkCommandBuffer cmd = ctx->Cmd ();
+	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, starGlowPipe);
+	vkCmdPushConstants (cmd, starGlowLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+	vkCmdDraw (cmd, 3, 1, 0, 0);
 }
 
 void Scene::StarFlares (uint32_t seed, double teff, double t, StarFlare out[2], double &boost)

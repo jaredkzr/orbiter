@@ -6090,6 +6090,10 @@ void VPlanet::RenderGlow ()
 	float x = (float)vp.x, y = (float)vp.y, z = (float)vp.z, hh = (float)h;
 	float gc[3] = { colour[0], colour[1], colour[2] };
 	scene->RelShiftColour (gpos, gc); // (relativistic view: as the disc)
+	{ // (its corona, seen close: Scene::DrawStarGlow)
+		const float sb = Scene::StarBrightness () * (float)dt, d[3] = { gc[0] * sb, gc[1] * sb, gc[2] * sb };
+		scene->DrawStarGlow (gpos, grot, d, 5772.0, size, 1u);
+	}
 	dt *= Scene::StarGlowFade (scene->PixelSize (size, camDist));
 	if (dt <= 0.0) return;
 	float r = gc[0] * STAR_GLOW * (float)dt, g = gc[1] * STAR_GLOW * (float)dt, b = gc[2] * STAR_GLOW * (float)dt;

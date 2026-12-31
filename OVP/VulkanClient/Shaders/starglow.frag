@@ -1,0 +1,113 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// What surrounds a star seen close (Scene::DrawStarGlow), by its kind:
+// - like the Sun: the corona's streamers, prominences at the limb; a red
+//   dwarf's more and larger
+// - hot: a wide wind, streaming out
+// - a giant: a deep, clumpy envelope
+// - a white dwarf: a thin rim
+// - a neutron star: its magnetosphere's field lines and two jets along the
+//   spin axis (as the Crab's and Vela's), knots moving out along them
+// Artistic: really far fainter than the disc. The light is given as shown
+// (Scene: held to the exposure), so that it is seen beside the disc
+
+#version 450
+
+layout(push_constant) uniform Draw {
+	vec4 ax, ay, az; // the star's axes (view space; y: the spin axis); ax.w: its radius
+	vec4 centre;     // xyz: the star (view space), w: its kind (0 like the Sun .. 4: Scene::DrawStarGlow)
+	vec4 colour;     // the corona's light at the limb
+	vec4 proj;       // the projection: x, y scale, x, y offset
+	vec4 prm;        // x: depth, y: time [s], z: seed, w: activity (0..1)
+	vec4 jet;        // rgb: the jets' light, w: their length
+} draw;
+
+layout(location = 0) in vec2 vNdc;
+layout(location = 0) out vec4 outColor;
+
+float Hash (vec3 p)
+{
+	p = fract (p * 0.1031);
+	p += dot (p, p.zyx + 31.32);
+	return fract ((p.x + p.y) * p.z);
+}
+
+float Noise (vec3 p)
+{
+	vec3 i = floor (p), f = fract (p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix (mix (mix (Hash (i), Hash (i + vec3 (1, 0, 0)), f.x), mix (Hash (i + vec3 (0, 1, 0)), Hash (i + vec3 (1, 1, 0)), f.x), f.y),
+	            mix (mix (Hash (i + vec3 (0, 0, 1)), Hash (i + vec3 (1, 0, 1)), f.x), mix (Hash (i + vec3 (0, 1, 1)), Hash (i + vec3 (1, 1, 1)), f.x), f.y), f.z);
+}
+
+float Fbm (vec3 p)
+{
+	return (Noise (p) + 0.5 * Noise (p * 2.03 + 7.1) + 0.25 * Noise (p * 4.1 + 3.7)) / 1.75;
+}
+
+// the light of the jets along the ray d (b: its distance from the star's
+// centre in radii, tc: along it)
+float Jets (vec3 d, float b, float tc)
+{
+	vec3 c = draw.centre.xyz, A = draw.ay.xyz;
+	float R = draw.ax.w, L = draw.jet.w, k = dot (d, A), den = max (1.0 - k * k, 1e-4);
+	// (where the ray passes nearest the axis: z along it)
+	float dc = dot (d, c), z = (k * dc - dot (A, c)) / den, t = dc + k * z;
+	if (t <= 0.0 || (b < 1.0 && t > tc)) return 0.0; // (behind the camera, or the star)
+	float h = abs (z), rho = length (d * t - c - A * z), w = 0.3 * R + 0.035 * h;
+	if (rho > 3.0 * w || h > L) return 0.0;
+	float x = rho / w, s = sign (z), lh = log2 (h / R + 1.0);
+	// (alike at every scale: knots and wisps by the distance's logarithm)
+	float knots = 0.5 + 1.0 * Noise (vec3 (lh * 5.0 - draw.prm.y * 0.35, s * 5.0, draw.prm.z));
+	float wisp = 0.65 + 0.7 * Noise (vec3 (lh * 9.0 - draw.prm.y * 0.5, x * 2.5 * sign (dot (cross (A, d), d * t - c)), s * 9.0 + draw.prm.z));
+	float I = (0.55 * exp (-x * x) + 0.9 * exp (-x * x * 9.0)) * knots * wisp;
+	I *= smoothstep (0.5 * R, 1.6 * R, h) * (1.0 - smoothstep (0.25 * L, L, h));
+	// (seen nearly along it: fading towards where it runs past the camera)
+	return I * min (inversesqrt (den), 2.0) * smoothstep (0.03, 0.3, den) * (z * k < 0.0 ? smoothstep (0.02, 0.35, 1.0 - dot (d, -A * s)) : 1.0);
+}
+
+void main ()
+{
+	vec3 d = normalize (vec3 ((vNdc - draw.proj.zw) / draw.proj.xy, 1.0)), c = draw.centre.xyz;
+	float R = draw.ax.w, tc = dot (c, d), t = draw.prm.y, seed = draw.prm.z, act = draw.prm.w;
+	vec3 q = d * tc - c;
+	float b = length (q) / R, x = b - 1.0;
+	int kind = int (draw.centre.w + 0.5);
+	vec3 col = vec3 (0.0);
+	if (tc > 0.0 && x > 0.0 && x < 6.0 && draw.colour.r + draw.colour.g + draw.colour.b > 0.0) {
+		vec3 l = vec3 (dot (draw.ax.xyz, q), dot (draw.ay.xyz, q), dot (draw.az.xyz, q)) / (b * R); // (the place on the limb, the star's frame)
+		float s = Fbm (l * 2.6 + seed), rays = Noise (l * 17.0 + seed) * 0.6 + Noise (l * 39.0 + seed) * 0.4;
+		float I, lift = 0.0;
+		if (kind == 0) { // like the Sun, red dwarfs
+			float str = smoothstep (0.35, 0.75, s);
+			I = 0.55 * exp (-x / 0.035) + 0.24 * exp (-x / 0.18) * (0.35 + 1.1 * str) + 0.07 * exp (-x / (0.25 + 0.55 * str)) * (0.2 + 1.0 * rays);
+			// (prominences: arches of cool gas)
+			// (threads bent over by the field: folded noise, stirred, over the
+			// limb's active places, fading upwards)
+			float n = Fbm (l * 4.5 + seed * 1.7 + vec3 (0.0, t * 2e-4, 0.0)), on = smoothstep (0.60 - 0.12 * act, 0.72, n), hgt = 0.03 + 0.09 * act;
+			vec3 pq = l * 16.0 + seed + vec3 (x * 9.0) + 1.1 * Noise (l * 11.0 + vec3 (x * 22.0));
+			float thr = 1.0 - abs (2.0 * Noise (pq) - 1.0), thr2 = 1.0 - abs (2.0 * Noise (pq * 2.3 + 4.0) - 1.0);
+			lift = on * exp (-x / hgt) * (0.9 * pow (thr, 5.0) + 0.5 * pow (thr2, 6.0));
+			lift += 0.5 * exp (-x / 0.006) * (0.6 + 0.8 * rays); // (the chromosphere, a thin red rim)
+		} else if (kind == 1) { // hot: the wind
+			float flow = Fbm (l * 9.0 + vec3 (0.0, 0.0, 0.0) + seed) * 0.6 + 0.6 * Noise (l * 24.0 + vec3 (log (b) * 9.0 - t * 0.15));
+			I = 0.6 * exp (-x / 0.05) + 0.30 * exp (-x / 0.26) * (0.35 + 0.9 * flow) + 0.05 * exp (-x / 0.8) * (0.2 + rays);
+		} else if (kind == 2) { // a giant: its envelope
+			float clump = Fbm (l * 5.0 + seed + vec3 (x * 3.0)) ;
+			I = 0.6 * exp (-x / 0.07) + 0.42 * exp (-x / 0.28) * smoothstep (0.2, 0.8, clump) + 0.06 * exp (-x / 0.6) * s;
+		} else if (kind == 3) // a white dwarf
+			I = 0.7 * exp (-x / 0.02) + 0.16 * exp (-x / 0.14) + 0.04 * exp (-x / 0.6);
+		else { // a neutron star: field lines, r = L sin^2 from the axis
+			float shell = log2 (b / max (1.0 - l.y * l.y, 1e-3)), f = fract (shell * 1.7) - 0.5;
+			I = 0.6 * exp (-x / 0.05) + 0.2 * exp (-x / 0.5) + 0.13 * exp (-f * f * 60.0) * exp (-x / 0.7) * smoothstep (0.0, 0.15, x) * (0.3 + 1.2 * rays) * smoothstep (0.15, 0.6, s);
+		}
+		I *= 1.0 - smoothstep (3.5, 6.0, x);
+		col = draw.colour.rgb * I;
+		float lum = dot (draw.colour.rgb, vec3 (0.2126, 0.7152, 0.0722));
+		col += lum * vec3 (1.9, 0.38, 0.16) * lift;
+	}
+	if (draw.jet.w > 0.0) col += draw.jet.rgb * Jets (d, b, tc);
+	if (col.r + col.g + col.b <= 0.0) discard;
+	outColor = vec4 (col, 0.0);
+}

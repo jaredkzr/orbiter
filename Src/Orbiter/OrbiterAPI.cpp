@@ -683,7 +683,10 @@ DLLEXPORT bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info)
 	info->donor = NULL;
 	for (size_t k = 0; g_psys && k < g_psys->nStar (); k++) {
 		const Star *s = g_psys->GetStar ((int)k);
-		if (s->OrbitPrimary () == bh && bh->DiscRate () > 0.0) { info->donor = (OBJHANDLE)s; break; }
+		if (s->OrbitPrimary () != bh || bh->DiscRate () <= 0.0) continue;
+		// (one near filling its lobe (Eggleton 1983): not the S-stars, far out from Sgr A*)
+		double q3 = std::cbrt (s->Mass () / bh->Mass ()), lobe = 0.49 * q3 * q3 / (0.6 * q3 * q3 + std::log1p (q3)) * s->GPos ().dist (bh->GPos ());
+		if (s->Size () > 0.5 * lobe) { info->donor = (OBJHANDLE)s; break; }
 	}
 	return true;
 }

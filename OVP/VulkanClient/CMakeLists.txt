@@ -198,6 +198,8 @@ set(SHADER_SRC
 	Shaders/milkyway.frag
 	Shaders/cosmicbg.frag
 	Shaders/star.frag
+	Shaders/starglow.vert
+	Shaders/starglow.frag
 	Shaders/lens_trace.comp
 	Shaders/lens_stars.comp
 	Shaders/lenssky.frag
