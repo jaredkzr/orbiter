@@ -54,6 +54,8 @@ public:
 	void Release () { pics.Release (); }
 	/// One step back (Esc): a question, the form; false: nothing was open
 	bool Back ();
+	/// a mission was made of the world since the last time this was asked
+	bool MissionMade () { const bool m = missionMade; missionMade = false; return m; }
 
 private:
 	void Scan ();
@@ -74,10 +76,12 @@ private:
 	std::vector<shiplist::Ship> ships;
 	PictureCache pics;
 	bool making = false, deleting = false;
-	enum Ask { NO, RENAME, DUPLICATE, SAVEAS } ask = NO;
+	enum Ask { NO, RENAME, DUPLICATE, SAVEAS, MISSION } ask = NO;
 	char name[64] = "", askName[64] = "";
 	int place = 0, ship = 0;
 	bool focusName = false;
+	char about[2000] = ""; // (what a mission is about)
+	bool missionMade = false;
 };
 
 namespace playerui {

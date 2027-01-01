@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #ifndef _WIN32
@@ -121,6 +122,35 @@ bool Create (const std::string &root, const std::string &name0, const std::strin
 	}
 	out = w;
 	return true;
+}
+
+std::string StartText (const std::string &scenario)
+{
+	std::istringstream is (scenario);
+	std::string out, line;
+	bool env = false;
+	while (std::getline (is, line)) {
+		const std::string t = Trim (line), key = t.substr (0, t.find_first_of (" \t"));
+		if (t == "BEGIN_ENVIRONMENT") env = true;
+		else if (t == "END_ENVIRONMENT") env = false;
+		if (env && (key == "Script" || key == "Playback" || key == "Help")) continue;
+		out += line + "\n";
+	}
+	return out;
+}
+
+std::string NameFrom (const std::string &root, const std::string &title)
+{
+	std::string n;
+	for (char c : title) if ((unsigned char)c >= 32 && !std::strchr ("/\\:*?\"<>|#", c)) n += c;
+	n = Trim (n);
+	if (n.size () > 56) { // (room for a number; not in the middle of a letter)
+		size_t e = 56;
+		while (e && ((unsigned char)n[e] & 0xC0) == 0x80) e--;
+		n = Trim (n.substr (0, e));
+	}
+	if (n.empty () || n == "." || n == "..") n = "My world";
+	return FreeName (root, n);
 }
 
 bool Read (const std::string &worldDir, WorldInfo &out)

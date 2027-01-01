@@ -4,6 +4,9 @@
 # script did not get to its end.
 #   -DEXE=<Orbiter> -DROOT=<build root> -DSCRIPT=<name> -DWORLDS=<folder>
 file(REMOVE_RECURSE "${ROOT}/${WORLDS}")
+if (SCRIPT STREQUAL "WorldMission") # (only its own: the others run beside it)
+	file(REMOVE "${ROOT}/Scenarios/My missions/Zz test mission.scn" "${ROOT}/Scenarios/My missions/Zz test mission.jpg")
+endif()
 execute_process(
 	COMMAND "${EXE}" -p VulkanClient "--fixedstep=0.02"
 	WORKING_DIRECTORY "${ROOT}"
@@ -21,6 +24,9 @@ if (DEFINED ENV{ORBITER_LOG} AND EXISTS "$ENV{ORBITER_LOG}")
 	endif()
 endif()
 file(REMOVE_RECURSE "${ROOT}/${WORLDS}")
+if (SCRIPT STREQUAL "WorldMission") # (only its own: the others run beside it)
+	file(REMOVE "${ROOT}/Scenarios/My missions/Zz test mission.scn" "${ROOT}/Scenarios/My missions/Zz test mission.jpg")
+endif()
 if (NOT res EQUAL 0 OR fails)
 	message ("ShipEditTest: failed (exit ${res}) ${fails}")
 else()

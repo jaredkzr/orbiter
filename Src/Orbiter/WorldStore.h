@@ -59,6 +59,11 @@ bool ValidName (const std::string &name, const std::string &root, std::string &e
 bool Create (const std::string &root, const std::string &name, const std::string &start,
 	const std::string &startText, WorldInfo &out, std::string &err);
 
+/// A scenario's text as a world's first save: without what ran it as a mission (its script, recording, help page)
+std::string StartText (const std::string &scenario);
+/// A name for a world made of a title: what cannot be in one left out, free in root
+std::string NameFrom (const std::string &root, const std::string &title);
+
 /// The worlds in root, the one played last first
 std::vector<WorldInfo> List (const std::string &root);
 

@@ -19,11 +19,15 @@
 
 class MissionsWindow {
 public:
-	enum Result { NONE, CLOSED, FLY };
+	enum Result { NONE, CLOSED, FLY, WORLD };
 	explicit MissionsWindow (Orbiter *orbiter): orbiter (orbiter), pics (orbiter) {}
 	Result Draw ();
 	/// the scenario to open (relative to the scenario folder, no extension)
 	const std::string &Path () const { return sel; }
+	/// the save to open (WORLD: a world made of a mission)
+	const std::string &World () const { return world; }
+	/// the list is out of date (a mission made)
+	void Rescan () { scanned = false; }
 	void Release () { pics.Release (); }
 
 private:
@@ -36,7 +40,8 @@ private:
 	std::string Type (const PosixLaunchpad::ScenarioInfo &inf) const;
 	bool Row (const Mission &m, bool &open);
 	Orbiter *orbiter;
-	bool scanned = false;
+	bool scanned = false, deleting = false;
+	std::string world, error;
 	std::string dir, sel, described;
 	std::vector<Collection> colls;
 	std::vector<std::string> tabs;

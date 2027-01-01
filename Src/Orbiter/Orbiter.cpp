@@ -2014,7 +2014,7 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 	if (ofs) {
 		// save scenario state
 		pState->Write(ofs, desc, desc_type, 0);
-		if (world.Active ()) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
+		if (world.Active () && !savingMission) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
 			std::vector<std::string> classes;
 			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 				const Vessel *v = g_psys->GetVessel (i);

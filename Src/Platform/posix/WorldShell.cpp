@@ -842,9 +842,11 @@ void WorldShell::Display ()
 		ImGui::End ();
 	} else if (page == MISSIONS) {
 		if (!missions) missions = std::make_unique<MissionsWindow> (orbiter);
+		if (worldsWin && worldsWin->MissionMade ()) missions->Rescan ();
 		MissionsWindow::Result r = missions->Draw ();
 		if (r == MissionsWindow::CLOSED) page = MAP;
 		else if (r == MissionsWindow::FLY) page = MAP, Leave (missions->Path ());
+		else if (r == MissionsWindow::WORLD) page = MAP, Leave (missions->World ());
 	}
 	if (back && !ImGui::IsPopupOpen ("", ImGuiPopupFlags_AnyPopupId)) Back ();
 }

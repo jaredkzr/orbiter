@@ -149,6 +149,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 	const bool hov = ImGui::IsItemHovered () || ImGui::IsItemFocused ();
 	if (!ImGui::IsItemVisible ()) return hit; // (pictures only of the ones in view)
 	ui::ReportItem (m.title.c_str ());
+	uianchor::SetItem (playerui::Anchor ("missions.item." + m.rel).c_str ());
 	const ui::Fonts &f = ui::GetFonts ();
 	ImDrawList *dl = ImGui::GetWindowDrawList ();
 	const bool on = m.rel == sel;
@@ -179,7 +180,7 @@ bool MissionsWindow::Row (const Mission &m, bool &open)
 
 MissionsWindow::Result MissionsWindow::Draw ()
 {
-	if (!scanned) Scan ();
+	if (!scanned) Scan (), tab = std::min (tab, std::max (0, (int)tabs.size () - 1));
 	Result res = NONE;
 	const ImGuiViewport *vp = ImGui::GetMainViewport ();
 	const ui::Fonts &f = ui::GetFonts ();
@@ -225,12 +226,13 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	ImGui::BeginChild ("##mdetail", ImVec2 (0, ch));
 	if (!sel.empty ()) {
 		if (described != sel) {
-			described = sel, whole = false;
+			described = sel, whole = deleting = false, error.clear ();
 			desc = PosixLaunchpad::ReadDescription (dir + sel + ".scn", false);
 			recording = IsRecording (sel, dir + sel + ".scn");
 		}
 		const float iw = ImGui::GetContentRegionAvail ().x, bh = ImGui::GetFrameHeight () * 1.5f;
-		ImGui::BeginChild ("##mtext", ImVec2 (0, -bh - ui::Px (12)));
+		const bool mine = sel.compare (0, 12, "My missions/") == 0;
+		ImGui::BeginChild ("##mtext", ImVec2 (0, -bh - ui::Px (12) - (error.empty () ? 0.0f : ImGui::GetTextLineHeightWithSpacing () * 2)));
 		pics.Draw (dir + sel + ".jpg", iw, iw * 7.5f / 16, ICON_LC_FLAG, ui::Px (8));
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 		ui::PushFont (f.strong, ui::SIZE_TITLE);
@@ -258,6 +260,45 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		}
 		ui::ScrollFade ();
 		ImGui::EndChild ();
+		if (!error.empty ()) Wrapped (error, ui::WARNING), uianchor::SetItem ("missions.error");
+		if (deleting) { // (asked first)
+			ImGui::AlignTextToFramePadding ();
+			ImGui::TextUnformatted ("Delete this mission?");
+			ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (288));
+			if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Delete", ImVec2 (ui::Px (140), bh))) {
+				std::error_code ec;
+				fs::remove (dir + sel + ".scn", ec);
+				if (ec) error = "It could not be deleted: " + ec.message ();
+				else {
+					pics.Release ();
+					fs::remove (dir + sel + ".jpg", ec);
+					sel.clear (), described.clear (), scanned = false;
+				}
+				deleting = false;
+			}
+			uianchor::SetItem ("missions.delete.ok");
+			ImGui::SameLine (0, ui::Px (8));
+			if (ui::PrimaryButton ("Keep it", ImVec2 (ui::Px (140), bh))) deleting = false;
+			uianchor::SetItem ("missions.delete.cancel");
+			ImGui::EndChild ();
+			ImGui::End ();
+			return res;
+		}
+		if (mine) {
+			if (ui::SecondaryButton (ICON_LC_TRASH_2, ImVec2 (bh, bh))) deleting = true, error.clear ();
+			uianchor::SetItem ("missions.delete");
+			ImGui::SameLine ();
+		}
+		if (!recording) {
+			ImGui::SetCursorPosX (ImGui::GetContentRegionMax ().x - ui::Px (220 + 8 + 210));
+			if (ui::SecondaryButton (ICON_LC_GLOBE "  Open as a world", ImVec2 (ui::Px (210), bh))) {
+				error.clear ();
+				world = orbiter->WorldFromMission (dir + sel + ".scn", sel.substr (sel.find_last_of ('/') == std::string::npos ? 0 : sel.find_last_of ('/') + 1), error);
+				if (!world.empty ()) res = WORLD;
+			}
+			uianchor::SetItem ("missions.world");
+			ImGui::SameLine ();
+		}
 		ImGui::SetCursorPosX (ImGui::GetContentRegionMax ().x - ui::Px (220));
 		if (ui::PrimaryButton (recording ? ICON_LC_PLAY "  Watch" : ICON_LC_PLAY "  Fly this mission", ImVec2 (ui::Px (220), bh))) res = FLY;
 		uianchor::SetItem ("missions.fly");
