@@ -328,6 +328,7 @@ bool Pane::SetPanelMode (int pmode, bool force)
 	panelmode = pmode;
 	vcnext = -1;
 	
+	g_camera->SetCockpitHome (0.0, 0.0); // (a cabin with another look sets it as it loads)
 	g_camera->ResetCockpitView();
 	Vessel::UnsetCameraMovement();
 

@@ -179,6 +179,7 @@ private:
 
 	DeltaGliderV &ship;
 	bool shown = false, fresh = true, seated = false;   // seated: a position just taken
+	double look[2] = {0, 0};                            // where one looks on taking it
 	bool drawing = false;                               // the dock release is being drawn out, and has not undocked yet
 	double drawSpeed = 0;                               // [ways/s] its speed
 	UINT strutTurn = 0, strutDraw = 0;                  // the animations of its gas strut

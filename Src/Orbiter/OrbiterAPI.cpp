@@ -1885,6 +1885,11 @@ DLLEXPORT void oapiCameraSetCockpitDir (double polar, double azimuth, bool trans
 	// this is always set relative to current default camera direction
 }
 
+DLLEXPORT void oapiCameraSetCockpitHome (double polar, double azimuth)
+{
+	g_camera->SetCockpitHome (polar, azimuth);
+}
+
 DLLEXPORT void oapiCameraAttach (OBJHANDLE hObj, int mode)
 {
 	g_pOrbiter->SetView ((Body*)hObj, mode);

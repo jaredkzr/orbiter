@@ -8,6 +8,7 @@
 #include "Orbiter.h"
 #include "Config.h"
 #include "Camera.h"
+#include "Pane.h"
 #include "Psys.h"
 #include "Planet.h"
 #include "Base.h"
@@ -36,6 +37,7 @@ using playerui::Wrapped;
 
 extern Orbiter *g_pOrbiter;
 extern Camera *g_camera;
+extern Pane *g_pane;
 extern Vessel *g_focusobj;
 extern PlanetarySystem *g_psys;
 extern TimeData td;
@@ -210,7 +212,7 @@ void WorldShell::Step ()
 	if (!boarding.empty ()) {
 		Vessel *v = g_psys->GetVessel (boarding.c_str (), true);
 		if (!v) boarding.clear ();
-		else if (v != g_focusobj) { orbiter->SetFocusObject (v, false); return; } // (a frame of its own: its panel is made)
+		else if (v != g_focusobj) { orbiter->SetFocusObject (v, false); TakeSeat (); return; } // (a frame of its own: its panel is made)
 		else if (!v->GetVishandle () && ++unseen < 40) {} // (its graphics made over some frames)
 		// (not in the second frame: the cockpit's first pages would wait there for the graphics card,
 		// still at the first one with the ship in it: 35 to 39 ms, one before or after it 20 to 33)
@@ -273,12 +275,25 @@ void WorldShell::TurnOff ()
 	LOGOUT ("World map: off");
 }
 
+/// the cockpit for a ship one gets into: the cabin, if it says where the pilot looks (the old ones show no
+/// instruments from the seat), else the glass cockpit
+void WorldShell::TakeSeat ()
+{
+	if (!g_pane || !g_focusobj || seated == g_focusobj->Name ()) return;
+	seated = g_focusobj->Name ();
+	g_pane->SetPanelMode (3);
+	if (g_pane->GetPanelMode () == 3 && !g_camera->HasCockpitHome ()) g_pane->SetPanelMode (1);
+}
+
 void WorldShell::StepIn (Vessel *v, bool asLeft)
 {
 	if (!v) return;
 	boarding.clear ();
 	TurnOff ();
+	const bool seat = !asLeft || v != g_focusobj; // (a ship one was not in: its seat; else the cockpit as it was left)
 	orbiter->SetFocusObject (v, false);
+	if (seat) TakeSeat ();
+	seated.clear ();
 	// (the outside view of the flight, not the map's: from the cockpit the
 	// first one stood on the ground, the ship flying away from it)
 	const bool back = asLeft && camShip == v->Name ();

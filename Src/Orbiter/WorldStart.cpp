@@ -80,6 +80,7 @@ std::string Text (const Place &p, const std::string &cls, const std::string &shi
 	   << "BEGIN_CAMERA\n  TARGET " << ship << "\n  MODE Extern\n" << p.camera << "  TRACKMODE Locked\n  FOV 50.00\nEND_CAMERA\n\n"
 	   << "BEGIN_HUD\n  TYPE " << (p.status.empty () ? "Orbit\n  REF AUTO" : "Surface") << "\nEND_HUD\n\n"
 	   << "BEGIN_MFD Left\n  TYPE Surface\nEND_MFD\n\nBEGIN_MFD Right\n  TYPE Orbit\n  PROJ Ship\n  REF " << p.body << "\nEND_MFD\n\n"
+	   << "BEGIN_VC\nEND_VC\n\n" // (in the seat; a ship without a cabin: the glass cockpit)
 	   << "BEGIN_SHIPS\n" << ship << ":" << cls << "\n";
 	if (!p.status.empty ()) {
 		os << p.status;

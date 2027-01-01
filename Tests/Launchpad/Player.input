@@ -18,6 +18,9 @@ lua local v = vessel.get_focusinterface (); check ("a ship", v ~= nil and v:get_
 click @shell.stepin
 wait 30
 lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "camera outside")
+# (the DeltaGlider V, in its cabin, looking at the panel and the windscreen)
+lua function seat (n, want) local v = vessel.get_focusinterface (); local c = oapi.get_cameraglobalpos (); local d = vec.sub (v:global2local (vec.add (c, oapi.get_cameraglobaldir ())), v:global2local (c)); local p = math.deg (math.asin (math.max (-1, math.min (1, d.y)))); check (n, v:get_channel ("dgv:view") == 5 and math.abs (p - want) < 1, string.format ("%s, view %s, looking %.1f deg up, expected %d", v:get_classname (), tostring (v:get_channel ("dgv:view")), p, want)) end
+lua seat ("in the seat", -16)
 # the outside view follows the ship: not the world map's view, standing on the
 # ground; nor the map view's after that one
 key C
@@ -72,7 +75,7 @@ click @shell.put.DG-S
 wait 3
 click @shell.put.only
 wait 20
-lua check ("put", vessel.get_count () == 2 and vessel.get_interface ("GS-01") ~= nil and vessel.get_focusinterface ():get_name () == "GL-01", vessel.get_count () .. " ships")
+lua check ("put", vessel.get_count () == 2 and vessel.get_interface ("GS-01") ~= nil and vessel.get_focusinterface ():get_name () == "DV-01", vessel.get_count () .. " ships")
 
 # a base of this world's, and a save
 lua oapi.base_create (oapi.get_objhandle ("Earth"), "Test Base", math.rad (-80.75), math.rad (28.7))
@@ -131,6 +134,22 @@ waitfor @shell.stepin
 lua W = "TestWorlds3/"; function there (f) local h = io.open (W .. f, "r"); if h then h:close () end; return h ~= nil end
 lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), n) ~= nil end
 lua check ("first again", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and base ("Test Base") and vessel.get_count () == 2, oapi.world_dir ())
+
+# back into the ship of a loaded save: the same look, and the key that looks ahead again goes back to it
+click @shell.stepin
+wait 30
+lua function seat (n, want) local v = vessel.get_focusinterface (); local c = oapi.get_cameraglobalpos (); local d = vec.sub (v:global2local (vec.add (c, oapi.get_cameraglobaldir ())), v:global2local (c)); local p = math.deg (math.asin (math.max (-1, math.min (1, d.y)))); check (n, v:get_channel ("dgv:view") == 5 and math.abs (p - want) < 1, string.format ("%s, view %s, looking %.1f deg up, expected %d", v:get_classname (), tostring (v:get_channel ("dgv:view")), p, want)) end
+lua seat ("the look after loading", -16)
+lua oapi.set_cameracockpitdir (0.5, 0.2)
+wait 3
+key `
+wait 60
+lua seat ("looking ahead again", -16)
+key Escape
+waitfor "@ui:World map"
+click "@ui:World map"
+waitfor @shell.dock.missions
+wait 20
 
 # a second base, not saved by hand, then a mission: it has neither base; back
 # in the world both are there (saved before the mission opened)
