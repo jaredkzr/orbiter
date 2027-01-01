@@ -688,8 +688,8 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
 
 - **PAYLOAD section** (Docking page): state, ring, target, burn, flywheels, field; under way target, distance, time left, speed.
   UNFOLD / STOP / FOLD, CHARGE, FIELD, ENGAGE / DROP OUT, TARGET (opens the payload window).
-- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down, and the trip. A greyed
-  one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field,
+- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down, and the trip. What is missing
+  for the next step is named below them, with the button that puts it right: bay power, bay doors, radiator. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field,
   Warp drive: engage or drop out; they have no keys at first.
 - It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
   134 s each way in simulated time; it can be stopped and turned back anywhere.
@@ -712,6 +712,7 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
 - Actions: `warp_target:<name>`, `toggle:wd_go` (engage, drop out), `warp_burn` (the manoeuvre node).
 - Orders: channels `sys:ctrl:wd_unfold`, `wd_hold`, `wd_charge`, `wd_field` (0 or 1; refused with the reason in a message) and
   actions `toggle:wd_...`. The flight recorder keeps them.
+- The arrival burn is aimed for its own length, so that it ends near a circle; the map draws it, and the orbit after it, as it is flown.
 - The arrival burn's node is about the target, whatever the ship's reference body: `MNODE ... REF <body>` in a scenario.
 - Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`, `WARPTARGET <name>`; the core's `WARP ...` while a trip is on; the payload's own line
   `RING <way> <broken>`.
