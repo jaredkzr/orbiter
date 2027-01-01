@@ -256,5 +256,5 @@ std::string SystemsHost::LockMessage () const
 {
 	if (!CrewLocked()) return {};
 	std::string why = sys.Warn().CrewReason();
-	return "Crew incapacitated" + (why.empty() ? std::string() : ": " + why) + ". The flight is over; reload to try again.";
+	return "Crew incapacitated" + (why.empty() ? std::string() : ": " + why) + ". Flight over. Load a save to continue.";
 }

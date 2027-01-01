@@ -180,8 +180,8 @@ int DgvFit::Look (const VECTOR3 &eye, const VECTOR3 &dir, double &dist) const
 std::string DgvFit::Words (int i) const
 {
 	if (i < 0 || i >= NTHING) return "";
-	if (i < VISOR) return shadeTo[i] > 0.5 ? "Raise the shade (hold: draw it)" : "Lower the shade (hold: draw it)";
-	if (i < ROCKERS) return visorTo > 0.4 ? "Stow the visor (hold: tilt it)" : "Lower the visor (hold: tilt it)";
+	if (i < VISOR) return shadeTo[i] > 0.5 ? "Raise the shade (hold to adjust)" : "Lower the shade (hold to adjust)";
+	if (i < ROCKERS) return visorTo > 0.4 ? "Stow the visor (hold to tilt)" : "Lower the visor (hold to tilt)";
 	static const char *const W[6] = {"Seat ahead", "Seat aft", "Seat up", "Seat down", "Back upright", "Lean back"};
 	return i == REST ? "Seat to neutral" : W[i - ROCKERS];
 }

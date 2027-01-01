@@ -104,20 +104,20 @@ void DgvRoam::Offer ()
 	say ("nose_in", on ("nose_in") ? "Close the inner hatch" : "Open the inner hatch");
 	say ("nose_out", on ("nose_out") ? "Close the outer hatch" : "Open the outer hatch");
 	for (int i = 0; i < 2; i++) {
-		say (i ? "pod_lamp1" : "pod_lamp0", ship.pod.lamp[i] ? "Reading lamp off (hold: aim it)" : "Reading lamp on (hold: aim it)");
-		say (i ? "pod_vent1" : "pod_vent0", ship.pod.vent[i] ? "Shut the air outlet" : "Open the air outlet");
+		say (i ? "pod_lamp1" : "pod_lamp0", ship.pod.lamp[i] ? "Reading lamp off (hold to aim)" : "Reading lamp on (hold to aim)");
+		say (i ? "pod_vent1" : "pod_vent0", ship.pod.vent[i] ? "Close the air outlet" : "Open the air outlet");
 	}
 	for (int i = 0; i < dgvlockers::NMOVE; i++) say (dgvlockers::MOVE[i].id, ship.Suits ().Goal (i) ? dgvlockers::MOVE[i].shuts : dgvlockers::MOVE[i].opens);
 	if (const OBJHANDLE m = Module ()) {
 		auto is = [&](const std::string &id) { double v = 0; return oapiVesselChannel (m, ("on:" + id).c_str (), &v) && v != 0; };
 		for (auto &q : dgvliving::MOVE) if (q.on < 0) say ((std::string ("m:") + q.id).c_str (), is (q.id) ? q.shuts : q.opens);
 		const bool bed = is ("BedL") || is ("BedR") || rooms.bedL > 0 || rooms.bedR > 0;
-		say ("m:Table", !is ("Table") ? "Fold the table away" : bed ? "" : "Set the table up");
-		for (const char *b : {"BedL", "BedR"}) say ((std::string ("m:") + b).c_str (), is (b) ? "Fold the bed away" : "Pull the bed down");
-		for (const char *c : {"CupA", "CupB"}) say ((std::string ("m:") + c).c_str (), is (c) ? "Put the pouch back" : walks ? "" : "Let the pouch float");
-		say ("m:Book", is ("Book") ? "Put the checklist back" : walks ? "" : "Let the checklist float");
+		say ("m:Table", !is ("Table") ? "Stow the table" : bed ? "" : "Deploy the table");
+		for (const char *b : {"BedL", "BedR"}) say ((std::string ("m:") + b).c_str (), is (b) ? "Stow the bed" : "Deploy the bed");
+		for (const char *c : {"CupA", "CupB"}) say ((std::string ("m:") + c).c_str (), is (c) ? "Stow the pouch" : walks ? "" : "Release the pouch");
+		say ("m:Book", is ("Book") ? "Stow the checklist" : walks ? "" : "Release the checklist");
 		for (int i = 0; i < 4; i++) { const std::string id = "Read" + std::to_string (i); say (("m:" + id).c_str (), is (id) ? "Reading lamp off" : "Reading lamp on"); }
-		say ("m:Tap", is ("Tap") ? "Shut the water" : "Run the water");
+		say ("m:Tap", is ("Tap") ? "Water off" : "Water on");
 	}
 	say ("mod_night", on ("mod_night") ? "Day" : "Night");
 	say ("mod_light", on ("mod_light") ? "Lights off" : "Lights on");

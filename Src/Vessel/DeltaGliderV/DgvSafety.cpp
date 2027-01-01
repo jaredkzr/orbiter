@@ -200,7 +200,7 @@ std::string DgvSafety::Words (int t) const
 		return s == osys::kFusePulled ? "Put back" + what : s == osys::kFuseBlown ? (spares > 0 ? "Change" : "No spare for") + what : "Pull" + what;
 	}
 	if (t == SPARES) return spares == 1 ? "1 spare fuse" : std::to_string (spares) + " spare fuses";
-	if (t == HOLE) return loose.Held () == tape ? "Tape over the hole" : "Air leaks out here: tape over it (in the rack)";
+	if (t == HOLE) return loose.Held () == tape ? "Seal the leak" : "Air leak: seal it with tape from the rack";
 	if (t >= MASK && t < MASK + NMASKS) return "Put the oxygen mask on";
 	if (t == BOXES) return On ("mask_drop") ? MOVE[MASKSL].shuts : MOVE[MASKSL].opens;
 	if (t == WORN) return "Take the oxygen mask off";
@@ -214,7 +214,7 @@ bool DgvSafety::Click (int t)
 		const char *c = FUSE_OF[t - FUSE].control;
 		const int s = (int)Sw (c);
 		if (s == osys::kFuseBlown) {
-			if (spares <= 0) { ship.Notice ("No spare fuses left: there are more where the ship docks or lands"); return true; }
+			if (spares <= 0) { ship.Notice ("No spare fuses. Dock or land to restock"); return true; }
 			spares--;
 		}
 		Put (c, s == osys::kFuseSound ? osys::kFusePulled : osys::kFuseSound);
@@ -222,10 +222,10 @@ bool DgvSafety::Click (int t)
 		return true;
 	}
 	if (t == HOLE) {
-		if (loose.Held () != tape) { ship.Notice ("The tape is in the rack on the wall behind the seats"); return true; }
+		if (loose.Held () != tape) { ship.Notice ("Take the tape from the rack behind the seats"); return true; }
 		const int at = (int)Sw ("leak");
 		Put ("patched", (int)Sw ("patched") | 1 << (at - 1)), Put ("leak", 0);
-		oapiAudioClick (2), ship.Notice ("The hole is taped over: the cabin holds its air");
+		oapiAudioClick (2), ship.Notice ("Leak sealed");
 		return true;
 	}
 	if (t >= MASK && t < MASK + NMASKS) { Put ("masks", t - MASK + 1); return true; }
@@ -352,7 +352,7 @@ void DgvSafety::MasksStep (const person::Space &rooms, const Eye &eye, double ow
 	const bool down = On ("mask_drop") && doors.At (MASKSL) > 0.55;
 	if (down && !out) for (int i = 0; i < NMASKS; i++) Hang (i);
 	out = down || (out && On ("mask_drop"));
-	if (const int m = Mask (); m && !ship.Playback () && person::Len (V (eye.at) - MASK_HOOK[m - 1]) > HOSE) { Click (WORN); ship.Notice ("The mask's hose ends here: it has come off"); }
+	if (const int m = Mask (); m && !ship.Playback () && person::Len (V (eye.at) - MASK_HOOK[m - 1]) > HOSE) { Click (WORN); ship.Notice ("Oxygen mask off: hose too short"); }
 	const int worn = Mask ();
 	for (int i = 0; i < NMASKS; i++) {
 		const bool on = out && worn != i + 1, hose = out || worn == i + 1;
@@ -384,7 +384,7 @@ void DgvSafety::Jet (const person::Space &rooms, const Eye &eye, const VECTOR3 &
 	const bool on = spray && charge > 0;
 	if (on) {
 		charge = std::max (0.0, charge - own / SPRAY);
-		if (charge <= 0) ship.Notice ("The extinguisher is empty: its bracket fills it in three minutes");
+		if (charge <= 0) ship.Notice ("Extinguisher empty. Stow it to refill");
 		if (floats) push = aim * (-0.20 * own);
 		const person::Pose &p = loose.Thing (ext).pose;
 		const VECTOR3 from = W (person::Apply (p, {0, 0.078, 0.128}));
@@ -399,8 +399,8 @@ void DgvSafety::Jet (const person::Space &rooms, const Eye &eye, const VECTOR3 &
 		}
 		const int f = Fire ();
 		if (f && far < REACH && length (to - W (VENT[f - 1])) < 0.20 && !ship.Playback ()) {
-			if (Open (FIRE_DOOR[f - 1]) < 0.5) { if (!told) told = true, ship.Notice ("The mist does not reach it: open the access panel"); }
-			else if ((quench += own) > QUENCH) Out (), ship.Notice ("The fire is out. Its fuse has blown: change it when the smoke has cleared");
+			if (Open (FIRE_DOOR[f - 1]) < 0.5) { if (!told) told = true, ship.Notice ("Open the access panel first"); }
+			else if ((quench += own) > QUENCH) Out (), ship.Notice ("Fire out. Replace the blown fuse");
 		}
 	}
 	if (!on) quench = std::max (0.0, quench - own * 0.5);
@@ -594,7 +594,7 @@ void DgvSafety::Draw (DgvDraw &d) const
 	for (auto &q : FUSE_OF) if (const int v = (int)Sw (q.control); v != osys::kFuseSound) blown += (blown.empty () ? "" : ", ") + std::string (q.what) + (v == osys::kFusePulled ? " (pulled)" : "");
 	row (190, "Fuses", blown.empty () ? "all sound" : blown, blown.empty () ? D::GREEN : D::AMBER);
 	row (224, "Spare fuses", std::to_string (spares), spares ? D::GREEN : D::AMBER);
-	std::snprintf (b, sizeof b, "%.0f %%%s", charge * 100, loose.Out (ext) ? ", out of its bracket" : "");
+	std::snprintf (b, sizeof b, "%.0f%%%s", charge * 100, loose.Out (ext) ? ", not stowed" : "");
 	row (258, "Extinguisher", b, charge > 0.3 ? D::GREEN : D::AMBER);
 	row (292, "Oxygen masks", Worn () ? "ON" : On ("mask_drop") ? "down" : "stowed", Worn () ? D::GREEN : D::WHITE);
 	d.Line (x, 312, r, 312, D::RGB_ (60, 70, 64), 1.2);

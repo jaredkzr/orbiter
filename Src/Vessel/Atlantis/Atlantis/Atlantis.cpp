@@ -855,7 +855,7 @@ void Atlantis::SeparateBoosters (double met)
 	RecordEvent ("JET", "SRB");
 	oapiAudioEvent (GetHandle (), "BoosterSeparation");
 	if (GetHandle () == oapiGetFocusObject ())
-		oapiAddNotification (OAPINOTIF_SUCCESS, "Booster separation", "The SRBs fall away (Camera dialog, Ctrl+F1: watch them)");
+		oapiAddNotification (OAPINOTIF_SUCCESS, "Booster separation", "Solid rocket boosters jettisoned");
 }
 
 // --------------------------------------------------------------
@@ -878,7 +878,7 @@ void Atlantis::SeparateTank ()
 	RecordEvent ("JET", "ET");
 	oapiAudioEvent (GetHandle (), "TankSeparation");
 	if (GetHandle () == oapiGetFocusObject ())
-		oapiAddNotification (OAPINOTIF_SUCCESS, "Tank separation", "The external tank falls away");
+		oapiAddNotification (OAPINOTIF_SUCCESS, "Tank separation", "External tank jettisoned");
 }
 
 // (the payloads' mass is part of the orbiter's dynamics: IncludeAttachedMass)

@@ -17,7 +17,7 @@ const char *DgvWarpDrive::Name (Trouble t)
 const char *DgvWarpDrive::Refusal (Order what, const Ship &s) const
 {
 	if (!s.aboard) return "not aboard";
-	if (!s.power) return "it needs bay power";
+	if (!s.power) return "no bay power";
 	if (what == Order::Unfold || what == Order::Fold) {
 		if (s.doors < 1) return "open the bay doors first";
 		if (what == Order::Fold) return nullptr;

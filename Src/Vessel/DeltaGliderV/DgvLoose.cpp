@@ -157,7 +157,7 @@ int DgvLoose::Slot (const VECTOR3 &at) const
 }
 
 std::string DgvLoose::Words (int i) const { return Toy (i) ? "Give the capybara a nudge" : std::string ("Take the ") + called[i]; }
-std::string DgvLoose::SlotWords (int i) const { return Out (i) ? std::string ("Put the ") + called[i] + " back" : Words (i); }
+std::string DgvLoose::SlotWords (int i) const { return Out (i) ? std::string ("Stow the ") + called[i] : Words (i); }
 
 bool DgvLoose::Click (int i, const VECTOR3 &dir)
 {

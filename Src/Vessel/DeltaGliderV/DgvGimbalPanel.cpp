@@ -80,7 +80,7 @@ void DgvGimbalPanel::Panel ()
 	ship.GetAngularVel (w);
 	const double rate = length (w) * DEG;
 	if (!power) ImGui::TextColored (Colour (CAUTION), "Gimbal: no hydraulics");
-	else if (!aut && rate > 30) ImGui::TextColored (Colour (rate > 90 ? WARNING : CAUTION), "Turning %.0f deg/s", rate);
+	else if (!aut && rate > 30) ImGui::TextColored (Colour (rate > 90 ? WARNING : CAUTION), "Turning %.0f\xC2\xB0/s", rate);
 	else ImGui::TextColored (Colour (DIM), "Engine gimbal");
 	const float b = ImGui::GetFrameHeight ();
 	ImGui::SameLine (x + width - b);
@@ -94,10 +94,10 @@ void DgvGimbalPanel::Panel ()
 		return click && !on;
 	};
 	if (choice ("Auto", aut)) ship.SetGimbalAuto (true);
-	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("The thrust passes through the centre of mass");
+	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Thrust through the centre of mass");
 	ImGui::SameLine (0, 6 * u);
 	if (choice ("Manual", !aut)) ship.SetGimbalAuto (false);
-	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Drag the dots: the nose is pushed towards them");
+	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Drag the dots to turn the nose");
 
 	Dial (0, dial, !aut);
 	ImGui::SameLine (0, gap);
@@ -117,10 +117,10 @@ void DgvGimbalPanel::Panel ()
 	if (aut) {
 		bool on = ship.Vectoring ();
 		if (ImGui::Checkbox ("Thrust vectoring", &on)) ship.SetVectoring (on);
-		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("The stick also steers with the main engines");
+		if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Steer with the main engines");
 		return;
 	}
-	ImGui::Checkbox ("Both together", &ship.gimbalLink);
+	ImGui::Checkbox ("Link engines", &ship.gimbalLink);
 	ImGui::SameLine (x + width - 70 * u);
 	if (ImGui::Button ("Centre", ImVec2 (70 * u, 0))) for (int i = 0; i < 2; i++) ship.SetGimbal (i, {});
 }
