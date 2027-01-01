@@ -378,13 +378,14 @@ TEST_CASE ("AWorldBeginsByDay", "[start]")
 			CHECK (t < mjd + 30.0);
 			CHECK (std::fabs (worldstart::DayTime (p, t) - t) < 1e-9); // (day already: at once)
 		}
-		const std::string text = worldstart::Text (p, "Deltaglider", "GL-01", 61398.7, { "GEAR 1 1.0000" });
+		const std::string text = worldstart::Text (p, "Deltaglider", "GL-01", 61398.7, { "GEAR 1 1.0000" }, { "KNEE 1" });
 		std::string err;
 		Touch (r.dir / "s.scn", text);
 		INFO (p.id);
 		CHECK (CheckSave ((r.dir / "s.scn").string (), err));
 		CHECK (worldstart::SystemOf ((r.dir / "s.scn").string ()) == "Sol");
 		CHECK (text.find ("GL-01:Deltaglider\n  STATUS ") != std::string::npos);
+		CHECK (text.find ("\n  KNEE 1\n  FUEL 1\n") != std::string::npos); // (in the air and on the ground)
 		CHECK (text.find ("  FUEL 1\nEND\n") != std::string::npos); // (without it the tanks are empty)
 		CHECK ((text.find ("  GEAR 1 1.0000\n") != std::string::npos) == !p.status.empty ()); // (up on an orbit)
 	}
@@ -409,6 +410,8 @@ TEST_CASE ("TheShippedList", "[start]")
 	auto s = shiplist::Offered (l, { "Deltaglider", "DeltaGliderV", "VkTest_Atlantis" });
 	REQUIRE (s.size () == 2); // (no test ship)
 	CHECK (s[0].cls == "DeltaGliderV"); // (a new world's first ship)
+	CHECK (s[0].ground.empty ());
+	CHECK (s[0].first == std::vector<std::string> ({ "KNEE 1" })); // (its checklist at hand)
 }
 
 TEST_CASE ("PrebuiltShipsOnly", "[start]")

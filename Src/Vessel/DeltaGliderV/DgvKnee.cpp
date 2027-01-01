@@ -111,7 +111,7 @@ int DgvKnee::Fitting () const
 
 void DgvKnee::Toggle ()
 {
-	open = !open;
+	open = !open, pick = false;
 	if (open) {
 		const int f = Fitting ();
 		int n = 0;
@@ -124,6 +124,7 @@ void DgvKnee::Toggle ()
 
 void DgvKnee::Step (double dt)
 {
+	if (pick && ship.Host ().Active ()) at = Fitting (), pick = false;
 	const double goal = open ? 1 : 0;
 	out += std::clamp (goal - out, -dt / 0.9, dt / 0.9);
 	ship.SetMeshVisibilityMode (mesh, shown ? MESHVIS_VC : MESHVIS_NEVER);
@@ -239,7 +240,7 @@ bool DgvKnee::Get (const std::string &name, double &v) const
 bool DgvKnee::Set (const std::string &name, double v)
 {
 	if (name == "open") open = v != 0;
-	else if (name == "list") at = std::clamp ((int)std::lround (v), 0, (int)list.size () - 1);
+	else if (name == "list") pick = false, at = std::clamp ((int)std::lround (v), 0, (int)list.size () - 1);
 	else return false;
 	return true;
 }
@@ -247,8 +248,9 @@ bool DgvKnee::Set (const std::string &name, double v)
 void DgvKnee::Save (FILEHANDLE scn) const
 {
 	bool any = open;
-	std::string s = std::to_string (open) + " " + std::to_string (at);
-	for (const List &l : list) s += " " + std::to_string (l.ticks), any |= l.ticks != 0;
+	std::string s = std::to_string (open);
+	if (!pick) s += " " + std::to_string (at);
+	if (!pick) for (const List &l : list) s += " " + std::to_string (l.ticks), any |= l.ticks != 0;
 	if (any) oapiWriteScenario_string (scn, (char*)"KNEE", (char*)s.c_str ());
 }
 
@@ -258,7 +260,9 @@ bool DgvKnee::ParseLine (const char *line)
 	const char *s = line + 5;
 	char *e;
 	open = std::strtol (s, &e, 10) != 0, out = open ? 1 : 0, s = e;
-	at = std::clamp ((int)std::strtol (s, &e, 10), 0, (int)list.size () - 1), s = e;
+	const int l0 = (int)std::strtol (s, &e, 10);
+	if (pick = e == s; pick) return true;
+	at = std::clamp (l0, 0, (int)list.size () - 1), s = e;
 	for (List &l : list) { l.ticks = (unsigned)std::strtoul (s, &e, 10) & ((1u << l.items.size ()) - 1); if (e == s) break; s = e; }
 	return true;
 }

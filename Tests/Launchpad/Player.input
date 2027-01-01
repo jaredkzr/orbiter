@@ -21,6 +21,16 @@ lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "came
 # (the DeltaGlider V, in its cabin, looking at the panel and the windscreen)
 lua function seat (n, want) local v = vessel.get_focusinterface (); local c = oapi.get_cameraglobalpos (); local d = vec.sub (v:global2local (vec.add (c, oapi.get_cameraglobaldir ())), v:global2local (c)); local p = math.deg (math.asin (math.max (-1, math.min (1, d.y)))); check (n, v:get_channel ("dgv:view") == 5 and math.abs (p - want) < 1, string.format ("%s, view %s, looking %.1f deg up, expected %d", v:get_classname (), tostring (v:get_channel ("dgv:view")), p, want)) end
 lua seat ("in the seat", -16)
+# (a new world: the checklist at hand, on "Before take-off"; once put away it stays so)
+lua local v = vessel.get_focusinterface (); check ("checklist out", v:get_channel ("dgv:knee:open") == 1 and v:get_channel ("dgv:knee:list") == 1, string.format ("open %s, list %s", tostring (v:get_channel ("dgv:knee:open")), tostring (v:get_channel ("dgv:knee:list"))))
+# (at the edge of the view: a click on it turns the eyes to it and ticks nothing; ahead again)
+lua ticked = vessel.get_focusinterface ():get_channel ("dgv:knee:done")
+click @vc.1290+0.05,-0.15h
+wait 80
+lua local v = vessel.get_focusinterface (); local c = oapi.get_cameraglobalpos (); local d = vec.sub (v:global2local (vec.add (c, oapi.get_cameraglobaldir ())), v:global2local (c)); check ("eyes on the checklist", d.x < -0.4 and v:get_channel ("dgv:knee:open") == 1 and v:get_channel ("dgv:knee:done") == ticked, string.format ("looking to x %.2f", d.x))
+key `
+wait 60
+lua seat ("ahead from the checklist", -16)
 # the outside view follows the ship: not the world map's view, standing on the
 # ground; nor the map view's after that one
 key C
@@ -56,6 +66,8 @@ lua function base (n) return oapi.get_basebyname (oapi.get_objhandle ("Earth"), 
 lua check ("loaded", oapi.world_dir ():find ("TestWorlds3/My world$") ~= nil and vessel.get_count () == 1, oapi.world_dir ())
 click @shell.stepin
 wait 30
+lua vessel.get_focusinterface ():set_channel ("dgv:knee:open", 0)
+wait 3
 key Escape
 waitfor "@ui:World map"
 click "@ui:World map"
@@ -140,6 +152,7 @@ click @shell.stepin
 wait 30
 lua function seat (n, want) local v = vessel.get_focusinterface (); local c = oapi.get_cameraglobalpos (); local d = vec.sub (v:global2local (vec.add (c, oapi.get_cameraglobaldir ())), v:global2local (c)); local p = math.deg (math.asin (math.max (-1, math.min (1, d.y)))); check (n, v:get_channel ("dgv:view") == 5 and math.abs (p - want) < 1, string.format ("%s, view %s, looking %.1f deg up, expected %d", v:get_classname (), tostring (v:get_channel ("dgv:view")), p, want)) end
 lua seat ("the look after loading", -16)
+lua check ("checklist stays away", vessel.get_focusinterface ():get_channel ("dgv:knee:open") == 0, "out again")
 lua oapi.set_cameracockpitdir (0.5, 0.2)
 wait 3
 key `

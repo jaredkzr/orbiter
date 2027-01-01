@@ -25,6 +25,7 @@ namespace shiplist {
 		std::string title, line;
 		int where = 0;        // the places it can stand at
 		std::vector<std::string> ground; // its lines in a save when it stands on the ground (the gear down)
+		std::vector<std::string> first;  // its lines in a new world's first save (the DG-V's checklist at hand)
 		std::string picture;  // the file ("" none)
 		bool addon = false;
 	};

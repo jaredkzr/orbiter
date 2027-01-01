@@ -591,7 +591,7 @@ bool DgvCockpit::Mouse (int id, int event, const VECTOR3 &m)
 		return true;
 	}
 	if (fit.Hand () >= 0 && (event & PANEL_MOUSE_LBUP)) { fit.LetGo (); return true; }
-	if (id == AID_KNEE) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) { if (knee.Stowed () || knee.Stows (m.x, m.y)) Checklist (); else if (knee.Usable ()) knee.Click (m.x, m.y); } return true; }
+	if (id == AID_KNEE) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) { if (view == SEAT && knee.Usable () && turning <= 0 && !AtBoard (-1)) Look (BOARD); else if (knee.Stowed () || knee.Stows (m.x, m.y)) Checklist (); else if (knee.Usable ()) knee.Click (m.x, m.y); } return true; }   // (out, but at the edge of the view: the eyes to it first)
 	if (id >= AID_FIT && id < AID_FIT + DgvFit::NTHING) { if (!ship.Host ().CrewLocked () && (event & PANEL_MOUSE_LBDOWN)) fit.Grab (id - AID_FIT); return true; }
 	if (id >= AID_CABIN && id < AID_VIEW) {                // from the pilot's seat: the mascot, the pod
 		if (ship.Host ().CrewLocked () || !(event & PANEL_MOUSE_LBDOWN)) return false;
