@@ -2172,7 +2172,12 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			cmd = std::min (cmd, std::max (rest, top - 2 * RAD));
 		}
 		auto balanced = [&](double alpha) { return moment (alpha, -0.9) >= 0 && moment (alpha, 0.9) <= 0; };
-		if (!balanced (cmd))
+		// (below the speed of sound there are some past the stall too, near 35 degrees: nearly empty they would be the nearer
+		// ones to a full stick. Not there: the next one down)
+		bool found = balanced (cmd);
+		if (!found && M < 1.2)
+			for (double x = cmd - 1 * RAD; !found && x >= 0; x -= 1 * RAD) if (balanced (x)) cmd = x, found = true;
+		if (!found)
 			for (int k = 1; k <= 45; k++) {                  // the nearest angle that is (none: as asked)
 				if (balanced (cmd - k * RAD)) { cmd -= k * RAD; break; }
 				if (balanced (cmd + k * RAD)) { cmd += k * RAD; break; }
