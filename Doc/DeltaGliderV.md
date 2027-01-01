@@ -472,7 +472,7 @@ For each reactor: state, core temperature, neutron flux, where the heat goes, de
 - PAYLOAD: the keys 1 to 4 choose a slot (the bay's payloads, numbered from the front as they were loaded; a number stays with
   its payload when another has gone). The display shows the chosen payload's values, and beside the five keys on its right what
   they do; a grey legend cannot be done now, and pressed says why. What is shown and done is the payload's own (`panel` in its
-  file, see The payload bay): warp drive (unfold, stop, fold, charge, field), living module (day and night, lights, emergency
+  file, see The payload bay): warp drive (unfold, stop, fold, charge, field, engage, drop out, target), living module (day and night, lights, emergency
   lights), satellite (battery, heater, wheels, radio, camera). LATCHES, for the chosen slot: FIXED, LATCHED, DOORS SHUT (armed) or
   ARMED. ARM needs bay power; RELEASE springs the armed payload out at 0.3 m/s, in flight with the bay doors open. Living module,
   supply pack, hydrogen tank and warp drive are fixed to the ship.
@@ -635,8 +635,10 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 - **`panel`**, in a payload's file: what it shows and does on the cockpit's PAYLOAD section. No code is needed for what the ship or
   the payload's systems already offer; a payload with a vessel class of its own answers its own names (`VMSG_CHANNEL_GET`,
   `VMSG_ACTION`). A channel or action is asked of the payload, with `ship:` before it of the ship.
-  - `status`, up to 4 lines: `label`, `channel`; the value is shown as `value * scale + offset` with `digits` and `unit`, with a bar if
-    `full` (the shown value of a full one) is given, or as `names[value]`. Its hydrogen, oxygen, food and mass are added by themselves.
+  - `status`, up to 12 lines, of which the display shows the first 5 that are on: `label`, `channel`; the value is shown as `value * scale + offset` with `digits` and `unit`, with a bar if
+    `full` (the shown value of a full one) is given, or as `names[value]`. `text` in place of `channel`: a text
+    of the ship's or the payload's (`ship:warp:target`). `when`, a channel: the line is shown while it is over 0. `caution`, a channel:
+    over 0 the value is amber. Its hydrogen, oxygen, food and mass are added by themselves.
   - `keys`, up to 5: `label` and `action`; `lit` and `ready`, channels (over 0: the key's light is on; it can be done now). Several labels
     in a list: `by` is the channel that picks one.
 
@@ -653,12 +655,37 @@ its air, temperature and the days the supplies last. Its keys, also in the paylo
 
 `warp_drive`, 4900 kg, takes the whole bay. A mast and two struts carry a ring of 24 links, 21.4 m wide and 10.6 m high, that
 unfolds round the ship: the mast lifts and turns two stacks of 12 links, which stay upright under the hub; the top link of each runs
-out on rollers, the next rises into its place and hooks onto it, till the two ends meet below the ship. Four flywheels hold 100 MJ. So far the field is a value and a light: it does not move the ship.
-Demo: Scenarios, DeltaGlider V, Warp drive.
+out on rollers, the next rises into its place and hooks onto it, till the two ends meet below the ship. Four flywheels hold 100 MJ. With the ring closed and its field up the drive carries the ship to a planet or moon of the
+Solar System, faster than light between them.
+Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbit from which Mars takes about 12 km/s.)
 
-- **PAYLOAD section** (Docking page): state, ring, flywheels, field; UNFOLD / STOP / FOLD, CHARGE, FIELD.
-- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down. A greyed
-  one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field; they have no keys at first.
+#### A trip
+
+1. Unfold the ring, charge the flywheels, bring the field up.
+2. In the payload window (Alt+P) choose the **target**. The window then shows the trip's time, the lowest point of the pass over the
+   target, the **arrival burn** into a circular orbit at that height, the **delta-v left** in the ship, and when in the present orbit the
+   burn is least. The burn is amber if the ship cannot make it. That is advice: the drive goes all the same.
+3. **Engage.** The field turns the nose into the course, then carries the ship: the Moon takes about 1 min 45 s, Mars and even Neptune
+   about 4. Target, distance, time left and speed stand at the top of the picture in every view; the way is drawn on the map.
+   **Drop out** ends it at any moment.
+4. At the drop-out point it lets go and the field falls by itself. **Plan arrival burn** sets a manoeuvre node at the lowest
+   point; fold the ring, and burn (the map's burn autopilot will do). There is time for the fold, two minutes more and half the burn.
+
+- **The ship keeps its velocity** relative to the Sun: at the drop-out it is the one it had when the field took it. So the arrival burn
+  depends on where in its orbit the ship engages: at Mars from a low Earth orbit by some 15 km/s. Nothing is felt on board, and the
+  clocks run on: this is not relativistic flight, and has nothing to do with the Relativistic Travel MFD.
+- Speed follows the distance to the nearest large body: slow beside a planet, tens to hundreds of times light speed far from all. The course keeps
+  3 radii from planets and large moons and 0.15 AU from the Sun.
+- Under way it takes 18 MJ a minute. Engage is refused if the charge will not last, without a target, docked, in the air or lower than 3 % of the
+  body's radius, and nearer the target than the drop-out could be.
+- Ring trouble or empty flywheels drop the ship out where it is, with its own velocity.
+- Time acceleration is held to 10x under way. A trip is saved and goes on after loading; the flight recorder and instant replay keep it.
+
+- **PAYLOAD section** (Docking page): state, ring, target, burn, flywheels, field; under way target, distance, time left, speed.
+  UNFOLD / STOP / FOLD, CHARGE, FIELD, ENGAGE / DROP OUT, TARGET (opens the payload window).
+- **Payload window** (Alt+P): what it does, the flywheels' charge, and Unfold / Stop / Fold, Charge, Field up / Field down, and the trip. A greyed
+  one says why. In Settings, Controls: Warp ring (unfold, stop, turn back), Warp drive: charge, Warp field,
+  Warp drive: engage or drop out; they have no keys at first.
 - It unfolds in space only (above 1 km, next to no dynamic pressure), undocked, bay doors open, radiator out, engines off, on bay power.
   134 s each way in simulated time; it can be stopped and turned back anywhere.
 - While any of it stands outside: main, hover and retro engines give nothing, bay doors and radiator do not close, the docking port takes
@@ -667,19 +694,29 @@ Demo: Scenarios, DeltaGlider V, Warp drive.
   pushes the ship; a hard one tears the whole drive loose at its attachment (single links do not break off).
 - Charging takes what the reactors have left after everything else, 20 kW at most, 95 % of it stored: about 1.5 hours. The rest
   is heat in the coolant loop. Nothing comes from the battery.
-- The field needs full flywheels and the closed ring; it rises in 20 s and falls in 12. It uses none of the charge yet.
+- The field needs full flywheels and the closed ring; it rises in 20 s and falls in 12. Standing, it uses none of the charge.
 - Trouble (a part of the ship lost, the ring damaged, more than 20 Pa of air, the bay doors not open; no bay power while the field is up)
   brings the field down in 4 s and raises WARP DRIVE. The ring can still be folded, and must be before it is used again.
   Above 500 Pa it is torn off.
 - States (`dgv:warp:state`): 0 stowed, 1 unfolding, 2 unfolded, 3 charging, 4 ready, 5 field up, 6 field collapsing, 7 fault, 8 folding,
-  9 stopped. Also `dgv:warp:way` (0 stowed, 1 closed), `:field` (0..1), `:energy` (0..1), `:trouble` (0 none, 1 damage, 2 air, 3 doors,
+  9 stopped, 10 at warp. Also `dgv:warp:way` (0 stowed, 1 closed), `:field` (0..1), `:energy` (0..1), `:trouble` (0 none, 1 damage, 2 air, 3 doors,
   4 power).
+- The trip's channels (`dgv:warp:`): `phase` (0 none, 1 turning, 2 under way), `arrived`, `distance` (m), `left` (s), `speed` (m/s), `progress` (0..1);
+  its plan: `time` (s), `height` (m), `pass` (s from the drop-out to the lowest point), `burn`, `dv` (m/s), `best_in` (s), `best_burn` (m/s),
+  `can_go`, `short` (the burn is more than the ship has).
+- Actions: `warp_target:<name>`, `toggle:wd_go` (engage, drop out), `warp_burn` (the manoeuvre node).
 - Orders: channels `sys:ctrl:wd_unfold`, `wd_hold`, `wd_charge`, `wd_field` (0 or 1; refused with the reason in a message) and
   actions `toggle:wd_...`. The flight recorder keeps them.
-- Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`; the payload's own line `RING <way> <broken>`.
-- `DgvWarpDrive` is what it does (no Orbiter in it), `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
+- Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`, `WARPTARGET <name>`; the core's `WARP ...` while a trip is on; the payload's own line
+  `RING <way> <broken>`.
+- **The look**: the ring's light grows with its work, a shell round the ship bends the sky near its rim, threads of light run past. Settings,
+  Graphics, **Warp field**: Off, Subtle, Medium, Strong (`OVP/VulkanClient/WarpField.cpp`; in tests `ORBITER_VK_WARPFIELD=0` to `3`).
+- The motion is the core's, for any ship: `Src/Orbiter/WarpPath` (speed, course, drop-out point; no Orbiter in it), `WarpFlight` (a vessel's
+  trip), and `oapiWarpPlan`, `oapiWarpEngage`, `oapiWarpDrop`, `oapiGetWarpState`, `oapiWarpPlanBurn`.
+- `DgvWarpDrive` is what the ring and its field do (no Orbiter in it), `DgvWarpTrip` the trip's target, readouts and orders, `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
   systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`,
-  `DGVRingHitTest` (collisions).
+  `DGVRingHitTest` (collisions); the trips: `Warp.Path`, `Scenario.DGVWarpTripTest` → `DGVWarpTripLoadTest`, `DGVWarpTripRecordTest` →
+  `DGVWarpTripPlaybackTest`.
 
 ## The airlock to the bay
 

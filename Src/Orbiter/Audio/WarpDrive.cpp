@@ -7,6 +7,7 @@
 #include "AudioSystem.h"
 #include "World.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "Vessel.h"
 #include "Log.h"
 #include <algorithm>
@@ -24,13 +25,16 @@ namespace {
 	constexpr double LEVEL = 0.35, HUM_LEVEL = 0.25;
 	constexpr float HUM_FADE = 1.5f;   // [s] in and out
 
+	// a warp drive's trip (WarpFlight.h), beside the relativistic drive's phases
+	enum { WARP_TURN = 100, WARP_CARRY };
+
 	bool Engaged (int ph)
 	{
 		return ph != reltravel::PH_IDLE && ph != reltravel::PH_ARRIVED && ph != reltravel::PH_FAILED && ph >= 0;
 	}
 	bool Burning (int ph)
 	{
-		return ph == reltravel::PH_BURN1 || ph == reltravel::PH_BURN2 || ph == reltravel::PH_HOLD;
+		return ph == reltravel::PH_BURN1 || ph == reltravel::PH_BURN2 || ph == reltravel::PH_HOLD || ph == WARP_CARRY;
 	}
 }
 
@@ -46,7 +50,9 @@ void WarpDrive::Step (const Vessel *focus, bool cockpit, double dt)
 {
 	if (focus && focus->Destroyed ()) focus = nullptr;
 	const reltravel::Controller *trip = focus ? focus->RelTripIf () : nullptr;
-	const int ph = trip ? trip->GetPhase () : reltravel::PH_IDLE;
+	const warpflight::Drive *warp = focus ? focus->WarpIf () : nullptr;
+	const int ph = warp && warp->Now () != warpflight::IDLE ? (warp->Now () == warpflight::TURN ? WARP_TURN : WARP_CARRY)
+		: trip ? trip->GetPhase () : reltravel::PH_IDLE;
 	const BodyRef fr = sys.GetWorld ().Ref (focus);
 	if (fr != vessel) { vessel = fr; prevPhase = ph; }   // (a vessel taken over: no sound for its state)
 
@@ -63,7 +69,7 @@ void WarpDrive::Step (const Vessel *focus, bool cockpit, double dt)
 		else if (ph == reltravel::PH_BURN1) say = "AccelerationBurn";
 		else if (ph == reltravel::PH_COAST) say = "Coasting";
 		else if (ph == reltravel::PH_BURN2) say = "BrakingBurn";
-		else if (ph == reltravel::PH_ARRIVED) say = "Arrived";
+		else if (ph == reltravel::PH_ARRIVED || (prevPhase == WARP_CARRY && warp && warp->Arrived ())) say = "Arrived";
 		else if (ph == reltravel::PH_FAILED) say = "WarningNoTripFound";
 		else if (ph == reltravel::PH_HOLD) say = "HoldingPosition";
 		else if (ph == reltravel::PH_IDLE && Engaged (prevPhase)) say = "DriveDisengaged";
@@ -77,7 +83,7 @@ void WarpDrive::Step (const Vessel *focus, bool cockpit, double dt)
 	}
 	if (heard && ph != prevPhase && prevPhase >= 0) {
 		if (!Engaged (prevPhase) && Engaged (ph)) Play (bus, ENGAGE, LEVEL);
-		if (ph == reltravel::PH_BURN1) Play (bus, ACCEL, LEVEL);
+		if (ph == reltravel::PH_BURN1 || ph == WARP_CARRY) Play (bus, ACCEL, LEVEL);
 		else if (ph == reltravel::PH_BURN2) Play (bus, DECEL, LEVEL);
 		if (Engaged (prevPhase) && !Engaged (ph)) Play (bus, DISENGAGE, LEVEL);
 	}

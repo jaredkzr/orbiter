@@ -1,6 +1,7 @@
 BEGIN_HYPERDESC
 <h1>DeltaGlider V: Warp drive</h1>
-<p>The DeltaGlider V in a 400 km orbit with the warp drive in its bay: the doors open, the radiator out, the drive's flywheels charged. {payload_window} opens the payload window: <i>Unfold</i> runs its mast out and closes its ring round the ship in 75 seconds, <i>Field up</i> lights it, <i>Fold</i> takes it back. While the ring is out only the RCS works.</p>
+<p>The DeltaGlider V in a 400 km orbit with the warp drive in its bay: the doors open, the radiator out, the drive's flywheels charged. {payload_window} opens the payload window: <i>Unfold</i> runs its mast out and closes its ring round the ship, <i>Field up</i> lights it. Choose a target, the Moon or Mars, and <i>Engage</i>: the ship is there in two to four minutes.</p>
+<p>The ship keeps the velocity it set off with. <i>Arrival burn</i> says what it takes to get into orbit there, <i>Delta-v left</i> what the ship has. After the drop-out, <i>Plan arrival burn</i>, fold the ring and burn: while it is out only the RCS works.</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT
@@ -38,9 +39,9 @@ END_MFD
 BEGIN_SHIPS
 DGV-1:DeltaGliderV
   STATUS Orbiting Earth
-  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 38.5 51982.6685767396
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 281.0 51982.6685767396
   AROT -138.403 -31.967 72.882
-  PRPLEVEL 0:0.500 1:1.000
+  PRPLEVEL 0:1.000 1:1.000
   GEAR 0.0000 0
   RADIATOR 1.0000 1
   BAY 1.0000 1
