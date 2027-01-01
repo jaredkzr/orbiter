@@ -28,8 +28,8 @@ const std::vector<Place> &Places ();
 /// The first time at or after mjd that the sun stands high enough at the place, and is not setting
 double DayTime (const Place &p, double mjd);
 /// The first save: a ship of class cls named ship at the place, at mjd, its
-/// tanks full (ground: its lines when it stands on the ground, shiplist::Ship)
-std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd, const std::vector<std::string> &ground = {});
+/// tanks full (ground: its lines when it stands on the ground; first: its lines anywhere; shiplist::Ship)
+std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd, const std::vector<std::string> &ground = {}, const std::vector<std::string> &first = {});
 
 /// a ship's name: prefix-01, -02, ... (taken: the names in use)
 std::string ShipName (const std::string &prefix, const std::vector<std::string> &taken);

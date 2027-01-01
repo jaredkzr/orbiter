@@ -217,6 +217,8 @@ CFG_UIPRM CfgUIPrm_default = {
 	0,          // InfoMode (show info bars)
 	0,          // FPS (0=hidden, 1=on the left, 2=on the right)
 	2,          // InfoOpacity (infobar opacity, 0-10)
+	false,      // bInfoDetails (clock and time factor only)
+	true,       // bKeyLabels
 	0,          // SelVesselTab: tab to open in vessel selection dialog
 	4,          // SelVesselRange "nearby" range for vessel selection dialog (100km)
 	false,      // bSelVesselFlat (no flat assemblies) in vessel selection dialog)
@@ -769,6 +771,8 @@ bool Config::Load(const char *fname)
 		CfgUIPrm.FPS = i;
 	if (GetInt (ifs, "InfobarOpacity", i) && i >= 0 && i <= 10)
 		CfgUIPrm.InfoOpacity = (DWORD)i;
+	GetBool (ifs, "InfobarDetails", CfgUIPrm.bInfoDetails);
+	GetBool (ifs, "InfobarKeys", CfgUIPrm.bKeyLabels);
 	GetInt (ifs, "SelVesselTab", CfgUIPrm.SelVesselTab);
 	GetInt (ifs, "SelVesselRange", CfgUIPrm.SelVesselRange);
 	GetBool (ifs, "SelVesselFlat", CfgUIPrm.bSelVesselFlat);
@@ -1370,6 +1374,10 @@ BOOL Config::Write (const char *fname) const
 			ofs << "FPS = " << CfgUIPrm.FPS << '\n';
 		if (CfgUIPrm.InfoOpacity != CfgUIPrm_default.InfoOpacity || bEchoAll)
 			ofs << "InfobarOpacity = " << CfgUIPrm.InfoOpacity << '\n';
+		if (CfgUIPrm.bInfoDetails != CfgUIPrm_default.bInfoDetails || bEchoAll)
+			ofs << "InfobarDetails = " << BoolStr (CfgUIPrm.bInfoDetails) << '\n';
+		if (CfgUIPrm.bKeyLabels != CfgUIPrm_default.bKeyLabels || bEchoAll)
+			ofs << "InfobarKeys = " << BoolStr (CfgUIPrm.bKeyLabels) << '\n';
 		if (CfgUIPrm.SelVesselTab != CfgUIPrm_default.SelVesselTab || bEchoAll)
 			ofs << "SelVesselTab = " << CfgUIPrm.SelVesselTab << '\n';
 		if (CfgUIPrm.SelVesselRange != CfgUIPrm_default.SelVesselRange || bEchoAll)

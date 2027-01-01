@@ -44,9 +44,9 @@ Lists Parse (std::istream &is)
 		std::istringstream ws (f[4]);
 		for (std::string w; ws >> w;)
 			s.where |= Same (w, "pad") ? PAD : Same (w, "runway") ? RUNWAY : Same (w, "ground") ? GROUND : Same (w, "orbit") ? ORBIT : 0;
-		if (f.size () > 5) {
-			std::istringstream gs (f[5]);
-			for (std::string g; std::getline (gs, g, ';');) if (!(g = Trim (g)).empty ()) s.ground.push_back (g);
+		for (size_t i : { 5, 6 }) if (f.size () > i) {
+			std::istringstream gs (f[i]);
+			for (std::string g; std::getline (gs, g, ';');) if (!(g = Trim (g)).empty ()) (i == 5 ? s.ground : s.first).push_back (g);
 		}
 		l.ships.push_back (s);
 	}

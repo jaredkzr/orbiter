@@ -69,7 +69,7 @@ double DayTime (const Place &p, double mjd)
 	return mjd + (wait < 0.0 ? wait + 1.0 : wait) * day;
 }
 
-std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd, const std::vector<std::string> &ground)
+std::string Text (const Place &p, const std::string &cls, const std::string &ship, double mjd, const std::vector<std::string> &ground, const std::vector<std::string> &first)
 {
 	std::ostringstream os;
 	char buf[256];
@@ -96,6 +96,7 @@ std::string Text (const Place &p, const std::string &cls, const std::string &shi
 		snprintf (buf, sizeof (buf), "  RVEL %.4f %.4f %.4f\n", -v * std::sin (a) * std::cos (inc), v * std::sin (inc), v * std::cos (a) * std::cos (inc));
 		os << buf;
 	}
+	for (const std::string &f : first) os << "  " << f << "\n";
 	os << "  FUEL 1\nEND\nEND_SHIPS\n"; // (all tanks: a save that names none has them empty)
 	return os.str ();
 }

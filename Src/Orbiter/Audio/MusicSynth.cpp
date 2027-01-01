@@ -80,8 +80,8 @@ struct MoodDef {
 const MoodDef MOODS[NMOOD] = {
 	// SILENT (the orbit's, at no level)
 	{ LYDIAN, { 3, 2, 1, 0, 1.2f, 2, 0.8f }, { 3, 2, 2, 1, 0, 1 }, 11, 17, 0.1f, 67, 4, 3.5f, 4, 9, 0.9f, 0.55f, 38, false, 0, 84, 0.5f, 0, 0, 0.6f, 0.0f },
-	// MENU: Lydian, warm and open
-	{ LYDIAN, { 3, 2, 1.2f, 0, 1.5f, 2, 0.8f }, { 3, 2, 1, 1, 0, 0.5f }, 9, 14, 0.0f, 64, 4, 4.0f, 3, 7, 1.0f, 0.45f, 38, false, 4, 81, 0.5f, 0, 0, 0.5f, 1.0f },
+	// MENU: Lydian, warm and open, quiet
+	{ LYDIAN, { 3, 2, 1.2f, 0, 1.5f, 2, 0.8f }, { 3, 2, 1, 1, 0, 0.5f }, 9, 14, 0.0f, 64, 4, 4.0f, 3, 7, 1.0f, 0.45f, 38, false, 4, 81, 0.5f, 0, 0, 0.5f, 0.6f },
 	// GROUND: Mixolydian, mellow, sparse
 	{ MIXOLYDIAN, { 3, 1, 0, 2, 1, 1, 2 }, { 2, 1, 2, 1, 1, 0 }, 12, 18, 0.15f, 60, 3, 2.8f, 5, 9, 0.85f, 0.45f, 36, false, 1.5f, 76, 0.4f, 0, 0, 0.45f, 0.75f },
 	// ASCENT: Aeolian over a pedal, a pulse driving it on

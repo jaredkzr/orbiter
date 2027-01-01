@@ -19,6 +19,9 @@
 #include "FlightSampler.h"
 #include "Camera.h"
 #include "miniaudio.h"
+#ifndef _WIN32
+#include "../../Platform/posix/WorldShell.h"
+#endif
 #include <filesystem>
 #include <algorithm>
 #include <cstring>
@@ -682,8 +685,12 @@ void System::Step ()
 		}
 	}
 
-	// the music (the launchpad's, behind it a scene of its own)
-	music.Update (td.UiDT (), orbiter->IsBackdrop ());
+	// the music (the launchpad's, behind it a scene of its own; the world map's: not the ship's on it)
+	bool menu = orbiter->IsBackdrop ();
+#ifndef _WIN32
+	menu |= orbiter->Shell () && orbiter->Shell ()->IsOn ();
+#endif
+	music.Update (td.UiDT (), menu);
 	idleT = {};
 	PlayClick ();
 

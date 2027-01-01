@@ -47,6 +47,7 @@ private:
 	const DgvLoose &loose;
 	std::vector<List> list;
 	int at = 0;
+	bool pick = false;                                  // the list this moment calls for is still to be found (KNEE without one)
 	bool open = false, set = false;                     // set: the page's texture is on the mesh
 	double out = 0;                                     // 0 stowed .. 1 before the pilot
 	bool shown = false;

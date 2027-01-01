@@ -240,6 +240,8 @@ struct CFG_UIPRM {              // user interface options
 	int    InfoMode;            // 0=show, 1=hide, 2=auto-hide
 	int    FPS;					// 0=hidden, 1=on the left, 2=on the right
 	int    InfoOpacity;         // infobar opacity (0-20)
+	bool   bInfoDetails;        // info boxes: also MJD, simulation time and the camera's
+	bool   bKeyLabels;          // info boxes: the keys of the ship's keys and of the menu
 	int    SelVesselTab;        // tab to open in vessel selection dialog
  	int    SelVesselRange;      // "nearby" range for vessel selection dialog
 	bool   bSelVesselFlat;      // flat assemblies for vessel selection dialog

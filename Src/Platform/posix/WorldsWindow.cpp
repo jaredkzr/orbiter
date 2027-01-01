@@ -429,7 +429,7 @@ void WorldsWindow::DrawNew (Result &res)
 		worlds::WorldInfo made;
 		error.clear ();
 		if (worlds::Create (root, name, "fresh", worldstart::Text (places[place], ships[ship].cls, worldstart::ShipName (ships[ship].prefix, {}),
-				worldstart::DayTime (places[place], now), ships[ship].ground), made, error))
+				worldstart::DayTime (places[place], now), ships[ship].ground, ships[ship].first), made, error))
 			Open ((fs::path (made.dir) / "Saves" / "start.scn").string (), res);
 	}
 	uianchor::SetItem ("worlds.new.create");

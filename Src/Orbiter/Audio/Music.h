@@ -6,7 +6,7 @@
 // situation of the vessel in focus - not a sound of the world (never
 // through the air or the hull), the player's only.
 //
-//   menu       the launchpad (and the scene behind it)
+//   menu       the world map, the launchpad (and the scene behind it)
 //   ground     on the ground, or flying in a planet's air
 //   ascent     a powered climb from liftoff to orbit (its progress: the
 //              pulse grows, the pads brighten)
@@ -45,7 +45,7 @@ public:
 
 	/// The flight as the music sees it
 	struct Situation {
-		bool menu = false;      ///< the launchpad
+		bool menu = false;      ///< the world map or the launchpad
 		bool vessel = false;    ///< a vessel in focus (none: orbit)
 		bool destroyed = false;
 		bool landed = false;    ///< on the ground, or held on a pad
@@ -59,7 +59,7 @@ public:
 	};
 	static music::Mood MoodFor (const Situation &s);
 
-	/// Each frame: dt [s] of real time; menu: the launchpad is showing
+	/// Each frame: dt [s] of real time; menu: the world map or the launchpad is showing
 	void Update (double dt, bool menu);
 	/// A critical moment: silence for a while
 	void Alarm ();

@@ -341,6 +341,8 @@ void SettingsUI::PageDisplay ()
 	ComboRow ("Info boxes", nullptr, &u.InfoMode, barMode, 3);
 	SliderRow ("Info box opacity", nullptr, &u.InfoOpacity, 0, 10, "%d");
 	ToggleRow ("Always show the time factor", nullptr, &u.bWarpAlways);
+	ToggleRow ("Date number, simulation time and camera", nullptr, &u.bInfoDetails);
+	ToggleRow ("Key labels", nullptr, &u.bKeyLabels);
 #ifndef _WIN32
 	if (orbiter->Developer ()) ToggleRow ("Live scene behind the launchpad", "Off: a plain background, less work for the graphics card. Applies the next time the launchpad opens.",
 		&u.bLaunchpadBackdrop);

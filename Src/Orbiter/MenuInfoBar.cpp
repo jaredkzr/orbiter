@@ -401,6 +401,24 @@ void InfoRow(const char *label, const char *fmt, ...)
 	va_end(args);
 }
 
+// the two keys everything else is found with
+void KeyLabels()
+{
+	auto key = [](const char *k, const char *what) {
+		ui::KeyCap(k);
+		ImGui::SameLine(0, ui::Px(6));
+		ui::PushFont(ui::GetFonts().mono, ui::SIZE_SMALL);
+		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ui::Px(2)); // (KeyCap's edge: on one line with its text)
+		ImGui::PushStyleColor(ImGuiCol_Text, ui::Col(ui::TEXT, 0.8f));
+		ImGui::TextUnformatted(what);
+		ImGui::PopStyleColor();
+		ui::PopFont();
+	};
+	const std::string k = g_pOrbiter->Controls().Key("overlay");
+	if (!k.empty()) key(k.c_str(), "keys"), ImGui::SameLine(0, ui::Px(14));
+	key("Esc", "menu");
+}
+
 class InfoTime: public ImGuiDialog {
 	InfoFrameRate *fps;
 	float animStateOpacity;
@@ -423,9 +441,11 @@ public:
 			const ui::Fonts &f = ui::GetFonts();
 			ui::PushFont(f.mono, ui::SIZE_SMALL + 0.5f);
 			ImGui::TextUnformatted(DateStr (td.MJD1));
-			InfoRow("MJD", "%0.4f", td.MJD1);
-			if(td.SimT1 < 1e7) InfoRow("SIM", "%.0f s", td.SimT1);
-			else InfoRow("SIM", "..%07.0f s", fmod (td.SimT1, 1e7));
+			if(prm.bInfoDetails) {
+				InfoRow("MJD", "%0.4f", td.MJD1);
+				if(td.SimT1 < 1e7) InfoRow("SIM", "%.0f s", td.SimT1);
+				else InfoRow("SIM", "..%07.0f s", fmod (td.SimT1, 1e7));
+			}
 			ui::PopFont();
 
 			// state: paused, time acceleration, recording, playback
@@ -457,11 +477,27 @@ public:
 				if (play) badge(ICON_LC_PLAY " PLAYBACK", ui::ACCENT);
 			}
 
+			if (prm.bKeyLabels) {
+				ImGui::Dummy(ImVec2(0, ui::Px(2)));
+				KeyLabels();
+			}
+
 			if(prm.FPS == 2)
 				fps->Display();
 		}
 		if(ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
 			ImGui::SetWindowFocus(NULL);
+		ImGui::End();
+		InfoEnd();
+
+		// in a cabin whose controls stand at the top the box is away: its keys alone
+		const float a = prm.InfoMode == 0 && prm.bKeyLabels && OverTopControls(true) ? 1.0f - animStateOpacity : 0.0f;
+		if (a <= OPACITY_NONE) return;
+		ImGui::SetNextWindowViewport(viewport->ID);
+		ImGui::SetNextWindowPos(viewport->Pos+ImVec2(viewport->Size.x - m, m),ImGuiCond_Always, ImVec2(1,0));
+		InfoBegin(a, prm);
+		ImGui::SetNextWindowBgAlpha(0.8f * a); // (switches may be behind it)
+		if(ImGui::Begin("##InfoKeys", nullptr, INFOFLAGS)) KeyLabels();
 		ImGui::End();
 		InfoEnd();
 	}
@@ -475,7 +511,7 @@ public:
 	void OnDraw() {}
 	void Display() {
 		CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
-		if(prm.InfoMode == 1) {
+		if(prm.InfoMode == 1 || (!prm.bInfoDetails && prm.FPS != 1)) {
 			animStateOpacity = OPACITY_NONE;
 			return;
 		}
@@ -493,20 +529,21 @@ public:
 			const ui::Fonts &f = ui::GetFonts();
 			ui::PushFont(f.mono, ui::SIZE_SMALL + 0.5f);
 
-			Body *tgt = g_camera->Target();
-			InfoRow("TGT", "%s", tgt->Name());
-			if (g_camera->IsExternal()) {
-				switch (g_camera->GetExtMode()) {
-					default: InfoRow("CAM", "%s", Camera::ExtModeName (g_camera->GetExtMode())); break;
-					case CAMERA_GROUNDOBSERVER:   InfoRow("CAM", "Ground %s", g_camera->GroundObserver_TargetLock() ? "(target lock)" : "(free)"); break;
+			if (prm.bInfoDetails) {
+				InfoRow("TGT", "%s", g_camera->Target()->Name());
+				if (g_camera->IsExternal()) {
+					switch (g_camera->GetExtMode()) {
+						default: InfoRow("CAM", "%s", Camera::ExtModeName (g_camera->GetExtMode())); break;
+						case CAMERA_GROUNDOBSERVER:   InfoRow("CAM", "Ground %s", g_camera->GroundObserver_TargetLock() ? "(target lock)" : "(free)"); break;
+					}
+				} else {
+					InfoRow("CAM", "Cockpit");
 				}
-			} else {
-				InfoRow("CAM", "Cockpit");
+				if (g_camera->IsExternal())
+					InfoRow("FOV", "%0.0f\xC2\xB0  \xC2\xB7  %s", 2.0*Deg(g_camera->Aperture()), DistStr (g_camera->Distance())+1);
+				else
+					InfoRow("FOV", "%0.0f\xC2\xB0", 2.0*Deg(g_camera->Aperture()));
 			}
-			if (g_camera->IsExternal())
-				InfoRow("FOV", "%0.0f\xC2\xB0  \xC2\xB7  %s", 2.0*Deg(g_camera->Aperture()), DistStr (g_camera->Distance())+1);
-			else
-				InfoRow("FOV", "%0.0f\xC2\xB0", 2.0*Deg(g_camera->Aperture()));
 
 			if(prm.FPS == 1)
 				fps->Display();
