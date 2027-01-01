@@ -30,7 +30,7 @@ running: [LINUX.md](LINUX.md). Tests: [Tests/README.md](Tests/README.md).
 | `Src/Vessel` | the ships (`DeltaGliderV` is the flagship) |
 | `Src/Systems`, `Src/Person` | ship systems; people in the cabin |
 | `OVP/VulkanClient` | the graphics client |
-| `Config/Controls/Functions.cfg` | every control, its label and its keys |
+| `Config/Controls/Functions.cfg` | the configurable controls: labels and default keys |
 | `Utils/Playtest` | drives a real session, for playtests |
 | `Doc` | the manuals and format references |
 | `out/` | builds, reviews, notes: not in git |
@@ -68,11 +68,13 @@ pictures beside it; a local server lists it. The user's notes arrive in
 
 The voice is that of a polished commercial space sim: confident, short, exact.
 
-- **Buttons are verbs**, one to three words: *Fly*, *Edit ship*, *Load save*. The
+- **Action buttons are verbs**, one to three words: *Fly*, *Edit ship*, *Load save*. The
   button that confirms repeats the action (*Delete*), and the other is *Cancel*.
-- **Titles and fields are nouns:** *Starting location*, not *Where it begins*.
+- **Titles, fields, tabs and modes are nouns:** *Starting location*, not *Where it begins*.
 - **No explaining sentences in windows.** If a label needs one, fix the label. A
-  setting may have one short line, only when its name can't carry the meaning.
+  setting may have one short line, only when its name can't carry the meaning. A short hint is
+  fine where an interaction is otherwise hidden (hold, drag, a modifier key); take
+  key names from the key table, never write them in.
 - **One name per thing**, everywhere: button, title, setting, key list, message.
 - **Messages** say what happened, then why if it helps: *Couldn't save world* /
   *Disk full*. No file paths, internal names or blame. Unrecoverable actions say
