@@ -28,7 +28,7 @@ T.run(function()
 	local why = oapi.world_save_error()
 	os.rename(dir .. "/Saves.away", dir .. "/Saves")
 	T.check("SaveFailsCleanly", moved and bad == nil, "no save without the Saves folder (" .. tostring(bad) .. ")")
-	T.check("SaveErrorSaid", why ~= nil and why:find("cannot save") ~= nil, "why: " .. tostring(why))
+	T.check("SaveErrorSaid", why ~= nil and why:find("save folder missing") ~= nil, "why: " .. tostring(why))
 
 	-- autosaves every 0.01 min (ORBITER_WORLD_AUTOSAVE_MIN): the newest 5 kept
 	local t0 = os.time()
