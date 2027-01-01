@@ -28,6 +28,8 @@ waitfor "@shell.body.Proxima_b"
 click @shell.body.Proxima_b
 wait 20
 lua check ("its planet", target () == "Proxima b", target ())
+# (its card, the ship's hover margin on it)
+waitfor @shell.card.hover
 
 # a ship about it
 click @shell.dock.put
@@ -65,6 +67,8 @@ wait 5
 click "@shell.ship.DV-02"
 wait 30
 lua check ("deep space", target () == name, target ())
+# (among the bodies of the nearest system)
+waitfor @shell.body.Earth
 waitfor @shell.getin
 click @shell.getin
 wait 60

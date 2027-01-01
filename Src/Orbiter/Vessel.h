@@ -92,6 +92,7 @@ typedef struct {      // logical thruster definition
 	VECTOR3 ref;            // thruster reference pos
 	VECTOR3 dir;            // thruster direction
 	double maxth0;          // max vacuum thrust rating [N]
+	double rated;           // the most it was ever rated at [N] (a ship may turn an engine down, or off)
 	double isp0;            // Vacuum Isp setting (fuel-specific impulse) [m/s]
 	double pfac;            // Factor governing pressure-dependency of thrust and Isp:
 	                        // Isp(p) = Isp0 (1 - p pfac)
@@ -696,6 +697,9 @@ public:
 	 *    the group, because the thrusters may not be aligned.
 	 */
 	double GetThrusterGroupMaxth(THGROUP_TYPE thgt) const;
+	/// What the hover engines give upwards at ambient pressure p [N], all
+	/// of them that are there running as rated
+	double RatedHoverThrust (double p) const;
 
 	/**
 	 * \brief Return the linear force vector currently produced by all thrusters in a group

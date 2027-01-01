@@ -32,6 +32,7 @@
 #include "BuilderView.h" // [basebuilder]
 #include "MfdWindow.h"
 #include "Relativity.h"
+#include "WorldCard.h"
 #include "RelTravel.h"
 #include "StarTargets.h"
 #include "Star.h"
@@ -392,6 +393,16 @@ DLLEXPORT OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux)
 {
 	if (flux) *flux = 0.0;
 	return g_psys ? (OBJHANDLE)g_psys->BrightestStar (MakeVector (gpos), flux) : 0;
+}
+
+DLLEXPORT int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, int n)
+{
+	const CelestialBody *b = dynamic_cast<const CelestialBody*> ((const Body*)hBody);
+	std::string s;
+	for (const worldcard::Row &r : worldcard::Rows (b)) s += r.label + '\t' + r.value + '\t' + worldcard::Name (r.source) + '\n';
+	if (const worldcard::Hover h = worldcard::HoverMargin ((const Vessel*)hVessel, b); h.ok) s += "Hover margin\t" + worldcard::Text (h) + "\t\n";
+	if (str && n > 0) snprintf (str, n, "%s", s.c_str ());
+	return (int)s.size ();
 }
 
 DLLEXPORT OBJHANDLE oapiGetGbodyParent (OBJHANDLE hBody)

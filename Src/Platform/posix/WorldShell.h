@@ -85,7 +85,7 @@ public:
 
 private:
 	enum Page { MAP, WORLDS, SETTINGS, MISSIONS };
-	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE, SYSTEM };
+	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE, SYSTEM, WORLD };
 
 	void TurnOn ();
 	void TurnOff (); ///< the camera given back is the caller's
@@ -122,6 +122,7 @@ private:
 	void DrawLeft ();
 	void DrawSystems ();
 	void DrawSystemCard ();
+	void DrawWorldCard (); ///< the body shown (WorldCard.h), the chosen ship's hover margin there
 	void DrawBaseList (const Base *b);
 	void DrawRight ();
 	void DrawDock ();
@@ -199,6 +200,7 @@ private:
 	bool farShip = false, pickSystem = false; // (the list of the star systems is open)
 	bool ground = false;       // from nearby, not the globe
 	std::string ship;          // the ship chosen
+	std::string lastShip;      // (the last one: what the world card weighs)
 	int shipSel = 0;           // the class to put
 	double altKm = 300.0, incDeg = 28.5;
 	std::string error, toast;

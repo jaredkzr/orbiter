@@ -2,6 +2,8 @@
 // Licensed under the MIT License
 
 #include "MfdRelTravel.h"
+#include "WorldCard.h"
+#include "Planet.h"
 #include "RelTravel.h"
 #include "BlackHole.h"
 #include "MFDUI.h"
@@ -134,17 +136,7 @@ namespace {
 	}
 
 	/// what a star or black hole is
-	starclass::Class ClassOf (const Star *b)
-	{
-		starclass::Class c;
-		if (b->Type () == OBJTP_BLACKHOLE) { c.kind = starclass::BLACK_HOLE; return c; }
-		if (b->CatalogueIndex () >= 0) c = startargets::Get ().ClassOf (b->CatalogueIndex ());
-		else if (b == g_psys->GetStar (0)) c = starclass::Classify ("G2V", 5772.0, 1.0); // (the Sun)
-		else c = starclass::Classify ("", b->Teff (), b->Luminosity ());
-		starclass::Kind k = starclass::Compact (b->Mass (), b->Size ());
-		if (k != starclass::UNKNOWN && k != c.kind) c.kind = k, c.type.clear ();
-		return c;
-	}
+	using worldcard::ClassOf;
 
 	/// a star's symbol in the list: its colour, its size by its kind
 	mfdui::ListMark MarkOf (const starclass::Class &c, double teff)
@@ -318,7 +310,7 @@ void Instrument_RelTravel::ListTargets (int kind)
 	std::function<void (const CelestialBody*, int, bool)> about = [&](const CelestialBody *p, int depth, bool all) {
 		for (const CelestialBody *c : Satellites (p)) {
 			if (dynamic_cast<const Star*> (c)) continue; // (listed as a star)
-			if (all || fits (c->Name ())) entries.push_back ({ std::string (find.empty () ? depth * 2 : 0, ' ') + c->Name () + (c->isMoon () ? "\t\tmoon" : "\t\tplanet"), c, -1, MarkOf (c, dim) });
+			if (all || fits (c->Name ())) entries.push_back ({ std::string (find.empty () ? depth * 2 : 0, ' ') + c->Name () + "\t\t" + worldcard::Short (c), c, -1, MarkOf (c, dim) });
 			about (c, depth + 1, all);
 		}
 	};
@@ -396,6 +388,8 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		dist = (x - vessel->GPos ()).length ();
 		FmtDist (b2, sizeof (b2), dist);
 		info = b2; // (its name: in the title)
+		if (const Planet *p = s.target && s.target->Type () == OBJTP_PLANET ? (const Planet*)s.target : nullptr)
+			info += "   " + worldcard::Short (p) + "   " + worldcard::Air (p);
 		// (a star: what it is, its designation; a black hole: its mass)
 		const startargets::Catalogue &cat = startargets::Get ();
 		const Star *sb = dynamic_cast<const Star*> (s.target);

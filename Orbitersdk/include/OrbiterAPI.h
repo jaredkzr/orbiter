@@ -3306,6 +3306,19 @@ OAPIFUNC OBJHANDLE oapiGetGbodyByIndex (int index);
 OAPIFUNC OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux = 0);
 
 /**
+ * \brief What a world is like, as its card on the map shows it: one line for
+ *   each value, "label <tab> value <tab> source" (source: "Estimated",
+ *   "Assumed" or, for a measured value, nothing).
+ * \param [in] hBody a planet, moon or star
+ * \param [in] hVessel if not NULL: a last line with the margin this vessel's
+ *   hover engines have at the world's surface
+ * \param [out] str receives the text
+ * \param [in] n size of str
+ * \return length of the whole text (longer than n-1: it was cut off)
+ */
+OAPIFUNC int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, int n);
+
+/**
  * \brief Returns the parent object of a celestial body.
  *
  * The parent is the body being orbited by hBody, e.g. the central star if

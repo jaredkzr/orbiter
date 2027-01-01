@@ -1127,6 +1127,7 @@ void Interpreter::LoadAPI ()
 		{"get_debris", oapi_get_debris},
 		{"get_debrisinfo", oapi_get_debrisinfo},
 		{"get_gbody", oapi_get_gbody},
+		{"get_worldcard", oapi_get_worldcard},
 		{"get_gbodycount", oapi_get_gbodycount},
 		{"get_gbodyparent", oapi_get_gbodyparent},
 		{"get_planetobliquity", oapi_get_planetobliquity},
@@ -6492,6 +6493,38 @@ int Interpreter::oapi_get_gbodyparent(lua_State* L)
 		lua_pushlightuserdata(L, hObj);
 	else
 		lua_pushnil(L);
+	return 1;
+}
+
+/***
+What a world is like, as its card on the map shows it.
+
+@function get_worldcard
+@tparam handle hBody a planet, moon or star
+@tparam[opt] handle hVessel vessel whose hover margin there is added ("Hover margin")
+@treturn table the values by their labels: {value=string, source=string} (source: "Estimated", "Assumed", or "" for a measured value)
+*/
+int Interpreter::oapi_get_worldcard(lua_State* L)
+{
+	OBJHANDLE hObj = lua_toObject(L, 1);
+	ASSERT_SYNTAX(hObj != NULL, "Argument 1: invalid object handle");
+	OBJHANDLE hV = lua_gettop(L) >= 2 ? lua_toObject(L, 2) : NULL;
+	char buf[2048];
+	oapiGetWorldCard(hObj, hV, buf, sizeof buf);
+	lua_newtable(L);
+	for (char *p = buf; *p;) {
+		char *v = strchr(p, '\t'), *s = v ? strchr(v + 1, '\t') : NULL, *e = s ? strchr(s + 1, '\n') : NULL;
+		if (!e) break;
+		*e = 0;
+		lua_pushlstring(L, p, v - p);
+		lua_newtable(L);
+		lua_pushlstring(L, v + 1, s - v - 1);
+		lua_setfield(L, -2, "value");
+		lua_pushstring(L, s + 1);
+		lua_setfield(L, -2, "source");
+		lua_rawset(L, -3);
+		p = e + 1;
+	}
 	return 1;
 }
 

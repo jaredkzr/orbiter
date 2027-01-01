@@ -1478,7 +1478,7 @@ ThrustSpec *Vessel::CreateThruster (const Vector &pos, const Vector &dir, double
 	ThrustSpec* thruster = new ThrustSpec;
 	thruster->ref = MakeVECTOR3(pos);
 	thruster->dir = MakeVECTOR3(dir.unit());
-	thruster->maxth0 = maxth0;
+	thruster->maxth0 = thruster->rated = maxth0;
 	thruster->tank = ts;
 	thruster->isp0 = (isp0 > 0.0 ? isp0 : m_defaultIsp);
 	thruster->pfac = (isp_ref > 0.0 ? (isp0 - isp_ref) / (p_ref * isp0) : 0.0);
@@ -1655,6 +1655,7 @@ void Vessel::SetThrusterMax0 (ThrustSpec *ts, double maxth0)
 	if (ts->maxth0 != maxth0) {
 		double dth = maxth0 - ts->maxth0;
 		ts->maxth0 = maxth0;
+		ts->rated = std::max (ts->rated, maxth0);
 
 		// re-calculate max group thrusts
 		for (auto it = m_thrusterGroupDef.begin(); it != m_thrusterGroupDef.end(); it++) {
@@ -1878,6 +1879,19 @@ double Vessel::GetThrusterGroupMaxth(THGROUP_TYPE thgt) const
 {
 	const ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	return (tgs ? GetThrusterGroupMaxth(tgs) : 0.0);
+}
+
+// ==============================================================
+
+double Vessel::RatedHoverThrust (double p) const
+{
+	const ThrustGroupSpec *tgs = GetThrusterGroup (THGROUP_HOVER);
+	double th = 0.0;
+	if (tgs) for (const ThrustSpec *ts : tgs->ts) {
+		if (!part_lost.empty () && ElementLost (ts, MakeVector (ts->ref))) continue;
+		th += std::max (ts->rated, ts->maxth0) * ThrusterAtmScale (ts, p) * std::max (0.0, ts->dir.y);
+	}
+	return th;
 }
 
 // ==============================================================

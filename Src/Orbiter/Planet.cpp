@@ -313,6 +313,13 @@ Planet::Planet (char *fname)
 		ifs.clear (); ifs.seekg (0);
 	}
 
+	// how what the files say is known, and what the world card tells (WorldCard.h)
+	if (GetItemString (ifs, "Estimated", cbuf)) estimated = cbuf;
+	if (GetItemString (ifs, "Assumed", cbuf)) assumed = cbuf;
+	if (GetItemString (ifs, "Surface", cbuf)) surfaceText = cbuf;
+	GetItemReal (ifs, "SurfaceTemp", surfTemp);
+	if (GetItemReal (ifs, "AtmTemperature", atmTemp)) atmTempSet = true;
+
 	GetItemReal (ifs, "HorizonExcess", horizon_excess);
 	GetItemReal (ifs, "BBExcess", bb_excess);
 	if (GetItemReal (ifs, "ShadowDepth", shadowalpha)) {
@@ -1141,6 +1148,20 @@ const Base *Planet::GetBase (const char *_name, bool ignorecase) const
 	return 0;
 }
 
+worldcard::Source Planet::SourceOf (const char *what) const
+{
+	auto in = [&](const std::string &list) { // (words between commas)
+		for (size_t i = 0; i < list.size ();) {
+			size_t e = std::min (list.find (',', i), list.size ()), a = list.find_first_not_of (" \t", i), b = e;
+			while (b > i && isspace ((unsigned char)list[b - 1])) b--;
+			if (a < b && !_stricmp (list.substr (a, b - a).c_str (), what)) return true;
+			i = e + 1;
+		}
+		return false;
+	};
+	return in (assumed) ? worldcard::ASSUMED : in (estimated) ? worldcard::ESTIMATED : worldcard::MEASURED;
+}
+
 bool Planet::GetAtmParam (double alt, double lng, double lat, ATMPARAM *prm) const
 {
 	if (!AtmInterface || alt > atm.altlimit) {
@@ -1149,7 +1170,7 @@ bool Planet::GetAtmParam (double alt, double lng, double lat, ATMPARAM *prm) con
 	} else {
 		switch (AtmInterface) {
 		case 1:
-			prm->T = 288.16;
+			prm->T = atmTemp;
 			prm->p = atm.p0 * exp (-atm.C * alt);
 			prm->rho = prm->p * atm.rho0/atm.p0;
 			return true;

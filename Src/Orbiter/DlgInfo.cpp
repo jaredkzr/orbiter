@@ -12,6 +12,7 @@
 #include "UiTheme.h"
 #include "Astro.h"
 #include "RelTravel.h"
+#include "WorldCard.h"
 #include "Element.h"
 #include "imgui.h"
 #include "imgui_extras.h"
@@ -536,6 +537,26 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(reltravel::Controller::SystemName(cbody).c_str());
 
+            ImGui::EndTable();
+        }
+        ImGui::EndAnimatedCollapsingHeader();
+    }
+    if(ImGui::BeginAnimatedCollapsingHeader("Overview", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::BeginTable("table celbody overview", 2, flags))
+        {
+            auto row = [](const std::string &label, const std::string &value, const char *note, bool warn = false) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(label.c_str());
+                ImGui::TableSetColumnIndex(1);
+                if (warn) ImGui::PushStyleColor(ImGuiCol_Text, ui::Col32(ui::WARNING));
+                ImGui::TextUnformatted(value.c_str());
+                if (warn) ImGui::PopStyleColor();
+                if (*note) { ImGui::SameLine(); ui::TextDim("%s", note); }
+            };
+            for (const worldcard::Row &r : worldcard::Rows(cbody)) row(r.label, r.value, worldcard::Name(r.source));
+            if (const worldcard::Hover h = worldcard::HoverMargin(g_focusobj, cbody); h.ok)
+                row(std::string("Hover margin, ") + g_focusobj->Name(), worldcard::Text(h), "", h.margin < 0.0);
             ImGui::EndTable();
         }
         ImGui::EndAnimatedCollapsingHeader();

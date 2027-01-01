@@ -23,6 +23,7 @@
 #include "Orbiter.h"
 #include "TerrainDetail.h"
 #include "GasGiant.h"
+#include "WorldCard.h"
 #include "GroundClearing.h"
 #include <atomic>
 #include <functional>
@@ -186,6 +187,16 @@ public:
 	// returns atmospheric parameters as a function of altitude from mean radius and
 	// geographic position
 
+	/// how a value of it is known ("mass", "size", "temperature", "air",
+	/// "surface", "rotation"): the config's Estimated and Assumed lists
+	worldcard::Source SourceOf (const char *what) const;
+	/// what its ground is, in words (config: Surface; "" not said)
+	const std::string &SurfaceText () const { return surfaceText; }
+	/// its mean [K] (config: SurfaceTemp; 0 not said)
+	double SurfaceTemp () const { return surfTemp; }
+	/// whether the air's temperature is known, not a default
+	bool AtmTempKnown () const { return AtmInterface > 1 || atmTempSet; }
+
 	inline double AtmSoundSpeed (double T) const
 	{ return (AtmInterface ? sqrt (atm.gamma * atm.R * T) : 0.0); }
 	// returns speed of sound as a function of absolute temperature
@@ -335,6 +346,10 @@ protected:
 	                         // 3: use CELBODY::clbkAtmParam interface
 	                         // 4: use CELBODY2::clbkAtmParam interface
 	ATMCONST atm;            // atmospheric parameters	
+	double atmTemp = 288.16; // [K] of an atmosphere defined by its config (AtmTemperature)
+	std::string estimated, assumed, surfaceText;
+	double surfTemp = 0.0;
+	bool atmTempSet = false;
 	double atm_attenuationalt; // altitude limit for calculation of light attenuation on vessels (should be moved into ATMCONST!)
 
 	bool bHasCloudlayer;     // planet has separate cloud layer

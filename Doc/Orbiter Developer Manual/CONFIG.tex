@@ -215,6 +215,24 @@ Gravity model only used it all parameters are present. See also "Nonspherical gr
 %\end{table}
 
 
+\subsubsection*{World card}
+What the world map and the \textit{Object info} window show of a world besides its physical parameters. All optional.
+
+	\begin{longtable}{ |p{0.25\textwidth}|p{0.09\textwidth}|p{0.58\textwidth}| }
+	\hline\rule{0pt}{2ex}
+	\textbf{Item} & \textbf{Type} & \textbf{Description}\\
+	\hline\rule{0pt}{2ex}
+	Surface & String & The ground in a few words, e.g. \textit{Ice}\\
+	\hline\rule{0pt}{2ex}
+	SurfaceTemp & Float & Mean surface temperature [K]\\
+	\hline\rule{0pt}{2ex}
+	Estimated & List & What is derived from measurements, of: mass, size, temperature, air, surface, rotation\\
+	\hline\rule{0pt}{2ex}
+	Assumed & List & What is assumed, of the same\\
+	\hline
+	\end{longtable}
+
+
 \subsubsection*{Terrain parameters}
 %\begin{table}[H]
 	%\centering
@@ -250,6 +268,10 @@ Only required if the planet defines an atmosphere.
 	AtmPressure0 & Float & (Mean) atmospheric pressure at zero altitude (reference radius) [Pa]\\
 	\hline\rule{0pt}{2ex}
 	AtmDensity0 & Float & (Mean) atmospheric density at zero altitude [kg/m$^{3}$]\\
+	\hline\rule{0pt}{2ex}
+	AtmTemperature & Float & Atmospheric temperature at zero altitude [K]\\
+	\hline\rule{0pt}{2ex}
+	AtmCO2pp & Float & Partial pressure of carbon dioxide at zero altitude [Pa]. Default: 0\\
 	\hline\rule{0pt}{2ex}
 	AtmGasConstant & Float & Specific gas constant [J K$^{-1}$ kg$^{-1}$]. Default: 286.91 (Earth value)\\
 	\hline\rule{0pt}{2ex}

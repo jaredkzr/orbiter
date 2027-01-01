@@ -13,6 +13,7 @@
 #include "Planet.h"
 #include "Star.h"
 #include "RelTravel.h"
+#include "WorldCard.h"
 #include "Base.h"
 #include "Vessel.h"
 #include "Element.h"
@@ -391,7 +392,14 @@ const CelestialBody *WorldShell::System () const
 {
 	const CelestialBody *b = Body ();
 	if (!b)
-		if (const ::Body *f = Far ()) b = farShip ? ((const Vessel*)f)->ElRef () : (const CelestialBody*)f;
+		if (const ::Body *f = Far ()) {
+			b = farShip ? BodyOf ((const Vessel*)f) : (const CelestialBody*)f;
+			if (!b) { // (in deep space: the nearest)
+				double d = 1e300;
+				for (size_t i = 0; i < g_psys->nStar (); i++)
+					if (const double q = (g_psys->GetStar ((int)i)->GPos () - f->GPos ()).length (); q < d) d = q, b = g_psys->GetStar ((int)i);
+			}
+		}
 	if (!b) b = g_psys->nStar () ? g_psys->GetStar (0) : nullptr;
 	return b ? b->System () : nullptr;
 }
@@ -992,6 +1000,7 @@ void WorldShell::DrawLeft ()
 			if (ui::ListRow ((std::string ("##b") + p->Name ()).c_str (), body == p->Name () ? ICON_LC_CIRCLE_DOT : ICON_LC_CIRCLE, p->Name (), d, body == p->Name ())) {
 				ToGlobe ();
 				ShowBody (p, true);
+				card = WORLD;
 			}
 			uianchor::SetItem (playerui::Anchor (std::string ("shell.body.") + p->Name ()).c_str ());
 			if (moon) ImGui::Unindent (ui::Px (20));
@@ -1008,6 +1017,7 @@ void WorldShell::DrawLeft ()
 			if (ui::ListRow ((std::string ("##b") + s->Name ()).c_str (), s->Type () == OBJTP_STAR ? ICON_LC_SUN : ICON_LC_CIRCLE_DASHED, n.c_str (), d, sel, nullptr, sel ? ui::ACCENT : ui::TEXT_DIM)) {
 				ToGlobe ();
 				ShowFar (s);
+				card = WORLD;
 			}
 			uianchor::SetItem (playerui::Anchor (std::string ("shell.body.") + s->Name ()).c_str ());
 		}
@@ -1031,7 +1041,7 @@ void WorldShell::DrawLeft ()
 				if (r && r->Type () == OBJTP_PLANET && (ground || body != r->Name ())) ToGlobe (), ShowBody ((const Planet*)r, true);
 				else if (!r || r->Type () != OBJTP_PLANET) ToGlobe (), ShowFar (v);
 				if (const Planet *pl = Body ()) Angles ((v->GPos () - pl->GPos ()).unit (), tphi, ttheta);
-				card = SHIP, ship = v->Name (), error.clear ();
+				card = SHIP, ship = lastShip = v->Name (), error.clear ();
 			}
 			uianchor::SetItem (playerui::Anchor (std::string ("shell.ship.") + v->Name ()).c_str ());
 		};
@@ -1063,6 +1073,25 @@ static void CardRow (const char *label, const std::string &value, const char *no
 	ImGui::SameLine ();
 	if (ImGui::GetContentRegionAvail ().x < ImGui::CalcTextSize (note).x) ImGui::NewLine (), ImGui::SetCursorPosX (x);
 	ui::TextDim ("%s", note);
+}
+
+void WorldShell::DrawWorldCard ()
+{
+	const ::Body *f = Far ();
+	const CelestialBody *b = Body ();
+	if (!b && !farShip) b = (const CelestialBody*)f;
+	if (!b) { card = CONTINUE; ImGui::Dummy (ImVec2 (0, 1)); return; }
+	Title (reltravel::Controller::DisplayName (b));
+	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
+	for (const worldcard::Row &r : worldcard::Rows (b)) CardRow (r.label.c_str (), r.value, worldcard::Name (r.source));
+	const Vessel *v = lastShip.empty () ? nullptr : g_psys->GetVessel (lastShip.c_str ());
+	if (!v || v->Destroyed () || v->KillPending ()) v = g_focusobj;
+	if (const worldcard::Hover h = worldcard::HoverMargin (v, b); h.ok) {
+		ImGui::Dummy (ImVec2 (0, ui::Px (8)));
+		ui::SectionHeader (v->Name ());
+		CardRow ("Hover margin", worldcard::Text (h), "", h.margin < 0.0 ? ui::WARNING : ui::TEXT);
+		uianchor::SetItem ("shell.card.hover");
+	}
 }
 
 /// the way from the ship flown to a star system's nearest star (0: it is in it)
@@ -1417,6 +1446,7 @@ void WorldShell::DrawRight ()
 	case WHERE: DrawWhere (); break;
 	case DATE: DrawDate (); break;
 	case SYSTEM: DrawSystemCard (); break;
+	case WORLD: DrawWorldCard (); break;
 	case ORBIT: DrawOrbitForm (); DrawPut (); break;
 	case BASE:
 		if (site.kind == Site::NONE) { Title ("Place ship"); ui::TextDim ("All pads occupied"); break; }
@@ -1629,7 +1659,7 @@ void WorldShell::DrawDock ()
 {
 	struct Item { const char *icon, *label, *anchor; bool active; };
 	const Item items[] = {
-		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT || card == DATE || card == SYSTEM) },
+		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT || card == DATE || card == SYSTEM || card == WORLD) },
 		{ ICON_LC_ROCKET, "Place ship", "shell.dock.put", page == MAP && (card == BASE || card == PLACE || card == WHERE || card == ORBIT) },
 		{ ICON_LC_HAMMER, "Build base", "shell.dock.build", false },
 		{ ICON_LC_FLAG, "Missions", "shell.dock.missions", page == MISSIONS },
