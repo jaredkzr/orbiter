@@ -369,6 +369,11 @@ void DgvPayloadWindow::WarpTrip ()
 		ImGui::EndCombo ();
 	}
 	if (!now) return;
+	if (ship.WarpPassAhead ()) {                                // (arrived: what is left is the burn)
+		if (ship.GetManeuverNodeCount ()) value ("Arrival burn", "Planned");
+		else if (action ("Plan arrival burn##warp", nullptr)) oapiWarpPlanBurn (ship.GetHandle ());
+		return;
+	}
 	const WARPPLAN &p = ship.WarpPlan ();
 	if (p.why) value ("Trip", std::string (1, (char)std::toupper (p.why[0])) + (p.why + 1), CAUTION);
 	else {
@@ -378,8 +383,7 @@ void DgvPayloadWindow::WarpTrip ()
 		value ("Delta-v left", ship.WarpText ("dv"));
 		value ("Least burn", ship.WarpText ("best"));
 	}
-	if (ship.WarpPassAhead ()) { if (action ("Plan arrival burn##warp", nullptr)) oapiWarpPlanBurn (ship.GetHandle ()); }
-	else if (ship.Warp ().Way () >= 1 && action ("Engage##warp", ship.WarpGoRefusal ())) ship.WarpGo (true);
+	if (ship.Warp ().Way () >= 1 && action ("Engage##warp", ship.WarpGoRefusal ())) ship.WarpGo (true);
 }
 
 void DgvPayloadWindow::Sums ()

@@ -915,7 +915,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 			double energy = 0.5 * dotp (v, v) - mu / rl;
 			Vector h (crossp (r, v));
 			double p = dotp (h, h) / mu;
-			double e = energy < 0.0 ? sqrt (std::max (0.0, 1.0 + 2.0 * energy * p / mu)) : 1.0;
+			double e = sqrt (std::max (0.0, 1.0 + 2.0 * energy * p / mu));
 			if (energy < 0.0) {
 				double a = -mu / (2.0 * energy);
 				ImGui::Text ("Pe %s   Ap %s   T %s", MapDistStr (a * (1.0 - e) - ref->Size()).c_str(),

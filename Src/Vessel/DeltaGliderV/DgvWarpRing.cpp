@@ -12,6 +12,7 @@ namespace {
 const double SHINE = 450, SHINE_DARK = 60, CHARGED = 7;
 const double LIGHT_SLEW = 0.8;                           // [1/s] the field's light changes no faster, whatever the time runs at
 const double WAVE = 6, WAVE_DEPTH = 0.14;                // [s] a soft swell goes round the ring: well under 1 Hz
+const double WORK_SHINE = 1.2, WORK_LAMP = 1.0, WORK_WAVE = 1.5;   // under way: brighter, its light on the hull, the swell faster
 const float BLUE[3] = {0.0f, 0.70f, 1.0f}, LAMP[3] = {0.02f, 0.52f, 1.0f};
 const double LAMP_CD = 3.4e4;                            // [cd] what each of the six lamps that stand for the ring throws
 const double LAMP_RANGE = 40, LAMP_SIZE = 8;             // [m], [m2] (each stands for metres of ring: near it the light grows no further)
@@ -180,7 +181,7 @@ static double Sunlight (const VESSEL4 &v)
 	return flux * t * t * (3 - 2 * t);
 }
 
-void DgvWarpRing::Glow (double simdt, double field, double energy)
+void DgvWarpRing::Glow (double simdt, double field, double energy, double work)
 {
 	const double dt = std::clamp (std::min (simdt, oapiGetSysStep ()), 0.0, 0.1);      // (with the flight's time, but never faster than the clock's)
 	light += std::clamp (field - light, -LIGHT_SLEW * dt, LIGHT_SLEW * dt);
@@ -188,29 +189,29 @@ void DgvWarpRing::Glow (double simdt, double field, double energy)
 	const bool swells = e > 0;
 	if (swells) sun = sun < 0 ? Sunlight (v) : sun + std::clamp (Sunlight (v) - sun, -0.25 * dt, 0.25 * dt);
 	else sun = -1;
-	const double key = e * 2 + energy;
+	const double key = e * 2 + energy + work;
 	if (!swells && std::fabs (key - shown) < 0.002) return;
 	shown = key;
-	phase = std::fmod (phase + dt * PI2 / WAVE, PI2);
+	phase = std::fmod (phase + dt * PI2 / WAVE * (1 + WORK_WAVE * work), PI2);
 	DEVMESHHANDLE dev = visual ? v.GetDevMesh (visual, mesh) : nullptr;
 	MESHHANDLE tpl = v.GetMeshTemplate (mesh);
 	if (dev && tpl) for (int i = 0; i <= LINKS; i++) if (MATERIAL *t = oapiMeshMaterial (tpl, GLOW[i])) {
-		const double b = CHARGED * energy * (1 - e) + (SHINE_DARK + (SHINE - SHINE_DARK) * sun) * e * (1 + WAVE_DEPTH * std::sin (phase - PI2 * i / (LINKS + 1)));
+		const double b = CHARGED * energy * (1 - e) + (SHINE_DARK + (SHINE - SHINE_DARK) * sun) * e * (1 + WORK_SHINE * work) * (1 + WAVE_DEPTH * (1 + work) * std::sin (phase - PI2 * i / (LINKS + 1)));
 		MATERIAL m = *t;
 		m.emissive.r = (float)(b * BLUE[0]), m.emissive.g = (float)(b * BLUE[1]), m.emissive.b = (float)(b * BLUE[2]);
 		oapiSetMaterial (dev, GLOW[i], &m);
 	}
-	for (LightEmitter *l : lamp) l->Activate (e > 0.002), l->SetIntensity (e);
+	for (LightEmitter *l : lamp) l->Activate (e > 0.002), l->SetIntensity (e * (1 + WORK_LAMP * work));
 }
 
 void DgvWarpRing::Step (double simdt, OBJHANDLE ship)
 {
-	double field = 0, energy = 0;
-	if (ship) oapiVesselChannel (ship, "dgv:warp:way", &way), oapiVesselChannel (ship, "dgv:warp:field", &field), oapiVesselChannel (ship, "dgv:warp:energy", &energy);
+	double field = 0, energy = 0, work = 0;                    // (work: it carries the ship)
+	if (ship) oapiVesselChannel (ship, "dgv:warp:way", &way), oapiVesselChannel (ship, "dgv:warp:field", &field), oapiVesselChannel (ship, "dgv:warp:energy", &energy), oapiVesselChannel (ship, "dgv:warp:strength", &work);
 	const bool moves = way != posed;
 	if (moves) Pose (), posed = way;
 	if (shaped < 0 || std::fabs (way - shaped) > SHAPE_STEP || (!moves && way != shaped)) Shape ();
-	Glow (simdt, field, energy);
+	Glow (simdt, field, energy, work);
 }
 
 bool DgvWarpRing::ParseLine (const char *line)

@@ -16,7 +16,7 @@ void DgvHint::Trip (ImVec2 size)
 	ImFont *f = ImGui::GetFont ();
 	const float u = size.y / 1080, big = 20 * u, small = 13 * u, col = 150 * u, w = 4 * col, h = 62 * u;
 	const ImVec2 o ((size.x - w) / 2, 92 * u);      // (under the menu bar)
-	dl->AddRectFilled (o, ImVec2 (o.x + w, o.y + h), Ink (PAPER, 0.72f), 6 * u);
+	dl->AddRectFilled (o, ImVec2 (o.x + w, o.y + h), Ink (PAPER, 0.85f), 6 * u);
 	const char *label[] = {"Target", "Distance", "Time left", "Speed"}, *what[] = {"target", "distance", "left", "speed"};
 	for (int i = 0; i < 4; i++) {
 		const std::string s = i == 3 && t.phase == 1 ? "Turning" : ship.WarpText (what[i]);

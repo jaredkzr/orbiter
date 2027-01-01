@@ -42,6 +42,7 @@
 #include "ParticleStream.h"
 #include "Plasma.h"
 #include "ShockWaves.h"
+#include "WarpField.h"
 #include "PlanetSurface.h"
 #include "Atmosphere.h"
 #include "Shadows.h"
@@ -423,6 +424,8 @@ bool Scene::Init ()
 	plasma->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	shocks = std::make_unique<ShockRenderer>();
 	shocks->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
+	warpField = std::make_unique<WarpFieldRenderer>();
+	warpField->Init (ctx, frameLayout);
 	trails = std::make_unique<PlasmaTrails>();
 	trails->Init (ctx, frameLayout);
 	reentryTrails = std::make_unique<ReentryTrails>();
@@ -634,6 +637,8 @@ void Scene::Shutdown ()
 	plasma.reset();
 	if (shocks) shocks->Shutdown ();
 	shocks.reset();
+	if (warpField) warpField->Shutdown ();
+	warpField.reset();
 	if (trails) trails->Shutdown ();
 	trails.reset();
 	if (reentryTrails) reentryTrails->Shutdown ();
@@ -3050,6 +3055,7 @@ void Scene::BeginFrame ()
 	}
 	plasma->SetPrepass (ao->PrepassView ());
 	shocks->SetPrepass (ao->PrepassView ());
+	warpField->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
 	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
@@ -4606,6 +4612,11 @@ void Scene::Render ()
 	shocks->Begin (FrameSet (), oapiGetSimTime ());
 	if (shocks->On () && !relOn) for (auto *vo : list) vo->DrawShocks (*shocks);
 	if (shocks->Pending ()) ctx->EndTarget (), shocks->Prepare ();
+	// the field about ships on their warp drive (the same)
+	warpField->level = vkc::Gfx ().warpField;
+	warpField->Begin (FrameSet (), oapiGetSimTime (), preExp / std::max (displayExposure, 1e-9f));
+	if (warpField->On () && !relOn) for (auto *vo : list) vo->DrawWarpField (*warpField);
+	if (warpField->Pending ()) ctx->EndTarget (), warpField->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();
@@ -4620,6 +4631,7 @@ void Scene::Render ()
 	ctx->BindSceneWithMask (rt, reactiveMS.image ? &rtMS : nullptr);
 	DrawDisplayMask ();
 	shocks->Draw ();
+	warpField->Draw ();
 	plumes->Draw (FrameSet (), camAtmSet, gc->TexMgr()->White());
 	ctx->GpuMark ("plumes");
 	// reentry plasma: the glowing gas around heated hulls and streaming off them

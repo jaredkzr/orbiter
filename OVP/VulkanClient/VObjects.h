@@ -64,6 +64,8 @@ public:
 	virtual void DrawPlasma (class PlasmaRenderer &pr) {}
 	/// shock waves and vapour about a fast ship
 	virtual void DrawShocks (class ShockRenderer &sr) {}
+	/// the field about a ship on its warp drive
+	virtual void DrawWarpField (class WarpFieldRenderer &wf) {}
 	/// nearest intersection of a ray (global frame, |d| = 1) with the
 	/// object's meshes (and those of its surface bases) within maxDist
 	virtual bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) { return false; }
@@ -126,6 +128,7 @@ public:
 	void DrawParticles () override;
 	void DrawPlasma (PlasmaRenderer &pr) override;
 	void DrawShocks (class ShockRenderer &sr) override;
+	void DrawWarpField (class WarpFieldRenderer &wf) override;
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
 	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)

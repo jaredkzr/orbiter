@@ -162,6 +162,7 @@ set(SHADER_SRC
 	Shaders/shock_env.comp
 	Shaders/shock.frag
 	Shaders/shock_vapour.frag
+	Shaders/warp_field.frag
 	Shaders/scorch.vert
 	Shaders/scorch.frag
 	Shaders/particle_emit.comp
@@ -274,6 +275,7 @@ add_library(VulkanClient SHARED
 	Plumes.cpp
 	Plasma.cpp
 	ShockWaves.cpp
+	WarpField.cpp
 	PlasmaTrail.cpp
 	ReentryTrail.cpp
 	TileArchive.cpp
