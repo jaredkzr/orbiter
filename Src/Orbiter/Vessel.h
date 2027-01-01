@@ -22,6 +22,7 @@
 #define __VESSEL_H
 
 #include "../Controls/Flight.h"
+#include <cmath>
 #include <future>
 #include <array>
 #include <vector>
@@ -1184,7 +1185,7 @@ public:
 	void StepRumble (); // (VesselRumble.cpp)
 	/// the tremble the vessel is drawn with now (or its carrier): moved by shift [m], turned by rot (global frame)
 	bool RumbleNow (Vector &shift, Matrix &rot) const;
-	void SetLimitBuffet (double level) { rumbleLimit = level; }
+	void SetLimitBuffet (double level) { rumbleLimit = std::isfinite (level) ? level : 0.0; }
 	/// its acceleration at the point r at time t, and the angular one (vessel frame, about the axes as cross (al, r))
 	void RumbleAccel (double t, const Vector &r, Vector &a, Vector &al) const;
 	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)

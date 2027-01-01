@@ -10,6 +10,7 @@
 #include "AirfoilModel.h"
 #include "Orbiter.h"
 #include "Rumble.h"
+#include "Replay.h"
 #include "Util.h"
 #include <algorithm>
 
@@ -64,6 +65,7 @@ bool Vessel::RumbleNow (Vector &shift, Matrix &rot) const
 	const Vessel *p = this; // (what is attached goes with its carrier)
 	while (p->attach) p = p->attach->mate;
 	if (!p->rumble.Active ()) return false;
+	if (const Replay *rp = g_pOrbiter->GetReplay ()) if (rp->Active ()) return false; // (it is not recorded: the live one stands still)
 	const Rumble::Motion m = p->rumble.At (td.SimT0);
 	const Matrix &R = p->GRot ();
 	rot = Rumble::Turn (mul (R, m.th));

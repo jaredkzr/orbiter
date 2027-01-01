@@ -2162,7 +2162,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		if (cmd > held && held < 40 * RAD) cmd = held;
 		if (cmd < least) cmd = least;
 		const double rest = cmd;                               // (hands off)
-		const double asked = cmd + std::max (0.0, e) * range;  // (without the limits)
+		const double asked = std::min (cmd + std::max (0.0, e) * range, most < 40 * RAD ? most : 60 * RAD); // (within the load limit alone)
 		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - (44 - 6 * clear) * gear) * RAD - cmd}));
 		else cmd += e * std::max (0.0, std::min (range, cmd - least));
 		if (slow > 0) cmd = std::min (cmd, std::max (level, ALPHA_SLOW * RAD) * slow + cmd * (1 - slow));
@@ -2188,6 +2188,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			while (low > -30 && moment (low * RAD, -0.7) >= 0) low -= 1;
 			if (low < 12) cmd = std::max (cmd, (low + 3) * SmoothStep (2.5, 4.0, M) * RAD + std::min (0.0, cmd) * (1 - SmoothStep (2.5, 4.0, M)));
 		}
+		const double limited = cmd;
 		if (gear > 0) {                                     // (gently, from the angle it left the ground at)
 			const double d = (5 + 10 * clear + 45 * (1 - gear)) * RAD * simdt;
 			cmd = alphaRef + std::clamp (cmd - alphaRef, -3 * d, d);
@@ -2195,8 +2196,8 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		surf.alphaCmd = alphaRef = cmd;
 		// slow, at the most it gives, the stick asking for more: a faint shake says so (not in the flare, nor on the hover engines)
 		if (e > 0 && GetThrusterGroupLevel (THGROUP_HOVER) == 0)
-			buffet = LIMIT_BUFFET * slow * SmoothStep (300, 600, q) * (1 - gear * (1 - clear)) * SmoothStep (0.5 * RAD, 3 * RAD, asked - cmd)
-				* SmoothStep (15 * RAD, 18 * RAD, cmd) * SmoothStep (cmd - 3 * RAD, cmd - 0.5 * RAD, aoa);
+			buffet = LIMIT_BUFFET * slow * SmoothStep (300, 600, q) * (1 - gear * (1 - clear)) * SmoothStep (0.5 * RAD, 3 * RAD, std::min (asked - limited, e * range))
+				* SmoothStep (5 * RAD, 10 * RAD, limited) * SmoothStep (limited - 3 * RAD, limited - 0.5 * RAD, aoa); // (nearly empty the limit is 13 degrees)
 
 		// the pitch acceleration wanted: the turn of the path taken off the pitch rate
 		const double perA = q * AERO_S * AERO_C / (m * I.x);  // [rad/s2] per unit of moment

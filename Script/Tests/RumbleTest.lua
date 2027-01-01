@@ -69,13 +69,38 @@ local function main()
 	r = fly(v, 15, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
 	local warned = r.d
 	check("stall held off", r.aoa > 15 and r.aoa < 25 and r.a < math.rad(0.1), say(r))
-	check("limit felt", r.d > 0.0004 and r.d < 0.0015 and r.mean < 0.05 * r.a, string.format("a faint shake there, up to %.2f mm", r.d * 1000))
+	check("limit felt", r.d > 0.0004 and r.d < 0.002 and r.mean < 0.05 * r.a, string.format("a faint shake there, up to %.2f mm", r.d * 1000))
 
 	-- within the limits: none, in a glide nor in a good pull
 	launch(v, 4000, 150, 0, 6)
 	fly(v, 3, {[AIRCTRL.ELEVATORTRIM] = 0, [AIRCTRL.ELEVATOR] = 0.2}) -- (the last one fades)
 	r = fly(v, 5, {[AIRCTRL.ELEVATORTRIM] = 0, [AIRCTRL.ELEVATOR] = 0.2})
 	check("no shake within", r.d < 1e-4, "a fifth of the stick: " .. say(r))
+
+	-- let go of, the trim still back: gone; on the hover engines: none
+	local back = {[AIRCTRL.ELEVATORTRIM] = 0.5, [AIRCTRL.ELEVATOR] = 1}
+	launch(v, 9000, 100, 20, 10); fly(v, 6, back)
+	check("limit felt again", fly(v, 3, back).d > 0.0003, "trimmed back, the stick too")
+	back[AIRCTRL.ELEVATOR] = 0
+	fly(v, 3, back)
+	r = fly(v, 3, back)
+	check("let go", r.d < 1e-4, say(r))
+	back[AIRCTRL.ELEVATOR] = 1
+	launch(v, 9000, 100, 20, 10)
+	v:set_thrustergrouplevel(THGROUP.HOVER, 0.05); fly(v, 4, back)
+	r = fly(v, 4, back)
+	check("hover", r.d < 0.5 * warned, "on the hover engines only what the flow does: " .. say(r))
+	v:set_thrustergrouplevel(THGROUP.HOVER, 0)
+
+	-- nearly empty the centre of mass is aft and the limit lower: felt there as well
+	local tank = v:get_propellanthandle(0)
+	local full = v:get_propellantmass(tank)
+	v:set_propellantmass(tank, 50)
+	launch(v, 9000, 100, 20, 10); fly(v, 6, back)
+	r = fly(v, 6, back)
+	check("limit felt empty", r.d > 0.0004 and r.aoa < 20 and r.a < math.rad(0.1), "held short of the stall there too: " .. say(r))
+	v:set_propellantmass(tank, full)
+	for c in pairs(back) do v:set_adclevel(c, 0) end
 
 	-- the stall: put there again in every step, with the jets off (the flight computer would leave it)
 	local jets = v:get_rcsmode()
