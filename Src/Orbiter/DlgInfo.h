@@ -23,8 +23,9 @@ public:
     void DrawInfoVessel(Vessel *);
     void DrawInfoCelestialBody(CelestialBody *);
     void DrawInfoBase(Base *);
-	void SetBody(Body *);
+	void SetBody(const Body *);
     std::string m_SelectedTarget;
+    enum { SHIP, CBODY, BASE } m_Kind = CBODY;
 };
 
 #endif // !__DLGINFO_H

@@ -92,6 +92,7 @@ const double TURN_FAST = 12.0;         // [deg/s] and the nose comes round to it
 const double ROLL_FAST = 20.0;         // [deg/s] and above Mach 4 (the yaw that goes with it is the jets' and the rudders')
 const double Q_FLY = 20.0;             // [Pa] the flight computer flies the ship from here
 const double ALPHA_SLOW = 25.0;        // [deg] slow, the most the stick asks for
+const double LIMIT_BUFFET = 0.55;      // the shake at that limit, a share of a full stall's
 const double ROLL_SLOW = 60.0, ROLL_GEAR = 40.0; // [deg/s] slow, the roll rate at full stick, gear up and down
 
 double SmoothStep (double a, double b, double x)
@@ -2032,7 +2033,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 	                                                        //  yaw right: a force to the left at the fins)
 	const bool wheels = GroundContact () && gearDownPoints;
 	VECTOR3 push = _V(0, 0, 0);                             // [Nm] what the surfaces lack: the engines' and the jets'
-	double most = VECTOR_MAX;
+	double most = VECTOR_MAX, buffet = 0;                   // (buffet: at the limit, oapiSetVesselLimitBuffet)
 	surf.fbw = hydraulics && q > Q_FLY && !GroundContact () && !levRan; // (LEVEL holds the ship by the jets: the surfaces neutral)
 	// the jets rest where the surfaces fly the ship: the stick's share only (a script's levels and the autopilots stay)
 	bool navmode = false;
@@ -2161,6 +2162,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		if (cmd > held && held < 40 * RAD) cmd = held;
 		if (cmd < least) cmd = least;
 		const double rest = cmd;                               // (hands off)
+		const double asked = std::min (cmd + std::max (0.0, e) * range, most < 40 * RAD ? most : 60 * RAD); // (within the load limit alone)
 		if (e > 0) cmd += e * std::max (0.0, std::min ({range, (most < 40 * RAD ? most : 60 * RAD) - cmd, (60 - (44 - 6 * clear) * gear) * RAD - cmd}));
 		else cmd += e * std::max (0.0, std::min (range, cmd - least));
 		if (slow > 0) cmd = std::min (cmd, std::max (level, ALPHA_SLOW * RAD) * slow + cmd * (1 - slow));
@@ -2170,7 +2172,12 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			cmd = std::min (cmd, std::max (rest, top - 2 * RAD));
 		}
 		auto balanced = [&](double alpha) { return moment (alpha, -0.9) >= 0 && moment (alpha, 0.9) <= 0; };
-		if (!balanced (cmd))
+		// (below the speed of sound there are some past the stall too, near 35 degrees: nearly empty they would be the nearer
+		// ones to a full stick. Not there: the next one down)
+		bool found = balanced (cmd);
+		if (!found && M < 1.2)
+			for (double x = cmd - 1 * RAD; !found && x >= 0; x -= 1 * RAD) if (balanced (x)) cmd = x, found = true;
+		if (!found)
 			for (int k = 1; k <= 45; k++) {                  // the nearest angle that is (none: as asked)
 				if (balanced (cmd - k * RAD)) { cmd -= k * RAD; break; }
 				if (balanced (cmd + k * RAD)) { cmd += k * RAD; break; }
@@ -2181,11 +2188,16 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 			while (low > -30 && moment (low * RAD, -0.7) >= 0) low -= 1;
 			if (low < 12) cmd = std::max (cmd, (low + 3) * SmoothStep (2.5, 4.0, M) * RAD + std::min (0.0, cmd) * (1 - SmoothStep (2.5, 4.0, M)));
 		}
+		const double limited = cmd;
 		if (gear > 0) {                                     // (gently, from the angle it left the ground at)
 			const double d = (5 + 10 * clear + 45 * (1 - gear)) * RAD * simdt;
 			cmd = alphaRef + std::clamp (cmd - alphaRef, -3 * d, d);
 		}
 		surf.alphaCmd = alphaRef = cmd;
+		// slow, at the most it gives, the stick asking for more: a faint shake says so (not in the flare, nor on the hover engines)
+		if (e > 0 && GetThrusterGroupLevel (THGROUP_HOVER) == 0)
+			buffet = LIMIT_BUFFET * slow * SmoothStep (300, 600, q) * (1 - gear * (1 - clear)) * SmoothStep (0.5 * RAD, 3 * RAD, std::min (asked - limited, e * range))
+				* SmoothStep (5 * RAD, 10 * RAD, limited) * SmoothStep (limited - 3 * RAD, limited - 0.5 * RAD, aoa); // (nearly empty the limit is 13 degrees)
 
 		// the pitch acceleration wanted: the turn of the path taken off the pitch rate
 		const double perA = q * AERO_S * AERO_C / (m * I.x);  // [rad/s2] per unit of moment
@@ -2275,6 +2287,7 @@ void DeltaGliderV::FlightControl (double simdt, bool hydraulics)
 		if (k > 0) jet (k * push.z / RCS_ROLL, 0.1, THGROUP_ATT_BANKRIGHT, THGROUP_ATT_BANKLEFT);
 	}
 	wasFbw = surf.fbw;
+	oapiSetVesselLimitBuffet (GetHandle (), buffet);
 	if (!hydraulics || levRan) sym = dif = rud = 0;
 	sym = std::clamp (sym, -1 + fabs (dif), 1 - fabs (dif));
 	auto slew = [&](double &x, double to) { double d = 2.0 * simdt; x += std::clamp (to - x, -d, d); };

@@ -22,6 +22,7 @@
 #define __VESSEL_H
 
 #include "../Controls/Flight.h"
+#include <cmath>
 #include <future>
 #include <array>
 #include <vector>
@@ -1184,6 +1185,7 @@ public:
 	void StepRumble (); // (VesselRumble.cpp)
 	/// the tremble the vessel is drawn with now (or its carrier): moved by shift [m], turned by rot (global frame)
 	bool RumbleNow (Vector &shift, Matrix &rot) const;
+	void SetLimitBuffet (double level) { rumbleLimit = std::isfinite (level) ? level : 0.0; }
 	/// its acceleration at the point r at time t, and the angular one (vessel frame, about the axes as cross (al, r))
 	void RumbleAccel (double t, const Vector &r, Vector &a, Vector &al) const;
 	double DragElementBound () const; // [impl18] (the drag elements' scale in a long step: no reversal of the airflow)
@@ -2128,6 +2130,7 @@ private:
 	double camcatchangle;      // internal camera autochenter catch range
 	bool camstrapped = true;   // 3D cockpit: the pilot sits strapped in, the head on its spring (HeadSpring.h)
 	Rumble rumble;             // the tremble in the air (StepRumble)
+	double rumbleLimit = 0.0;  // the ship's flight computer warning of its limit (oapiSetVesselLimitBuffet)
 	Vector feltDv, feltDw;     // the last step's change of velocity (global) and rotation rate (EndStateUpdate)
 	double feltDt = 0.0;       // its length [s]
 	double camdp_left, camdp_right, camdt_up, camdt_down; // cockpit camera rotation ranges

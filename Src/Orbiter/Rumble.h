@@ -30,6 +30,7 @@ public:
 		double wing = 0.0;              // wing area [m^2]
 		double sep[2] = {0.0, 0.0};     // separated share of the flow, left and right wing
 		double device = 0.0;            // the drag of gear, flaps, airbrakes, doors [N]
+		double limit = 0.0;             // a flight computer's own warning, short of the stall: a share of a full one's buffet
 	};
 	struct Motion { // of the point p of the vessel: d + cross (th, p); its axes
 		Vector d, th;   // displacement [m], rotation [rad]

@@ -4919,6 +4919,16 @@ OAPIFUNC void oapiCameraRotationMatrix (MATRIX3 *rmat);
 OAPIFUNC bool oapiGetVesselRumble (OBJHANDLE hVessel, VECTOR3 *shift, MATRIX3 *rot);
 
    /**
+    * \brief A faint buffet by which a vessel's flight computer warns that it holds the
+    *   ship short of the stall, part of the vessel's tremble (oapiGetVesselRumble).
+    * \param hVessel vessel handle
+    * \param level strength: a share of a full stall's buffet, 0 (none) to 1. Stays until set again
+    * \note Not weakened in thin air: the caller's to do. None is shown on the ground,
+    *   docked or attached, outside an atmosphere, or above 2x time acceleration.
+    */
+OAPIFUNC void oapiSetVesselLimitBuffet (OBJHANDLE hVessel, double level);
+
+   /**
     * \brief How much of the pilot's head motion on its spring is shown in 3D cockpits
     * \param scale 0: the view fixed in the cockpit, 1: as it is
     */

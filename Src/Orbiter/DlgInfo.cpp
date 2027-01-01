@@ -32,18 +32,18 @@ static std::string Si(const char *number, const char *unit) {
 
 DlgInfo::DlgInfo() : ImGuiDialog(ICON_FA_CIRCLE_INFO "  Object information", {753,423}) {
 	SetHelp("html/orbiter.chm", "/objinfo.htm");
-	m_SelectedTarget = g_psys->GetStar(0)->Name();
+	SetBody(g_psys->GetStar(0));
 }
 
 void DlgInfo::AddCbodyNode(const CelestialBody *cbody) {
     ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-    const bool is_selected = m_SelectedTarget == cbody->Name();
+    const bool is_selected = m_Kind == CBODY && m_SelectedTarget == cbody->Name();
     if (is_selected)
         node_flags |= ImGuiTreeNodeFlags_Selected;
     if(cbody->nSecondary()) {
         bool node_open = ImGui::TreeNodeEx(cbody->Name(), node_flags);
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-            m_SelectedTarget = cbody->Name();
+            SetBody(cbody);
         if(node_open) {
             for (int i = 0; i < cbody->nSecondary(); i++) {
                 AddCbodyNode (cbody->Secondary(i));
@@ -53,7 +53,7 @@ void DlgInfo::AddCbodyNode(const CelestialBody *cbody) {
     } else {
         ImGui::TreeNodeEx(cbody->Name(), node_flags | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-            m_SelectedTarget = cbody->Name();
+            SetBody(cbody);
     }
 }
 
@@ -69,13 +69,14 @@ void DlgInfo::DrawTree() {
             if (g_psys->nBase(planet) > 0) {
 				if(ImGui::TreeNode(planet->Name())) {
 					for (int j = 0; j < g_psys->nBase(planet); j++) {
-						const char *name = g_psys->GetBase (planet,j)->Name();
-						const bool is_selected = m_SelectedTarget == name;
+						const Base *base = g_psys->GetBase (planet,j);
+						const char *name = base->Name();
+						const bool is_selected = m_Kind == BASE && m_SelectedTarget == name;
 						ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 						if(is_selected) node_flags |= ImGuiTreeNodeFlags_Selected;
 						ImGui::TreeNodeEx(name, node_flags);
 						if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-							m_SelectedTarget = name;
+							SetBody(base);
 					}
 					ImGui::TreePop();
 				}
@@ -85,30 +86,31 @@ void DlgInfo::DrawTree() {
     }
     if (ImGui::TreeNode("Ships")) {
         for (int i = 0; i < g_psys->nVessel(); i++) {
-            const char *name = g_psys->GetVessel(i)->Name();
-            const bool is_selected = m_SelectedTarget == name;
+            const Vessel *ship = g_psys->GetVessel(i);
+            const char *name = ship->Name();
+            const bool is_selected = m_Kind == SHIP && m_SelectedTarget == name;
             ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
             if(is_selected) node_flags |= ImGuiTreeNodeFlags_Selected;
             ImGui::TreeNodeEx(name, node_flags | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
             if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-                m_SelectedTarget = name;
+                SetBody(ship);
         }
         ImGui::TreePop();
     }
 }
 
 void DlgInfo::DrawInfo() {
-    Vessel *vessel = g_psys->GetVessel(m_SelectedTarget.c_str(), true);
+    Vessel *vessel = m_Kind != SHIP ? nullptr : g_psys->GetVessel(m_SelectedTarget.c_str(), true);
     if(vessel) {
         DrawInfoVessel(vessel);
         return;
     }
-    CelestialBody *cb = g_psys->GetGravObj(m_SelectedTarget.c_str(), true);
+    CelestialBody *cb = m_Kind != CBODY ? nullptr : g_psys->GetGravObj(m_SelectedTarget.c_str(), true);
     if(cb) {
         DrawInfoCelestialBody(cb);
         return;
     }
-    Base *base = g_psys->GetBase(m_SelectedTarget.c_str(), true);
+    Base *base = m_Kind != BASE ? nullptr : g_psys->GetBase(m_SelectedTarget.c_str(), true);
     if(base) {
         DrawInfoBase(base);
         return;
@@ -916,14 +918,15 @@ void DlgInfo::OnDraw() {
         // (wide enough for both buttons at any interface size)
         const ImGuiStyle &style = ImGui::GetStyle();
         const float buttons = ImGui::CalcTextSize("Current ship").x + ImGui::CalcTextSize("Camera target").x + 4*style.FramePadding.x + style.ItemSpacing.x;
-        ImGui::BeginChild("ChildL", ImVec2(std::max(ui::Px(250), buttons + 2*style.WindowPadding.x + style.ScrollbarSize), 0), true, window_flags);
+        const float avail = ImGui::GetContentRegionAvail().x, wide = std::max(ui::Px(250), buttons + 2*style.WindowPadding.x + style.ScrollbarSize);
+        ImGui::BeginChild("ChildL", ImVec2(std::min(wide, 0.6f*avail), 0), true, window_flags); // (a narrow window keeps room for the data)
         {
             ImGui::BeginDisabled(!g_focusobj);
             if (ImGui::Button("Current ship")) SetBody(g_focusobj);
             ImGui::EndDisabled();
-            ImGui::SameLine();
-            Body *target = g_camera->Target();
-            ImGui::BeginDisabled(!target);
+            if (wide <= 0.6f*avail) ImGui::SameLine();
+            const Body *target = g_camera->Target();
+            ImGui::BeginDisabled(!target || target->Type() == OBJTP_DEBRIS); // (nothing is known of a piece)
             if (ImGui::Button("Camera target")) SetBody(target);
             ImGui::EndDisabled();
             DrawTree();
@@ -939,6 +942,8 @@ void DlgInfo::OnDraw() {
         ImGui::EndChild();
 }
 
-void DlgInfo::SetBody(Body *body) {
+void DlgInfo::SetBody(const Body *body) {
 	m_SelectedTarget = body->Name();
+	// (a ship may have a planet's or a base's name)
+	m_Kind = body->Type() == OBJTP_VESSEL ? SHIP : body->Type() == OBJTP_SURFBASE ? BASE : CBODY;
 }

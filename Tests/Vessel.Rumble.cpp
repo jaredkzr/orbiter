@@ -93,6 +93,24 @@ TEST_CASE ("The same at 60 and 120 frames a second; at 30 as strong, without wha
 	CHECK (pace (a) < 10.5);
 }
 
+TEST_CASE ("A flight computer's warning: a share of the stall's buffet, no wing drop, not on top of a stall", "[Rumble]")
+{
+	Rumble::Air calm = Stalled ();
+	calm.sep[0] = calm.sep[1] = 0.0;
+	CHECK_FALSE (Run (calm, 60, 10).Active ());
+	Rumble::Air warn = calm;
+	warn.limit = 0.4;
+	Rumble::Air full = Stalled ();
+	full.sep[1] = 1.0;
+	const Rumble w = Run (warn, 60, 10), f = Run (full, 60, 10);
+	CHECK (Rms (w, 1010) == Approx (0.4 * Rms (f, 1010)).epsilon (0.1));
+	double thw = 0, thf = 0;
+	for (double t = 1010.0; t < 1030.0; t += 0.005) thw = std::max (thw, std::fabs (w.At (t).th.z)), thf = std::max (thf, std::fabs (f.At (t).th.z));
+	CHECK (thw < 0.2 * thf);
+	full.limit = 0.4;
+	CHECK (Rms (Run (full, 60, 10), 1010) == Approx (Rms (f, 1010)));
+}
+
 TEST_CASE ("Nothing in vacuum, on the ground, at high time acceleration or paused", "[Rumble]")
 {
 	CHECK_FALSE (Run (Entry (0, 25), 60, 5).Active ());
