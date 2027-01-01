@@ -33,6 +33,7 @@
 #include "MfdWindow.h"
 #include "Relativity.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "StarTargets.h"
 #include "Star.h"
 #include "ProcTerrain.h"
@@ -662,6 +663,52 @@ DLLEXPORT bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on)
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !g_psys->isVessel (v)) return false;
 	return v->SetRelDrive (accel, on);
+}
+
+DLLEXPORT bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, WARPPLAN *plan)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !plan || !g_psys->isVessel (v)) return false;
+	memset (plan, 0, sizeof (WARPPLAN));
+	const warpflight::Plan p (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel }));
+	if ((plan->why = p.why)) return false;
+	plan->time = p.time, plan->distance = p.length, plan->speed = p.top;
+	plan->height = p.height, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
+	return true;
+}
+
+DLLEXPORT const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return "not a ship";
+	return v->Warp ().Engage (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel });
+}
+
+DLLEXPORT void oapiWarpDrop (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (v && g_psys->isVessel (v) && v->WarpIf ()) v->Warp ().Drop ();
+}
+
+DLLEXPORT bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !state || !g_psys->isVessel (v)) return false;
+	memset (state, 0, sizeof (WARPSTATE));
+	const warpflight::Drive *d = v->WarpIf ();
+	if (!d) return true;
+	const CelestialBody *t = d->Target ();
+	state->phase = (int)d->Now (), state->target = (OBJHANDLE)t, state->arrived = d->Arrived ();
+	state->distance = t ? v->GPos ().dist (t->GPos ()) - t->Size () : 0.0;
+	state->timeLeft = d->TimeLeft (), state->speed = d->Speed (), state->progress = d->Progress (), state->strength = d->Strength ();
+	state->course = MakeVECTOR3 (d->Course ());
+	return true;
+}
+
+DLLEXPORT bool oapiWarpPlanBurn (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	return v && g_psys->isVessel (v) && v->Warp ().PlanBurn ();
 }
 
 DLLEXPORT bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info)

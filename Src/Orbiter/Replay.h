@@ -79,6 +79,7 @@ private:
 		Vessel *v;
 		Vector pos, vel, omega; // global
 		Quaternion q;
+		bool carried = false;    // on a warp drive's trip (its velocity does not lead on to the next place)
 		std::vector<float> th;   // thruster levels
 		std::vector<float> anim; // animation states
 	};

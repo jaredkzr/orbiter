@@ -72,6 +72,7 @@ void Replay::Record ()
 		r.pos = v->GPos(), r.vel = v->GVel();
 		r.omega = v->s0->omega;
 		r.q = v->s0->Q;
+		r.carried = v->Carried ();
 		r.th.reserve (v->m_thruster.size());
 		for (const ThrustSpec *ts : v->m_thruster) r.th.push_back ((float)ts->level);
 		r.anim.reserve (v->nanim);
@@ -203,6 +204,7 @@ void Replay::Show (double simt)
 		if (dt > 0.0) {
 			s->pos = a.pos * h00 + a.vel * (h10 * dt) + b->pos * h01 + b->vel * (h11 * dt);
 			s->vel = a.pos * d00 + a.vel * d10 + b->pos * d01 + b->vel * d11;
+			if (a.carried) s->pos = a.pos + (b->pos - a.pos) * u, s->vel = a.vel + (b->vel - a.vel) * u;
 		} else s->pos = b->pos, s->vel = b->vel;
 		Quaternion q;
 		q.interp (a.q, b->q, u);

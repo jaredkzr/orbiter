@@ -195,6 +195,8 @@ public:
 	// numerically unstable (a vessel tumbles up to the spin limit and, with
 	// damage on, breaks up). The limit (infinite if nothing flies there).
 	double AtmWarpLimit () const;
+	bool WarpTrip () const;       ///< a ship is under way on a warp drive (WarpFlight.h)
+	static constexpr const char *WARP_TRIP_LIMIT = "10\xC3\x97 on the warp drive";
 	double ShipClockLimit () const; // Orbiter's clock at most, under a ship-time warp
 	static constexpr double ATM_WARP_LIMIT = 10.0;   ///< time acceleration in the air
 	std::string relaunch;                            // (a scenario to launch as the session closes)

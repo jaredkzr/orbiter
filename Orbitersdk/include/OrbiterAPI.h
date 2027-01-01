@@ -3911,6 +3911,59 @@ typedef struct {
  */
 OAPIFUNC bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info);
 
+/**
+ * \brief A trip on a warp drive, as asked for by a vessel's module (see oapiWarpPlan).
+ *
+ * The drive's field moves the vessel; the vessel keeps its velocity (relative to the Sun) and
+ * has it again where the field lets go: a point from which it comes past the target at a low height,
+ * to burn there into an orbit. No acceleration is felt, and the vessel's clock runs on. Planets and moons of the
+ * Solar System. What makes the field, and what it costs, is the module's business.
+ */
+typedef struct {
+	const char *why; ///< what keeps the vessel from going, short (NULL: it can go)
+	double time;     ///< [s] the trip's, with the turn into its course
+	double distance; ///< [m] the way
+	double speed;    ///< [m/s] the highest
+	double height;   ///< [m] of the lowest point after the drop-out
+	double pass;     ///< [s] from the drop-out to there
+	double burn;     ///< [m/s] into the circular orbit at that height
+	double bestIn;   ///< [s] until the moment in the present orbit at which the burn is least (0: now)
+	double bestBurn; ///< [m/s] the burn then, about
+} WARPPLAN;
+
+/// \brief State of a vessel's trip on a warp drive (oapiGetWarpState)
+typedef struct {
+	int phase;       ///< 0 none, 1 turning into the course, 2 under way
+	OBJHANDLE target;///< the target of the trip, or the last one
+	BOOL arrived;    ///< the last trip ended at its drop-out point
+	double distance; ///< [m] from the target's surface
+	double timeLeft; ///< [s]
+	double speed;    ///< [m/s] as carried
+	double progress; ///< 0..1
+	double strength; ///< 0..1: eased in and out, for the looks
+	VECTOR3 course;  ///< unit vector (global frame)
+} WARPSTATE;
+
+/**
+ * \brief A trip to a planet or moon from the vessel's present place and velocity.
+ * \param prep [s] the vessel needs after the drop-out until it can burn
+ * \param accel [m/s^2] its engines give then
+ * \return false if it cannot go (plan->why); the plan's figures are then 0
+ */
+OAPIFUNC bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, WARPPLAN *plan);
+
+/// \brief Sets off on a trip. \return NULL, or what keeps the vessel from going
+OAPIFUNC const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel);
+
+/// \brief Lets the vessel go here and now, with the velocity it kept.
+OAPIFUNC void oapiWarpDrop (OBJHANDLE hVessel);
+
+/// \brief State of a vessel's trip. \return false: not a vessel
+OAPIFUNC bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state);
+
+/// \brief A manoeuvre node for the burn into a circular orbit at the lowest point ahead. \return false: none ahead
+OAPIFUNC bool oapiWarpPlanBurn (OBJHANDLE hVessel);
+
 #define RELSTATE_DRIVE        0x0001
 #define RELSTATE_RELATIVISTIC 0x0002
 #define RELSTATE_STRONGFIELD  0x0004

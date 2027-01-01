@@ -28,6 +28,7 @@
 #include "Sea.h"
 #include "Relativity.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "SuperVessel.h"
 #include "Config.h"
 #include "Camera.h"
@@ -969,6 +970,7 @@ void Vessel::RPlace_individual (const Vector &rpos, const Vector &rvel)
 	if (bFRplayback) return; // ignore explicit state vector setting during playback
 	fstatus = FLIGHTSTATUS_FREEFLIGHT;
 	bSurfaceContact = false;
+	if (warpdrive) warpdrive->Drop (); // (placed anew)
 	swallowed = insideHorizon = false; // (placed anew: out of any black hole it was lost in)
 	RigidBody::RPlace (rpos, rvel);
 	// (the new state: s1, the step's end during the state update, else s0)
@@ -1371,7 +1373,8 @@ double Vessel::TouchdownCompression (DWORD i) const
 bool Vessel::GetWeightVector (Vector &G) const
 {
 	if (!weight_valid) {
-		Weight.Set (tmul (s0->R, g_psys->Gacc (s0->pos, this, &gfielddata)) * mass);
+		if (Carried ()) Weight.Set (0,0,0); // (a warp drive's field: no gravity acts in it)
+		else Weight.Set (tmul (s0->R, g_psys->Gacc (s0->pos, this, &gfielddata)) * mass);
 		weight_valid = true;
 	}
 	G.Set (Weight);
@@ -1452,6 +1455,8 @@ void Vessel::FeltAcceleration (Vector &a, Vector &aa) const
 	aa.Set (0,0,0);
 	if (fstatus == FLIGHTSTATUS_LANDED)
 		a.Set (-W / mass);
+	else if (Carried ())
+		a.Set (0,0,0);
 	else if (feltDt > 0.0 && (feltDt <= 0.1 || bSurfaceContact))
 		a.Set (tmul (s0->R, feltDv) / feltDt - W / mass), aa.Set (feltDw / feltDt);
 	else // (a long step at time acceleration: the orbit's bend within it is not felt)
@@ -6759,8 +6764,18 @@ void Vessel::Update (bool force)
 		if (!supervessel) {
 			if (bFRplayback) {
 				FRecorder_Play();          // update from playback stream
+				if (warpdrive) warpdrive->Played (s1->pos - s0->pos - s1->vel * td.SimDT, td.SimDT);
+			} else if (Carried ()) {
+				s1->Set (*s0);
+				warpdrive->Carry (*s1);
+				rpos_base = s1->pos, rpos_add.Set (0,0,0);
+				rvel_base = s1->vel, rvel_add.Set (0,0,0);
+				acc.Set (0,0,0), arot.Set (0,0,0);
+				el_valid = bOrbitStabilised = false;
+				Body::Update (force);
 			} else {
 				RigidBody::Update (force); // standard dynamic update
+				if (warpdrive && warpdrive->Now () == warpflight::TURN) warpdrive->Turn (*s1), arot.Set (0,0,0);
 			}
 		}
 
@@ -6971,7 +6986,7 @@ void Vessel::PostUpdate ()
 		// check for vessel-vessel docking: all vessels close enough for their
 		// docking ports to meet
 
-		if (ndock) {
+		if (ndock && !Carried ()) {
 			for (DWORD iv = 0; iv < g_psys->nVessel(); iv++) {
 				Vessel *v = g_psys->GetVessel(iv);
 				if (v == this || !v->ndock || v->proxybody != proxybody) continue;
@@ -8189,6 +8204,8 @@ void Vessel::WriteDefault (ostream &ofs) const
 			<< ' ' << (rs.fastest ? 1 : 0) << ' ' << rs.tripTime << ' ' << (reltrip->Resting () ? (int)reltravel::PH_IDLE : reltrip->GetPhase())
 			<< ' ' << setprecision(15) << (reltrip->ArriveT() > 0.0 ? td.MJD_ref + reltrip->ArriveT() / 86400.0 : 0.0) << endl;
 	}
+
+	if (warpdrive) warpdrive->Write (ofs);
 
 	// (the trip under way, as planned at its start: how long ago that was on
 	// both clocks, its length, the first burn's end, the braking's start, top

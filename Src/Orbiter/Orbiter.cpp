@@ -65,6 +65,7 @@
 #include "ControlsUI.h"
 #include "Relativity.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "MfdWindow.h"
 #include "Transfer.h"
 #include "Replay.h"
@@ -1705,6 +1706,11 @@ void Orbiter::SetWarpFactor (double warp, bool force, double delay)
 			if (warp == td.Warp()) return;
 		}
 	}
+	if (warp > td.Warp() && warp > warpflight::Drive::TIME_ACC && WarpTrip ()) {
+		warp = std::max (warpflight::Drive::TIME_ACC, td.Warp());
+		flightevent::Post (flightevent::INFO, "Time warp limited", WARP_TRIP_LIMIT);
+		if (warp == td.Warp()) return;
+	}
 	if (fabs (warp-td.Warp()) > EPS) {
 		td.SetWarp (warp, delay);
 		if (td.WarpChanged()) ApplyWarpFactor();
@@ -1813,6 +1819,15 @@ std::string Orbiter::LatestQuicksave () const
 		if (best.empty () || t > bt) best = stem, bt = t;
 	}
 	return best.empty () ? std::string () : "Quicksave/" + best;
+}
+
+bool Orbiter::WarpTrip () const
+{
+	for (DWORD i = 0; g_psys && i < g_psys->nVessel(); i++) {
+		const warpflight::Drive *d = g_psys->GetVessel (i)->WarpIf ();
+		if (d && d->Now () != warpflight::IDLE) return true;
+	}
+	return false;
 }
 
 double Orbiter::AtmWarpLimit () const
@@ -2684,6 +2699,10 @@ VOID Orbiter::UpdateWorld ()
 		rec.End (corestats::RECORD);
 		// (something flying into the air at a time acceleration too high there)
 		if (td.Warp() > ATM_WARP_LIMIT && !(replay && replay->Active())) {
+			if (td.Warp() > warpflight::Drive::TIME_ACC && WarpTrip ()) {
+				CapWarp (warpflight::Drive::TIME_ACC);
+				flightevent::Post (flightevent::INFO, "Time warp limited", WARP_TRIP_LIMIT);
+			}
 			double lim = AtmWarpLimit ();
 			if (td.Warp() > lim) {
 				CapWarp (lim);

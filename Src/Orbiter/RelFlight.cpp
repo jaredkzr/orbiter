@@ -33,6 +33,7 @@
 #include "StarClass.h"
 #include "Vessel.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "MenuInfoBar.h"
 #include "Planet.h"
 #include "Structure.h"
@@ -416,7 +417,7 @@ void RigidBody::KerrUpdate (const BlackHole *bh, const std::vector<Source> &src,
 
 bool Vessel::SetRelDrive (double accel, bool on)
 {
-	if (on && (supervessel || attach)) return false;
+	if (on && (supervessel || attach || (warpdrive && warpdrive->Now () != warpflight::IDLE))) return false;
 	reldrive.accel = std::clamp (accel, -RELDRIVE_MAX_ACCEL, RELDRIVE_MAX_ACCEL); // (negative: reversed, along -z)
 	reldrive.on = on;
 	reldrive.until = 0.0;
@@ -534,6 +535,26 @@ void Vessel::RelDiverged ()
 {
 	reldrive.on = false;
 	if (reltrip) reltrip->Abort ("Drive stopped: trajectory error");
+}
+
+// Vessels: a warp drive's trip (WarpFlight.h)
+
+warpflight::Drive &Vessel::Warp ()
+{
+	if (!warpdrive) warpdrive = std::make_unique<warpflight::Drive> (this);
+	return *warpdrive;
+}
+
+bool Vessel::Carried () const
+{
+	return warpdrive && warpdrive->Carried () && !destroyed && fstatus == FLIGHTSTATUS_FREEFLIGHT;
+}
+
+void Vessel::WarpReleased ()
+{
+	resyncPending = true;
+	gfielddata.ngrav = 0; // (the bodies by it now: looked up anew)
+	proxyT = -1e100;
 }
 
 reltravel::Controller *Vessel::RelTrip (bool create)

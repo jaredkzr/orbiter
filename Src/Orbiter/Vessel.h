@@ -204,6 +204,7 @@ struct FRecord {	       // flight recorder status sample
 	const CelestialBody *ref; // status reference object
 	Vector rpos;	          // planet-relative position
 	Vector rvel;              // planet-relative velocity
+	bool carried = false;     // on a warp drive's trip: the position alone counts on to the next
 };
 
 struct FRecord_att {      // flight recorder attitude sample
@@ -223,6 +224,7 @@ typedef void (*VESSEL_Exit)(VESSEL *vessel);
 // =======================================================================
 // Class Vessel
 
+namespace warpflight { class Drive; }
 namespace reltravel { class Controller; }
 
 class Vessel: public VesselBase {
@@ -1538,6 +1540,14 @@ public:
 	reltravel::Controller *RelTrip (bool create = true);  // the trip autopilot (created on demand)
 	const reltravel::Controller *RelTripIf () const { return reltrip.get(); }
 
+	// A warp drive's trip (WarpFlight.h): the ship carried, its velocity kept
+	friend class warpflight::Drive;
+	warpflight::Drive &Warp ();                           // (created on demand)
+	const warpflight::Drive *WarpIf () const { return warpdrive.get(); }
+	bool Carried () const override;
+	void WarpReleased ();                                 // (let go: its own motion goes on from where it is)
+	void RecordWarp (const std::string &event);           // (to the flight recorder)
+
 	// manoeuvre nodes, in time order
 	const std::vector<maneuver::Node> &ManeuverNodes () const { return mnodes; }
 	DWORD AddManeuverNode (const maneuver::Node &node);  // returns its index
@@ -2073,6 +2083,7 @@ private:
 
 	RelDrive reldrive;                           // the ideal drive (relativistic travel)
 	std::unique_ptr<reltravel::Controller> reltrip; // its trip autopilot
+	std::unique_ptr<warpflight::Drive> warpdrive; // its trip on a warp drive
 	std::vector<maneuver::Node> mnodes;          // manoeuvre nodes (time order)
 	DWORD mnode_version = 0;
 	BurnState burn;
@@ -2220,6 +2231,7 @@ private:
 	bool bFRrecord;
 	// True if vessel is currently recording is flight data
 
+	bool frec_force = false; // (a sample in any case, at the step's end)
 	FRecord frec_last;
 	// Last saved flight status
 

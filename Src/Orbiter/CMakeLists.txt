@@ -119,6 +119,7 @@ set(common_src
 	Transfer.cpp
 	Conics.cpp
 	RelTravel.cpp
+	WarpFlight.cpp
 	WarpPath.cpp
 	RelFlight.cpp
 	StarClass.cpp

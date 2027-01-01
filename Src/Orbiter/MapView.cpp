@@ -12,6 +12,7 @@
 #include "Maneuver.h"
 #include "Transfer.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "Relativity.h"
 #include "Pane.h"
 #include "Astro.h"
@@ -370,7 +371,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 	// (on a relativistic trip: its own way drawn instead. The prediction
 	// keeps the drive as it is now, past where it will reverse)
 	const reltravel::Controller *trip = RelTripOf (g_focusobj);
-	if (pred && !(trip && trip->Engaged () && g_focusobj->Relativistic ())) {
+	if (pred && !g_focusobj->Carried () && !(trip && trip->Engaged () && g_focusobj->Relativistic ())) {
 		for (const auto &seg : pred->segs) {
 			std::vector<Vector> pts;
 			std::vector<double> ts;
@@ -466,6 +467,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 
 	DrawTransferPlan (dl);
 	DrawRelTrip (dl);
+	DrawWarpTrip (dl);
 	DrawNodes (dl, pred);
 
 	// add a node: click on the trajectory
@@ -690,6 +692,24 @@ void MapView::DrawRelTrip (ImDrawList *dl)
 	double ts, tt;
 	if (c->Remaining (ts, tt)) label += " at arrival, " + TripTimeStr (ts);
 	DrawMarker (dl, w.arrive, COL, label.c_str (), SHAPE_SQUARE);
+}
+
+void MapView::DrawWarpTrip (ImDrawList *dl)
+{
+	const warpflight::Drive *d = g_focusobj->WarpIf ();
+	if (!d || d->Now () == warpflight::IDLE || !d->Target ()) return;
+	const ImU32 COL = IM_COL32 (90, 200, 255, 230);
+	const std::vector<Vector> &path = d->Path ();
+	if (path.size () > 1) {
+		// (what is still ahead: one point of it each half second)
+		std::vector<Vector> ahead (1, g_focusobj->GPos ());
+		const double total = d->TimeLeft () / std::max (1.0 - d->Progress (), 1e-6);
+		const size_t i0 = d->Carried () ? (size_t)(d->Progress () * total / 0.5) + 2 : 0;
+		for (size_t i = i0; i + 1 < path.size (); i++) ahead.push_back (path[i]);
+		ahead.push_back (d->DropOut ());
+		DrawPath (dl, ahead, COL, 2.0f, !d->Carried ());
+	}
+	DrawMarker (dl, d->DropOut (), COL, ("Drop-out, " + TripTimeStr (d->TimeLeft ())).c_str (), SHAPE_SQUARE);
 }
 
 void MapView::DrawTripCue ()

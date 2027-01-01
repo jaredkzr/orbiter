@@ -379,7 +379,7 @@ void Predictor::Reset ()
 
 std::shared_ptr<Predictor::Input> Predictor::Snapshot (const Vessel *v, const Body *target, double days)
 {
-	if (!v || v->GetStatus() != FLIGHTSTATUS_FREEFLIGHT) return nullptr;
+	if (!v || v->GetStatus() != FLIGHTSTATUS_FREEFLIGHT || v->Carried ()) return nullptr;
 	double sim = td.SimT1;
 	auto in = std::make_shared<Input>();
 	in->t0 = sim;
