@@ -2,7 +2,7 @@
 
 A fork of the Orbiter space flight simulator: native Linux, a Vulkan graphics
 client, its own start experience (worlds, the world map) and ships. Building and
-running: [LINUX.md](LINUX.md). Tests: [Tests/README.md](Tests/README.md).
+running: [LINUX.md](LINUX.md).
 
 ## Rules
 
@@ -29,10 +29,12 @@ running: [LINUX.md](LINUX.md). Tests: [Tests/README.md](Tests/README.md).
 | `Src/Platform/posix` | the start screen, world map, worlds, missions |
 | `Src/Vessel` | the ships (`DeltaGliderV` is the flagship) |
 | `Src/Systems`, `Src/Person` | ship systems; people in the cabin |
-| `OVP/VulkanClient` | the graphics client |
+| `OVP/VulkanClient` | the graphics client; its settings and their text: `GfxSettings.cpp` |
 | `Config/Controls/Functions.cfg` | the configurable controls: labels and default keys |
+| `Config/Vessels/*.controls` | a ship's own controls |
+| `Tests` | unit tests (`*.cpp`), sessions played by script (`Launchpad`, `Input`: `*.input`), all registered in `Tests/CMakeLists.txt` |
 | `Utils/Playtest` | drives a real session, for playtests |
-| `Doc` | the manuals and format references |
+| `Doc` | the manuals and format references (`docs/` holds design notes) |
 | `out/` | builds, reviews, notes: not in git |
 
 ## Build and test
@@ -44,14 +46,17 @@ ctest --preset linux-x64-headless-release -R '^Launchpad\.'   # one area, serial
 ```
 
 - Run `ctest` without `-j`: parallel sessions overwrite each other's `Orbiter.cfg`.
-- After adding a source file, run `cmake .` in the build tree.
+- Source files are listed by name: add a new one to `Src/Orbiter/CMakeLists.txt`,
+  `Headless.cmake` or the module's own list, then run `cmake .` in the build tree.
 - Run the game offscreen in tests (`ORBITER_VK_OFFSCREEN=1`): no windows on the
   user's desktop. Screenshots: `ORBITER_VK_SCREENSHOT=<png>`,
   `ORBITER_VK_SCREENSHOT_FRAME=<n>`, `ORBITER_VK_SCREENSHOT_EXIT=1`.
 - Memory is limited (30 GB): one Orbiter session per agent, `-j6`, and at least
   8 GB free before a build.
 - Start nothing heavy on the CPU or GPU while the user plays (an `Orbiter`
-  running from `out/play-*`). `~/orbiter-wt/aaa-run.sh` queues runs around that.
+  running from `out/play-*`). Queue runs around that with
+  `AAA_CWD=<worktree> ~/orbiter-wt/aaa-run.sh -p <name> <command>` (without `-p`:
+  alone on the machine, for timings).
 - `out/play-new` is the user's play copy; its `Worlds` and `Photos` exist nowhere
   else. Never clean it, and refresh it only when asked.
 - In `.input` tests, `@ui:<label>` finds a control by its visible label: a new
@@ -84,4 +89,4 @@ The voice is that of a polished commercial space sim: confident, short, exact.
   may take names in the spirit of Star Trek; clear beats clever.
 - **Form:** sentence case; capitals only for instrument and status labels
   (*PAUSED*, *MFD*). No full stop after a label or a single phrase. A real
-  ellipsis (…) only when a button opens a further step. Units with a space: *12 km*.
+  ellipsis (…) only when a button opens a further step. Units with a space (*12 km*), but *50%* and *20°*. British spelling.
