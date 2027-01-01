@@ -92,7 +92,7 @@ const double TURN_FAST = 12.0;         // [deg/s] and the nose comes round to it
 const double ROLL_FAST = 20.0;         // [deg/s] and above Mach 4 (the yaw that goes with it is the jets' and the rudders')
 const double Q_FLY = 20.0;             // [Pa] the flight computer flies the ship from here
 const double ALPHA_SLOW = 25.0;        // [deg] slow, the most the stick asks for
-const double LIMIT_BUFFET = 0.4;       // the shake at that limit, a share of a full stall's
+const double LIMIT_BUFFET = 0.55;      // the shake at that limit, a share of a full stall's
 const double ROLL_SLOW = 60.0, ROLL_GEAR = 40.0; // [deg/s] slow, the roll rate at full stick, gear up and down
 
 double SmoothStep (double a, double b, double x)
