@@ -7,13 +7,19 @@
 #include "DlgInfo.h"
 #include "Celbody.h"
 #include "Psys.h"
+#include "Camera.h"
+#include "Vessel.h"
+#include "UiTheme.h"
 #include "Astro.h"
 #include "Element.h"
 #include "imgui.h"
 #include "imgui_extras.h"
 #include "IconsFontAwesome6.h"
+#include <algorithm>
 
 extern PlanetarySystem *g_psys;
+extern Camera *g_camera;
+extern Vessel *g_focusobj;
 
 // a number of FloatStr or DistStr with its unit: "12.3k", "N" -> "12.3 kN"
 static std::string Si(const char *number, const char *unit) {
@@ -907,13 +913,19 @@ void DlgInfo::DrawInfoBase(Base *base) {
 
 void DlgInfo::OnDraw() {
         ImGuiWindowFlags window_flags = ImGuiChildFlags_ResizeX;
-        ImGui::BeginChild("ChildL", ImVec2(250, 0), true, window_flags);
+        // (wide enough for both buttons at any interface size)
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float buttons = ImGui::CalcTextSize("Current ship").x + ImGui::CalcTextSize("Camera target").x + 4*style.FramePadding.x + style.ItemSpacing.x;
+        ImGui::BeginChild("ChildL", ImVec2(std::max(ui::Px(250), buttons + 2*style.WindowPadding.x + style.ScrollbarSize), 0), true, window_flags);
         {
-            ImVec2 button_sz(ImVec2(ImGui::GetContentRegionAvail().x/2, 20));
-
-            ImGui::Button("Current ship");
+            ImGui::BeginDisabled(!g_focusobj);
+            if (ImGui::Button("Current ship")) SetBody(g_focusobj);
+            ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::Button("Camera target");
+            Body *target = g_camera->Target();
+            ImGui::BeginDisabled(!target);
+            if (ImGui::Button("Camera target")) SetBody(target);
+            ImGui::EndDisabled();
             DrawTree();
         }
         ImGui::EndChild();
