@@ -1106,6 +1106,7 @@ void Camera::SetGroundMode (ExtCamMode mode, const Body *ref, double lng, double
 	go.lng = lng;
 	go.lat = lat;
 	double elev = GroundElevation ((const Planet*)ref, lng, lat, alt);
+	if (!alt_above_ground) elev = GroundElevation ((const Planet*)ref, lng, lat, alt-elev); // (the detail goes by the height above ground, as in Update)
 	if (alt_above_ground) { // measure altitude from elevated ground
 		go.alt = alt;
 		go.alt0 = alt+elev;
