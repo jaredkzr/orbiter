@@ -196,6 +196,14 @@ set_target_properties(Particles.Pool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBI
 add_test(NAME Particles.Pool COMMAND $<TARGET_FILE:Particles.Pool>)
 set_tests_properties(Particles.Pool PROPERTIES TIMEOUT 60)
 
+# The automatic exposure (CPU only, no Vulkan)
+add_executable(Vulkan.Exposure VulkanExposure.cpp)
+target_include_directories(Vulkan.Exposure PRIVATE ${CMAKE_SOURCE_DIR}/OVP/VulkanClient)
+target_link_libraries(Vulkan.Exposure Catch2::Catch2WithMain)
+set_target_properties(Vulkan.Exposure PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Vulkan.Exposure COMMAND $<TARGET_FILE:Vulkan.Exposure>)
+set_tests_properties(Vulkan.Exposure PROPERTIES TIMEOUT 60)
+
 # Conics of transfer planning (Lambert, departure hyperbola, B-plane)
 add_executable(Transfer.Conics Transfer.Conics.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Conics.cpp
@@ -2480,6 +2488,16 @@ if (ORBITER_TEST_EXE)
 				set_tests_properties(Vulkan.ExposureCheck PROPERTIES TIMEOUT 1500
 					PASS_REGULAR_EXPRESSION "ExposureCheck: passed"
 					FAIL_REGULAR_EXPRESSION "ExposureCheck: failed")
+				# the camera turned, zoomed, into the night, a take-off: the exposure steady
+				add_test(
+					NAME "Vulkan.ExposureMotion"
+					COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tests/Exposure/run.py motion
+						--build ${ORBITER_BINARY_ROOT_DIR} --out ${CMAKE_CURRENT_BINARY_DIR}/ExposureMotion
+					WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+				)
+				set_tests_properties(Vulkan.ExposureMotion PROPERTIES TIMEOUT 900
+					PASS_REGULAR_EXPRESSION "ExposureMotion: passed"
+					FAIL_REGULAR_EXPRESSION "ExposureMotion: failed")
 			endif()
 		endif()
 		# the sky through a black hole: the client's ray tracer against the

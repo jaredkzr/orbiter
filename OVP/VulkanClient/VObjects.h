@@ -274,6 +274,9 @@ private:
 	float glassGlow[2][3] = {};
 	struct JetState { double level = 0.0, on = 0.0; }; // attitude jets: the level drawn (falling after the cut), time since lit [s]
 	std::vector<JetState> jets;
+	float flameShown = 1.0f; // (... how much of their light the newest of them show)
+	bool flameSeen = false; // (engines running as the ship is first drawn: in full at once)
+	std::vector<double> flameLit; // an engine's flame: how long it has been lit [s] (exposure::PlumeLit)
 	std::vector<uint8_t> plumeExhaust; // exhausts drawn as plume volumes this frame
 	/// engine smoke: a ring of particles per exhaust
 	struct SmokeRing : ParticleRing { // (sys, first, capacity, head, lastEmit, life: ParticleRing)
@@ -307,7 +310,7 @@ private:
 	/// plumes as light sources this frame (global position, emission, side area)
 	// (PlumeInfo: three points along the flame; the flame's end, lighting
 	// its smoke only (endSmoke: its share, 0: none))
-	struct PlumeLight { VECTOR3 pos[3]; double radius[3]; float col[3]; double area; float smoke; VECTOR3 endPos; double endRadius, endArea; float endSmoke; bool jet = false; }; // (jet: an attitude thruster's)
+	struct PlumeLight { VECTOR3 pos[3]; double radius[3]; float col[3]; double area; float smoke; VECTOR3 endPos; double endRadius, endArea; float endSmoke; bool jet = false; float lit = 1.0f; }; // (jet: an attitude thruster's)
 	std::vector<PlumeLight> plumeLights;
 	/// distant flames drawn as points of light this frame (CollectPlumes, RenderExhaust)
 	std::vector<PVtx> plumePoints;

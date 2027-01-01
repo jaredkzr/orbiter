@@ -73,6 +73,8 @@ struct LightSource {
 	float smoke = 1.0f;     // the share of its light the smoke takes (a flame: its drawn radiance over its light's; VObjects.cpp)
 	bool cabin = false;     // lights cabins only (VkMesh::GRP_CABIN; lights.glsl)
 	bool window = false;    // of cabins: the glow outside their windows, brightest towards dir (rtlight_trace.comp WindowGlow): by rays only
+	float lit = 1.0f;       // a flame just lit: the share of its light shown yet (exposure::PlumeLit)
+	bool jet = false;       // an attitude thruster's flame
 	bool flame = false;     // an engine's flame: shadowed by the dust and smoke around it (lights.glsl FlameOcc)
 	uint64_t room = 0;      // a lamp in a room, a bay or a well: its key (RoomLight), its light ends at what it meets
 };
@@ -311,7 +313,7 @@ public:
 	/// how many times brighter than the camera's exposure has them the stars are drawn
 	float StarsShown () const;
 	/// the light from all sides at p, without lamps: the star's, the planets', the sky's
-	double DayLight (const VECTOR3 &p) const;
+	double DayLight (const VECTOR3 &p, double sunShare = 1.0) const; // (sunShare: of the direct sunlight)
 	/// what the air of body hp leaves of the star's light at p
 	double AirClear (OBJHANDLE hp, const VECTOR3 &p) const;
 	double GroundFill (const VECTOR3 &gpos) const;
@@ -401,6 +403,9 @@ public:
 	/// exposure (0: the frame's meter alone - the subject a speck, off the
 	/// screen, the cockpit, no vessel focused; 1: its size on the screen)
 	void MeterSubject (const std::vector<LightSource> &ls);
+	/// The light at the camera and the ship in focus, before the frame is drawn: what its exposure is worked out from
+	/// (VulkanClient::CameraExposure, Exposure.h)
+	void MeterLight ();
 	float subjectLogLum = 0.0f, subjectWeight = 0.0f;
 	float subjectLit = 0.0f; // the same meter's light from all sides together (scene units): 0 in the dark
 	float subjectOnScreen = 0.0f; ///< its size on the screen alone (0: small or out of view, 1: large), however it is lit
@@ -408,6 +413,9 @@ public:
 	float nearGround = 0.0f;
 	/// and in an air: 1 up to 15 km, 0 from 40 km up
 	float inAir = 0.0f;
+	/// close over it: 1 up to 30 m, 0 from 150 m; the camera's height over the ground [m] (MeterLight)
+	float atGround = 0.0f;
+	double camHeight = 1e9;
 	/// the picture style's floor of light: what it shows of a white surface; the exposure the stars are shown at (0: the camera's; PostFX::Look, set each frame)
 	float floorLight = 0.0f, starExposure = 0.0f;
 	/// the Milky Way's band and the airglow's line from orbit so many times brighter (the balanced picture)
@@ -438,6 +446,8 @@ public:
 	float subjectGas = 0.0f;
 	/// the light of the engine flames in the scene (their irradiance x distance^2 [units of sunlight x m^2])
 	float flamePower = 0.0f;
+	/// ... and what they light in the view, as cameraLit: engines in full, though just lit and not yet shown so
+	float flamesSeen = 0.0f;
 	/// light of a point source at a (global) reaching b through a gas
 	/// giant's decks and gas (green): the unscattered share (direct) and the
 	/// share diffused by the clouds on the way (diffuse); false if no decks

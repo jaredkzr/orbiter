@@ -2,6 +2,7 @@
 // Licensed under the MIT License
 
 #include "VObjects.h"
+#include "Exposure.h"
 #include "WaterFx.h"
 #include "CrashFire.h"
 #include "Fireball.h"
@@ -3357,6 +3358,8 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 		bool spill = !internal && !(vis & LightEmitter::VIS_EXTERNAL);
 		if (internal && !(vis & LightEmitter::VIS_COCKPIT)) continue;
 		double in = le->GetIntensity();
+		// (a lamp a ship has for its engines' light, by their thrust: with the flames)
+		if (le->GetType () == LightEmitter::LT_POINT && (vis & LightEmitter::VIS_EXTERNAL) && le->GetIntensityRef ()) in *= flameShown;
 		if (in <= 0.0) continue;
 		static const bool noSpill = getenv ("ORBITER_VK_SPILL") && !atoi (getenv ("ORBITER_VK_SPILL")); // (ORBITER_VK_SPILL=0: no light out of its rooms, for tests)
 		if (spill && noSpill) continue;
@@ -3471,7 +3474,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 				l.att[0] = pl.jet ? soft * PI / area : 0.0, l.att[1] = 0.0, l.att[2] = PI / area; // (by night no brighter near a jet than a metre off)
 				for (int c = 0; c < 3; c++) l.col[c] = pl.col[c];
 				l.smoke = pl.smoke;
-				l.flame = true;
+				l.flame = true, l.jet = pl.jet, l.lit = pl.lit;
 				lights.push_back (l);
 			}
 			// (the smoke at the flame's end, for the brightest: a point lighting
@@ -3494,7 +3497,7 @@ void VVessel::CollectLights (std::vector<LightSource> &lights)
 				l.att[0] = 12.0, l.att[1] = 0.0, l.att[2] = PI / std::max (pl.endArea, area);
 				for (int c = 0; c < 3; c++) l.col[c] = pl.col[c] * HULL;
 				l.smoke = pl.endSmoke / HULL;
-				l.flame = true;
+				l.flame = true, l.jet = pl.jet, l.lit = pl.lit;
 				lights.push_back (l);
 			}
 		}
@@ -3671,6 +3674,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 	plumeExhaust.assign (n, 0);
 	plumeLights.clear ();
 	plumePoints.clear ();
+	flameShown = 1.0f;
 	if (!pr.enabled) return;
 	VECTOR3 as;
 	vessel->GetAirspeedVector (FRAME_LOCAL, as);
@@ -3716,7 +3720,13 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 			if (lvl > 0.0) flash = (float)(1.0 + 1.2 * exp (-std::max (j.on - dt, 0.0) / FLASH));
 			lvl = j.level;
 		}
+		// (an engine's flame comes to its light over a third of a second, as the exposure has closed for it)
+		if (flameLit.size () < n) flameLit.resize (n, 0.0);
+		const double sinceLit = flameLit[i];
+		flameLit[i] = lvl <= 0.0 ? 0.0 : !flameSeen ? 1.0 : sinceLit + std::min (dt, vkc::FrameDt (oapiGetSysStep ()));
 		if (lvl <= 0.0) continue;
+		const float shown = jet || type == PlumeType::ColdGas ? 1.0f : (float)exposure::PlumeLit (flameLit[i]);
+		flameShown = std::min (flameShown, shown);
 		VECTOR3 gd = mul (grot, *es.ldir);
 		PlumeDraw pd{};
 		VECTOR3 gn = gpos + mul (grot, *es.lpos) - gd * es.lofs;
@@ -3748,7 +3758,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 		pd.ambientPressure = pa;
 		pd.airDensity = rho;
 		pd.type = type;
-		pd.brightness = o.brightness * flash;
+		pd.brightness = o.brightness * flash * shown;
 		pd.flicker = (float)(1.0 - 0.5 * es.modulate * uni (rng));
 		pd.sunlight = sun;
 		pd.tint = es.tex ? (VkTexture*)es.tex : nullptr;
@@ -3805,7 +3815,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 				float endSmoke = (float)(SmokeShare (info) * lit * (END_DENSE + (1.0 - END_DENSE) * (1.0 - std::clamp ((airP - 0.3) / 0.3, 0.0, 1.0))));
 				PlumeLight pl{ { scene->GlobalPos (info.lightPos[0]), scene->GlobalPos (info.lightPos[1]), scene->GlobalPos (info.lightPos[2]) },
 					{ info.lightRadius[0], info.lightRadius[1], info.lightRadius[2] }, { info.lightCol[0], info.lightCol[1], info.lightCol[2] }, info.lightArea, SmokeShare (info),
-					scene->GlobalPos (info.end), info.endRadius, 2.0 * info.endRadius * info.length, endSmoke, jet };
+					scene->GlobalPos (info.end), info.endRadius, 2.0 * info.endRadius * info.length, endSmoke, jet, shown };
 				plumeLights.push_back (pl);
 			}
 		}
@@ -3814,6 +3824,7 @@ void VVessel::CollectPlumes (PlumeRenderer &pr)
 			if (i < contrails.size()) contrails[i].Reset ();
 		}
 	}
+	flameSeen = true;
 }
 
 // A flame far away, a few pixels across or less, is easily missed by the
