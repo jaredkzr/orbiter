@@ -10,6 +10,7 @@
 #include "Orbiter.h"
 #include "Vessel.h"
 #include "Celbody.h"
+#include "Planet.h"
 #include "Psys.h"
 #include "Astro.h"
 #include "Maneuver.h"
@@ -71,6 +72,11 @@ namespace reltravel {
 		const double REST_SPEED = 1.0;         // [m/s] braking to rest: at rest
 		const double CLEAR_LOOK = 10.0;        // [s] waiting for a clear departure: looked ahead again after this
 		const double WARP_NOTE = 1.0;          // [s] the time warp reported as held down for this long
+		const double ORBIT_CLEAR = 50e3;       // [m] an orbit chosen for the pilot: this far above the ground and its mountains,
+		const double ORBIT_AIR = 1e-11;        // [kg/m^3] in air no denser than this,
+		const double ORBIT_HILL = 1.0 / 3.0;   // and within this part of the body's Hill sphere
+		const double HOLD_CATCH_UP = 4.0;      // (by a planet: pushed back up with at most this many times its weight)
+		const double HOLD_MIN_CORR = 0.05;     // [m/s^2] (by a body of little gravity: corrections up to this)
 
 		/// Arrival later than the soonest (T0 from now) by this, for a coast
 		/// of FLIP_COAST between the burns: the coast grows as sqrt (2 T0 dT)
@@ -141,7 +147,14 @@ namespace reltravel {
 				settings.star = startargets::Get ().Find (n.c_str() + 5);
 				if (const Star *b = StarBody (settings.star)) settings.target = b, settings.star = -1; // (saved before it was a body)
 			}
-			else settings.target = g_psys->GetObj (n.c_str(), true);
+			else {
+				settings.target = g_psys->GetObj (n.c_str(), true);
+				if (!settings.target) { // (saved with '_' for ' ')
+					std::string s (n);
+					std::replace (s.begin (), s.end (), '_', ' ');
+					settings.target = g_psys->GetObj (s.c_str (), true);
+				}
+			}
 			if (HasTarget ()) settings.targetName.clear();
 		}
 		if (settings.star >= 0) return settings.star < (int)startargets::Get ().Stars ().size ();
@@ -184,8 +197,10 @@ namespace reltravel {
 	{
 		settings.target = b, settings.star = -1, settings.targetName.clear ();
 		if (settings.altitude > 1e12) settings.altitude = 1e6; // (from a star's distance)
-		if (b && b->Type () == OBJTP_STAR && ((const Star*)b)->CatalogueIndex () >= 0) // (a star's default distance)
-			settings.altitude = std::max (startargets::Get ().ArrivalDistance (((const Star*)b)->CatalogueIndex ()) - b->Size (), b->Size ());
+		if (b && b->Type () == OBJTP_STAR) { // (a star's default distance; the Sun, of no catalogue: 1 AU)
+			const Star *st = (const Star*)b;
+			settings.altitude = std::max ((st->CatalogueIndex () >= 0 ? startargets::Get ().ArrivalDistance (st->CatalogueIndex ()) : AU) - b->Size (), b->Size ());
+		}
 		if (b && b->Type () == OBJTP_BLACKHOLE) {
 			// (where the drive can hold the vessel: Newton's GM/r^2, a share of
 			// the drive's acceleration; out of the strongest field)
@@ -193,6 +208,51 @@ namespace reltravel {
 			double r = std::max (BH_ARRIVE_R * K.M, std::sqrt (Ggrav * b->Mass () / (BH_HOVER_SHARE * settings.accel)));
 			settings.altitude = r - b->Size ();
 		}
+	}
+
+	void Controller::ArrivalDefaults (const Body *b, int &arrival, double &altitude)
+	{
+		arrival = ARRIVE_REST;
+		if (!b) return;
+		if (b->Type () != OBJTP_PLANET) {
+			if (b->Type () != OBJTP_STAR && b->Type () != OBJTP_BLACKHOLE) altitude = 1e6; // (a vessel)
+			return;
+		}
+		const Planet *p = (const Planet*)b;
+		const double R = p->Size ();
+		// (out of the air: where it is as thin as the Earth's some 350 km up)
+		double air = 0.0;
+		ATMPARAM prm;
+		if (p->AtmParams ())
+			for (air = 50e3; air < p->AtmAltLimit () && p->GetAtmParam (air, 0.0, 0.0, &prm) && prm.rho > ORBIT_AIR; air *= 1.05);
+		double alt = std::max ({ 0.05 * R, ORBIT_CLEAR, air, p->MaxElevation () + ORBIT_CLEAR });
+		const double step = 0.5 * std::pow (10.0, std::floor (std::log10 (alt)));
+		altitude = std::ceil (alt / step - 1e-9) * step;
+		// (room for an orbit: well within where the body's own gravity rules)
+		double room = 1e300;
+		if (const CelestialBody *c = p->ElRef (); c && c != p && c->Mass () > 0.0)
+			room = ORBIT_HILL * (p->GPos () - c->GPos ()).length () * std::cbrt (p->Mass () / (3.0 * c->Mass ()));
+		if (R + altitude < room) arrival = ARRIVE_ORBIT;
+	}
+
+	void Controller::ChooseTarget (const Body *b)
+	{
+		if (b && b == settings.target && settings.star < 0) return;
+		SetTarget (b);
+		ArrivalDefaults (b, settings.arrival, settings.altitude);
+	}
+
+	void Controller::ChooseStar (int i)
+	{
+		if (const Star *b = StarBody (i)) { ChooseTarget (b); return; }
+		if (i >= 0 && i == settings.star) return;
+		SetStar (i);
+		settings.arrival = ARRIVE_REST;
+	}
+
+	const Body *Controller::Home ()
+	{
+		return g_psys ? g_psys->GetPlanet ("Earth", true) : nullptr;
 	}
 
 	Vector Controller::Gravity (const Vector &x, const Vector &v) const
@@ -228,14 +288,28 @@ namespace reltravel {
 		message = "Trimming the orbit";
 	}
 
-	void Controller::Hold ()
+	bool Controller::FallsIn () const
+	{
+		const CelestialBody *b = vessel->ElRef ();
+		if (!b || b->Type () != OBJTP_PLANET || vessel->GroundContact ()) return false;
+		Vector r (vessel->GPos () - b->GPos ()), v (vessel->GVel () - b->GVel ());
+		const double mu = Ggrav * b->Mass (), d = r.length (), h2 = crossp (r, v).length2 ();
+		if (d < b->Size ()) return false;
+		const double en = 0.5 * v.length2 () - mu / d;
+		if (en >= 0.0 && dotp (r, v) > 0.0) return false; // (leaving)
+		const double e = std::sqrt (std::max (0.0, 1.0 + 2.0 * en * h2 / (mu * mu)));
+		return h2 / (mu * (1.0 + e)) < b->Size ();
+	}
+
+	void Controller::Hold (const Body *by)
 	{
 		// at rest relative to the hole, at the arrival point: the drive's
 		// acceleration of an observer at rest there, and corrections back to
 		// the point (critically damped over HOLD_TIME); by a star: against
-		// its gravity (Newton's)
+		// its gravity (Newton's); by a planet: with it, as it falls about its
+		// primary
 		const BlackHole *bh = vessel->StrongFieldHole ();
-		const Body *tb = bh ? (const Body*)bh : settings.target;
+		const Body *tb = bh ? (const Body*)bh : by ? by : settings.target;
 		if (!tb || vessel->InsideHorizon ()) { Stop (PH_FAILED, "Can't hold position"); return; }
 		Vector rp (vessel->GPos () - tb->GPos ()), rv (vessel->GVel () - tb->GVel ());
 		if (!holdSet) holdPos = rp, holdSet = true;
@@ -245,17 +319,26 @@ namespace reltravel {
 		// (by a star the hover is weak, the corrections would swing the
 		// thrust about faster than the vessel turns: gentler, and at most
 		// half the hover, the thrust within 30 deg of it)
+		const bool planet = tb->Type () == OBJTP_PLANET;
+		if (planet) hover += g_psys->Gacc (tb->GPos (), tb);
 		double w = 2.0 / (bh ? HOLD_TIME : HOLD_TIME_STAR);
+		if (planet) w = std::min (w, 0.25 / std::max (td.SimDT, 1e-9)); // (steady over a time warp's steps)
 		Vector corr ((holdPos - rp) * (w * w) - rv * (2.0 * w));
 		if (!bh) {
 			// (towards the point at a speed it can stop from with the
 			// correction available: sqrt (2 a d), else w d, then matched)
-			double cmax = 0.5 * hover.length ();
+			double cmax = std::max (0.5 * hover.length (), planet ? HOLD_MIN_CORR : 0.0);
 			Vector dp (holdPos - rp);
 			double d = dp.length ();
 			Vector vd (d > 0.0 ? dp * (std::min (w * d, std::sqrt (cmax * d)) / d) : Vector ());
 			corr = (vd - rv) * (2.0 * w);
-			if (corr.length () > cmax) corr *= cmax / corr.length ();
+			if (planet && hover.length () > 0.0) { // (up as hard as it takes: it fell while it turned)
+				const Vector up (hover.unit ());
+				const double c = std::clamp (dotp (corr, up), -cmax, HOLD_CATCH_UP * hover.length ());
+				Vector side (corr - up * dotp (corr, up));
+				if (side.length () > cmax) side *= cmax / side.length ();
+				corr = up * c + side;
+			} else if (corr.length () > cmax) corr *= cmax / corr.length ();
 		}
 		Vector alpha (hover + corr);
 		attErr = Point (alpha.unit ());
@@ -549,7 +632,7 @@ namespace reltravel {
 			if (i != NAVMODE_HOLDALT) vessel->ClrNavMode (i);
 		tArrive = settings.fastest ? 0.0 : td.SimT0 + settings.tripTime;
 		phase = PH_ALIGN;
-		aligned = guided = stopped = trimming = holdSet = false;
+		aligned = guided = stopped = trimming = holdSet = hovering = false;
 		fails = replans = 0;
 		cur = Plan (), nextTry = 0.0, attErr = Pi;
 		tFinal = 0.0;
@@ -694,7 +777,7 @@ namespace reltravel {
 		// else the ideal drive turns the vessel)
 		Vector tgt (dir * driveSign);
 		if (!IdealTurns ()) return vessel->SteerTowards (tgt, Vector (0, 0, 1));
-		return vessel->TurnTowards (tgt, Vector (0, 0, 1), (phase == PH_HOLD ? HOLD_TURN_RATE : IDEAL_TURN_RATE) * td.SimDT);
+		return vessel->TurnTowards (tgt, Vector (0, 0, 1), (phase == PH_HOLD || hovering ? HOLD_TURN_RATE : IDEAL_TURN_RATE) * td.SimDT);
 	}
 
 	bool Controller::IdealTurns () const
@@ -708,7 +791,7 @@ namespace reltravel {
 		// attitude exact: a hundredth of a degree off pushes sideways at tens
 		// of m/s^2)
 		double shipStep = td.SimDT / GammaOfU (vessel->ProperVel ());
-		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || td.Warp () > RCS_WARP * 1.001 || phase == PH_HOLD;
+		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || td.Warp () > RCS_WARP * 1.001 || phase == PH_HOLD || hovering;
 	}
 
 	void Controller::Drive (const Vector &alpha, double tEnd)
@@ -798,11 +881,11 @@ namespace reltravel {
 			}
 			char buf[128];
 			snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());
-			// (at rest by a black hole, or a star (its gravity: falling in
-			// else): held there)
+			// (at rest by a black hole, a star or a planet (its gravity:
+			// falling in else): held there)
 			const BlackHole *bh = settings.target && settings.target->Type () == OBJTP_BLACKHOLE ? (const BlackHole*)settings.target : nullptr;
-			bool star = settings.target && settings.target->Type () == OBJTP_STAR;
-			if (settings.arrival == ARRIVE_REST && ((bh && vessel->StrongFieldHole () == bh) || star)) {
+			bool body = settings.target && (settings.target->Type () == OBJTP_STAR || settings.target->Type () == OBJTP_PLANET);
+			if (settings.arrival == ARRIVE_REST && ((bh && vessel->StrongFieldHole () == bh) || body)) {
 				LOGOUT ("Relativistic travel: %s %s: holding there", vessel->Name(), buf);
 				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position");
 				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
@@ -879,9 +962,18 @@ namespace reltravel {
 		// the drive less gravity (the plan is free of it), the attitude towards it
 		Vector g (Gravity (vessel->GPos(), vessel->GVel()));
 		Vector alpha (dir * settings.accel - g);
-		attErr = Point (alpha.unit());
+		if (!hovering) attErr = Point (alpha.unit());
 		if (!aligned) {
 			phase = PH_ALIGN;
+			// (waiting in no orbit - let go from a hold, or on the way up -
+			// it would fall in: held where it is)
+			auto wait = [&] {
+				if (!hovering && !FallsIn ()) { vessel->SetRelDrive (settings.accel, false); return; }
+				const std::string msg = message;
+				if (!hovering) hovering = true, holdSet = false;
+				Hold (vessel->ElRef ());
+				if (Engaged ()) message = msg;
+			};
 			// (a clear departure: not through the body it starts from)
 			const Body *blocker = nullptr;
 			if (!ClearPath (vessel->GPos(), dir, settings.target, blocker)) {
@@ -890,7 +982,7 @@ namespace reltravel {
 					double dt = ClearDeparture (dir);
 					clearAt = dt >= 0.0 ? now + dt : -1.0, clearCheck = now;
 				}
-				vessel->SetRelDrive (settings.accel, false);
+				wait ();
 				return;
 			}
 			// (nor on through the body the target is about: a vessel in low
@@ -902,10 +994,11 @@ namespace reltravel {
 				if (!ClearPath (xa, (vessel->GPos () - xa).unit (), settings.target, blocker, tp, tr.tArrive)) {
 					message = "Waiting for a clear arrival (" + DisplayName (tp) + ")";
 					clearAt = -1.0, clearCheck = -1e10;
-					vessel->SetRelDrive (settings.accel, false);
+					wait ();
 					return;
 				}
 			}
+			if (hovering) hovering = false, attErr = Point (alpha.unit ());
 			if (attErr > ALIGN_LIMIT) { message = "Aligning"; vessel->SetRelDrive (settings.accel, false); return; }
 			aligned = true;
 			message = late ? "Set arrival missed: as soon as possible" : "Under way";

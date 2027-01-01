@@ -3985,7 +3985,7 @@ OAPIFUNC bool oapiGetNamedStar (int i, NAMEDSTAR *star);
  */
 typedef struct {
 	OBJHANDLE hTarget; ///< celestial body or vessel
-	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude
+	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude; -1: as when the pilot picks the target, arrival and altitude by what suits it ('altitude' ignored; the target it has already: as set)
 	double altitude;   ///< above the target's surface [m] (a star: the distance from it; 0: its default, where its light is the Sun's at 1 AU; a black hole: above its horizon, 0: its default, where the drive holds the vessel with a quarter of its acceleration, at least 20 GM/c^2 out)
 	double accel;      ///< proper acceleration [m/s^2] (at most 10^6 g)
 	int fastest;       ///< nonzero: as soon as possible; else arriving after tripTime
@@ -3998,7 +3998,7 @@ typedef struct {
  *   autopilot's, else a preview from the current state).
  */
 typedef struct {
-	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a black hole, on the drive)
+	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a celestial body, on the drive)
 	int planOk;        ///< nonzero: the plan is valid
 	double arriveMJD;  ///< arrival (Solar System time)
 	double tripTime;   ///< time to the arrival from now (Solar System) [s]

@@ -192,6 +192,7 @@ public:
 
 	inline double AtmRadLimit () const { return atm.radlimit; }
 	inline double AtmAltLimit () const { return atm.altlimit; }
+	inline double MaxElevation () const { return maxelev; } // (as configured)
 	inline double AtmAttenuationLimit () const { return atm_attenuationalt; }
 	inline double AtmHazeRange () const { return hazerange; }
 	inline double AtmHazeShift () const { return hazeshift; }

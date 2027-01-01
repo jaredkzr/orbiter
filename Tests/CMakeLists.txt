@@ -698,6 +698,16 @@ if (ORBITER_TEST_EXE)
 	# relativistic flight: the ideal drive, clocks, impacts at speed, prediction
 	set_tests_properties(Scenario.RelFlightTest PROPERTIES TIMEOUT 120)
 	set_tests_properties(Scenario.RelTripTest PROPERTIES TIMEOUT 400)
+	# ... at rest by planets and moons, big and small: held there, under time warp, disengaged
+	set_tests_properties(Scenario.RelHoldTest PROPERTIES TIMEOUT 200)
+	# ... one ship to Proxima b and home, saved and loaded on the way
+	set_tests_properties(Scenario.RelRoundTripTest PROPERTIES TIMEOUT 200 FIXTURES_SETUP RelRoundTrip)
+	add_test(
+		NAME Scenario.RelRoundTripBackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/RelRoundTrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.RelRoundTripBackTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED RelRoundTrip)
 	# interstellar flight: deep space, ship-time warp, a trip to a star
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime

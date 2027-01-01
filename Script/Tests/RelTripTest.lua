@@ -36,7 +36,7 @@ local function fly(name, spec, limit)
 		seen.vmax = math.max(seen.vmax, rs.speed)
 		seen.dmin = math.min(seen.dmin, len(sub(v:get_globalpos(), oapi.get_globalpos(ht))))
 		if not seen.departed and ri.phase ~= "Aligning" then seen.departed = oapi.get_simmjd() end
-	until ri.phase == "Arrived" or ri.phase == "No trip" or oapi.get_systime() - t0 > limit
+	until ri.phase == "Arrived" or ri.phase == "Holding" or ri.phase == "No trip" or oapi.get_systime() - t0 > limit
 	local arrived = oapi.get_simmjd()
 	oapi.set_tacc(1)
 	proc.wait_frames(5)
@@ -73,7 +73,7 @@ local function main()
 		string.format("Mars orbit %.1f x %.1f km at 1000 g", s.pe / 1000, s.ap / 1000))
 
 	s = fly("T2", {target = "Moon", arrival = "rest", alt = 1000e3, accel = 10 * G0}, 60)
-	check("moonrest", s.phase == "Arrived" and math.abs(s.alt - 1000e3) < 5e3 and s.vrel < 5,
+	check("moonrest", s.phase == "Holding" and math.abs(s.alt - 1000e3) < 5e3 and s.vrel < 5,
 		string.format("at rest above the Moon: %.1f km, %.1f m/s", s.alt / 1000, s.vrel))
 
 	-- (another altitude: not into the first vessel's orbit)
@@ -96,7 +96,7 @@ local function main()
 	s = fly("T5", {target = "Moon", arrival = "rest", alt = 1000e3, accel = 10 * G0, time = 3 * 3600}, 60)
 	local took = (s.arrived - s.departed) * 86400
 	-- (the set time counts from the engagement; the departure waits for a clear path)
-	check("settime", s.phase == "Arrived" and math.abs(s.alt - 1000e3) < 5e3 and s.vrel < 5 and s.plan.time > 0,
+	check("settime", s.phase == "Holding" and math.abs(s.alt - 1000e3) < 5e3 and s.vrel < 5 and s.plan.time > 0,
 		string.format("Moon in a set time: %.1f km, %.1f m/s, flown in %.0f s", s.alt / 1000, s.vrel, took))
 	check("arrivaltime", math.abs((s.arrived - s.plan.arr_mjd) * 86400) < 60,
 		string.format("arrived %.1f s from the set time", (s.arrived - s.plan.arr_mjd) * 86400))

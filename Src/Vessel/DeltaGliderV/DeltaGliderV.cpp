@@ -980,7 +980,7 @@ void DeltaGliderV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		const char *s = line;
 		while (*s == ' ' || *s == '\t') s++;
 		if (!std::strncmp (s, "SYS ", 4)) { host.ParseLine (s); continue; }
-		if (!std::strncmp (s, "CLOCK ", 6)) { std::sscanf (s + 6, "%lf %lf %lf", &metFrom, &swSum, &swFrom); continue; }
+		if (double c[3]; !std::strncmp (s, "CLOCK ", 6) && std::sscanf (s + 6, "%lf %lf %lf", c, c + 1, c + 2) == 3) { metFrom = c[0], swSum = c[1], swFrom = c[2]; continue; }   // (one number alone: the core's, the clock a relativistic ship carries along)
 		if (!std::strncmp (s, "TRIM ", 5)) { SetControlSurfaceLevel (AIRCTRL_ELEVATORTRIM, std::clamp (std::atof (s + 5), -1.0, 1.0), true); continue; }
 		if (!std::strncmp (s, "ATTPROG ", 8)) { program = std::atoi (s + 8); continue; }
 		if (!std::strncmp (s, "FROST ", 6)) { std::sscanf (s + 6, "%lf %lf", &frost, &pane); frost = std::clamp (frost, 0.0, 1.0); continue; }

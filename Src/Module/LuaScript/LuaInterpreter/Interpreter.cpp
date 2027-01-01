@@ -5330,7 +5330,8 @@ Set the trip of a vessel's ideal-drive autopilot (relativistic travel).
 @tparam handle hVessel
 @tparam table spec fields target (handle or name; a name no object has: a
   named star), star (a named star, or "Galactic Centre": interstellar
-  travel), arrival ("rest", "orbit" or "flyby"), alt (above the target's
+  travel), arrival ("rest", "orbit", "flyby", or "suited": as when picked in
+  the MFD, arrival and altitude by the target, alt ignored), alt (above the target's
   surface [m], default 1000 km; a star: the distance from it, nil its
   default; a black hole: above its horizon, nil its default, where the drive
   holds the vessel), accel (proper
@@ -5360,7 +5361,7 @@ int Interpreter::oapi_reltrip_set (lua_State *L)
 	lua_getfield (L, 2, "arrival");
 	if (lua_isstring (L, -1)) {
 		const char *a = lua_tostring (L, -1);
-		rs.arrival = !strcmp (a, "orbit") ? 1 : !strcmp (a, "flyby") ? 2 : 0;
+		rs.arrival = !strcmp (a, "orbit") ? 1 : !strcmp (a, "flyby") ? 2 : !strcmp (a, "suited") ? -1 : 0;
 	}
 	lua_pop (L, 1);
 	lua_getfield (L, 2, "alt");

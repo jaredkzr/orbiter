@@ -786,8 +786,17 @@ DLLEXPORT bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec)
 	if (!v || !spec || !g_psys->isVessel (v)) return false;
 	reltravel::Controller *c = v->RelTrip ();
 	reltravel::Settings &rs = c->settings;
-	rs.arrival = std::clamp (spec->arrival, 0, 2);
+	if (spec->arrival >= 0) rs.arrival = std::min (spec->arrival, 2);
 	rs.accel = std::clamp (spec->accel, 0.0, reltravel::MAX_ACCEL); // (before the target: a black hole's default altitude by it)
+	if (spec->arrival < 0) { // (the target as the pilot chooses it, with the arrival that suits it)
+		const int i = spec->hTarget || !spec->star ? -1 : startargets::Get ().Find (spec->star);
+		if (!spec->hTarget && i < 0) return false;
+		if (spec->hTarget) c->ChooseTarget ((const Body*)spec->hTarget);
+		else c->ChooseStar (i);
+		rs.fastest = spec->fastest != 0;
+		rs.tripTime = std::max (spec->tripTime, 1.0);
+		return true;
+	}
 	if (spec->hTarget || !spec->star) {
 		c->SetTarget ((const Body*)spec->hTarget);
 		const Body *b = (const Body*)spec->hTarget;
