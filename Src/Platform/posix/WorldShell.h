@@ -7,6 +7,8 @@
 // camera of its own:
 // - the globe of a body, its bases and ships as pins; a click chooses one,
 //   or a place on the ground;
+// - another star system, its stars and planets; a star, or a ship by one or
+//   in deep space, seen from outside;
 // - a base (or a place) from nearby: its pads and runways, clicked in the
 //   scene or in the list, and the prebuilt ships to put there.
 // - a ship chosen can be changed ("Change", also in the flight menu): put
@@ -35,6 +37,8 @@
 #include <vector>
 
 class Orbiter;
+class Body;
+class CelestialBody;
 class Planet;
 class Base;
 class Vessel;
@@ -81,7 +85,7 @@ public:
 
 private:
 	enum Page { MAP, WORLDS, SETTINGS, MISSIONS };
-	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE };
+	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE, SYSTEM };
 
 	void TurnOn ();
 	void TurnOff (); ///< the camera given back is the caller's
@@ -93,6 +97,8 @@ private:
 	void PlaceCamera ();
 	void MouseCamera ();
 	void ShowBody (const Planet *pl, bool jump);
+	void ShowFar (const ::Body *b); ///< a star, a black hole or a ship far from any planet
+	void ShowSystem (const CelestialBody *root);
 	void ShowBase (const Base *b);
 	void ShowPlace (double lng, double lat);
 	void When (const Planet *pl, double lng, double lat, std::function<void ()> f);
@@ -102,13 +108,20 @@ private:
 	void ToGlobe ();
 	bool Project (const Vector &gp, ImVec2 &s) const;
 	bool PickGround (const ImVec2 &m, double &lng, double &lat) const;
-	Planet *Body () const;
+	Planet *Body () const;       ///< (none: a star or a ship is shown)
+	const ::Body *Far () const;
+	const CelestialBody *System () const; ///< the star system shown, by its first root
 	const Base *TheBase () const;
 	double Height (const Planet *pl, double lng, double lat) const;
+	/// Why nothing can be put on the ground there ("" it can): in a system far
+	/// from the one flown in places are metres coarse (Orbiter::UpdateOrigin)
+	std::string Remote (const CelestialBody *b) const;
 
 	// the picture
 	void DrawHeader ();
 	void DrawLeft ();
+	void DrawSystems ();
+	void DrawSystemCard ();
 	void DrawBaseList (const Base *b);
 	void DrawRight ();
 	void DrawDock ();
@@ -161,6 +174,7 @@ private:
 	void ChooseFirstFree (const Base *b);
 	void Put (bool getIn);
 	void BuildBase ();
+	const CelestialBody *BodyOf (const Vessel *v) const; ///< the body it is on or about (none: in deep space)
 	std::string Where (const Vessel *v) const; ///< "Cape Canaveral", "Moon", "Earth orbit"
 	const Base *BaseOf (const Vessel *v) const;
 	std::vector<Vessel*> Ships () const;
@@ -181,6 +195,8 @@ private:
 	Page page = MAP;
 	Card card = CONTINUE;
 	std::string body, base;    // by name (an edited base is a new object)
+	std::string far;           // the star or (farShip) ship shown instead of a body
+	bool farShip = false, pickSystem = false; // (the list of the star systems is open)
 	bool ground = false;       // from nearby, not the globe
 	std::string ship;          // the ship chosen
 	int shipSel = 0;           // the class to put

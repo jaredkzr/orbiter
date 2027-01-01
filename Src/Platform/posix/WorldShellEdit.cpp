@@ -36,7 +36,8 @@ double Tidy (double x) { return std::fabs (x) < 5e-7 ? 0.0 : x; } // (no "-0.0")
 void WorldShell::SeeShip (const Vessel *v)
 {
 	const SurfParam *sp = v->GetSurfParam ();
-	if (v->GetStatus () == FLIGHTSTATUS_LANDED && sp && sp->ref && sp->ref->Type () == OBJTP_PLANET) {
+	if (v->GetStatus () == FLIGHTSTATUS_LANDED && sp && sp->ref && sp->ref->Type () == OBJTP_PLANET && Remote (sp->ref).empty ()) {
+		far.clear ();
 		body = sp->ref->Name ();
 		if (const Base *b = BaseOf (v)) ShowBase (b);
 		else ShowPlace (sp->lng, sp->lat);
@@ -44,8 +45,8 @@ void WorldShell::SeeShip (const Vessel *v)
 		pivLng = sp->lng, pivLat = sp->lat, tgdist = 200.0;
 		return;
 	}
-	const CelestialBody *r = sp ? sp->ref : v->ElRef ();
-	if (!r || r->Type () != OBJTP_PLANET) return;
+	const CelestialBody *r = BodyOf (v);
+	if (!r || r->Type () != OBJTP_PLANET) { ShowFar (v); return; }
 	if (ground || body != r->Name ()) ShowBody ((const Planet*)r, true);
 	TurnTo (v);
 }
@@ -284,8 +285,8 @@ void WorldShell::DrawMove (Vessel *v)
 	if (edit.to == 0) {
 		ok = false;
 		if (site.kind == Site::NONE) {
-			ui::TextDim ("Select a location on the map");
-			if (!ground) ImGui::Dummy (ImVec2 (0, ui::Px (4))), DrawBases (ui::Px (230));
+			ui::TextDim (pl ? "Select a location on the map" : "Select a planet or moon");
+			if (pl && !ground) ImGui::Dummy (ImVec2 (0, ui::Px (4))), DrawBases (ui::Px (230));
 		} else {
 			const shiplist::Ship *k = v->ClassName () ? shiplist::Find (ships, v->ClassName ()) : nullptr;
 			const int need = site.kind == Site::PAD ? shiplist::PAD : site.kind == Site::RUNWAY ? shiplist::RUNWAY : shiplist::GROUND;
@@ -297,6 +298,8 @@ void WorldShell::DrawMove (Vessel *v)
 		}
 	} else if (edit.to == edit.SHIP) {
 		ok = DrawByShip (v) && ok;
+	} else if (!pl) {
+		ui::TextDim ("Select a planet or moon");
 	} else if (edit.to == edit.ORBIT) {
 		launch::OrbitRequest &q = edit.orbit;
 		ui::SectionHeader ((body + " orbit").c_str ());

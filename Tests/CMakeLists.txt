@@ -1659,7 +1659,7 @@ if (ORBITER_TEST_EXE)
 
 		# [edit] a ship changed on the map, put by another one; the map's clock (Src/Platform/posix/WorldShellEdit.cpp, WorldShellTime.cpp)
 		set(_editWorlds 4)
-		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission)
+		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission StarSystems)
 			add_test(
 				NAME "Launchpad.${_edit}"
 				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}" "-DSCRIPT=${_edit}" "-DWORLDS=TestWorlds${_editWorlds}"

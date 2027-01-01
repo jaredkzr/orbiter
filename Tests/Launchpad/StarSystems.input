@@ -1,0 +1,80 @@
+# The star systems on the world's map (Src/Platform/posix/WorldShell.cpp): one
+# chosen from the list, its star, its planet; a ship put about it, none on its
+# ground from so far; a ship in deep space found by its name, and flown. Worlds
+# go to TestWorlds8 (ShipEditTest.cmake).
+
+timeout 20
+waitfor @shell.stepin
+wait 10
+lua function target () local h = oapi.get_cameratarget (); return h and oapi.get_objname (h) or "none" end
+click @shell.back
+wait 20
+lua check ("earth", target () == "Earth", target ())
+waitfor @shell.body.Moon
+
+click @shell.systems
+waitfor @shell.system.Alpha_Centauri
+click @shell.system.Alpha_Centauri
+waitfor @shell.body.Proxima
+wait 20
+lua check ("its star", target () == "AlphaCentauriA", target ())
+click @shell.body.Proxima
+wait 20
+lua check ("another star", target () == "Proxima", target ())
+# (nothing can be put about a star)
+click @shell.dock.put
+wait 5
+waitfor "@shell.body.Proxima_b"
+click @shell.body.Proxima_b
+wait 20
+lua check ("its planet", target () == "Proxima b", target ())
+
+# a ship about it
+click @shell.dock.put
+waitfor @shell.where.orbit
+click @shell.where.orbit
+waitfor @shell.put.only
+wait 5
+click @shell.put.only
+wait 30
+lua n = vessel.get_count ()
+lua v = vessel.get_interface (n - 1)
+lua name = v:get_name ()
+lua check ("in orbit there", n == 2 and oapi.get_objname (v:get_gravityref ()) == "Proxima b", n .. " ships, " .. name)
+
+# none on its ground from here
+click @shell.dock.map
+wait 5
+click 960,540
+waitfor @shell.put.only
+wait 5
+click @shell.put.only
+wait 30
+lua check ("not on the ground", vessel.get_count () == 2, vessel.get_count () .. " ships")
+
+# the ship in deep space: seen, and flown
+lua st = v:get_status (2)
+lua st.rbody = oapi.get_objhandle ("Sun")
+lua st.rpos = {x = 1e16, y = 2e15, z = 0}
+lua st.rvel = {x = 0, y = 0, z = 0}
+lua st.status = 0
+lua v:defset_status (st)
+wait 10
+click @shell.dock.map
+wait 5
+click "@shell.ship.DV-02"
+wait 30
+lua check ("deep space", target () == name, target ())
+waitfor @shell.getin
+click @shell.getin
+wait 60
+lua check ("flown", vessel.get_focusinterface ():get_name () == name and select (2, oapi.get_cameramode ()) == "cockpit", vessel.get_focusinterface ():get_name ())
+# the map at it again
+key Escape
+waitfor "@ui:World map"
+click "@ui:World map"
+waitfor @shell.systems
+wait 20
+lua check ("the map at it", target () == name, target ())
+lua oapi.write_log ("StarSystems.input: at its end")
+exit

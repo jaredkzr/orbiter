@@ -11,6 +11,8 @@
 #include "Pane.h"
 #include "Psys.h"
 #include "Planet.h"
+#include "Star.h"
+#include "RelTravel.h"
 #include "Base.h"
 #include "Vessel.h"
 #include "Element.h"
@@ -44,7 +46,7 @@ extern TimeData td;
 
 namespace {
 
-const double GLOBE_MIN = 1.08, GLOBE_MAX = 12.0, GROUND_MIN = 25.0, GROUND_MAX = 6000.0;
+const double GLOBE_MIN = 1.08, GLOBE_MAX = 12.0, FAR_MAX = 300.0, LY = 9.4607304725808e15, GROUND_MIN = 25.0, GROUND_MAX = 6000.0;
 const double ELEV_MIN = 8.0 * RAD, ELEV_MAX = 85.0 * RAD, APERTURE = 25.0 * RAD;
 
 Vector PlanetPos (double lng, double lat, double rad)
@@ -236,7 +238,7 @@ void WorldShell::TurnOn ()
 	camAperture = g_camera->Aperture ();
 	on = true, building = false;
 	orbiter->DropGroundWait (); // (a switch of the flight not made yet)
-	page = MAP, card = CONTINUE;
+	page = MAP, card = CONTINUE, pickSystem = false;
 	site = Site (), ship.clear (), error.clear ();
 	orbiter->SetWarpFactor (1.0, true);
 	running = false, warp = 1.0;
@@ -245,9 +247,9 @@ void WorldShell::TurnOn ()
 	orbiter->DlgMgr ()->SetExclusive (this);
 	if (!g_camera->IsExternal ()) orbiter->SetView (g_focusobj, 1);
 	ground = false;
-	const CelestialBody *ref = g_focusobj->GetSurfParam () ? g_focusobj->GetSurfParam ()->ref : g_focusobj->ElRef ();
-	const Planet *pl = ref && ref->Type () == OBJTP_PLANET ? (const Planet*)ref : g_psys->nPlanet () ? g_psys->GetPlanet (0) : nullptr;
-	if (pl) ShowBody (pl, true);
+	const CelestialBody *ref = BodyOf (g_focusobj);
+	if (ref && ref->Type () == OBJTP_PLANET) ShowBody ((const Planet*)ref, true);
+	else ShowFar (g_focusobj);
 	first = atStart && orbiter->RootScenario ().find ("/start.scn") != std::string::npos;
 	if (first && g_focusobj->GetStatus () == FLIGHTSTATUS_LANDED && g_focusobj->GetSurfParam ()) { // (a new world: at the ship, not the globe)
 		if (const Base *b = BaseOf (g_focusobj)) ShowBase (b);
@@ -379,6 +381,28 @@ Planet *WorldShell::Body () const
 	return body.empty () ? nullptr : g_psys->GetPlanet (body.c_str ());
 }
 
+const Body *WorldShell::Far () const
+{
+	if (far.empty ()) return nullptr;
+	return farShip ? (const ::Body*)g_psys->GetVessel (far.c_str ()) : g_psys->GetGravObj (far.c_str ());
+}
+
+const CelestialBody *WorldShell::System () const
+{
+	const CelestialBody *b = Body ();
+	if (!b)
+		if (const ::Body *f = Far ()) b = farShip ? ((const Vessel*)f)->ElRef () : (const CelestialBody*)f;
+	if (!b) b = g_psys->nStar () ? g_psys->GetStar (0) : nullptr;
+	return b ? b->System () : nullptr;
+}
+
+std::string WorldShell::Remote (const CelestialBody *b) const
+{
+	// (a centimetre, in the numbers of a position that far from the frame's origin)
+	if (!b || b->GPos ().length () * 2.2e-16 < 0.01) return "";
+	return std::string ("only while flying near ") + b->Name ();
+}
+
 const Base *WorldShell::TheBase () const
 {
 	Planet *pl = Body ();
@@ -402,6 +426,7 @@ static void Angles (const Vector &u, double &phi, double &theta)
 void WorldShell::ShowBody (const Planet *pl, bool jump)
 {
 	body = pl->Name ();
+	far.clear (), pickSystem = false;
 	base.clear (), ground = false, site = Site ();
 	const Star *star = g_psys->BrightestStar (pl->GPos ());
 	Vector sun (star ? star->GPos () - pl->GPos () : Vector (1, 0, 0));
@@ -425,11 +450,31 @@ void WorldShell::ShowBody (const Planet *pl, bool jump)
 	if (jump) phi = tphi, theta = ttheta, dist = tdist;
 }
 
+void WorldShell::ShowFar (const ::Body *b)
+{
+	body.clear (), base.clear (), ground = false, site = Site (), pickSystem = false;
+	far = b->Name (), farShip = b->Type () == OBJTP_VESSEL;
+	// from its lit side, a little above; a hole from where its disc shows, a star the size of a city from further
+	const CelestialBody *ref = farShip ? ((const Vessel*)b)->ElRef () : nullptr;
+	Vector u (ref ? (ref->GPos () - b->GPos ()).unit () : Vector (0.6, 0.0, 0.8));
+	Angles (Vector (u.x, u.y + 0.35, u.z).unit (), phi, theta);
+	if (farShip) phi = Wrap (phi + 0.6);
+	tphi = phi, ttheta = theta;
+	dist = tdist = farShip ? 3.0 : b->Type () == OBJTP_BLACKHOLE ? 60.0 : b->Size () < 1e6 ? 25.0 : 4.5;
+}
+
+void WorldShell::ShowSystem (const CelestialBody *root)
+{
+	const Planet *home = root == g_psys->GetStar (0) ? g_psys->GetPlanet ("Earth") : nullptr;
+	if (home) ShowBody (home, true);
+	else ShowFar (root);
+	card = SYSTEM, ship.clear (), error.clear ();
+}
+
 void WorldShell::ToGlobe ()
 {
 	const Planet *pl = Body ();
-	if (!pl) return;
-	if (ground) { // (up from the place)
+	if (ground && pl) { // (up from the place)
 		Vector g;
 		pl->EquatorialToGlobal (pivLng, pivLat, pl->Size (), g);
 		Angles ((g - pl->GPos ()).unit (), phi, theta);
@@ -498,6 +543,7 @@ void WorldShell::Ahead () const
 
 void WorldShell::ToBase (const Base *b)
 {
+	if (const std::string no = Remote (b->RefPlanet ()); !no.empty ()) { Tell (Capital (no), true); return; }
 	double lng, lat;
 	b->EquPos (lng, lat);
 	const std::string pl = b->RefPlanet ()->Name (), n = b->Name ();
@@ -520,9 +566,16 @@ void WorldShell::ShowPlace (double lng, double lat)
 void WorldShell::PlaceCamera ()
 {
 	Planet *pl = Body ();
-	if (!pl || !g_camera) return;
+	if (!g_camera) return;
 	const double k = 1.0 - exp (-std::min (0.1, (double)td.SysDT) * 7.0);
-	if (!ground) {
+	if (!pl) { // (a star, or a ship; gone: the globe)
+		::Body *b = (::Body*)Far ();
+		if (!b) { if (Planet *e = g_psys->nPlanet () ? g_psys->GetPlanet (0) : nullptr) ShowBody (e, true); return; }
+		phi = Wrap (phi + Wrap (tphi - phi) * k), theta += (ttheta - theta) * k, dist += (tdist - dist) * k;
+		if (g_camera->Target () != b || !g_camera->IsExternal ()) orbiter->SetView (b, 1);
+		if (g_camera->GetExtMode () != CAMERA_INERTIAL) g_camera->SetTrackMode (CAMERA_INERTIAL);
+		g_camera->SetExtView (dist, phi, theta);
+	} else if (!ground) {
 		phi = Wrap (phi + Wrap (tphi - phi) * k), theta += (ttheta - theta) * k, dist += (tdist - dist) * k;
 		if (g_camera->Target () != pl || !g_camera->IsExternal ()) orbiter->SetView (pl, 1);
 		if (g_camera->GetExtMode () != CAMERA_INERTIAL) g_camera->SetTrackMode (CAMERA_INERTIAL);
@@ -597,7 +650,7 @@ void WorldShell::MouseCamera ()
 		const double dx = io.MouseDelta.x, dy = io.MouseDelta.y;
 		if (!ground) {
 			// (the ground under the pointer goes with it)
-			const double k = 2.0 * g_camera->TanAperture () / H * std::max (0.05, dist - 1.0);
+			const double k = 2.0 * g_camera->TanAperture () / H * std::clamp (dist - 1.0, 0.05, 2.0 + 10.0 * !body.empty ());
 			tphi = phi = Wrap (phi - dx * k / std::max (0.2, cos (theta)));
 			ttheta = theta = std::clamp (theta - dy * k, -85.0 * RAD, 85.0 * RAD);
 		} else if (right) {
@@ -612,7 +665,7 @@ void WorldShell::MouseCamera ()
 	}
 	if (!left && !right && !mid) pressed = false;
 	if (!overUi && io.MouseWheel != 0.0f) {
-		if (!ground) tdist = std::clamp (1.0 + (tdist - 1.0) * pow (0.85, io.MouseWheel), GLOBE_MIN, GLOBE_MAX);
+		if (!ground) tdist = std::clamp (1.0 + (tdist - 1.0) * pow (0.85, io.MouseWheel), GLOBE_MIN, body.empty () ? FAR_MAX : GLOBE_MAX);
 		else {
 			tgdist *= pow (0.85, io.MouseWheel);
 			if (tgdist > GROUND_MAX) ToGlobe ();
@@ -662,16 +715,30 @@ const Base *WorldShell::BaseOf (const Vessel *v) const
 	return b;
 }
 
+/// (a ship in deep space is in none)
+static bool InSystem (const Vessel *v, const CelestialBody *root)
+{
+	return v->ElRef () && v->ElRef ()->System () == root && !Orbiter::DeepSpace (v->GPos ());
+}
+
+const CelestialBody *WorldShell::BodyOf (const Vessel *v) const
+{
+	// (the surface's is the nearest planet, however far)
+	const SurfParam *sp = v->GetSurfParam ();
+	if (v->GetStatus () == FLIGHTSTATUS_LANDED && sp && sp->ref) return sp->ref;
+	return Orbiter::DeepSpace (v->GPos ()) ? nullptr : v->ElRef ();
+}
+
 std::string WorldShell::Where (const Vessel *v) const
 {
 	if (const Base *b = BaseOf (v)) return b->Name ();
 	const SurfParam *sp = v->GetSurfParam ();
 	if (v->GetStatus () == FLIGHTSTATUS_LANDED && sp && sp->ref) return sp->ref->Name ();
 	const CelestialBody *ref = v->ElRef ();
-	if (!ref) return "In space";
+	if (!ref || Orbiter::DeepSpace (v->GPos ())) return "Deep space";
 	const Elements *el = v->Els ();
 	const bool orbit = el && el->e < 1.0 && el->PeDist () > ref->Size ();
-	return std::string (ref->Name ()) + (orbit ? " orbit" : ", in flight");
+	return reltravel::Controller::DisplayName (ref) + (orbit ? " orbit" : ", in flight");
 }
 
 std::string WorldShell::SiteName (const Site &s) const
@@ -690,6 +757,8 @@ std::string WorldShell::SiteName (const Site &s) const
 std::string WorldShell::SiteRefusal (const Site &s, const std::string &cls, const Vessel *self) const
 {
 	Planet *pl = Body ();
+	if (s.kind != Site::ORBIT && s.kind != Site::NONE)
+		if (const std::string no = Remote (pl); !no.empty ()) return no;
 	switch (s.kind) {
 	case Site::PAD: return launch::PadRefusal (pl, base, s.index, cls, self);
 	case Site::RUNWAY: return launch::RunwayRefusal (pl, base, s.index, s.end, cls, self);
@@ -759,7 +828,8 @@ void WorldShell::Put (bool getIn)
 void WorldShell::BuildBase ()
 {
 	BuilderView *b = orbiter->Builder ();
-	if (!b || body.empty ()) return;
+	if (!b) return;
+	if (const std::string no = body.empty () ? "select a planet or moon" : Remote (Body ()); !no.empty ()) { Tell (Capital (no), true); return; }
 	RunTime (false);
 	double lng = pivLng, lat = pivLat;
 	if (!ground) PickGround (ImVec2 (W * 0.5f, H * 0.5f), lng, lat);
@@ -900,16 +970,20 @@ void WorldShell::DrawLeft ()
 	if (b) {
 		DrawBaseList (b);
 	} else {
-		ui::SectionHeader ("Celestial bodies");
+		const CelestialBody *root = System ();
+		const std::string name = reltravel::Controller::SystemName (root) + "   " + (pickSystem ? ICON_LC_CHEVRON_UP : ICON_LC_CHEVRON_DOWN);
+		if (ui::SecondaryButton (name.c_str (), ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) pickSystem = !pickSystem;
+		uianchor::SetItem ("shell.systems");
+		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 		const std::vector<Vessel*> all = Ships ();
-		const CelestialBody *root = Body () ? Body ()->System () : nullptr;
+		if (pickSystem) DrawSystems ();
+		else ui::SectionHeader ("Celestial bodies");
 		const Planet *cur = Body ();
 		const std::string curTop = cur && cur->isMoon () ? cur->Primary ()->Name () : body;
 		auto row = [&](const Planet *p, bool moon) {
 			int ns = 0;
 			for (const Vessel *v : all) {
-				const CelestialBody *r = v->GetSurfParam () ? v->GetSurfParam ()->ref : v->ElRef ();
-				if (r == p) ns++;
+				if (BodyOf (v) == p) ns++;
 			}
 			char d[48] = "";
 			if (ns) snprintf (d, sizeof (d), "%d ship%s", ns, ns == 1 ? "" : "s");
@@ -922,7 +996,22 @@ void WorldShell::DrawLeft ()
 			uianchor::SetItem (playerui::Anchor (std::string ("shell.body.") + p->Name ()).c_str ());
 			if (moon) ImGui::Unindent (ui::Px (20));
 		};
-		for (size_t i = 0; i < g_psys->nPlanet (); i++) {
+		for (size_t i = 0; !pickSystem && i < g_psys->nStar (); i++) {
+			const Star *s = g_psys->GetStar ((int)i);
+			if (s->System () != root) continue;
+			const std::string n = reltravel::Controller::DisplayName (s);
+			const bool sel = !farShip && far == s->Name ();
+			int ns = 0;
+			for (const Vessel *v : all) if (BodyOf (v) == s) ns++;
+			char d[48] = "";
+			if (ns) snprintf (d, sizeof (d), "%d ship%s", ns, ns == 1 ? "" : "s");
+			if (ui::ListRow ((std::string ("##b") + s->Name ()).c_str (), s->Type () == OBJTP_STAR ? ICON_LC_SUN : ICON_LC_CIRCLE_DASHED, n.c_str (), d, sel, nullptr, sel ? ui::ACCENT : ui::TEXT_DIM)) {
+				ToGlobe ();
+				ShowFar (s);
+			}
+			uianchor::SetItem (playerui::Anchor (std::string ("shell.body.") + s->Name ()).c_str ());
+		}
+		for (size_t i = 0; !pickSystem && i < g_psys->nPlanet (); i++) {
 			const Planet *p = g_psys->GetPlanet ((int)i);
 			if (p->isMoon () || p->System () != root) continue;
 			row (p, false);
@@ -938,8 +1027,9 @@ void WorldShell::DrawLeft ()
 		auto ship1 = [&](Vessel *v, const char *icon) {
 			if (ui::ListRow ((std::string ("##v") + v->Name ()).c_str (), icon, v->Name (), Where (v).c_str (), card == SHIP && ship == v->Name (), nullptr,
 					v == g_focusobj ? ui::ACCENT : ui::TEXT_DIM)) {
-				const CelestialBody *r = v->GetSurfParam () ? v->GetSurfParam ()->ref : v->ElRef ();
+				const CelestialBody *r = BodyOf (v);
 				if (r && r->Type () == OBJTP_PLANET && (ground || body != r->Name ())) ToGlobe (), ShowBody ((const Planet*)r, true);
+				else if (!r || r->Type () != OBJTP_PLANET) ToGlobe (), ShowFar (v);
 				if (const Planet *pl = Body ()) Angles ((v->GPos () - pl->GPos ()).unit (), tphi, ttheta);
 				card = SHIP, ship = v->Name (), error.clear ();
 			}
@@ -956,6 +1046,89 @@ void WorldShell::DrawLeft ()
 	KeepPanel ();
 	ui::ScrollFade ();
 	ImGui::End ();
+}
+
+/// a label, a value beside it, and a dim note after (on the next line where there is no room)
+static void CardRow (const char *label, const std::string &value, const char *note = "", ui::Colour c = ui::TEXT)
+{
+	const float x = ui::Px (130);
+	ui::TextDim ("%s", label);
+	ImGui::SameLine (x);
+	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col32 (c));
+	ImGui::PushTextWrapPos (0.0f);
+	ImGui::TextUnformatted (value.c_str ());
+	ImGui::PopTextWrapPos ();
+	ImGui::PopStyleColor ();
+	if (!*note) return;
+	ImGui::SameLine ();
+	if (ImGui::GetContentRegionAvail ().x < ImGui::CalcTextSize (note).x) ImGui::NewLine (), ImGui::SetCursorPosX (x);
+	ui::TextDim ("%s", note);
+}
+
+/// the way from the ship flown to a star system's nearest star (0: it is in it)
+static double SystemDistance (const CelestialBody *root)
+{
+	if (!g_focusobj || InSystem (g_focusobj, root)) return 0.0;
+	double d = 1e300;
+	for (size_t i = 0; i < g_psys->nStar (); i++)
+		if (const Star *s = g_psys->GetStar ((int)i); s->System () == root) d = std::min (d, (s->GPos () - g_focusobj->GPos ()).length ());
+	return d;
+}
+
+static std::string LightYears (double d)
+{
+	char b[32] = "";
+	if (d > 0.0) snprintf (b, sizeof (b), d < 9.995 * LY ? "%.2f ly" : d < 99.95 * LY ? "%.1f ly" : "%.0f ly", d / LY);
+	if (d > 999.5 * LY) { // (27,100 ly)
+		const int n = (int)std::lround (d / (100.0 * LY)) * 100;
+		snprintf (b, sizeof (b), "%d,%03d ly", n / 1000, n % 1000);
+	}
+	return b;
+}
+
+/// the star systems, nearest to the ship flown first
+void WorldShell::DrawSystems ()
+{
+	struct Row { const CelestialBody *root; double d; int ships; };
+	std::vector<Row> rows;
+	const CelestialBody *shown = System ();
+	for (size_t i = 0; i < g_psys->nStar (); i++) {
+		const CelestialBody *s = g_psys->GetStar ((int)i)->System ();
+		if (std::any_of (rows.begin (), rows.end (), [&](const Row &r) { return r.root == s; })) continue;
+		rows.push_back ({ s, SystemDistance (s), 0 });
+	}
+	for (const Vessel *v : Ships ())
+		for (Row &r : rows) if (InSystem (v, r.root)) r.ships++;
+	std::stable_sort (rows.begin (), rows.end (), [](const Row &a, const Row &b) { return a.d < b.d; });
+	ui::SectionHeader ("Star systems");
+	for (const Row &r : rows) {
+		const std::string n = reltravel::Controller::SystemName (r.root);
+		if (ui::ListRow ((std::string ("##s") + r.root->Name ()).c_str (), r.ships ? ICON_LC_ROCKET : ICON_LC_SUN, n.c_str (), LightYears (r.d).c_str (), r.root == shown, nullptr, r.ships ? ui::ACCENT : ui::TEXT_DIM)) {
+			ToGlobe ();
+			ShowSystem (r.root);
+		}
+		uianchor::SetItem (playerui::Anchor ("shell.system." + n).c_str ());
+	}
+}
+
+void WorldShell::DrawSystemCard ()
+{
+	const CelestialBody *root = System ();
+	Title (reltravel::Controller::SystemName (root));
+	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
+	int stars = 0, holes = 0, planets = 0, moons = 0, bases = 0, n = 0;
+	for (size_t i = 0; i < g_psys->nStar (); i++)
+		if (const Star *s = g_psys->GetStar ((int)i); s->System () == root) (s->Type () == OBJTP_BLACKHOLE ? holes : stars)++;
+	for (size_t i = 0; i < g_psys->nPlanet (); i++)
+		if (const Planet *p = g_psys->GetPlanet ((int)i); p->System () == root) (p->isMoon () ? moons : planets)++, bases += (int)p->nBase ();
+	for (const Vessel *v : Ships ()) n += InSystem (v, root);
+	if (const double d = SystemDistance (root); d > 0.0) CardRow ("Distance", LightYears (d));
+	if (holes) CardRow (holes == 1 ? "Black hole" : "Black holes", std::to_string (holes));
+	if (stars) CardRow ("Stars", std::to_string (stars));
+	CardRow ("Planets", std::to_string (planets));
+	if (moons) CardRow ("Moons", std::to_string (moons));
+	CardRow ("Bases", std::to_string (bases));
+	CardRow ("Ships", std::to_string (n));
 }
 
 void WorldShell::DrawBaseList (const Base *b)
@@ -1243,6 +1416,7 @@ void WorldShell::DrawRight ()
 	case EDIT: DrawEdit (); break;
 	case WHERE: DrawWhere (); break;
 	case DATE: DrawDate (); break;
+	case SYSTEM: DrawSystemCard (); break;
 	case ORBIT: DrawOrbitForm (); DrawPut (); break;
 	case BASE:
 		if (site.kind == Site::NONE) { Title ("Place ship"); ui::TextDim ("All pads occupied"); break; }
@@ -1257,7 +1431,7 @@ void WorldShell::DrawRight ()
 		Title ("Selected location");
 		const std::string no = SiteRefusal (site, "");
 		ui::TextDim ("%s%s%s", Coord (site.lng, site.lat).c_str (), no.empty () ? "" : ". ", Capital (no).c_str ());
-		if (!ground) {
+		if (!ground && Remote (Body ()).empty ()) {
 			ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  Zoom in", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) When (Body (), site.lng, site.lat, [this, lng = site.lng, lat = site.lat] { ShowPlace (lng, lat); });
 			uianchor::SetItem ("shell.nearby");
@@ -1328,7 +1502,7 @@ void WorldShell::DrawShipCard ()
 	if (Big (ICON_LC_PENCIL "   Edit ship", false)) { BeginEdit (v); return; }
 	uianchor::SetItem ("shell.ship.change");
 	const SurfParam *sp = v->GetSurfParam ();
-	if (!ground && sp && sp->ref == Body () && v->GetStatus () == FLIGHTSTATUS_LANDED) {
+	if (!ground && sp && sp->ref == Body () && v->GetStatus () == FLIGHTSTATUS_LANDED && Remote (sp->ref).empty ()) {
 		if (Big (ICON_LC_MAP_PIN "   Zoom in", false))
 			WhenAt (v, [this, n = ship] { if (const Vessel *v = g_psys->GetVessel (n.c_str ())) SeeShip (v), ship = n, card = SHIP; });
 		uianchor::SetItem ("shell.ship.nearby");
@@ -1338,6 +1512,7 @@ void WorldShell::DrawShipCard ()
 void WorldShell::DrawWhere ()
 {
 	Title ("Place ship");
+	if (body.empty ()) { ui::TextDim ("Select a planet or moon"); return; }
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	const float bh = ImGui::GetFrameHeight () * 1.35f;
 	if (ui::SecondaryButton ((std::string (ICON_LC_ORBIT) + "  " + body + " orbit").c_str (), ImVec2 (-FLT_MIN, bh))) {
@@ -1454,7 +1629,7 @@ void WorldShell::DrawDock ()
 {
 	struct Item { const char *icon, *label, *anchor; bool active; };
 	const Item items[] = {
-		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT || card == DATE) },
+		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT || card == DATE || card == SYSTEM) },
 		{ ICON_LC_ROCKET, "Place ship", "shell.dock.put", page == MAP && (card == BASE || card == PLACE || card == WHERE || card == ORBIT) },
 		{ ICON_LC_HAMMER, "Build base", "shell.dock.build", false },
 		{ ICON_LC_FLAG, "Missions", "shell.dock.missions", page == MISSIONS },
