@@ -24,6 +24,8 @@ struct PayloadLine {                  // a line of its display
 	int digits = 0;
 	double full = 0;                  // the shown value of a full bar, 0: no bar
 	std::vector<std::string> names;   // instead of a number: names[value]
+	std::string text;                 // instead of the channel: a text the ship has ("ship:warp:target")
+	std::string when, caution;        // channels, over 0: the line is shown at all (empty: always); its value is amber
 };
 struct PayloadKey {                   // a key beside it
 	std::vector<std::string> label;   // more than one: label[value of `by`]
@@ -44,7 +46,8 @@ struct PayloadType {
 	double food = 0;                  // [person days] of food and water
 	double o2 = 0, hydrogen = 0;      // [kg], part of the mass
 	std::vector<PayloadShape> top, side;
-	static constexpr int LINES = 4, KEYS = 5;
+	static constexpr int LINES = 12, KEYS = 5;      // (of the lines, the first ROWS whose time it is)
+	static constexpr int ROWS = 5;
 	std::vector<PayloadLine> lines;
 	std::vector<PayloadKey> keys;
 };

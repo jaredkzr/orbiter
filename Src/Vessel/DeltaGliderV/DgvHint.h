@@ -13,6 +13,7 @@ public:
 	void Display () override;
 	void OnDraw () override {}
 private:
+	void Trip (ImVec2 size);    // on the warp drive: where to, how far, how long, how fast
 	DeltaGliderV &ship;
 	DgvCockpit &cockpit;
 	const char *on = nullptr;   // the control the pointer rests on, and since when

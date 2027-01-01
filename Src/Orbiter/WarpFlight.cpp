@@ -28,11 +28,20 @@ namespace warpflight {
 
 	namespace {
 		const double ALIGNED = 0.02;        // [rad] the turn is done
+		const double THIN = 1e-9;           // [kg/m^3] 0.03 Pa in a low orbit
 
 		double AirTop (const CelestialBody *b)
 		{
 			const Planet *p = b->Type () == OBJTP_PLANET ? (const Planet*)b : nullptr;
-			return p && p->HasAtmosphere () ? p->AtmAltLimit () : 0.0;
+			if (!p || !p->HasAtmosphere ()) return 0.0;
+			// (where it is thin enough for anything folded out: the models go on far above that, Earth's to 2500 km)
+			double lo = 0.0, hi = p->AtmAltLimit ();
+			for (int i = 0; i < 12; i++) {
+				const double h = 0.5 * (lo + hi);
+				ATMPARAM a;
+				(p->GetAtmParam (h, 0.0, 0.0, &a) && a.rho > THIN ? lo : hi) = h;
+			}
+			return hi;
 		}
 		// (the sense of its rotation, as place x velocity of something carried round with it)
 		Vector Spin (const CelestialBody *b)
@@ -236,6 +245,7 @@ namespace warpflight {
 		if (!target) { phase = IDLE; LOGOUT_WARN ("Warp drive: %s: no target %s", vessel->Name (), name.c_str ()); return false; }
 		if (phase == CARRY) { // (read from a scenario: the way still ahead)
 			const World w (Around (target, td.SimT0));
+			state.pos = vessel->GPos ();
 			const Trip t = Ahead (state, vel, w.body, w.target, ofs);
 			total = state.t + t.time, path = t.path;
 		}
@@ -259,6 +269,7 @@ namespace warpflight {
 		}
 		s1.R.Set (col[0].x, col[1].x, col[2].x, col[0].y, col[1].y, col[2].y, col[0].z, col[1].z, col[2].z);
 		s1.Q.Set (s1.R);
+		s1.Q.normalise (); // (or it drifts, step after step)
 		s1.R.Set (s1.Q);
 	}
 

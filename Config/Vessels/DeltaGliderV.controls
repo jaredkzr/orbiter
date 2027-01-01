@@ -23,6 +23,7 @@ payload_window | key Alt+P | state channel dgv:payload_window
 warp_ring | action toggle:wd_unfold | state channel dgv:warp:way
 warp_charge | action toggle:wd_charge | state channel sys:ctrl:wd_charge
 warp_field | action toggle:wd_field | state channel sys:ctrl:wd_field
+warp_engage | action toggle:wd_go | state channel sys:ctrl:wd_go
 gimbals | key Alt+G | state channel dgv:gimbal_panel
 quick_start | key Alt+Q
 leave_seat | key Alt+W | state channel dgv:out

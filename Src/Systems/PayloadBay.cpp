@@ -109,7 +109,8 @@ void Panel (const json &j, PayloadType &p)
 		const auto label = Words (s, "label", 9);
 		if (label.size () != 1) throw Bad{"label: one is needed"};
 		l.label = label[0];
-		l.channel = Str (s, "channel", true);
+		l.text = Str (s, "text", false), l.when = Str (s, "when", false), l.caution = Str (s, "caution", false);
+		l.channel = Str (s, "channel", l.text.empty ());
 		l.unit = Str (s, "unit", false);
 		l.scale = Num (s, "scale", 1, -1e12, 1e12), l.offset = Num (s, "offset", 0, -1e12, 1e12);
 		l.digits = Whole (s, "digits", 0, 0, 3);

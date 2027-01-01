@@ -784,6 +784,21 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVRingPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRingRecording)
+	# ... and its trips: to the Moon and to Mars, saved under way
+	set_tests_properties(Scenario.DGVWarpTripTest PROPERTIES TIMEOUT 300 FIXTURES_SETUP DGVWarpTrip)
+	add_test(
+		NAME Scenario.DGVWarpTripLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVWarpTripRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTripLoadTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED DGVWarpTrip)
+	set_tests_properties(Scenario.DGVWarpTripRecordTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP DGVWarpTripRecording)
+	add_test(
+		NAME Scenario.DGVWarpTripPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVWarpTrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTripPlaybackTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVWarpTripRecording)
 	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system

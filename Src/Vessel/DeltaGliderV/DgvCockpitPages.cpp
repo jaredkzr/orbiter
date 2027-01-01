@@ -489,14 +489,17 @@ void DgvCockpit::DrawPayload (DgvDraw &d)
 	if (!t) { d.Text ((A + B) / 2, d.H / 2 + 7, "EMPTY", 20, off); return; }
 	const osys::BayItem &item = ship.Bay ().Items ()[ship.Bay ().ByKey (key)];
 	double y = 38;
-	auto row = [&](const std::string &label, const std::string &value, double part) {   // part: of its bar, under 0: none
+	auto row = [&](const std::string &label, const std::string &value, double part, DWORD ink = D::GREEN) {   // part: of its bar, under 0: none
 		d.Text (A + 14, y, label, 17, D::WHITE, -1);
-		d.Text (B - 14, y, value, 19, D::GREEN, 1);
+		d.Text (B - 14, y, value, 19, ink, 1);
 		if (part >= 0) { d.Frame (A + 122, y - 13, 112, 13, DIM); d.Box (A + 124, y - 11, 108 * std::clamp (part, 0.0, 1.0), 9, D::GREEN); }
 		y += 46;
 	};
 	for (const osys::PayloadLine &l : t->lines) {
 		double v = 0;
+		if (y > 38 + 46 * (osys::PayloadType::ROWS - 1)) break;
+		if (!l.when.empty () && !(ship.CargoValue (key, l.when, v) && v > 0)) continue;
+		if (!l.text.empty ()) { const bool amber = ship.CargoValue (key, l.caution, v) && v > 0; row (l.label, upper (ship.CargoText (l.text)), -1, amber ? D::AMBER : D::GREEN); continue; }
 		if (!ship.CargoValue (key, l.channel, v)) { row (l.label, "- - -", -1); continue; }
 		if (!l.names.empty ()) { row (l.label, l.names[(size_t)std::clamp (v, 0.0, (double)l.names.size () - 1)], -1); continue; }
 		v = v * l.scale + l.offset;

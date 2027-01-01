@@ -970,7 +970,7 @@ void Vessel::RPlace_individual (const Vector &rpos, const Vector &rvel)
 	if (bFRplayback) return; // ignore explicit state vector setting during playback
 	fstatus = FLIGHTSTATUS_FREEFLIGHT;
 	bSurfaceContact = false;
-	if (warpdrive) warpdrive->Drop (); // (placed anew)
+	if (warpdrive && warpdrive->Target ()) warpdrive->Drop (); // (placed anew; not while it is being loaded)
 	swallowed = insideHorizon = false; // (placed anew: out of any black hole it was lost in)
 	RigidBody::RPlace (rpos, rvel);
 	// (the new state: s1, the step's end during the state update, else s0)
