@@ -176,8 +176,17 @@ namespace warpflight {
 					}
 					// (its planet, or what is round it, where it is let go)
 					for (size_t i = 1; i < src.size (); i++) if ((tx + ofs).dist (src[i].pos (0.0)) < 1.01 * keep[i]) return false;
-					arr = Arrive (tx + ofs, v0, 0.0, src, 0, hold, engine, longest);
-					if (std::fabs (arr.pass.at.length () - aim) > 0.03 * aim) return false;
+					// (first what the coast alone tells: the burn flown and aimed costs many times as much)
+					const Pass pass = Coast (tx + ofs, v0, 0.0, src, 0, longest);
+					if (std::fabs (pass.at.length () - aim) > 0.03 * aim) return false;
+					bool match;
+					const double least = 0.5 * BurnTime (PassBurn (pass, mu, hold, match).length (), engine);
+					if (const double lacks = n.prep + least - pass.t; lacks > 2.0) {
+						half = least;
+						if (r) more += lacks;
+						continue;
+					}
+					arr = Arrive (pass, tx + ofs, v0, 0.0, src, 0, hold, engine);
 					half = 0.5 * BurnTime (arr.dv.length (), engine);
 					if (const double lacks = n.prep + half - arr.mid; lacks > 2.0) { // (from farther off: time for the longer burn)
 						if (r) more += lacks;
@@ -195,6 +204,7 @@ namespace warpflight {
 			bool ok = false;
 			for (int i = 0; i < 16 && !ok; i++) {
 				const int q = (first + i) % 16;
+				if (q >= 8 && first < 8 && n.prep + half >= 600.0) continue; // (a long burn: its lead was 600 s and more as it is)
 				if ((ok = past (SIDE[q % 8], q < 8 ? 600.0 : 0.0))) first = q;
 			}
 			if (!ok) return false;

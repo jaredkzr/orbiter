@@ -111,8 +111,12 @@ namespace warppath {
 		bool match = false;          ///< beside the body, at its velocity: the pass is beyond where an orbit about it would hold
 		Burn burn;                   ///< as it is flown
 	};
+	/// The burn at the lowest point as an instant change: the first guess. match: see Arrival
+	Vector PassBurn (const Pass &pass, double mu, double hold, bool &match);
 	/// hold: [m] the radius up to which an orbit about the body holds (half its Hill sphere's; 0: any)
 	Arrival Arrive (const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e, double longest);
+	/// The same, the coast's lowest point known
+	Arrival Arrive (const Pass &pass, const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e);
 
 } // namespace warppath
 

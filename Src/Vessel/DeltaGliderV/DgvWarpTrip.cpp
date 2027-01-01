@@ -64,10 +64,10 @@ double DeltaGliderV::ArrivalThrust () const
 
 const WARPPLAN &DeltaGliderV::WarpPlan ()
 {
-	const double now = oapiGetSysTime (), simt = oapiGetSimTime (); // (every second; in fast time as often as the flight moves on)
+	const double now = oapiGetSysTime (), simt = oapiGetSimTime (); // (every second; in fast time more often: the flight moves on)
 	const OBJHANDLE h = WarpTarget ();
 	const double age = now - planAt;
-	if (h == planFor && age >= 0 && age < (std::fabs (simt - planSimT) > 20 ? 0.1 : 1)) return plan;
+	if (h == planFor && age >= 0 && age < (std::fabs (simt - planSimT) > 20 && !plan.why ? 0.3 : 1)) return plan; // (one costs some 10 ms, none to be had up to 30)
 	planAt = now, planSimT = simt, planFor = h;
 	oapiWarpPlan (GetHandle (), h, PREPARE, ArrivalThrust () / GetMass (), GetThrusterIsp0 (th_main[0]), &plan);
 	return plan;

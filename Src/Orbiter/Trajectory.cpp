@@ -808,10 +808,12 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			Deriv (t, y, k[0]);
 		} else if (toNode && Long (nextNode)) {
 			// (its direction: that at the node, had the ship coasted there)
-			const PState s (Coast (y[0], t, in.nodeT[nextNode] - t));
-			c.Bodies (in.nodeT[nextNode], s.r);
+			// (its time may be past: a burn before it ran on till now)
+			const double tn = std::max (t, in.nodeT[nextNode]);
+			const PState s (Coast (y[0], t, tn - t));
+			c.Bodies (tn, s.r);
 			const int r = c.Ref (s.r);
-			NodeState ns{in.nodeT[nextNode], in.bodies[r].body, s.r - c.G[r], s.v - c.GV[r]};
+			NodeState ns{tn, in.bodies[r].body, s.r - c.G[r], s.v - c.GV[r]};
 			NodeFrame (in.nodes[nextNode], s, ns);
 			ns.dvg = maneuver::ToGlobal (in.nodes[nextNode].dv, ns.fr, ns.fv);
 			pred->nodes.push_back (ns);

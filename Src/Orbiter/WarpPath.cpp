@@ -281,12 +281,23 @@ namespace warppath {
 
 	Arrival Arrive (const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e, double longest)
 	{
+		return Arrive (Coast (x, v, t, src, by, longest), x, v, t, src, by, hold, e);
+	}
+
+	Vector PassBurn (const Pass &pass, double mu, double hold, bool &match)
+	{
+		const double rp = pass.at.length ();
+		match = hold > 0.0 && rp > hold;
+		return pass.vel * ((match ? 0.0 : std::sqrt (mu / rp)) / pass.vel.length () - 1.0);
+	}
+
+	Arrival Arrive (const Pass &pass, const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e)
+	{
 		Arrival a;
-		a.pass = Coast (x, v, t, src, by, longest);
+		a.pass = pass, a.mid = pass.t;
 		const double mu = src[by].mu, rp = a.pass.at.length (), vp = a.pass.vel.length ();
 		if (!(hold > 0.0)) hold = 1e300;
-		a.match = rp > hold, a.mid = a.pass.t;
-		a.dv = a.pass.vel * ((a.match ? 0.0 : std::sqrt (mu / rp)) / vp - 1.0);
+		a.dv = PassBurn (pass, mu, hold, a.match);
 		a.burn = Brake (x, v, t, src, by, a.pass.t, a.dv, e);
 		// (against the motion at the lowest point: a long burn goes on in that direction while the ship goes round, and
 		// leaves an ellipse, good while it holds: kept if the aim below finds nothing better)
@@ -294,14 +305,13 @@ namespace warppath {
 		const double en = 0.5 * a.burn.vel.length2 () - mu / a.burn.at.length ();
 		const bool holds = !a.match && en < 0.0 && -mu / en - a.burn.after < hold && -mu / en < 6.0 * rp;
 		// (aimed so that the burn ends in what is wanted, its planet's pull and its own length counted in)
+		const Vector round (crossp (a.pass.at, a.pass.vel)); // (the sense of its way round: the burn may end beyond a quarter of it)
 		bool aimed = false;
 		for (int i = 0; i < 12; i++) {
 			Vector want;
 			if (!a.match) {
 				const double r = a.burn.at.length ();
-				const Vector up (a.burn.at / r);
-				Vector on (a.pass.vel - up * dotp (a.pass.vel, up));
-				want = on.unit () * std::sqrt (mu / r);
+				want = crossp (round, a.burn.at).unit () * std::sqrt (mu / r);
 			}
 			const Vector off (want - a.burn.vel);
 			const double past = a.match ? dotp (a.burn.at - a.pass.at, a.pass.vel) / (vp * vp) : 0.0; // [s]

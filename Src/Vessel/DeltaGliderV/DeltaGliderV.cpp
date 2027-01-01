@@ -1228,17 +1228,19 @@ DeltaGliderV::WarpLack DeltaGliderV::WarpLacks ()
 	const bool stowed = !warp.Out ();
 	if (stowed && !s.space) return {"In space only"};
 	const char *why = warp.Refusal (stowed ? Order::Unfold : warp.Way () < 1 ? Order::Fold : Order::Charge, s);
-	if (!why || (!stowed && warp.Way () >= 1 && s.energy >= DgvWarpDrive::FULL && s.power)) return {};
+	const bool ill = warp.Why () != DgvWarpDrive::Trouble::None;      // (the state line names it: here only what mends it)
+	if (!why || (!stowed && !ill && warp.Way () >= 1 && s.energy >= DgvWarpDrive::FULL && s.power)) return {};
 	auto off = [&](const char *load, const char *name) {     // (switched on without effect: its bus is dead)
 		return sys.Control (load) != 0 ? WarpLack {name} : WarpLack {name, "Turn on", load};
 	};
 	auto shut = [&](DoorId d, const char *in, const char *moves, const char *fix) {
 		if (!Powered ("hydraulics")) return off ("hydraulics", "No hydraulic power");
-		return door[d].target > 0.5 ? WarpLack {moves} : WarpLack {in, fix, nullptr, d};
+		return (d == RADIATOR ? sys.Control ("rad_switch") != 0 : door[d].target > 0.5) ? WarpLack {moves} : WarpLack {in, fix, nullptr, d};
 	};
 	if (!s.power) return off ("bay_power", "No bay power");
 	if (s.doors < 1) return shut (BAY, "Bay doors closed", "Bay doors opening", "Open");
-	if (s.radiator < 1 && !s.docked) return shut (RADIATOR, "Radiator stowed", "Radiator extending", "Extend");
+	if (s.radiator < 1 && !s.docked && !(stowed && s.damaged)) return shut (RADIATOR, "Radiator stowed", "Radiator extending", "Extend");
+	if (ill) return {};
 	if (!stowed && !s.reactors) return {"Reactors off"};
 	std::string t (why);
 	t[0] = (char)std::toupper ((unsigned char)t[0]);

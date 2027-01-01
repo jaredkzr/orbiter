@@ -3,6 +3,7 @@
 
 #include "MapView.h"
 #include "UiAnchor.h"
+#include "UiTheme.h"
 #include "Orbiter.h"
 #include "Camera.h"
 #include "Psys.h"
@@ -322,7 +323,7 @@ void MapView::Display ()
 	UpdateWarp ();
 	labels.clear();
 	marked.clear();
-	screentop::Cue (0.0f);
+	screentop::Cue (cueBottom = 0.0f);
 	if (on) DrawMap (pred.get());
 	else {
 		DrawBurnCue (pred.get());
@@ -797,7 +798,8 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 			hoverPath = false;
 			if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) {
 				selNode = (int)i;
-				drag = Drag::NODE;
+				// (one flown over its length has no path through it to go along: its time is set in the panel)
+				if (!nodes[i].ref) drag = Drag::NODE;
 				dragOrigin = mouse;
 			}
 		}
@@ -1083,7 +1085,7 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 	// (clear of the menu bar, a trip's strip and the messages; its size: the last frame's)
 	static ImVec2 size (360.0f, 60.0f);
 	const float above = screentop::ForCue (size.x, size.y);
-	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, above + 8.0f), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
+	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, (above > 0.0f ? above : ImGui::GetMainViewport ()->Pos.y) + ui::Px (8)), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
 	ImGui::SetNextWindowBgAlpha (0.6f);
 	if (ImGui::Begin ("##burncue", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
 		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs)) {
