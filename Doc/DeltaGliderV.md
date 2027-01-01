@@ -678,6 +678,7 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
   3 radii from planets and large moons and 0.15 AU from the Sun.
 - Under way it takes 18 MJ a minute. Engage is refused if the charge will not last, without a target, docked, in the air or lower than 3 % of the
   body's radius, and nearer the target than the drop-out could be.
+- Under way the ring does not fold and the flywheels do not charge: drop out first.
 - Ring trouble or empty flywheels drop the ship out where it is, with its own velocity.
 - Time acceleration is held to 10x under way. A trip is saved and goes on after loading; the flight recorder and instant replay keep it.
 

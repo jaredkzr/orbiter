@@ -244,6 +244,8 @@ TEST_CASE ("warp drive: under way, and let go", "[dgv][warp]")
 	r.Run (1);
 	CHECK (r.d.Now () == State::Warp);
 	CHECK (r.d.Field () == 1);
+	CHECK (std::string (r.d.Refusal (Order::Fold, r.s)) == "drop out first");
+	CHECK (std::string (r.d.Refusal (Order::Charge, r.s)) == "drop out first");
 	SECTION ("there: the field comes down by itself") {
 		r.s.moving = false;
 		r.Run (0.1);

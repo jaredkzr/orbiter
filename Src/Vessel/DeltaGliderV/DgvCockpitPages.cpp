@@ -476,6 +476,7 @@ void DgvCockpit::DrawPayload (DgvDraw &d)
 	const double A = 192, B = d.W - 168;
 	const DWORD off = D::RGB_ (112, 118, 124);            // empty, or not now: still to be read
 	auto upper = [](std::string s) { for (char &c : s) c = (char)std::toupper ((unsigned char)c); return s; };
+	auto shown = [&](const std::string &s) { return s.find_first_of ("0123456789") == std::string::npos ? upper (s) : s; };   // (a figure's unit stays as it is)
 	for (int k = 1; k <= 4; k++) {
 		const osys::PayloadType *t = ship.CargoType (k);
 		const double y = d.H * (k - 0.5) / 4;
@@ -499,7 +500,7 @@ void DgvCockpit::DrawPayload (DgvDraw &d)
 		double v = 0;
 		if (y > 38 + 46 * (osys::PayloadType::ROWS - 1)) break;
 		if (!l.when.empty () && !(ship.CargoValue (key, l.when, v) && v > 0)) continue;
-		if (!l.text.empty ()) { const bool amber = ship.CargoValue (key, l.caution, v) && v > 0; row (l.label, upper (ship.CargoText (l.text)), -1, amber ? D::AMBER : D::GREEN); continue; }
+		if (!l.text.empty ()) { const bool amber = ship.CargoValue (key, l.caution, v) && v > 0; row (l.label, shown (ship.CargoText (l.text)), -1, amber ? D::AMBER : D::GREEN); continue; }
 		if (!ship.CargoValue (key, l.channel, v)) { row (l.label, "- - -", -1); continue; }
 		if (!l.names.empty ()) { row (l.label, l.names[(size_t)std::clamp (v, 0.0, (double)l.names.size () - 1)], -1); continue; }
 		v = v * l.scale + l.offset;

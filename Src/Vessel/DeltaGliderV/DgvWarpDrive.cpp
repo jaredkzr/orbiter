@@ -18,6 +18,7 @@ const char *DgvWarpDrive::Refusal (Order what, const Ship &s) const
 {
 	if (!s.aboard) return "not installed";
 	if (!s.power) return "no bay power";
+	if (s.moving && what != Order::Go && what != Order::Field) return "drop out first";
 	if (what == Order::Unfold || what == Order::Fold) {
 		if (s.doors < 1) return "open the bay doors first";
 		if (what == Order::Fold) return nullptr;

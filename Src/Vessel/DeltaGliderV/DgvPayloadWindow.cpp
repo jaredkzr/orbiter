@@ -499,26 +499,31 @@ void DgvPayloadWindow::OnDraw ()
 		Heading (t.empty () ? "Bay empty" : t.c_str ());
 	} else if (sel >= 0) {
 		const osys::BayItem item = draft.Items ()[sel];
-		ImGui::TextUnformatted ((draft.Type (item.type)->name + ", " + Thousands (draft.ItemMass (item)) + " kg").c_str ());
+		// (a narrow window: the name without its mass, which is in the list, and buttons no wider than their labels)
+		const std::string &name = draft.Type (item.type)->name, full = name + ", " + Thousands (draft.ItemMass (item)) + " kg";
+		const bool narrow = ImGui::CalcTextSize (full.c_str ()).x + 4 * (108 + 8) * u > left;
+		const std::string &shown = narrow ? name : full;
+		ImGui::TextUnformatted (shown.c_str ());
 		const int fore = draft.Step (sel, -1), aft = draft.Step (sel, 1);
-		const float bw = 108 * u, x = left - 4 * bw - 24 * u;
+		auto bw = [&](const char *label) { return narrow ? ImGui::CalcTextSize (label).x + 2 * ImGui::GetStyle ().FramePadding.x : 108 * u; };
+		const float x = left - bw ("Move forward") - bw ("Move back") - bw ("Unload") - bw ("Remove") - 24 * u;
 		ImGui::SameLine (std::max (x, 0.0f));
 		ImGui::BeginDisabled (fore < 0);
-		const bool f = ImGui::Button ("Move forward", ImVec2 (bw, 0));
+		const bool f = ImGui::Button ("Move forward", ImVec2 (bw ("Move forward"), 0));
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, 8 * u);
 		ImGui::BeginDisabled (aft < 0);
-		const bool a = ImGui::Button ("Move back", ImVec2 (bw, 0));
+		const bool a = ImGui::Button ("Move back", ImVec2 (bw ("Move back"), 0));
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, 8 * u);
 		const bool changed = draft.Changed (ship.Bay ()), loose = draft.Type (item.type)->releasable;
 		ImGui::BeginDisabled (changed || !loose);
-		const bool down = ImGui::Button ("Unload", ImVec2 (bw, 0));
+		const bool down = ImGui::Button ("Unload", ImVec2 (bw ("Unload"), 0));
 		ImGui::EndDisabled ();
 		if (ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip (!loose ? "Fixed to the ship" : changed ? "Apply or undo changes first" : "Place on the ground beside the ship");
 		ImGui::SameLine (0, 8 * u);
-		const bool r = ImGui::Button ("Remove", ImVec2 (bw, 0));
+		const bool r = ImGui::Button ("Remove", ImVec2 (bw ("Remove"), 0));
 		if (f || a) { if (draft.Move (sel, f ? fore : aft)) selected = f ? fore : aft; }
 		else if (r) { draft.Remove (sel); selected = -1; }
 		else if (down && ship.SetDown (sel)) Reset ();
