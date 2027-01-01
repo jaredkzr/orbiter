@@ -53,6 +53,9 @@ local function main()
 		end
 	end
 	check("full on TRAPPIST-1 e", card("TRAPPIST-1 e", vessel.get_interface("Full"))["Hover margin"].value:match("t too heavy$") ~= nil, card("TRAPPIST-1 e", vessel.get_interface("Full"))["Hover margin"].value)
+	local vv = card("Venus", vessel.get_interface("Light"))["Hover margin"] -- (its air chokes the engines: still said)
+	check("none left on Venus", vv ~= nil and vv.value == "\226\136\146100%", vv and vv.value or "no row")
+	check("no ship", oapi.get_worldcard(oapi.get_objhandle("Earth"), oapi.get_objhandle("Moon"))["Hover margin"] == nil, "a moon in a ship's place: no margin")
 	check("none on Jupiter", card("Jupiter", vessel.get_interface("Full"))["Hover margin"] == nil, "no surface")
 end
 local ok, err = xpcall(main, debug.traceback)

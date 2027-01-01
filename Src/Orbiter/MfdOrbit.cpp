@@ -26,7 +26,7 @@ extern char DBG_MSG[256];
 // class Instrument_Orbit
 
 struct Instrument_Orbit::SavePrm Instrument_Orbit::saveprm = {
-	0, 0, true, 0,
+	0, 0, true, 0, 0,
 	Instrument_Orbit::PRJ_FRM,
 	Instrument_Orbit::FRM_ECL,
 	Instrument_Orbit::DIST_RAD,
@@ -44,9 +44,11 @@ Instrument_Orbit::Instrument_Orbit (Pane *_pane, INT_PTR _id, const Spec &spec, 
 		elref = (saveprm.elref ? saveprm.elref : _vessel->ElRef());
 		tgt = saveprm.tgt;
 		autoref = saveprm.autoref;
+		arrivals = saveprm.arrivals;
 	} else {
 		elref = _vessel->ElRef();
 		tgt = 0;
+		arrivals = Arrivals ();
 	}
 	shpel = new Elements(); TRACENEW
 	tgtel = new Elements(); TRACENEW
@@ -84,6 +86,7 @@ Instrument_Orbit::~Instrument_Orbit ()
 	saveprm.usr      = vessel;
 	saveprm.elref    = elref;
 	saveprm.autoref  = autoref;
+	saveprm.arrivals = arrivals;
 	saveprm.tgt      = tgt;
 	saveprm.projmode = projmode;
 	saveprm.frmmode  = frmmode;
@@ -208,12 +211,17 @@ void Instrument_Orbit::SelectAutoRef ()
 	autoref = true;
 }
 
-void Instrument_Orbit::FollowRef ()
+int Instrument_Orbit::Arrivals () const
 {
 	const reltravel::Controller *trip = vessel->RelTripIf ();
-	const int phase = trip ? trip->GetPhase () : -1;
-	const bool arrived = phase != tripPhase && tripPhase >= 0 && (phase == reltravel::PH_ARRIVED || phase == reltravel::PH_HOLD);
-	tripPhase = phase;
+	return trip ? trip->Arrivals () : 0;
+}
+
+void Instrument_Orbit::FollowRef ()
+{
+	const int n = Arrivals ();
+	const bool arrived = n != arrivals;
+	arrivals = n;
 	const CelestialBody *at = vessel->ElRef ();
 	if (autoref && at && at != elref && (arrived || !elref || at->System () != elref->System ())) SetRef (at);
 }

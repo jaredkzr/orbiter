@@ -400,7 +400,7 @@ DLLEXPORT int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, i
 	const CelestialBody *b = dynamic_cast<const CelestialBody*> ((const Body*)hBody);
 	std::string s;
 	for (const worldcard::Row &r : worldcard::Rows (b)) s += r.label + '\t' + r.value + '\t' + worldcard::Name (r.source) + '\n';
-	if (const worldcard::Hover h = worldcard::HoverMargin ((const Vessel*)hVessel, b); h.ok) s += "Hover margin\t" + worldcard::Text (h) + "\t\n";
+	if (const worldcard::Hover h = worldcard::HoverMargin (dynamic_cast<const Vessel*> ((const Body*)hVessel), b); h.ok) s += "Hover margin\t" + worldcard::Text (h) + "\t\n";
 	if (str && n > 0) snprintf (str, n, "%s", s.c_str ());
 	return (int)s.size ();
 }

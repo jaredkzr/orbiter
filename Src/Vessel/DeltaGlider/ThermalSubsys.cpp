@@ -297,7 +297,11 @@ void ThermalSubsystem::AddAlbedoReflection (double rPower, const VECTOR3 &dir, d
 	OBJHANDLE hObj = DG()->GetSurfaceRef();
 	oapiGetGlobalPos(hObj, &Ppos);
 	DG()->GetGlobalPos(Vpos);
-	double cosphi = dotp(unit(Vpos-Ppos), unit(-Ppos));
+	VECTOR3 Spos;
+	const OBJHANDLE hSun = oapiGetLightSource(Ppos);
+	if (!hSun) return;
+	oapiGetGlobalPos(hSun, &Spos);
+	double cosphi = max(0.0, dotp(unit(Vpos-Ppos), unit(Spos-Ppos))); // (over the night side: none)
 	double irelalt = oapiGetSize(hObj)/length(Vpos-Ppos);
 	rPower *= albedo * irelalt*irelalt * cosphi;
 	AddIrradiance (rPower, dir, compartmentQ);

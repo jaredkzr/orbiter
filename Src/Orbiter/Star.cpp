@@ -141,13 +141,12 @@ void Star::LinkPrimary (const PlanetarySystem *psys)
 	}
 }
 
-const Star *Star::Binary () const
+void Star::LinkBinary (const PlanetarySystem *psys)
 {
-	if (!binary && !binaryName.empty () && g_psys) {
-		const CelestialBody *b = g_psys->GetGravObj (binaryName.c_str (), true);
-		if (b && (b->Type () == OBJTP_STAR) && ((const Star*)b)->catIndex >= 0) binary = (const Star*)b;
-	}
-	return binary;
+	if (binaryName.empty () || !psys) return;
+	const Star *b = dynamic_cast<const Star*> (psys->GetGravObj (binaryName.c_str (), true));
+	if (b && b->catIndex >= 0) binary = b;
+	else LOGOUT_WARN ("Star %s: the other of its binary, %s, is not a star of the catalogue", Name (), binaryName.c_str ());
 }
 
 Vector Star::RelativeOrbit (double t, const Vector &dir, double dpc) const
@@ -217,7 +216,7 @@ bool Star::AnchoredState (double t, Vector &x, Vector &v) const
 	if (catIndex < 0) return false;
 	const startargets::Catalogue &c = startargets::Get ();
 	c.State (catIndex, t, x, v);
-	const Star *b = Binary ();
+	const Star *b = binary;
 	if (!b) return true;
 	// a binary: the barycentre of the two catalogue states, each star offset
 	// from it along the pair's orbit

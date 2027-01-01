@@ -123,7 +123,7 @@ namespace worldcard {
 		r.push_back ({ "Gravity", Fmt (g < 0.01 ? "%.2g g" : g < 0.1 ? "%.3f g" : "%.2f g", g), grav });
 		Source st;
 		const double T = Temperature (p, st);
-		r.push_back ({ "Temperature", Fmt ("%.0f K", T) + Fmt (T < 273.15 ? " (\xE2\x88\x92%.0f \xC2\xB0" "C)" : " (%.0f \xC2\xB0" "C)", std::fabs (T - 273.15)), st });
+		r.push_back ({ "Temperature", Fmt ("%.0f K", T) + Fmt (T < 272.65 ? " (\xE2\x88\x92%.0f \xC2\xB0" "C)" : " (%.0f \xC2\xB0" "C)", std::fabs (T - 273.15)), st });
 		std::string air = Air (p);
 		if (const size_t k = air.find (" ("); k != std::string::npos) air.resize (k);
 		r.push_back ({ "Air", air, p->SourceOf ("air") });
@@ -152,7 +152,7 @@ namespace worldcard {
 		const Planet *p = b && b->Type () == OBJTP_PLANET ? (const Planet*)b : nullptr;
 		if (!v || !p || !p->HasSurface ()) return h;
 		const double lift = v->RatedHoverThrust (p->AtmParams () ? p->AtmParams ()->p0 : 0.0), g = Gravity (p);
-		if (lift <= 0.0 || v->Mass () <= 0.0) return h;
+		if (v->RatedHoverThrust (0.0) <= 0.0 || v->Mass () <= 0.0) return h; // (no hover engines; in air too thick for them: they lift nothing)
 		h.ok = true;
 		h.margin = lift / (v->Mass () * g) - 1.0;
 		h.over = std::max (0.0, v->Mass () - lift / g);
@@ -165,6 +165,7 @@ namespace worldcard {
 		if (m >= 999.5) return Fmt ("%.0f times the weight", h.margin + 1.0);
 		// (rounded down: none left is not a margin)
 		const double r = std::floor (m);
+		if (r <= -100.0) return "\xE2\x88\x92" "100%";
 		return r >= 0.0 ? Fmt ("+%.0f%%", r) : Fmt ("\xE2\x88\x92%.0f%%", -r) + (h.over >= 50.0 ? Fmt (", %.1f t too heavy", h.over * 1e-3) : "");
 	}
 }

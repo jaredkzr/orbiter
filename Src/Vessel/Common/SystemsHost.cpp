@@ -62,7 +62,7 @@ void SystemsHost::FillEnvironment (osys::Environment &env, double simdt) const
 	env.sunFlux = flux;
 
 	OBJHANDLE hP = v->GetGravityRef();
-	if (hP && hSun && hP != hSun) {
+	if (hP && hSun && oapiGetObjectType(hP) == OBJTP_PLANET) { // (a star or a black hole is no planet warm in the light)
 		oapiGetGlobalPos(hP, &ppos);
 		oapiGetGlobalVel(hP, &pvel);
 		double Rp = oapiGetSize(hP), mu = kG * oapiGetMass(hP);

@@ -134,6 +134,7 @@ namespace reltravel {
 		void Update ();
 
 		int GetPhase () const { return phase; }
+		int Arrivals () const { return arrivals; } ///< trips that have arrived in this session
 		const Plan &Current () const { return cur; } ///< the autopilot's plan of this step
 		double AttitudeError () const { return attErr; }
 		double ArriveT () const { return tArrive; }  ///< fixed arrival time when engaged not fastest (0: fastest)
@@ -189,6 +190,8 @@ namespace reltravel {
 		void Stop (int ph, const char *msg);
 		double Point (const Vector &dir);              // the drive's axis towards dir: the attitude error
 		bool IdealTurns () const;                      // turned by the ideal drive (no attitude thrusters, or steps too long for them)
+		Vector FallOf (const Body *b) const; // a body's own acceleration, in free fall
+		double Level () const;         // the drive's throttle by the attitude error
 		void Drive (const Vector &alpha, double tEnd); // the drive at alpha (throttled by the attitude error), cut off at tEnd
 		void LimitWarp (double tEvent);
 		void Guide ();                                 // after the first burn: guided to the arrival
@@ -219,6 +222,7 @@ namespace reltravel {
 		double trimStart = 0.0;
 		Vector Gravity (const Vector &x, const Vector &v) const; // what the drive takes out (a black hole's strong field: exact)
 		Vector holdPos;                // where it holds (relative to the hole)
+		int arrivals = 0;
 		bool holdSet = false;          // (else: where it is)
 		Vessel *vessel;
 		int phase = PH_IDLE;

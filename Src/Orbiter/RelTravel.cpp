@@ -65,9 +65,11 @@ namespace reltravel {
 		const double BH_HOVER_SHARE = 0.25;    // and where staying at rest takes at most this part of the drive
 		const double HOLD_TIME = 10.0;         // [s] holding at rest: the position's correction time
 		const double HOLD_TIME_STAR = 30.0;    // [s] (by a star)
+		const double STOP_MORE = 2.0;          // [s] the last of the speed braked away after the planned stop: for at most this long
 		const double TRIM_TIME = 2.0;          // [s] an orbit by a black hole trimmed to circular: the velocity's correction time,
 		const double TRIM_TOL = 1e-5;          // until within this part of the orbital speed,
 		const double TRIM_MAX = 120.0;         // [s] or for at most this long
+		const double FINE_AIM = 5.0;           // [s] the last of the braking: aimed by the ideal drive (a degree off at 1000 g left a hundred m/s)
 		const double RCS_WARP = 10.0;          // time warp beyond which the ideal drive turns the vessel
 		const double REST_SPEED = 1.0;         // [m/s] braking to rest: at rest
 		const double CLEAR_LOOK = 10.0;        // [s] waiting for a clear departure: looked ahead again after this
@@ -270,6 +272,13 @@ namespace reltravel {
 		return g_psys->Gacc (x, vessel);
 	}
 
+	Vector Controller::FallOf (const Body *b) const
+	{
+		if (const BlackHole *bh = vessel->StrongFieldHole (); bh && b != (const Body*)bh)
+			return bh->FreeAccel (b->GPos () - bh->GPos (), b->GVel () - bh->GVel ());
+		return g_psys->Gacc (b->GPos (), b);
+	}
+
 	void Controller::Trim ()
 	{
 		// the velocity of the circular orbit through where the vessel is (in
@@ -314,10 +323,12 @@ namespace reltravel {
 		// at rest relative to the hole, at the arrival point: the drive's
 		// acceleration of an observer at rest there, and corrections back to
 		// the point (critically damped over HOLD_TIME); by a star: against
-		// its gravity (Newton's); by a planet: with it, as it falls about its
-		// primary
-		const BlackHole *bh = vessel->StrongFieldHole ();
-		const Body *tb = bh ? (const Body*)bh : by ? by : settings.target;
+		// its gravity (Newton's); by a planet or a star: with it, as it falls
+		// about its primary or its companion
+		const BlackHole *field = vessel->StrongFieldHole ();
+		const Body *tb = by ? by : settings.target;
+		if (field && (!tb || tb->Type () != OBJTP_STAR)) tb = field;
+		const BlackHole *bh = tb == (const Body*)field ? field : nullptr; // (by a star near a hole: with the star, as it falls about it)
 		if (!tb || vessel->InsideHorizon ()) { Stop (PH_FAILED, "Can't hold position"); return; }
 		Vector rp (vessel->GPos () - tb->GPos ()), rv (vessel->GVel () - tb->GVel ());
 		if (!holdSet) holdPos = rp, holdSet = true;
@@ -328,14 +339,14 @@ namespace reltravel {
 		// thrust about faster than the vessel turns: gentler, and at most
 		// half the hover, the thrust within 30 deg of it)
 		const bool planet = tb->Type () == OBJTP_PLANET;
-		if (planet) hover += g_psys->Gacc (tb->GPos (), tb);
-		double w = 2.0 / (bh ? HOLD_TIME : HOLD_TIME_STAR);
-		if (planet) w = std::min (w, 0.25 / std::max (td.SimDT, 1e-9)); // (steady over a time warp's steps)
+		if (!bh) hover += FallOf (tb);
+		double w = 2.0 / (bh || planet ? HOLD_TIME : HOLD_TIME_STAR);
+		if (!bh) w = std::min (w, 0.25 / std::max (td.SimDT, 1e-9)); // (steady over a time warp's steps)
 		Vector corr ((holdPos - rp) * (w * w) - rv * (2.0 * w));
 		if (!bh) {
 			// (towards the point at a speed it can stop from with the
 			// correction available: sqrt (2 a d), else w d, then matched)
-			double cmax = std::max (0.5 * hover.length (), planet ? HOLD_MIN_CORR : 0.0);
+			double cmax = std::max (0.5 * hover.length (), HOLD_MIN_CORR);
 			Vector dp (holdPos - rp);
 			double d = dp.length ();
 			Vector vd (d > 0.0 ? dp * (std::min (w * d, std::sqrt (cmax * d)) / d) : Vector ());
@@ -754,6 +765,7 @@ namespace reltravel {
 	{
 		vessel->SetRelDrive (settings.accel, false);
 		phase = ph;
+		if (ph == PH_ARRIVED) arrivals++;
 		message = msg;
 		alert = ph == PH_FAILED;
 		resting = trimming = false;
@@ -799,7 +811,13 @@ namespace reltravel {
 		// attitude exact: a hundredth of a degree off pushes sideways at tens
 		// of m/s^2)
 		double shipStep = td.SimDT / GammaOfU (vessel->ProperVel ());
-		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || td.Warp () > RCS_WARP * 1.001 || phase == PH_HOLD || hovering;
+		return !vessel->AttitudeThrustersUsable () || shipStep > MAX_RCS_STEP || g_pOrbiter->ShipWarp () > 0.0 || td.Warp () > RCS_WARP * 1.001 || phase == PH_HOLD || hovering
+			|| (phase == PH_BURN2 && tFinal > 0.0 && tFinal - td.SimT0 < FINE_AIM);
+	}
+
+	double Controller::Level () const
+	{
+		return attErr <= ALIGN_LIMIT ? 1.0 : attErr >= CUT_LIMIT ? 0.0 : (CUT_LIMIT - attErr) / (CUT_LIMIT - ALIGN_LIMIT);
 	}
 
 	void Controller::Drive (const Vector &alpha, double tEnd)
@@ -809,7 +827,7 @@ namespace reltravel {
 			vessel->SetRelDrive (settings.accel, false);
 			return;
 		}
-		double level = attErr <= ALIGN_LIMIT ? 1.0 : attErr >= CUT_LIMIT ? 0.0 : (CUT_LIMIT - attErr) / (CUT_LIMIT - ALIGN_LIMIT);
+		const double level = Level ();
 		if (level > 0.0 && alpha.length() > 0.0) {
 			vessel->SetRelDrive (driveSign * std::min (alpha.length() * level, Vessel::RELDRIVE_MAX_ACCEL), true);
 			if (tEnd < td.SimT1) vessel->SetRelDriveCutoff (std::max (tEnd, td.SimT0));
@@ -897,7 +915,7 @@ namespace reltravel {
 				LOGOUT ("Relativistic travel: %s %s: holding there", vessel->Name(), buf);
 				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position");
 				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
-				phase = PH_HOLD;
+				phase = PH_HOLD, arrivals++;
 				EndWarp ();
 				holdPos = vessel->GPos () - settings.target->GPos (), holdSet = true;
 				Hold ();
@@ -1082,7 +1100,7 @@ namespace reltravel {
 		Vector g (Gravity (x, v));
 		Vector alpha;
 		double tEnd = tArrive;
-		bool burn;
+		bool burn, more = false;
 		if (fly) {
 			if (tgo > FREEZE_FRAMES * td.SimDT) {
 				Vector zem (xt - (x + v * tgo));
@@ -1119,7 +1137,7 @@ namespace reltravel {
 				LOGOUT ("Relativistic travel: %s %s (%.3g km short): holding there", vessel->Name(), buf, miss * 1e-3);
 				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position");
 				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
-				phase = PH_HOLD, guided = false;
+				phase = PH_HOLD, guided = false, arrivals++;
 				EndWarp ();
 				holdPos = xt - vt * tgo - settings.target->GPos (), holdSet = true;
 				Hold ();
@@ -1141,11 +1159,12 @@ namespace reltravel {
 				// velocity matched (the gains grow as 1/t^2; the drive is cut
 				// off at the arrival within the step)
 				if (tFinal <= 0.0) tFinal = now + tStop;
+				if (tFinal <= now) tFinal = now + std::max (us / settings.accel, 1e-6), more = true; // (not at rest yet, below)
 				double t = tFinal - now;
 				Vector xT, vT;
 				arrival (tFinal, xT, vT);
 				Vector zem (xT - (x + v * t)), zev (vT - v);
-				alpha = ProperOfCoordAccel (t > FREEZE_FRAMES * td.SimDT ? zem * (6.0 / (t * t)) - zev * (2.0 / t)
+				alpha = ProperOfCoordAccel (t > FREEZE_FRAMES * td.SimDT && !more ? zem * (6.0 / (t * t)) - zev * (2.0 / t)
 					: zev / std::max (t, 1e-9), v);
 				if (alpha.length() > amax) alpha *= amax / alpha.length();
 				tStop = std::max (t, 0.0), uRel = us, aBrake = us / std::max (t, 1e-9);
@@ -1182,14 +1201,21 @@ namespace reltravel {
 			// would fall for the rest of it; the braking up to the stop and the
 			// hover after it averaged over the step (its velocity change
 			// right), held from the next)
-			bool holdNext = !fly && settings.arrival == ARRIVE_REST && settings.target && settings.target->Type () == OBJTP_BLACKHOLE;
-			if (holdNext && tEnd < td.SimT1) {
+			bool holdNext = !fly && settings.arrival == ARRIVE_REST && settings.target && settings.target->Type () != OBJTP_VESSEL;
+			// (the drive fades while the attitude lags behind the corrections:
+			// speed left when it should have stopped is braked away first)
+			const bool last = !fly && tEnd <= td.SimT1;
+			const double left = last && tFinal > 0.0 ? uRel - Level () * alpha.length () * std::max (0.0, tEnd - now) : 0.0;
+			const bool rest = last && (left < STOP_SPEED || now - tArrive > STOP_MORE);
+			if (holdNext && rest) {
 				double f = std::clamp ((tEnd - now) / std::max (td.SimDT, 1e-9), 0.0, 1.0);
-				alpha = alpha * f - g * (1.0 - f);
+				Vector hover (-g);
+				if (settings.target->Type () != OBJTP_BLACKHOLE) hover += FallOf (settings.target);
+				alpha = alpha * f + hover * (1.0 - f);
 				attErr = Point (alpha.unit());
 			}
-			Drive (alpha, fly ? tArrive : holdNext ? std::max (tEnd, td.SimT1 + 1.0) : tEnd);
-			if (!fly && tEnd <= td.SimT1) tArrive = tEnd, stopped = true; // (stops within this step: arrived)
+			Drive (alpha, fly ? tArrive : holdNext && (rest || !last) ? std::max (tEnd, td.SimT1 + 1.0) : tEnd);
+			if (rest) tArrive = tEnd, stopped = true; // (stops within this step: arrived)
 		} else if (hold) {
 			phase = PH_COAST;
 			Drive (alpha, tArrive);

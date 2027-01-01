@@ -464,7 +464,7 @@ public:
 				else if (warp) {
 					char buf[64];
 					auto fmt = [](char *b, double w) {
-						if (w >= 999999.5) sprintf (b, ICON_LC_FAST_FORWARD " %0.3g%s\xC3\x97", w < 1e9 ? w*1e-6 : w < 1e12 ? w*1e-9 : w*1e-12, w < 1e9 ? " M" : w < 1e12 ? " G" : " T"); // (whole: no exponent)
+						if (w >= 999999.5) sprintf (b, ICON_LC_FAST_FORWARD " %0.3g%s\xC3\x97", w < 999.5e6 ? w*1e-6 : w < 999.5e9 ? w*1e-9 : w*1e-12, w < 999.5e6 ? " M" : w < 999.5e9 ? " G" : " T"); // (as rounded: no exponent)
 						else sprintf (b, ICON_LC_FAST_FORWARD " %0.*f\xC3\x97", w < 9.99 ? 1:0, w);
 					};
 					if (g_pOrbiter->ShipWarp() > 0.0) { // (ship-time warp: on the focus vessel's clock)

@@ -84,7 +84,7 @@ namespace {
 	const char *FmtWarp (char *buf, size_t n, double w)
 	{
 		const char *pre[] = { "", " M", " G", " T" };
-		int i = w < 1e6 ? 0 : w < 1e9 ? 1 : w < 1e12 ? 2 : 3;
+		int i = w < 999999.5 ? 0 : w < 999.5e6 ? 1 : w < 999.5e9 ? 2 : 3; // (as rounded: 999.6 M is 1 G)
 		const double v = w / std::pow (1000.0, i ? i + 1 : 0);
 		snprintf (buf, n, i ? "%.3g%s\xC3\x97" : v < 9.95 ? "%.3g%s\xC3\x97" : "%.0f%s\xC3\x97", v, pre[i]);
 		return buf;

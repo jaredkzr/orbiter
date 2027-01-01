@@ -383,6 +383,8 @@ bool PlanetarySystem::Read (char *fname, const Config* config, OutputLoadStatusC
 					else primary = st;
 					n++;
 				}
+			for (Star *st : stars)
+				if (st->SystemName () == sysname) st->LinkBinary (this);
 			// its planets (PlanetN), each about the star its file names
 			// (Primary), else the system's first
 			for (i = 0; primary; i++) {

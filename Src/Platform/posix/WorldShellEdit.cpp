@@ -112,7 +112,7 @@ void WorldShell::MoveHere ()
 	Vessel *v = g_psys->GetVessel (edit.ship.c_str ());
 	Planet *pl = Body ();
 	Vessel *mate = edit.to == edit.SHIP ? g_psys->GetVessel (edit.mate.c_str ()) : nullptr;
-	if (!v || !pl || !BeforeEdit (v, shipedit::Before::MOVE, edit.how ? mate : nullptr)) return;
+	if (!v || (!pl && edit.to != edit.SHIP) || !BeforeEdit (v, shipedit::Before::MOVE, edit.how ? mate : nullptr)) return;
 	cities::RestFar (0.6); // (as when one is put: this frame and the next few are long)
 	std::string err;
 	if (edit.to == edit.SHIP) {
@@ -217,18 +217,22 @@ void WorldShell::DrawEdit ()
 	ui::TextDim ("%s", Where (v).c_str ());
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 	const Planet *pl = Body ();
-	if (pl && (edit.fresh || edit.body != body)) {
+	if (edit.fresh || edit.body != body) {
 		edit.fresh = false, edit.body = body;
-		if (!shipedit::OrbitOf (v, pl, edit.orbit)) {
-			edit.orbit = launch::OrbitRequest ();
-			edit.orbit.apPe = true;
-			edit.orbit.apKm = edit.orbit.peKm = body == "Earth" ? 300.0 : pl->HasAtmosphere () ? std::max (100.0, std::ceil (pl->AtmAltLimit () * 1.5e-4) * 10.0) : 100.0;
+		if (const CelestialBody *b = TurnBody (v)) {
+			const shipedit::Attitude a = shipedit::AttitudeOf (v, b);
+			edit.att.heading = Tidy (a.heading * DEG), edit.att.pitch = Tidy (a.pitch * DEG), edit.att.bank = Tidy (a.bank * DEG);
 		}
-		ReadState (v, pl);
-		const shipedit::Attitude a = shipedit::AttitudeOf (v, pl);
-		edit.att.heading = Tidy (a.heading * DEG), edit.att.pitch = Tidy (a.pitch * DEG), edit.att.bank = Tidy (a.bank * DEG);
 		edit.spin = shipedit::SpinOf (v) * DEG;
 		for (double &x : edit.spin.data) x = Tidy (x);
+		if (pl) {
+			if (!shipedit::OrbitOf (v, pl, edit.orbit)) {
+				edit.orbit = launch::OrbitRequest ();
+				edit.orbit.apPe = true;
+				edit.orbit.apKm = edit.orbit.peKm = body == "Earth" ? 300.0 : pl->HasAtmosphere () ? std::max (100.0, std::ceil (pl->AtmAltLimit () * 1.5e-4) * 10.0) : 100.0;
+			}
+			ReadState (v, pl);
+		}
 	}
 	static const char *const tabs[] = { "Position", "Attitude", "Fuel" }, *const anchors[] = { "shell.edit.move", "shell.edit.turn", "shell.edit.fuel" };
 	ImVec2 p = ImGui::GetCursorScreenPos ();
@@ -297,7 +301,7 @@ void WorldShell::DrawMove (Vessel *v)
 			ok = no.empty ();
 		}
 	} else if (edit.to == edit.SHIP) {
-		ok = DrawByShip (v) && ok;
+		ok = DrawByShip (v); // (also where no planet is: by a star, in deep space)
 	} else if (!pl) {
 		ui::TextDim ("Select a planet or moon");
 	} else if (edit.to == edit.ORBIT) {
@@ -409,10 +413,17 @@ bool WorldShell::DrawByShip (Vessel *v)
 	return true;
 }
 
+/// what a ship's attitude is over: the planet shown, or the star it is by (none: in deep space)
+const CelestialBody *WorldShell::TurnBody (const Vessel *v) const
+{
+	if (const Planet *pl = Body ()) return pl;
+	return BodyOf (v);
+}
+
 void WorldShell::DrawTurn (Vessel *v)
 {
-	const Planet *pl = Body ();
-	if (!pl) return;
+	const CelestialBody *pl = TurnBody (v);
+	if (!pl) { DrawSpin (v); return; }
 	const bool landed = v->GetStatus () == FLIGHTSTATUS_LANDED;
 	bool turn = EditField ("Heading", "##ehdg", "shell.edit.heading", &edit.att.heading, "%.1f\xC2\xB0", -360.0, 360.0);
 	if (!landed) {
@@ -437,6 +448,12 @@ void WorldShell::DrawTurn (Vessel *v)
 		uianchor::SetItem (ways[i].anchor);
 	}
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
+	DrawSpin (v);
+}
+
+void WorldShell::DrawSpin (Vessel *v)
+{
+	const float bw = (ImGui::GetContentRegionAvail ().x - ui::Px (8)) / 2;
 	ui::SectionHeader ("Rotation rate");
 	bool spin = EditField ("Pitch up", "##esx", "shell.edit.spin.x", &edit.spin.x, "%.3f\xC2\xB0/s", -720.0, 720.0);
 	spin |= EditField ("Yaw right", "##esy", "shell.edit.spin.y", &edit.spin.y, "%.3f\xC2\xB0/s", -720.0, 720.0);

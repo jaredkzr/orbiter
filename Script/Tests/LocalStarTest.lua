@@ -25,6 +25,14 @@ local function main()
 		if c[2] == "Proxima" then lo, hi = 0.0014, 0.0017 elseif c[2] == "TRAPPIST-1" then lo, hi = 0.0005, 0.0006 end
 		check("light " .. c[1], lum >= lo and lum <= hi, string.format("%.1f W/m2, a star of %.5f Suns at %.4f AU", v:get_channel("sys:env:sun"), lum, d / AU))
 	end
+	-- two suns: the luminosities seen close by each, added up between them
+	local function near(name, star) local v = at(name); return v, v:get_channel("sys:env:sun") / SUN, vec.length(vec.sub(v:get_globalpos(), oapi.get_globalpos(oapi.get_objhandle(star)))) / AU end
+	local _, fa, da = near("AlphaA-near", "AlphaCentauriA")
+	local _, fb, db = near("AlphaB-near", "AlphaCentauriB")
+	local m, fm = near("Alpha-between", "AlphaCentauriA")
+	local function far(star) return vec.length(vec.sub(m:get_globalpos(), oapi.get_globalpos(oapi.get_objhandle(star)))) / AU end
+	local a, b = fa * da ^ 2 / far("AlphaCentauriA") ^ 2, fb * db ^ 2 / far("AlphaCentauriB") ^ 2
+	check("two suns", math.abs(fm / (a + b) - 1) < 0.005 and b > 0.05 * a and a > 0.05 * b, string.format("%.2f W/m2: %.2f (%.3f Suns, %.2f AU) and %.2f (%.3f Suns, %.2f AU)", fm * SUN, a * SUN, fa * da ^ 2, far("AlphaCentauriA"), b * SUN, fb * db ^ 2, far("AlphaCentauriB")))
 	local f = at("Deep"):get_channel("sys:env:sun")
 	check("light between stars", f < 1e-3, string.format("%.3g W/m2", f))
 	for _, c in ipairs({{"On-Earth", 0.205, 0.215}, {"On-Mars", 0.0005, 0.003}, {"On-Titan", 0, 0}}) do

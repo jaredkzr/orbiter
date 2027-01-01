@@ -37,6 +37,24 @@ Nyx-far:DeltaGliderV
   AROT 0 0 0
   SYS PRESET running
 END
+AlphaA-near:DeltaGliderV
+  STATUS Orbiting AlphaCentauriA
+  ELEMENTS 3e10 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+AlphaB-near:DeltaGliderV
+  STATUS Orbiting AlphaCentauriB
+  ELEMENTS 3e10 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+Alpha-between:DeltaGliderV
+  STATUS Orbiting AlphaCentauriA
+  ELEMENTS 2.2e12 0.00000 60.0 30.0 0.0 280.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
 Deep:DeltaGliderV
   STATUS Orbiting Sun
   ELEMENTS 2e16 0.00000 60.0 30.0 0.0 100.0 61000.0

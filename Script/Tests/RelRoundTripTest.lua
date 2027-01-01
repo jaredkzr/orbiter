@@ -11,7 +11,7 @@ local function check(name, cond, msg)
 	if cond then log("PASS " .. name .. " " .. msg) else log("FAIL " .. name .. " " .. msg); failed = true end
 end
 local C, G0, YEAR = 299792458.0, 9.80665, 365.25 * 86400
-local SAVE, SHIPWARP = "Tests/RelRoundTrip", 1e6
+local SAVE, SHIPWARP, EDITED = "Tests/RelRoundTrip", 1e6, 654e3
 
 local function until_(cond, limit)
 	local t0 = oapi.get_systime()
@@ -60,6 +60,7 @@ local function out()
 		check("suited " .. t[1], s.arrival == t[2], string.format("%s, %.0f km", s.arrival, s.alt / 1e3))
 	end
 	oapi.reltrip_set(hv, {target = b, arrival = "suited"})
+	check("edit", oapi.reltrip_set(hv, {target = b, arrival = "orbit", alt = EDITED}) and math.abs(info().alt - EDITED) < 1, string.format("%.0f km", info().alt / 1e3)) -- (the pilot's own altitude, saved with the trip)
 	check("one ship", vessel.get_count() == 1, "no other ship")
 	check("engage", oapi.reltrip_engage(hv, true), info().message)
 	until_(function() return info().phase == "Accelerating" end, 30)
@@ -78,6 +79,8 @@ local function back()
 	check("loaded", s.target == b and s.arrival == "orbit" and s.distance > 0.1 * C * YEAR and s.phase ~= "Idle",
 		string.format("%s, %.3f ly to go", s.phase, s.distance / (C * YEAR)))
 	check("loaded clock", oapi.get_relstate(hv).clockofs < -0.5 * YEAR, string.format("%.3f years", oapi.get_relstate(hv).clockofs / YEAR))
+	oapi.reltrip_set(hv, {target = b, arrival = "suited"}) -- (picked again: the edit stays)
+	check("saved edit", math.abs(info().alt - EDITED) < 1, string.format("%.0f km", info().alt / 1e3))
 	fly("Proxima b")
 	oapi.reltrip_set(hv, {target = earth, arrival = "suited"})
 	s = info()

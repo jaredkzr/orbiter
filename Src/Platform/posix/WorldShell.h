@@ -140,6 +140,8 @@ private:
 	void DrawEdit ();
 	void DrawMove (Vessel *v);
 	bool DrawByShip (Vessel *v);  ///< beside another ship, or docked to it; false: not possible as chosen
+	const CelestialBody *TurnBody (const Vessel *v) const;
+	void DrawSpin (Vessel *v);
 	void DrawTurn (Vessel *v);
 	void DrawFuel (Vessel *v);
 	void ReadState (const Vessel *v, const Planet *pl); ///< (edit.pos, edit.vel in edit.frame)

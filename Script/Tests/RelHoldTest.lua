@@ -1,4 +1,4 @@
--- At rest by a planet or moon (Scenarios/Tests/RelHoldTest.scn): arrived, the
+-- At rest by a planet, a moon or a star (Scenarios/Tests/RelHoldTest.scn): arrived, the
 -- ship stays where it stopped - at real time, over steps of a time warp - and
 -- falls when the drive is disengaged.
 
@@ -39,9 +39,7 @@ local function main()
 			oapi.set_tacc(w)
 			local dmax = 0
 			for i = 1, 400 do proc.wait_frames(1); dmax = math.max(dmax, vec.length(vec.sub(rel(h), p0))) end
-			-- (braking ends with the engines the wrong way round where the ship
-			-- came from below: it falls while it turns, and comes back)
-			check(string.format("held %s %dx", name, w), dmax < (w <= 10 and 1000 or 10) and oapi.reltrip_info(hv).phase == "Holding",
+			check(string.format("held %s %dx", name, w), dmax < 10 and oapi.reltrip_info(hv).phase == "Holding",
 				string.format("at most %.1f m off in %.0f s, %.3f m/s", dmax, 400 * 0.02 * w, oapi.reltrip_info(hv).speed))
 		end
 		oapi.set_tacc(1)
@@ -66,6 +64,29 @@ local function main()
 	local d0 = vec.length(rel(h))
 	proc.wait_simdt(60)
 	check("let go", vec.length(rel(h)) < d0 - 1e4, string.format("%.1f km lower after a minute", (d0 - vec.length(rel(h))) / 1e3))
+	-- by stars that move with others: beside each on its way, Hemera falling about a black hole at 0.07 c
+	for _, c in ipairs({{"AlphaCentauriA", 1.5e11, 100}, {"Hemera", 3e9, 50e3}}) do
+		local h = oapi.get_objhandle(c[1])
+		oapi.reltrip_engage(hv, false)
+		local st = v:get_status(2)
+		st.rbody, st.status, st.rpos, st.rvel = h, 0, {x = c[2], y = 0, z = 0}, {x = 0, y = 0, z = 0}
+		v:defset_status(st)
+		proc.wait_frames(10)
+		oapi.reltrip_set(hv, {target = h, arrival = "rest", alt = 0.9 * c[2], accel = 10000 * G0})
+		oapi.reltrip_engage(hv, true)
+		local t0 = oapi.get_systime()
+		repeat
+			proc.wait_frames(1)
+			if oapi.get_tacc() < 100 and oapi.reltrip_info(hv).time > 300 then oapi.set_tacc(100) end
+		until oapi.reltrip_info(hv).phase == "Holding" or oapi.get_systime() - t0 > 20
+		local p0, dmax = rel(h), 0
+		for _, w in ipairs({1, 10, 100}) do
+			oapi.set_tacc(w)
+			for i = 1, 400 do proc.wait_frames(1); dmax = math.max(dmax, vec.length(vec.sub(rel(h), p0))) end
+		end
+		oapi.set_tacc(1)
+		check("held " .. c[1], oapi.reltrip_info(hv).phase == "Holding" and dmax < c[3], string.format("at most %.1f m off, %.0f km from it: %s", dmax, vec.length(p0) / 1e3, oapi.reltrip_info(hv).message))
+	end
 end
 local ok, err = xpcall(main, debug.traceback)
 if not ok then log("ERROR " .. tostring(err)); failed = true end

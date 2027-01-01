@@ -240,7 +240,7 @@ void WorldShell::TurnOn ()
 	on = true, building = false;
 	orbiter->DropGroundWait (); // (a switch of the flight not made yet)
 	page = MAP, card = CONTINUE, pickSystem = false;
-	site = Site (), ship.clear (), error.clear ();
+	site = Site (), ship.clear (), lastShip.clear (), error.clear ();
 	orbiter->SetWarpFactor (1.0, true);
 	running = false, warp = 1.0;
 	if (atStart) cover = 6, settle = 5;
@@ -1041,7 +1041,7 @@ void WorldShell::DrawLeft ()
 				if (r && r->Type () == OBJTP_PLANET && (ground || body != r->Name ())) ToGlobe (), ShowBody ((const Planet*)r, true);
 				else if (!r || r->Type () != OBJTP_PLANET) ToGlobe (), ShowFar (v);
 				if (const Planet *pl = Body ()) Angles ((v->GPos () - pl->GPos ()).unit (), tphi, ttheta);
-				card = SHIP, ship = lastShip = v->Name (), error.clear ();
+				card = SHIP, ship = v->Name (), error.clear ();
 			}
 			uianchor::SetItem (playerui::Anchor (std::string ("shell.ship.") + v->Name ()).c_str ());
 		};
@@ -1091,6 +1091,7 @@ void WorldShell::DrawWorldCard ()
 		ui::SectionHeader (v->Name ());
 		CardRow ("Hover margin", worldcard::Text (h), "", h.margin < 0.0 ? ui::WARNING : ui::TEXT);
 		uianchor::SetItem ("shell.card.hover");
+		uianchor::SetItem (playerui::Anchor (std::string ("shell.card.hover.") + v->Name ()).c_str ());
 	}
 }
 
@@ -1435,6 +1436,7 @@ void WorldShell::DrawRight ()
 		else if (card == SHIP && ship != edit.ship) edit.ship.clear ();
 		else card = EDIT;
 	}
+	if ((card == SHIP || card == EDIT) && !ship.empty ()) lastShip = ship; // (however it was chosen)
 	const float w = ui::Px (card == CONTINUE || card == SHIP || card == EDIT ? 442 : 400), x = W - ui::Px (42) - w, y = ui::Px (99);
 	const bool list = card == BASE || card == PLACE || card == ORBIT || card == WHERE;
 	playerui::Begin ("##shellright", x, y, w, list ? H - y - ui::Px (150) : 0.0f);

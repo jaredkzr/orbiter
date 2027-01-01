@@ -19,6 +19,18 @@ wait 5
 lua r = ref ()
 lua check ("arrival", r == "Proxima d", r)
 
+# ... and at one while another display was in its place, in the same system
+lua oapi.open_mfd (MFDID.RIGHT, MFDMODE.MAP)
+lua oapi.reltrip_set (hv, {target = "Proxima b", arrival = "suited", accel = 9806.65})
+lua oapi.reltrip_engage (hv, true)
+lua oapi.set_tacc (100)
+wait 1500
+lua check ("arrived", oapi.reltrip_info (hv).phase == "Arrived", oapi.reltrip_info (hv).phase)
+lua oapi.open_mfd (MFDID.RIGHT, MFDMODE.ORBIT)
+wait 10
+lua r = ref ()
+lua check ("arrival, not shown", r == "Proxima b", r)
+
 # by hand (REF, the first of the list): kept at the next arrival
 click @mfd1.btn0
 wait 5
@@ -26,7 +38,7 @@ click "@ui:Sun"
 wait 5
 lua r = ref ()
 lua check ("by hand", r == "Sun, chosen", r)
-lua oapi.reltrip_set (hv, {target = "Proxima b", arrival = "suited", accel = 9806.65})
+lua oapi.reltrip_set (hv, {target = "Proxima d", arrival = "suited", accel = 9806.65})
 lua oapi.reltrip_engage (hv, true)
 lua oapi.set_tacc (100)
 wait 1500

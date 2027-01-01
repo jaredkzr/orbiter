@@ -54,6 +54,9 @@ public:
 	int CatalogueIndex () const { return catIndex; } ///< (-1: not of the catalogue)
 	/// (Psys: the primary of a star orbiting another, by its body name in psys)
 	void LinkPrimary (const class PlanetarySystem *psys);
+	/// (Psys: the other of a binary, once all stars of the system are read:
+	/// before anything is placed by them)
+	void LinkBinary (const class PlanetarySystem *psys);
 	const Star *OrbitPrimary () const { return orbPrimary; }
 	/// the name of the star system it belongs to (Config/Systems: its Name;
 	/// empty: the Solar System)
@@ -73,7 +76,7 @@ private:
 	int catIndex = -1;
 	std::string sysName;
 	std::string binaryName;           // the other of a binary
-	mutable const Star *binary = nullptr;
+	const Star *binary = nullptr;
 	bool hasOrbit = false;            // (the pair's orbit: the other's motion relative to this one)
 	bool orbitAU = false;             // (its a in AU, not arcseconds)
 	std::string primaryName;          // a star orbiting another: the other
@@ -84,7 +87,6 @@ private:
 	/// the pair's relative position (the secondary from the primary, global
 	/// frame [m]) at t, seen from the Sun in direction dir at distance d [pc]
 	Vector RelativeOrbit (double t, const Vector &dir, double dpc) const;
-	const Star *Binary () const;
 };
 
 #endif // !__STAR_H
