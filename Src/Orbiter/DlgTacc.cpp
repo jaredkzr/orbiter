@@ -40,7 +40,7 @@ static float SnapToDecimal(float v, float min_v, float max_v)
     return std::clamp(result, min_v, max_v);
 }
 
-DlgTacc::DlgTacc() : ImGuiDialog(ICON_FA_CLOCK "  Time acceleration",{380,232}) {
+DlgTacc::DlgTacc() : ImGuiDialog(ICON_FA_CLOCK "  Time warp",{380,232}) {
 	SetHelp("html/orbiter.chm", "/timeacc.htm");
 }
 
@@ -60,7 +60,8 @@ void DlgTacc::OnDraw() {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ui::Px(10));
     if (!running) ui::Badge(ICON_LC_PAUSE " PAUSED", ui::CAUTION);
     else if (w0 == 1.0) ui::Badge("REAL TIME", ui::TEXT_DIM);
-    else ui::Badge(ICON_LC_FAST_FORWARD " ACCELERATED", ui::CAUTION);
+    else if (w0 < 1.0) ui::Badge("SLOW MOTION", ui::CAUTION);
+    else ui::Badge(ICON_LC_FAST_FORWARD " TIME WARP", ui::CAUTION);
     ImGui::Dummy(ImVec2(0, ui::Px(4)));
 
     // presets: a segmented control, the current one filled

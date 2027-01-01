@@ -1,11 +1,11 @@
 ; Space Shuttle Atlantis: its own keys in the key sheet (alt+F1) - label | keys
-Jettison (boosters, tank, payload) | J
+Jettison stage | J
 Landing gear | G
 Cargo bay doors | K
 Speedbrake | Ctrl+B
 Ku-band antenna | Ctrl+U
-Robot arm (RMS) dialog | Ctrl+Space
+Robot arm | Ctrl+Space
 Robot arm: grapple | 8
 Robot arm: stow | 9
-Leave the ship in a suit | E
+EVA | E
 Ascent autopilot | MFD: Ascent (engage)

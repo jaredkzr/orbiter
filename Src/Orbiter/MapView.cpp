@@ -471,7 +471,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 	// add a node: click on the trajectory
 	if (hoverPath && drag == Drag::NONE) {
 		ImGui::SetNextFrameWantCaptureMouse (true);
-		ImGui::SetTooltip ("%s\nClick to add a manoeuvre node", MapTimeStr (hoverT - now).c_str());
+		ImGui::SetTooltip ("%s\nClick to add manoeuvre node", MapTimeStr (hoverT - now).c_str());
 		if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) {
 			maneuver::Node n;
 			n.mjd = td.MJD_ref + hoverT / 86400.0;
@@ -914,7 +914,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 				const CelestialBody *cb = g_psys->GetGravObj ((int)i);
 				if (ImGui::Selectable (cb->Name(), cb == tgt)) g_pOrbiter->SetPredictTarget (cb);
 			}
-			ImGui::SeparatorText ("Vessels");
+			ImGui::SeparatorText ("Ships");
 			for (DWORD i = 0; i < g_psys->nVessel(); i++) {
 				const Vessel *v = g_psys->GetVessel (i);
 				if (v == g_focusobj) continue;
@@ -939,8 +939,8 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 			ImGui::EndCombo ();
 		}
 		uianchor::SetItem ("map.panel.centre");
-		if (!pred) ImGui::TextDisabled ("Predicting...");
-		ImGui::TextDisabled ("Click the trajectory to add a node");
+		if (!pred) ImGui::TextDisabled ("Predicting\xE2\x80\xA6");
+		ImGui::TextDisabled ("Click trajectory to add node");
 	}
 	ImGui::End ();
 
@@ -960,7 +960,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		ImGui::SameLine ();
 		if (ImGui::SmallButton (">") && selNode + 1 < (int)nodes.size()) selNode++;
 
-		ImGui::SeparatorText ("Velocity change [m/s]");
+		ImGui::SeparatorText ("Delta-v (m/s)");
 		float w = ImGui::GetFontSize() * 9.0f;
 		const char *names[3] = { "Prograde", "Normal", "Radial" };
 		double *comp[3] = { &n.dv.x, &n.dv.y, &n.dv.z };
@@ -975,7 +975,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		ImGui::SeparatorText ("Time");
 		double dt = 0.0;
 		ImGui::SetNextItemWidth (w);
-		if (ImGui::DragScalar ("Shift [s]", ImGuiDataType_Double, &dt, 1.0f, nullptr, nullptr, "%.0f")) {}
+		if (ImGui::DragScalar ("Offset (s)", ImGuiDataType_Double, &dt, 1.0f, nullptr, nullptr, "%.0f")) {}
 		if (ImGui::IsItemActive ()) dt = io.MouseDelta.x * (io.KeyShift ? 0.1 : io.KeyCtrl ? 100.0 : 5.0);
 		if (dt != 0.0) n.mjd += dt / 86400.0, changed = true;
 		// one orbit later / earlier
@@ -1000,13 +1000,13 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 		uianchor::SetItem ("map.panel.autoburn");
 		if (selNode == 0) {
 			const auto &b = g_focusobj->Burn();
-			if (b.phase == Vessel::BurnState::ALIGN) ImGui::TextColored (ImVec4 (1, 0.8f, 0.3f, 1), "Turning to the burn direction");
-			else if (b.phase == Vessel::BurnState::BURN) ImGui::TextColored (ImVec4 (1, 0.5f, 0.2f, 1), "Burning: %.1f m/s left", b.dvg.length());
+			if (b.phase == Vessel::BurnState::ALIGN) ImGui::TextColored (ImVec4 (1, 0.8f, 0.3f, 1), "Aligning");
+			else if (b.phase == Vessel::BurnState::BURN) ImGui::TextColored (ImVec4 (1, 0.5f, 0.2f, 1), "Burning: %.1f m/s remaining", b.dvg.length());
 		}
 		if (ImGui::Button ("Warp to node")) warpTo = tnode - std::max (0.0, tb) * 0.5 - 120.0;
 		uianchor::SetItem ("map.panel.warp");
 		ImGui::SameLine ();
-		bool del = ImGui::Button ("Delete");
+		bool del = ImGui::Button ("Delete node");
 		uianchor::SetItem ("map.panel.delete");
 		if (del) {
 			g_focusobj->DelManeuverNode ((DWORD)selNode);
@@ -1069,7 +1069,7 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 			ImGui::SameLine ();
 			ImGui::TextDisabled ("  burn %.1f s, start %s", tb, MapTimeStr (now - tstart).c_str());
 		}
-		if (b.phase == Vessel::BurnState::ALIGN) ImGui::TextColored (ImVec4 (1, 0.8f, 0.3f, 1), "Autopilot: turning to the burn direction");
+		if (b.phase == Vessel::BurnState::ALIGN) ImGui::TextColored (ImVec4 (1, 0.8f, 0.3f, 1), "Autopilot: aligning");
 		else if (b.phase == Vessel::BurnState::BURN) {
 			ImGui::TextColored (ImVec4 (1, 0.5f, 0.2f, 1), "Autopilot: burning");
 			float f = (float)(1.0 - dv / std::max (1e-6, n.dv.length()));

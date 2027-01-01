@@ -48,13 +48,13 @@ double SolarTime (const Place &p, double mjd, double &day)
 const std::vector<Place> &Places ()
 {
 	static const std::vector<Place> l = {
-		{ "cape", "Cape Canaveral", "Earth, on runway 33", "Earth", shiplist::RUNWAY, -80.682494, 28.596794,
+		{ "cape", "Cape Canaveral", "Earth, runway 33", "Earth", shiplist::RUNWAY, -80.682494, 28.596794,
 			"  STATUS Landed Earth\n  POS -80.6824940 28.5967940\n  HEADING 330.01\n", "  POS 3.2 145 -14\n" },
-		{ "brighton", "Brighton Beach", "The Moon, on pad 1", "Moon", shiplist::PAD, -33.4375, 41.125,
+		{ "brighton", "Brighton Beach", "Moon, pad 1", "Moon", shiplist::PAD, -33.4375, 41.125,
 			"  STATUS Landed Moon\n  BASE Brighton Beach:1\n", "  POS 3.2 145 -14\n" },
-		{ "olympus", "Olympus", "Mars, on pad 1", "Mars", shiplist::PAD, -135.43, 12.74,
+		{ "olympus", "Olympus", "Mars, pad 1", "Mars", shiplist::PAD, -135.43, 12.74,
 			"  STATUS Landed Mars\n  BASE Olympus:1\n", "  POS 3.2 145 -14\n" },
-		{ "orbit", "Earth orbit", "300 km up, by day", "Earth", shiplist::ORBIT, 0, 0, "", "  POS 3.2 145 -14\n" },
+		{ "orbit", "Earth orbit", "300 km altitude, day side", "Earth", shiplist::ORBIT, 0, 0, "", "  POS 3.2 145 -14\n" },
 	};
 	return l;
 }

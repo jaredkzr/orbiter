@@ -75,8 +75,8 @@ click @missions.fly
 wait 60
 lua check ("flown", vessel.get_interface ("A1") ~= nil, "not open")
 key Escape
-waitfor "@ui:Back to your world"
-click "@ui:Back to your world"
+waitfor "@ui:Return to world"
+click "@ui:Return to world"
 wait 20
 waitfor @shell.dock.missions
 wait 10

@@ -37,7 +37,7 @@ static std::string When (const std::string &utc)
 
 const char *SaveLabel (const std::string &kind)
 {
-	return kind == "quick" ? "Saved by you" : kind == "autosave" ? "Autosave" : kind == "change" ? "Before a change" : kind == "start" ? "The start" : "Save";
+	return kind == "quick" ? "Manual save" : kind == "autosave" ? "Autosave" : kind == "change" ? "Before edit" : kind == "start" ? "Start" : "Save";
 }
 
 std::string SavePicture (const std::string &save)
@@ -230,7 +230,7 @@ bool WorldsWindow::Back ()
 void WorldsWindow::Open (const std::string &save, Result &res)
 {
 	std::string err;
-	if (!worlds::CheckSave (save, err)) { error = err + " Choose another save below."; return; }
+	if (!worlds::CheckSave (save, err)) { error = err + ". Choose another save"; return; }
 	std::error_code ec;
 	path = fs::absolute (save, ec).string ();
 	res = OPEN;
@@ -281,7 +281,7 @@ void WorldsWindow::DrawList ()
 	for (const worlds::WorldInfo &wi : list) {
 		const std::string f = Folder (wi);
 		const std::string when = When (wi.lastPlayed);
-		bool hit = ui::ListRow (("##w" + f).c_str (), ICON_LC_GLOBE, wi.name.c_str (), IsOpen (wi) ? "open" : when.c_str (), f == sel && !making, nullptr,
+		bool hit = ui::ListRow (("##w" + f).c_str (), ICON_LC_GLOBE, wi.name.c_str (), IsOpen (wi) ? "Current" : when.c_str (), f == sel && !making, nullptr,
 			IsOpen (wi) ? ui::ACCENT : ui::TEXT_DIM);
 		uianchor::SetItem (playerui::Anchor ("worlds.item." + f).c_str ());
 		if (hit) {
@@ -297,7 +297,7 @@ void WorldsWindow::DrawList ()
 void WorldsWindow::DrawWorld (Result &res)
 {
 	const worlds::WorldInfo *wi = Selected ();
-	if (!wi) { Title ("No worlds yet"); return; }
+	if (!wi) { Title ("No worlds"); return; }
 	const bool open = IsOpen (*wi);
 	int si = -1;
 	for (size_t i = 0; i < saves.size (); i++) if (saves[i].stem == selSave) si = (int)i;
@@ -317,14 +317,14 @@ void WorldsWindow::DrawWorld (Result &res)
 	const float gap = ImGui::GetStyle ().ItemSpacing.x, full = ImGui::GetContentRegionAvail ().x, half = (full - gap) * 0.5f;
 	bool rescan = false;
 	ImGui::BeginDisabled (!save || !good[si]);
-	std::string lbl = std::string (ICON_LC_PLAY) + (open ? "  Go back to this save" : si == 0 ? "  Open" : "  Open this save");
+	std::string lbl = std::string (ICON_LC_PLAY) + (open ? "  Load save" : si == 0 ? "  Open" : "  Load save");
 	if (ui::PrimaryButton (lbl.c_str (), ImVec2 (full, bh * 1.15f)) && save) Open (save->path, res);
 	uianchor::SetItem ("worlds.open");
 	ImGui::EndDisabled ();
 	if (open) {
 		if (ui::SecondaryButton (ICON_LC_SAVE "  Save", ImVec2 (half, bh))) {
-			if (orbiter->SaveWorld ("quick").empty ()) error = "Not saved: " + orbiter->World ().SaveError ();
-			else note = "Saved.", error.clear (), selSave.clear ();
+			if (orbiter->SaveWorld ("quick").empty ()) error = "Couldn't save world: " + orbiter->World ().SaveError ();
+			else note = "World saved", error.clear (), selSave.clear ();
 			rescan = true;
 		}
 		uianchor::SetItem ("worlds.save");
@@ -335,13 +335,13 @@ void WorldsWindow::DrawWorld (Result &res)
 		}
 		uianchor::SetItem ("worlds.saveas");
 	}
-	if (ui::SecondaryButton (ICON_LC_PENCIL "  Rename", ImVec2 (half, bh))) {
+	if (ui::SecondaryButton (ICON_LC_PENCIL "  Rename\xE2\x80\xA6", ImVec2 (half, bh))) {
 		ask = RENAME, focusName = true, error.clear ();
 		snprintf (askName, sizeof (askName), "%s", wi->name.c_str ());
 	}
 	uianchor::SetItem ("worlds.rename");
 	ImGui::SameLine ();
-	if (ui::SecondaryButton (ICON_LC_COPY "  Duplicate", ImVec2 (half, bh))) {
+	if (ui::SecondaryButton (ICON_LC_COPY "  Duplicate\xE2\x80\xA6", ImVec2 (half, bh))) {
 		ask = DUPLICATE, focusName = true, error.clear ();
 		snprintf (askName, sizeof (askName), "%s", worlds::FreeName (root, wi->name).c_str ());
 	}
@@ -350,7 +350,7 @@ void WorldsWindow::DrawWorld (Result &res)
 	uianchor::SetItem ("worlds.delete");
 	if (open) {
 		ImGui::SameLine ();
-		if (ui::SecondaryButton (ICON_LC_FLAG "  Save as a mission\xE2\x80\xA6", ImVec2 (half, bh))) {
+		if (ui::SecondaryButton (ICON_LC_FLAG "  Save as mission\xE2\x80\xA6", ImVec2 (half, bh))) {
 			ask = MISSION, focusName = true, error.clear (), about[0] = 0;
 			snprintf (askName, sizeof (askName), "%s", wi->name.c_str ());
 		}
@@ -391,7 +391,7 @@ void WorldsWindow::DrawNew (Result &res)
 
 	const float footer = ImGui::GetFrameHeight () * 1.5f + ui::Px (44), colw = (ImGui::GetContentRegionAvail ().x - ui::Px (20)) * 0.5f;
 	ImGui::BeginChild ("##wwplace", ImVec2 (colw, -footer));
-	ui::SectionHeader ("Where it begins");
+	ui::SectionHeader ("Starting location");
 	for (int i = 0; i < (int)places.size (); i++) {
 		if (ui::ListRow (("##p" + places[i].id).c_str (), places[i].where & shiplist::ORBIT ? ICON_LC_ORBIT : ICON_LC_MAP_PIN, places[i].title.c_str (),
 				places[i].line.c_str (), place == i)) place = i;
@@ -400,7 +400,7 @@ void WorldsWindow::DrawNew (Result &res)
 	ImGui::EndChild ();
 	ImGui::SameLine (0, ui::Px (20));
 	ImGui::BeginChild ("##wwship", ImVec2 (0, -footer));
-	ui::SectionHeader ("Your first ship");
+	ui::SectionHeader ("Starting ship");
 	auto fits = [&](const shiplist::Ship &s) { return (s.where & places[place].where) != 0; };
 	if (ship >= (int)ships.size () || !fits (ships[ship]))
 		for (ship = 0; ship < (int)ships.size () && !fits (ships[ship]);) ship++;
@@ -423,7 +423,7 @@ void WorldsWindow::DrawNew (Result &res)
 		ImGui::SameLine ();
 	}
 	ImGui::BeginDisabled (ship >= (int)ships.size ());
-	if ((ui::PrimaryButton (ICON_LC_PLUS "  Make this world", ImVec2 (bw, bh)) || enter) && ship < (int)ships.size ()) {
+	if ((ui::PrimaryButton (ICON_LC_PLUS "  Create world", ImVec2 (bw, bh)) || enter) && ship < (int)ships.size ()) {
 		const double now = (double)std::time (nullptr) / 86400.0 + 40587.0; // (today: the clock as MJD)
 		worlds::WorldInfo made;
 		error.clear ();
@@ -441,7 +441,7 @@ void WorldsWindow::DrawName ()
 	if (!wi) { ask = NO; return; }
 	const Ask what = ask;
 	if (!BeginQuestion ("##wwask", 520)) ask = NO;
-	Title (what == RENAME ? "Rename " + wi->name : what == DUPLICATE ? "Duplicate " + wi->name : what == MISSION ? "Save as a mission" : "Save as a new world");
+	Title (what == RENAME ? "Rename " + wi->name : what == DUPLICATE ? "Duplicate " + wi->name : what == MISSION ? "Save as mission" : "Save as new world");
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	ImGui::SetNextItemWidth (-FLT_MIN);
 	if (focusName) ImGui::SetKeyboardFocusHere (), focusName = false;
@@ -449,7 +449,7 @@ void WorldsWindow::DrawName ()
 	uianchor::SetItem ("worlds.ask.name");
 	if (what == MISSION) {
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
-		ui::TextDim ("What it is about");
+		ui::TextDim ("Description");
 		ImGui::InputTextMultiline ("##wwabout", about, sizeof (about), ImVec2 (-FLT_MIN, ui::Px (130)), ImGuiInputTextFlags_WordWrap);
 		uianchor::SetItem ("worlds.ask.about");
 	}
@@ -460,14 +460,14 @@ void WorldsWindow::DrawName ()
 	if (ui::SecondaryButton ("Cancel", ImVec2 (bw, bh))) ask = NO, error.clear ();
 	uianchor::SetItem ("worlds.ask.cancel");
 	ImGui::SameLine ();
-	ok |= ui::PrimaryButton (what == RENAME ? "Rename" : what == DUPLICATE ? "Duplicate" : what == MISSION ? "Save" : "Save as", ImVec2 (bw, bh));
+	ok |= ui::PrimaryButton (what == RENAME ? "Rename" : what == DUPLICATE ? "Duplicate" : what == MISSION ? "Save" : "Save", ImVec2 (bw, bh));
 	uianchor::SetItem ("worlds.ask.ok");
 	if (ok && ask != NO) {
 		const std::string from = Folder (*wi);
 		worlds::WorldInfo made;
 		error.clear ();
 		if (what == MISSION) { // (the world stays as it is)
-			if (orbiter->SaveMission (askName, about, error)) ask = NO, missionMade = true, note = "Saved. It is under Missions, Yours.";
+			if (orbiter->SaveMission (askName, about, error)) ask = NO, missionMade = true, note = "Mission saved";
 			ImGui::End ();
 			return;
 		}
@@ -475,7 +475,7 @@ void WorldsWindow::DrawName ()
 			: what == DUPLICATE ? worlds::Duplicate (root, from, askName, made, error)
 			: IsOpen (*wi) ? orbiter->RenameWorld (askName, error) : worlds::Rename (root, from, askName, error);
 		if (done) {
-			note = what == SAVEAS ? "Saved." : what == RENAME ? "Renamed." : "Duplicated.";
+			note = what == SAVEAS ? "World saved" : what == RENAME ? "World renamed" : "World duplicated";
 			std::string n (askName);
 			n.erase (0, n.find_first_not_of (" \t"));
 			n.erase (n.find_last_not_of (" \t") + 1);
@@ -495,7 +495,7 @@ void WorldsWindow::DrawDelete (Result &res)
 	if (!BeginQuestion ("##wwdel", 520)) deleting = false;
 	Title ("Delete " + wi->name + "?");
 	char n[200];
-	snprintf (n, sizeof (n), "Its ships, bases and %d save%s are gone for good.", (int)saves.size (), saves.size () == 1 ? "" : "s");
+	snprintf (n, sizeof (n), "Deletes all ships, bases and %d save%s. This can't be undone.", (int)saves.size (), saves.size () == 1 ? "" : "s");
 	Wrapped (n, ui::TEXT_DIM);
 	if (!error.empty ()) Wrapped (error, ui::WARNING);
 	ImGui::Dummy (ImVec2 (0, ui::Px (10)));
@@ -504,7 +504,7 @@ void WorldsWindow::DrawDelete (Result &res)
 	if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Delete", ImVec2 (bw, bh))) {
 		if (open) deleting = false, res = LEAVE;
 		else if (worlds::Remove (root, Folder (*wi), error)) {
-			deleting = false, note = "Deleted.", error.clear ();
+			deleting = false, note = "World deleted", error.clear ();
 			pics.Release ();
 			Scan ();
 			if (list.empty ()) making = true;
@@ -512,7 +512,7 @@ void WorldsWindow::DrawDelete (Result &res)
 	}
 	uianchor::SetItem ("worlds.delete.ok");
 	ImGui::SameLine ();
-	if (ui::PrimaryButton ("Keep it", ImVec2 (bw, bh))) deleting = false;
+	if (ui::PrimaryButton ("Cancel", ImVec2 (bw, bh))) deleting = false;
 	uianchor::SetItem ("worlds.delete.cancel");
 	ImGui::End ();
 }

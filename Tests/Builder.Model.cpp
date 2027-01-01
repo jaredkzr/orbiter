@@ -82,7 +82,7 @@ TEST_CASE ("Rules: water and slopes", "[RulesWater][RulesSlope]")
 	g.water = true;
 	builder::Check k = builder::Rules (d, 0, c, g, {});
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "open sea");
+	CHECK (k.why == "open water");
 	g.water = false;
 	g.slope = 20;
 	k = builder::Rules (d, 0, c, g, {});
@@ -194,7 +194,7 @@ TEST_CASE ("Ships: a changed list", "[ShipCheck]")
 	removed.objects.erase (removed.objects.begin ());
 	builder::Check k = builder::ShipCheck (d, removed, c, ships);
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "a ship is there: GL-01");
+	CHECK (k.why == "blocked by GL-01");
 	CHECK (builder::ShipCheck (removed, d, c, ships).v == builder::BAD); // (put back: an undo of the delete)
 	basetext::Doc far (d);
 	far.objects.erase (far.objects.begin () + 1); // (the one far from the ship)
@@ -257,7 +257,7 @@ TEST_CASE ("Rules: a floating base", "[FloatingRules]")
 	CHECK (builder::Rules (d, 3, c, g, {}).v == builder::OK);
 	// an aerostat with a ship on its deck: not moved
 	builder::Ship s { { 0, 0, 10, 10, 0 }, "F1" };
-	CHECK (builder::Rules (d, 0, c, g, { s }).why == "a ship is there: F1");
+	CHECK (builder::Rules (d, 0, c, g, { s }).why == "blocked by F1");
 }
 
 TEST_CASE ("Whole-list changes keep the decks", "[DeckCheck]")
@@ -271,7 +271,7 @@ TEST_CASE ("Whole-list changes keep the decks", "[DeckCheck]")
 	none.objects.clear ();
 	builder::Check k = builder::DeckCheck (none, c);
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "a floating base keeps one aerostat");
+	CHECK (k.why == "a floating base needs one aerostat");
 	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_aerostat", 400, 0, 0));
 	d.objects.push_back (basetext::MakePad (basetext::PadSize::Small, 400, 0, 0));
 	CHECK (builder::DeckCheck (d, c).v == builder::OK);
@@ -279,7 +279,7 @@ TEST_CASE ("Whole-list changes keep the decks", "[DeckCheck]")
 	gone.objects.erase (gone.objects.begin () + 2); // (the second aerostat, its pad left)
 	k = builder::DeckCheck (gone, c);
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "pieces would be off a deck");
+	CHECK (k.why == "pieces would be off the deck");
 	basetext::Doc ground = Base0 ();
 	CHECK (builder::DeckCheck (ground, c).v == builder::OK);
 }
@@ -467,10 +467,10 @@ TEST_CASE ("A launch mount needs the ground", "[MountFloating]")
 	d.objects.push_back (basetext::MakeMesh ("BaseKit\\space_mount_small", 20, 0, 0));
 	builder::Check k = builder::Rules (d, 1, c, g, {});
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "a launch mount needs the ground");
+	CHECK (k.why == "launch mounts need solid ground");
 	k = builder::DeckCheck (d, c);
 	CHECK (k.v == builder::BAD);
-	CHECK (k.why == "a launch mount needs the ground");
+	CHECK (k.why == "launch mounts need solid ground");
 	basetext::Doc e = Base0 ();
 	e.objects.push_back (basetext::MakeMesh ("BaseKit\\space_mount_small", 20, 0, 0));
 	CHECK (builder::Rules (e, 0, c, g, {}).v == builder::OK);
@@ -501,7 +501,7 @@ TEST_CASE ("A new walkway keeps the rules", "[WalkwayNew]")
 	CHECK (r.why.find ("overlaps") == 0);
 	// a ship on its line: refused
 	builder::Ship s { { 0, 160, 8, 8, 0 }, "W1" };
-	CHECK (builder::RulesFrom (t, first, c, g, { s }).why == "a ship is there: W1");
+	CHECK (builder::RulesFrom (t, first, c, g, { s }).why == "blocked by W1");
 	// the same decks joined twice: refused
 	std::vector<basetext::Object> w2;
 	std::string err;

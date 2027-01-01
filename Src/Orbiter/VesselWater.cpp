@@ -622,7 +622,7 @@ bool Vessel::InitAfloat (Planet *planet, double lng, double lat, double dir)
 	if (s1) s1->omega.Set (0, 0, 0);
 	if (this == g_focusobj) {
 		char detail[256];
-		snprintf (detail, sizeof (detail), "%s rests on the water", Name());
+		snprintf (detail, sizeof (detail), "%s", Name());
 		flightevent::Post (flightevent::INFO, "Afloat", detail);
 		if (audio::System *as = g_pOrbiter ? g_pOrbiter->Audio () : nullptr) as->Event (this, audio::Callouts::EV_AFLOAT);
 	}

@@ -201,7 +201,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 	for (const std::string &t : tabs) labels.push_back (t.c_str ());
 	if (!labels.empty () && ui::Segmented ("##mtabs", labels.data (), (int)labels.size (), &tab)) filter[0] = 0, sel.clear ();
 	uianchor::SetItem ("missions.tabs");
-	ui::SearchField ("##mfilter", "Search all missions", filter, sizeof (filter));
+	ui::SearchField ("##mfilter", "Search", filter, sizeof (filter));
 	uianchor::SetItem ("missions.search");
 	ImGui::BeginChild (("##mrows" + std::to_string (tab)).c_str (), ImVec2 (0, 0));
 	const std::string flt = Lower (filter);
@@ -218,7 +218,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		chosen |= m.rel == sel;
 	}
 	if (!chosen) sel = shown; // (one of the listed is always chosen)
-	if (coll < 0) ui::TextDim (list.empty () ? "None installed" : "None found");
+	if (coll < 0) ui::TextDim (list.empty () ? "No missions installed" : "No results");
 	ui::ScrollFade ();
 	ImGui::EndChild ();
 	ImGui::EndChild ();
@@ -242,7 +242,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		std::string meta = Type (info);
 		for (const std::string &m : { info.body, info.situation, info.date }) if (!m.empty ()) meta += (meta.empty () ? "" : "   ") + m;
 		playerui::Wrapped (meta, ui::TEXT_DIM);
-		if (recording) Wrapped ("Recording", ui::ACCENT);
+		if (recording) Wrapped ("Recorded flight", ui::ACCENT);
 		ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 		size_t shown = 0;
 		for (const auto &b : desc) {
@@ -263,12 +263,12 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		if (!error.empty ()) Wrapped (error, ui::WARNING), uianchor::SetItem ("missions.error");
 		if (deleting) { // (asked first)
 			ImGui::AlignTextToFramePadding ();
-			ImGui::TextUnformatted ("Delete this mission?");
+			ImGui::TextUnformatted ("Delete mission? This can't be undone.");
 			ImGui::SameLine (ImGui::GetContentRegionMax ().x - ui::Px (288));
 			if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Delete", ImVec2 (ui::Px (140), bh))) {
 				std::error_code ec;
 				fs::remove (dir + sel + ".scn", ec);
-				if (ec) error = "It could not be deleted: " + ec.message ();
+				if (ec) error = "Couldn't delete mission: " + ec.message ();
 				else {
 					pics.Release ();
 					fs::remove (dir + sel + ".jpg", ec);
@@ -278,7 +278,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 			}
 			uianchor::SetItem ("missions.delete.ok");
 			ImGui::SameLine (0, ui::Px (8));
-			if (ui::PrimaryButton ("Keep it", ImVec2 (ui::Px (140), bh))) deleting = false;
+			if (ui::PrimaryButton ("Cancel", ImVec2 (ui::Px (140), bh))) deleting = false;
 			uianchor::SetItem ("missions.delete.cancel");
 			ImGui::EndChild ();
 			ImGui::End ();
@@ -291,7 +291,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 		}
 		if (!recording) {
 			ImGui::SetCursorPosX (ImGui::GetContentRegionMax ().x - ui::Px (220 + 8 + 210));
-			if (ui::SecondaryButton (ICON_LC_GLOBE "  Open as a world", ImVec2 (ui::Px (210), bh))) {
+			if (ui::SecondaryButton (ICON_LC_GLOBE "  Open as world", ImVec2 (ui::Px (210), bh))) {
 				error.clear ();
 				world = orbiter->WorldFromMission (dir + sel + ".scn", sel.substr (sel.find_last_of ('/') == std::string::npos ? 0 : sel.find_last_of ('/') + 1), error);
 				if (!world.empty ()) res = WORLD;
@@ -300,7 +300,7 @@ MissionsWindow::Result MissionsWindow::Draw ()
 			ImGui::SameLine ();
 		}
 		ImGui::SetCursorPosX (ImGui::GetContentRegionMax ().x - ui::Px (220));
-		if (ui::PrimaryButton (recording ? ICON_LC_PLAY "  Watch" : ICON_LC_PLAY "  Fly this mission", ImVec2 (ui::Px (220), bh))) res = FLY;
+		if (ui::PrimaryButton (recording ? ICON_LC_PLAY "  Watch" : ICON_LC_PLAY "  Fly mission", ImVec2 (ui::Px (220), bh))) res = FLY;
 		uianchor::SetItem ("missions.fly");
 	}
 	ImGui::EndChild ();

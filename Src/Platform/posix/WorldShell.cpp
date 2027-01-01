@@ -162,7 +162,7 @@ void WorldShell::Open (bool start)
 	wantOn = true;
 	atStart = start;
 	coverTitle = orbiter->World ().Name ();
-	coverKicker = "OPENING";
+	coverKicker = "LOADING";
 }
 
 void WorldShell::Step ()
@@ -188,7 +188,7 @@ void WorldShell::Step ()
 				picture = pic;
 			}
 			if (orbiter->World ().Changed () && !orbiter->LastShipLost () && orbiter->SaveWorld ("autosave").empty ())
-				Tell ("Your world could not be saved: " + orbiter->World ().SaveError (), true);
+				Tell ("Couldn't save world: " + orbiter->World ().SaveError (), true);
 		}
 		TurnOn ();
 	}
@@ -334,15 +334,15 @@ void WorldShell::Leave (const std::string &save)
 	std::string wd = worlds::WorldOfSave (save);
 	worlds::WorldInfo wi;
 	coverTitle = !wd.empty () && worlds::Read (wd, wi) ? wi.name : save.substr (save.find_last_of ('/') == std::string::npos ? 0 : save.find_last_of ('/') + 1);
-	coverKicker = "OPENING";
+	coverKicker = "LOADING";
 }
 
 void WorldShell::Do (const std::string &f)
 {
 	if (cover > 0 || !boarding.empty ()) return;
 	if (f == "save") {
-		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Not saved: " + orbiter->World ().SaveError (), true);
-		else Tell ("Saved.");
+		if (orbiter->SaveWorld ("quick").empty ()) Tell ("Couldn't save world: " + orbiter->World ().SaveError (), true);
+		else Tell ("World saved");
 	} else if (f == "pause") RunTime (!running);
 	else if (f == "time_faster") Warp (warp * 10.0);
 	else if (f == "time_slower") Warp (warp / 10.0);
@@ -679,7 +679,7 @@ std::string WorldShell::SiteName (const Site &s) const
 	switch (s.kind) {
 	case Site::PAD: return "Pad " + std::to_string (s.index + 1);
 	case Site::RUNWAY: return b && pl && s.index < (int)b->nRwy () ? RunwayName (b->RwyStatus (s.index), s.end, pl->Size ()) : "Runway";
-	case Site::GROUND: return "This place";
+	case Site::GROUND: return "Selected location";
 	case Site::ORBIT: return body + " orbit";
 	default: return "";
 	}
@@ -738,7 +738,7 @@ void WorldShell::Put (bool getIn)
 	default: break;
 	}
 	launch::focusNow = true;
-	if (!r.v) { error = Capital (r.err.empty () ? "the ship could not be made" : r.err) + "."; return; }
+	if (!r.v) { error = Capital (r.err.empty () ? "couldn't place ship" : r.err); return; }
 	error.clear ();
 	orbiter->World ().SetChanged ();
 	settle = 5;
@@ -877,7 +877,7 @@ void WorldShell::DrawHeader ()
 
 	const float bh = ImGui::GetFrameHeight ();
 	ImGui::SetCursorScreenPos (ImVec2 (W - m - bh, y + (h - bh) * 0.5f));
-	if (ui::IconButton (ICON_LC_POWER, "Save and quit Orbiter")) orbiter->RequestExit ();
+	if (ui::IconButton (ICON_LC_POWER, "Save and quit")) orbiter->RequestExit ();
 	uianchor::SetItem ("shell.quit");
 	ui::PushFont (f.medium, ui::SIZE_LARGE);
 	ImGui::SetCursorScreenPos (ImVec2 (W - m - bh - ui::Px (28) - ImGui::CalcTextSize ("Settings").x, y + ui::Px (6)));
@@ -898,7 +898,7 @@ void WorldShell::DrawLeft ()
 	if (b) {
 		DrawBaseList (b);
 	} else {
-		ui::SectionHeader ("Your world");
+		ui::SectionHeader ("Celestial bodies");
 		const std::vector<Vessel*> all = Ships ();
 		const CelestialBody *root = Body () ? Body ()->System () : nullptr;
 		const Planet *cur = Body ();
@@ -931,7 +931,7 @@ void WorldShell::DrawLeft ()
 				}
 		}
 		ImGui::Dummy (ImVec2 (0, ui::Px (10)));
-		ui::SectionHeader ("Your ships");
+		ui::SectionHeader ("Ships");
 		if (all.empty ()) ui::TextDim ("None");
 		auto ship1 = [&](Vessel *v, const char *icon) {
 			if (ui::ListRow ((std::string ("##v") + v->Name ()).c_str (), icon, v->Name (), Where (v).c_str (), card == SHIP && ship == v->Name (), nullptr,
@@ -966,7 +966,7 @@ void WorldShell::DrawBaseList (const Base *b)
 	if (!b->nPad () && !b->nRwy ()) ui::TextDim ("None");
 	const float bh = ImGui::GetFrameHeight () * 1.35f;
 	auto row = [&](const Site &s) {
-		std::string no = SiteRefusal (s, ""), state = no.empty () ? "free" : no;
+		std::string no = SiteRefusal (s, ""), state = no.empty () ? "Free" : no;
 		if (size_t t = no.find ("taken by "); t != std::string::npos) state = no.substr (t + 9);
 		const bool sel = site.kind == s.kind && site.index == s.index && site.end == s.end;
 		const std::string n = SiteName (s);
@@ -990,7 +990,7 @@ void WorldShell::DrawBaseList (const Base *b)
 	for (DWORD i = 0; i < b->nPad (); i++) { Site s; s.kind = Site::PAD, s.index = (int)i; row (s); }
 	for (DWORD i = 0; i < 2 * b->nRwy (); i++) { Site s; s.kind = Site::RUNWAY, s.index = (int)i / 2, s.end = (int)i % 2; row (s); }
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
-	if (ui::SecondaryButton (ICON_LC_HAMMER "  Change this base", ImVec2 (-FLT_MIN, bh))) BuildBase ();
+	if (ui::SecondaryButton (ICON_LC_HAMMER "  Edit base", ImVec2 (-FLT_MIN, bh))) BuildBase ();
 	uianchor::SetItem ("shell.base.change");
 }
 
@@ -1022,7 +1022,7 @@ void WorldShell::DrawPins ()
 		int n = 0;
 		for (const Vessel *v : all) if (BaseOf (v) == b) n++;
 		p.name = b->Name (), p.b = b, p.v = nullptr;
-		if (n) p.sub = n == 1 ? "1 of your ships" : std::to_string (n) + " of your ships";
+		if (n) p.sub = n == 1 ? "1 ship" : std::to_string (n) + " ships";
 		p.rank = 1000.0 * n + (b->Stock () ? 0.0 : 500.0) + b->nPad () + 3.0 * b->nRwy ();
 		pins.push_back (p);
 	}
@@ -1145,7 +1145,7 @@ void WorldShell::DrawSites ()
 	const std::vector<Vessel*> all = Ships ();
 	for (Vessel *v : all) {
 		const SurfParam *sp = v->GetSurfParam ();
-		if (sp && sp->ref == pl) add (0, 0, 0, v->Name (), "Click to get in", Site (), v);
+		if (sp && sp->ref == pl) add (0, 0, 0, v->Name (), "Select ship", Site (), v);
 	}
 	if (b) {
 		for (DWORD i = 0; i < b->nPad (); i++) {
@@ -1243,7 +1243,7 @@ void WorldShell::DrawRight ()
 	case DATE: DrawDate (); break;
 	case ORBIT: DrawOrbitForm (); DrawPut (); break;
 	case BASE:
-		if (site.kind == Site::NONE) { Title ("Put a ship here"); ui::TextDim ("All pads are taken"); break; }
+		if (site.kind == Site::NONE) { Title ("Place ship"); ui::TextDim ("All pads occupied"); break; }
 		Title (SiteName (site));
 		{
 			const std::string no = SiteRefusal (site, "");
@@ -1252,12 +1252,12 @@ void WorldShell::DrawRight ()
 		DrawPut ();
 		break;
 	case PLACE: {
-		Title ("This place");
+		Title ("Selected location");
 		const std::string no = SiteRefusal (site, "");
 		ui::TextDim ("%s%s%s", Coord (site.lng, site.lat).c_str (), no.empty () ? "" : ". ", Capital (no).c_str ());
 		if (!ground) {
 			ImGui::Dummy (ImVec2 (0, ui::Px (4)));
-			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  See it from nearby", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) When (Body (), site.lng, site.lat, [this, lng = site.lng, lat = site.lat] { ShowPlace (lng, lat); });
+			if (ui::SecondaryButton (ICON_LC_MAP_PIN "  Zoom in", ImVec2 (-FLT_MIN, ImGui::GetFrameHeight () * 1.35f))) When (Body (), site.lng, site.lat, [this, lng = site.lng, lat = site.lat] { ShowPlace (lng, lat); });
 			uianchor::SetItem ("shell.nearby");
 		}
 		DrawPut ();
@@ -1275,13 +1275,13 @@ void WorldShell::DrawContinue ()
 	pics.Draw (!picture.empty () ? picture : k ? k->picture : "", w, w * 9 / 16, ICON_LC_ROCKET, ui::Px (8));
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	ImVec2 p = ImGui::GetCursorScreenPos ();
-	playerui::Spaced (first ? "YOUR FIRST SHIP" : "CONTINUE", ui::Px (2.4f), ui::Col32 (ui::ACCENT), ui::SIZE_SMALL, p);
+	playerui::Spaced (first ? "STARTING SHIP" : "CONTINUE", ui::Px (2.4f), ui::Col32 (ui::ACCENT), ui::SIZE_SMALL, p);
 	ImGui::Dummy (ImVec2 (0, ui::Px (18)));
 	const std::string where = Where (v);
 	if (lost) {
-		Title (std::string (v->Name ()) + " is lost");
+		Title (std::string (v->Name ()) + " lost");
 		ImGui::Dummy (ImVec2 (0, ui::Px (8)));
-		if (Big (ICON_LC_ROCKET "   Put a ship") || primary) card = WHERE, primary = false;
+		if (Big (ICON_LC_ROCKET "   Place ship") || primary) card = WHERE, primary = false;
 		uianchor::SetItem ("shell.stepin");
 		return;
 	}
@@ -1297,7 +1297,7 @@ void WorldShell::DrawContinue ()
 		Wrapped (t, ui::TEXT_DIM);
 	}
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
-	if (Big (first ? ICON_LC_PLAY "   Get in" : ICON_LC_PLAY "   Step back in") || primary) {
+	if (Big (first ? ICON_LC_PLAY "   Fly" : ICON_LC_PLAY "   Resume") || primary) {
 		uianchor::SetItem ("shell.stepin");
 		WhenAt (v, [this] { StepIn (g_focusobj, !first); });
 		return;
@@ -1314,20 +1314,20 @@ void WorldShell::DrawShipCard ()
 	pics.Draw (k ? k->picture : "", w, w * 9 / 16, v->GetEnableFocus () ? ICON_LC_ROCKET : ICON_LC_SATELLITE, ui::Px (8));
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	Title (v->Name ());
-	Wrapped ((k ? k->title : std::string (v->ClassName () ? v->ClassName () : "")) + ". " + Where (v) + (v->GetStatus () == FLIGHTSTATUS_LANDED ? ", landed." : "."), ui::TEXT_DIM);
+	Wrapped ((k ? k->title : std::string (v->ClassName () ? v->ClassName () : "")) + ", " + Where (v) + (v->GetStatus () == FLIGHTSTATUS_LANDED ? ", landed" : ""), ui::TEXT_DIM);
 	ImGui::Dummy (ImVec2 (0, ui::Px (8)));
 	const bool mine = v->GetEnableFocus (); // (nobody flies a station)
-	if (mine && (Big (ICON_LC_PLAY "   Get in") || primary)) {
+	if (mine && (Big (ICON_LC_PLAY "   Fly") || primary)) {
 		uianchor::SetItem ("shell.getin");
 		WhenAt (v, [this, n = ship] { if (Vessel *v = g_psys->GetVessel (n.c_str ()); v && !v->KillPending ()) StepIn (v, true); });
 		return;
 	}
 	if (mine) uianchor::SetItem ("shell.getin");
-	if (Big (ICON_LC_PENCIL "   Change", false)) { BeginEdit (v); return; }
+	if (Big (ICON_LC_PENCIL "   Edit ship", false)) { BeginEdit (v); return; }
 	uianchor::SetItem ("shell.ship.change");
 	const SurfParam *sp = v->GetSurfParam ();
 	if (!ground && sp && sp->ref == Body () && v->GetStatus () == FLIGHTSTATUS_LANDED) {
-		if (Big (ICON_LC_MAP_PIN "   See it from nearby", false))
+		if (Big (ICON_LC_MAP_PIN "   Zoom in", false))
 			WhenAt (v, [this, n = ship] { if (const Vessel *v = g_psys->GetVessel (n.c_str ())) SeeShip (v), ship = n, card = SHIP; });
 		uianchor::SetItem ("shell.ship.nearby");
 	}
@@ -1335,10 +1335,10 @@ void WorldShell::DrawShipCard ()
 
 void WorldShell::DrawWhere ()
 {
-	Title ("Put a ship");
+	Title ("Place ship");
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 	const float bh = ImGui::GetFrameHeight () * 1.35f;
-	if (ui::SecondaryButton ((std::string (ICON_LC_ORBIT) + "  Into " + body + " orbit").c_str (), ImVec2 (-FLT_MIN, bh))) {
+	if (ui::SecondaryButton ((std::string (ICON_LC_ORBIT) + "  " + body + " orbit").c_str (), ImVec2 (-FLT_MIN, bh))) {
 		card = ORBIT;
 		site = Site ();
 		site.kind = Site::ORBIT;
@@ -1354,7 +1354,7 @@ void WorldShell::DrawWhere ()
 /// the body's bases, to go to one (h: the list's height, 0 all there is)
 void WorldShell::DrawBases (float h)
 {
-	ui::SectionHeader (("Bases, " + body).c_str ());
+	ui::SectionHeader ((body + " bases").c_str ());
 	const Planet *pl = Body ();
 	ImGui::BeginChild ("##wherebases", ImVec2 (0, h));
 	if (pl && !pl->nBase ()) ui::TextDim ("None");
@@ -1384,7 +1384,7 @@ void WorldShell::DrawOrbitForm ()
 		if (ImGui::InputDouble (id, v, 0, 0, fmt)) *v = std::clamp (*v, lo, hi), error.clear ();
 		uianchor::SetItem (anchor);
 	};
-	field ("Height", "##salt", "shell.orbit.alt", &altKm, 1.0, 1e7, "%.0f km");
+	field ("Altitude", "##salt", "shell.orbit.alt", &altKm, 1.0, 1e7, "%.0f km");
 	field ("Inclination", "##sinc", "shell.orbit.inc", &incDeg, 0.0, 180.0, "%.1f\xC2\xB0");
 }
 
@@ -1433,9 +1433,9 @@ void WorldShell::DrawPut ()
 	if (!error.empty ()) Wrapped (error, ui::WARNING), uianchor::SetItem ("shell.put.error");
 	ImGui::Dummy (ImVec2 (0, ui::Px (2)));
 	ImGui::BeginDisabled (!ok);
-	bool in = Big (ICON_LC_PLAY "   Put it here and get in") || (primary && ok);
+	bool in = Big (ICON_LC_PLAY "   Place and fly") || (primary && ok);
 	uianchor::SetItem ("shell.put.go");
-	bool only = Big (ICON_LC_PLUS "   Only put it here", false);
+	bool only = Big (ICON_LC_PLUS "   Place only", false);
 	uianchor::SetItem ("shell.put.only");
 	ImGui::EndDisabled ();
 	if (in || only) {
@@ -1453,10 +1453,10 @@ void WorldShell::DrawDock ()
 	struct Item { const char *icon, *label, *anchor; bool active; };
 	const Item items[] = {
 		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT || card == DATE) },
-		{ ICON_LC_ROCKET, "Put a ship", "shell.dock.put", page == MAP && (card == BASE || card == PLACE || card == WHERE || card == ORBIT) },
-		{ ICON_LC_HAMMER, "Build a base", "shell.dock.build", false },
+		{ ICON_LC_ROCKET, "Place ship", "shell.dock.put", page == MAP && (card == BASE || card == PLACE || card == WHERE || card == ORBIT) },
+		{ ICON_LC_HAMMER, "Build base", "shell.dock.build", false },
 		{ ICON_LC_FLAG, "Missions", "shell.dock.missions", page == MISSIONS },
-		{ ICON_LC_HISTORY, "Saves", "shell.dock.saves", page == WORLDS },
+		{ ICON_LC_HISTORY, "Worlds", "shell.dock.saves", page == WORLDS },
 	};
 	const int n = 5;
 	const float iw = ui::Px (138), ih = ui::Px (66), pad = ui::Px (9), w = n * iw + 2 * pad;

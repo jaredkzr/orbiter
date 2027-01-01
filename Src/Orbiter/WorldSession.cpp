@@ -95,7 +95,7 @@ void WorldSession::ReportSkipped (const std::vector<std::string> &vessels)
 	std::string list;
 	for (const std::string &v : vessels) list += (list.empty () ? "" : ", ") + v;
 	LOGOUT_WARN ("World %s: ships left out of this save (their designs are missing): %s", name.c_str (), list.c_str ());
-	oapiAddNotification (OAPINOTIF_WARNING, "Ships left out of this save", ("Their designs are missing from the world: " + list).c_str ());
+	oapiAddNotification (OAPINOTIF_WARNING, "Ships missing from save", ("Designs not found: " + list).c_str ());
 }
 
 void WorldSession::WriteSections (std::ostream &os, const std::vector<std::string> &classes)

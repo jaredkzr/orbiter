@@ -555,7 +555,7 @@ void DgvCockpit::Press (const std::string &name)
 	if (name == "TogRadiator") { ship.ToggleRadiator (); return; }
 	if (name == "TogGimbalAuto") { ship.SetGimbalAuto (!ship.GimbalAuto ()); return; }
 	if (name == "KeyVector") {
-		if (!ship.GimbalAuto ()) ship.Notice ("Thrust vectoring needs gimbal control in AUTO");
+		if (!ship.GimbalAuto ()) ship.Notice ("Set gimbal control to AUTO for thrust vectoring");
 		else ship.SetVectoring (!ship.Vectoring ());
 		return;
 	}
@@ -850,8 +850,8 @@ std::string DgvCockpit::Under (double x, double y)
 			auto over = [&](const VECTOR3 &c, double r) { const VECTOR3 to = c - s.eye; const double t = dotp (to, dir); return t > 0 && length (to - dir * t) < r; };
 			for (int i = 0; i < 2; i++) {
 				const person::Vec l = dgvloose::LAMP_AT[i], v = dgvloose::VENT_AT[i];
-				if (over (_V(l.x, l.y, l.z), 0.030)) return ship.pod.lamp[i] ? "Reading lamp off (hold: aim it)" : "Reading lamp on (hold: aim it)";
-				if (over (_V(v.x, v.y, v.z), 0.035)) return ship.pod.vent[i] ? "Shut the air outlet" : "Open the air outlet";
+				if (over (_V(l.x, l.y, l.z), 0.030)) return ship.pod.lamp[i] ? "Reading lamp off (hold to aim)" : "Reading lamp on (hold to aim)";
+				if (over (_V(v.x, v.y, v.z), 0.035)) return ship.pod.vent[i] ? "Close the air outlet" : "Open the air outlet";
 			}
 			if (safety.Worn () ? y < -0.62 && std::fabs (x) * s.tx < 0.5 * s.ty : safety.MaskOut (4) && over (safety.MaskPlace (4), 0.06)) return safety.Words (safety.Worn () ? DgvSafety::WORN : DgvSafety::MASK + 4);
 			if (over (MASK_BOX, 0.07)) return safety.Words (DgvSafety::BOXES);
@@ -867,25 +867,25 @@ std::string DgvCockpit::Under (double x, double y)
 	const Pick q = At (x, y);
 	if (q.knee) return "";
 	if (q.fit >= 0) return fit.Words (q.fit);
-	if (q.held) { const std::string s = comfort.HeldWords (); return s.empty () ? "Let go of the " + comfort.Name (loose.Held ()) + " (hold: throw it)" : s; }
+	if (q.held) { const std::string s = comfort.HeldWords (); return s.empty () ? "Release the " + comfort.Name (loose.Held ()) + " (hold to throw)" : s; }
 	if (q.drop >= 0) return comfort.DropWords (q.drop);
 	if (q.loose >= 0) return loose.Words (q.loose);
 	const bool way = q.seen.thing && (Starts (q.seen.thing->id.c_str (), "lock_") || Starts (q.seen.thing->id.c_str (), "nose_"));
-	if (safety.Fights (q.safe) && !way && !(Rack (q) && loose.Slot (q.seen.at) >= 0)) return safety.Charge () > 0 ? "Hold: spray (" + std::to_string ((int)std::lround (safety.Charge () * 100)) + " %)" : "The extinguisher is empty";
+	if (safety.Fights (q.safe) && !way && !(Rack (q) && loose.Slot (q.seen.at) >= 0)) return safety.Charge () > 0 ? "Hold to spray (" + std::to_string ((int)std::lround (safety.Charge () * 100)) + "%)" : "Extinguisher empty";
 	if (q.safe >= 0) return safety.Words (q.safe);
 	if (q.key >= 0) return comfort.KeyWords (q.key);
 	if (q.part >= 0) return "";
 	if (Rack (q)) if (const int i = loose.Slot (q.seen.at); i >= 0) return loose.SlotWords (i);
-	if (comfort.CameraHeld ()) return "Take a photograph";
+	if (comfort.CameraHeld ()) return "Take a photo";
 	if (q.seen.dist > 0 && q.seen.dist < 1.4) if (const std::string s = comfort.PlaceWords (q.seen.at); !s.empty ()) return s;
 	if (q.seen.thing && !(loose.Held () >= 0 && Seat (q.seen.thing->id))) return q.seen.thing->words;
-	return loose.Held () >= 0 ? "Let go of the " + comfort.Name (loose.Held ()) + " (hold: throw it)" : "";
+	return loose.Held () >= 0 ? "Release the " + comfort.Name (loose.Held ()) + " (hold to throw)" : "";
 }
 
 bool DgvCockpit::Use (const std::string &id)
 {
 	using osys::Airlock;
-	auto clear = [&](dgvcabin::Part p) { if (roam.InWay (p)) { ship.Notice ("You are in the way of the door"); return false; } return true; };
+	auto clear = [&](dgvcabin::Part p) { if (roam.InWay (p)) { ship.Notice ("You are blocking the door"); return false; } return true; };
 	if (id == "seat") { oapiSetPanel (SEAT); return true; }
 	if (Starts (id.c_str (), "pax")) { pax = id[3] - '0'; oapiSetPanel (PASSENGER); return true; }
 	if (id == "lock_in") return clear (dgvcabin::LOCK_IN) && ship.ToggleAirlock (Airlock::INNER);

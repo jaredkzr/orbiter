@@ -7,7 +7,7 @@
 namespace person {
 
 struct Thing {
-	std::string id, words;     // "bed_l"; "Fold the bed away"
+	std::string id, words;     // "bed_l"; "Stow the bed"
 	int body = -1;             // of the Solids: the thing moves with it
 	Vec lo, hi;                // in that body's frame
 	double reach = 1.2;        // [m] from the eye

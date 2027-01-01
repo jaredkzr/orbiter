@@ -30,10 +30,10 @@ void DlgHelp::OpenHelp(const HELPCONTEXT *hc)
 
 #ifdef _WIN32
 	if(!HtmlHelp (hWnd, buf, HH_DISPLAY_TOPIC, NULL)) {
-		oapiAddNotification(OAPINOTIF_ERROR, "Failed to open help", buf);
+		oapiAddNotification(OAPINOTIF_ERROR, "Couldn't open help", "");
 	}
 #else
 	(void)hWnd;
-	oapiAddNotification(OAPINOTIF_ERROR, "Help is not available on this platform", buf); // CHM help is Windows-only
+	oapiAddNotification(OAPINOTIF_ERROR, "Help not available", ""); // CHM help is Windows-only
 #endif
 }

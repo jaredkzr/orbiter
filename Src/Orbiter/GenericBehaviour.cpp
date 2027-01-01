@@ -547,7 +547,7 @@ void Behaviour::ChuteStep ()
 		bool water = elev < -1.0 && std::fabs(alt) < 20.0;
 		LOGOUT("Vessel %s: the parachute is let go (%s)", v->GetName(), water ? "splashdown" : "touchdown");
 		if (oapiGetFocusObject() == v->GetHandle())
-			flightevent::Post(flightevent::INFO, "Parachute released", water ? "on the water: it would drag the capsule" : "on the ground: it would drag the capsule", nullptr, nullptr, 4.0);
+			flightevent::Post(flightevent::INFO, "Parachute released", water ? "Splashdown" : "Touchdown", nullptr, nullptr, 4.0);
 	}
 	if (Vessel *cv = (Vessel*)v->GetHandle()) cv->chuteOpen = open && !chuteCut;
 }
@@ -558,7 +558,7 @@ void Behaviour::ChuteStep ()
 void Behaviour::ChuteNavmodesOff ()
 {
 	if (v->Playback()) return;
-	static const char *const NAMES[8] = { "", "Kill rotation", "Level horizon", "Prograde", "Retrograde", "Normal", "Anti-normal", "Hold altitude" };
+	static const char *const NAMES[8] = { "", "Stop rotation", "Level horizon", "Prograde", "Retrograde", "Normal", "Antinormal", "Hold altitude" };
 	std::string off;
 	for (int m = NAVMODE_KILLROT; m <= NAVMODE_HOLDALT; m++)
 		if (v->GetNavmodeState(m)) {
@@ -568,7 +568,7 @@ void Behaviour::ChuteNavmodesOff ()
 	if (off.empty()) return;
 	LOGOUT("Vessel %s: the parachute opens: %s off", v->GetName(), off.c_str());
 	if (oapiGetFocusObject() == v->GetHandle())
-		flightevent::Post(flightevent::INFO, ("Autopilot off: " + off).c_str(), "the parachute is open: it would fight the swing and burn the RCS", nullptr, nullptr, 5.0);
+		flightevent::Post(flightevent::INFO, ("Autopilot off: " + off).c_str(), "Parachute open", nullptr, nullptr, 5.0);
 }
 
 bool Behaviour::RunAction (const std::string &id)
@@ -602,8 +602,8 @@ void Behaviour::Trigger (Act &a)
 
 std::string Behaviour::ArmedWords (const Act &a)
 {
-	std::string s = a.def->event == "CHUTE" ? std::string("Chute armed, opens below ")
-		: (a.def->label.empty() ? a.def->id : a.def->label) + ": armed, runs below ";
+	std::string s = a.def->event == "CHUTE" ? std::string("Parachute armed, opens below ")
+		: (a.def->label.empty() ? a.def->id : a.def->label) + " armed, activates below ";
 	char b[96];
 	if (a.armSpeed > 0 && a.armAlt > 0) snprintf(b, sizeof(b), "%.0f m/s and %.1f km", a.armSpeed, a.armAlt / 1000.0);
 	else if (a.armSpeed > 0) snprintf(b, sizeof(b), "%.0f m/s", a.armSpeed);
@@ -637,7 +637,7 @@ int Behaviour::ConsumeBufferedKey (DWORD key, bool down, char *kstate)
 			auto it = refusedShown.find(a.def->id);
 			if (it == refusedShown.end() || now - it->second > 2.0) {
 				refusedShown[a.def->id] = now;
-				std::string title = (a.def->label.empty() ? a.def->id : a.def->label) + ": not available now";
+				std::string title = (a.def->label.empty() ? a.def->id : a.def->label) + " not available";
 				flightevent::Post(flightevent::INFO, title.c_str(), nullptr, nullptr, nullptr, 2.5);
 			}
 			return 1; // (the key is the vessel's all the same)

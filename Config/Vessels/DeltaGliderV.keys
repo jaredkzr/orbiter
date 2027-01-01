@@ -10,9 +10,9 @@ Landing light | Ctrl+L
 Docking light | Alt+L
 Floodlights | Ctrl+Alt+L
 Cabin light | Alt+K
-Payload window | Alt+P
+Payload | Alt+P
 Engine gimbals | Alt+G
 Quick start | Alt+Q
-Leave the seat, back to it | Alt+W
-Out of the seat: move | W  A  S  D
-Out of the seat: down / up | Q  E
+Leave or return to seat | Alt+W
+Cabin: move | W  A  S  D
+Cabin: down / up | Q  E

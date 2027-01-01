@@ -22,8 +22,8 @@ key F7
 wait 3
 lua check ("key_close", not st ().on, "off")
 key Escape
-waitfor "@ui:Build a base"
-click "@ui:Build a base"
+waitfor "@ui:Build base"
+click "@ui:Build base"
 waitfor @builder.window
 lua check ("menu_open", st ().on and st ().step == 0, "on, step " .. tostring (st ().step))
 

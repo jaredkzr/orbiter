@@ -152,14 +152,14 @@ void DlgCamera::DrawView() {
 			if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("%s", g_pOrbiter->Controls ().Key ("camera_next").c_str ());
 		}
 		static const char *about[] = {
-			"Free near a planet, Orbital higher up.",
-			"Level with the horizon; the view stays put as the vessel turns.",
-			"Turns with the orbit: the planet stays where it is on screen.",
-			"Behind the direction of travel, horizon level.",
-			"Fixed to the vessel: turns with it, all the way round.",
-			"Stands ahead on the vessel's path and watches it pass.",
-			"Fixed in space (the map).",
-			"Fixed to the ground (set in Ground)."
+			"Free at low altitude, Orbital higher up",
+			"Level with the horizon",
+			"Turns with the orbit",
+			"Follows the direction of travel",
+			"Turns with the ship",
+			"Watches the ship pass",
+			"Fixed in space",
+			"Fixed to the ground"
 		};
 		if ((int)extmode >= 0 && (int)extmode < (int)(sizeof (about) / sizeof (about[0])))
 			ui::TextDim ("%s", about[extmode]);
@@ -204,11 +204,11 @@ void DlgCamera::DrawView() {
 	ImGui::SetCursorScreenPos (ImVec2(o.x + 3 * b + 2 * g + ui::Px (16), o.y));
 	ImGui::BeginGroup ();
 	ImGui::PushTextWrapPos (ImGui::GetContentRegionMax ().x);
-	ui::TextDim (rot_is_tilt ? "Hold an arrow to turn the camera." : "Hold an arrow to move the camera around its target.");
+	ui::TextDim (rot_is_tilt ? "Hold to turn" : "Hold to orbit");
 	ImGui::PopTextWrapPos ();
 	if (!extcam) {
 		ImGui::Dummy (ImVec2(0, ui::Px (2)));
-		if (ui::SecondaryButton (ICON_LC_ROTATE_CCW "  Look forward")) g_camera->ResetCockpitDir ();
+		if (ui::SecondaryButton (ICON_LC_ROTATE_CCW "  Reset view")) g_camera->ResetCockpitDir ();
 	}
 	ImGui::EndGroup ();
 	ImGui::SetCursorScreenPos (ImVec2(o.x, o.y + 3 * b + 2 * g));
@@ -231,7 +231,7 @@ bool DlgCamera::TargetRow(const char *name, const char *icon, int depth) {
 	float ind = depth * ui::Px (16);
 	if (ind > 0) ImGui::Indent (ind);
 	bool act = false;
-	if (ui::ListRow (name, cur ? ICON_LC_EYE : icon, name, cur ? "viewing" : nullptr, m_SelectedTarget == name, &act,
+	if (ui::ListRow (name, cur ? ICON_LC_EYE : icon, name, cur ? "Viewing" : nullptr, m_SelectedTarget == name, &act,
 		cur ? ui::ACCENT : ui::TEXT_FAINT))
 		m_SelectedTarget = name;
 	if (ind > 0) ImGui::Unindent (ind);
@@ -250,7 +250,7 @@ void DlgCamera::AddCbodyNode(const CelestialBody *cbody, int depth) {
 }
 
 void DlgCamera::DrawTarget() {
-	ui::SearchField ("##filter", "Search bodies, spaceports and vessels", m_Filter, sizeof(m_Filter));
+	ui::SearchField ("##filter", "Search", m_Filter, sizeof(m_Filter));
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
 	std::string flt = Lower (m_Filter);
 	while (!flt.empty() && flt.back() == ' ') flt.pop_back();
@@ -281,7 +281,7 @@ void DlgCamera::DrawTarget() {
 				if (Lower (name).find (flt) == std::string::npos) continue;
 				view |= TargetRow (name, ICON_LC_ROCKET, 0); n++;
 			}
-			if (!n) ui::TextDim ("Nothing matches the search.");
+			if (!n) ui::TextDim ("No results");
 			if (view) {
 				Body *obj = SelectedBody ();
 				if (obj) g_pOrbiter->LookAt (obj);
@@ -298,7 +298,7 @@ void DlgCamera::DrawTarget() {
 				if (!g_psys->nBase(planet)) continue;
 				if (!any) {
 					ImGui::Dummy (ImVec2(0, ui::Px (6)));
-					ui::SectionHeader ("Spaceports");
+					ui::SectionHeader ("Bases");
 					any = true;
 				}
 				for (int j = 0; j < g_psys->nBase(planet); j++)
@@ -306,7 +306,7 @@ void DlgCamera::DrawTarget() {
 			}
 			if (g_psys->nVessel()) {
 				ImGui::Dummy (ImVec2(0, ui::Px (6)));
-				ui::SectionHeader ("Vessels");
+				ui::SectionHeader ("Ships");
 				for (int i = 0; i < g_psys->nVessel(); i++)
 					view |= TargetRow (g_psys->GetVessel(i)->Name(), ICON_LC_ROCKET, 0);
 			}
@@ -328,12 +328,12 @@ void DlgCamera::DrawTarget() {
 	if (ui::SecondaryButton ("Behind camera", ImVec2((w - gap) * 0.5f, bh)) && other)
 		g_camera->FaceObject (obj, false);
 	if (other && ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip ("Turn the camera to look at %s from the direction of %s\n(e.g. the Sun behind the camera: the lit side)", tgt ? tgt->Name () : "", obj->Name ());
+		ImGui::SetTooltip ("View %s with %s behind the camera", tgt ? tgt->Name () : "", obj->Name ());
 	ImGui::SameLine (0, gap);
 	if (ui::SecondaryButton ("Behind target", ImVec2(-FLT_MIN, bh)) && other)
 		g_camera->FaceObject (obj, true);
 	if (other && ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip ("Turn the camera to look at %s towards %s\n(e.g. the Sun behind the target: the unlit side)", tgt ? tgt->Name () : "", obj->Name ());
+		ImGui::SetTooltip ("View %s with %s behind it", tgt ? tgt->Name () : "", obj->Name ());
 	ImGui::EndDisabled ();
 	ImGui::BeginDisabled (!obj || (obj == tgt && extcam));
 	std::string lbl = std::string (ICON_LC_EYE "  View ") + (obj ? obj->Name () : "");
@@ -374,7 +374,7 @@ void DlgCamera::DrawGround() {
 				if (act) ApplyObserver ();
 			}
 		}
-		if (!any) ui::TextDim ("No observer sites are defined. Use the camera's position below.");
+		if (!any) ui::TextDim ("No sites");
 	}
 	ui::EndPanel ();
 	m_FillGround.PanelEnd ();
@@ -394,8 +394,8 @@ void DlgCamera::DrawGround() {
 	ImGui::SameLine (x0 + lw + fw + gap);
 	FormLabel ("Terrain", lw); UnitInput ("##terrain", followterrain, sizeof(followterrain), "m", fw);
 	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip ("The camera stays at least this high above the ground");
-	if (ui::Toggle ("Keep the target in view", &m_TargetLock))
+		ImGui::SetTooltip ("Minimum height above ground");
+	if (ui::Toggle ("Track target", &m_TargetLock))
 		g_camera->SetGroundObserver_TargetLock (m_TargetLock);
 
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
@@ -418,7 +418,7 @@ void DlgCamera::DrawGround() {
 		SetCurrentGroundpos();
 	}
 	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip ("Fix the camera to the ground where it is now");
+		ImGui::SetTooltip ("Fix the camera to the ground here");
 	ImGui::SameLine (0, bg);
 	ImGui::BeginDisabled (m_SitePlanet.empty());
 	if (ui::PrimaryButton (ICON_LC_MAP_PIN "  Go to position", ImVec2(-FLT_MIN, bh)))
@@ -482,7 +482,7 @@ void DlgCamera::DrawPreset() {
 		}
 		if (!n) {
 			ImGui::Dummy (ImVec2(0, ui::Px (20)));
-			ui::TextDim ("No preset views. Add the current view to come back to it later.");
+			ui::TextDim ("No saved views");
 		}
 	}
 	ui::EndPanel ();
@@ -490,17 +490,17 @@ void DlgCamera::DrawPreset() {
 
 	if (ui::SecondaryButton (ICON_LC_PLUS "  Add view", ImVec2(0, bh)))
 		m_SelectedPreset = (int)g_camera->AddPreset();
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Store the current view");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Save the current view");
 	ImGui::SameLine ();
 	bool sel = m_SelectedPreset >= 0 && m_SelectedPreset < n;
 	ImGui::BeginDisabled (!sel);
 	if (ui::SecondaryButton (ICON_LC_TRASH_2 "##del", ImVec2(bh, bh)) && sel) g_camera->DelPreset (m_SelectedPreset);
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Delete the preset");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Delete view");
 	ImGui::EndDisabled ();
 	ImGui::SameLine ();
 	ImGui::BeginDisabled (!n);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::WARNING));
-	if (ui::SecondaryButton ("Clear all", ImVec2(0, bh))) {
+	if (ui::SecondaryButton ("Delete all", ImVec2(0, bh))) {
 		g_camera->ClearPresets();
 		m_SelectedPreset = -1;
 	}

@@ -17,7 +17,7 @@
 // world, another save or a mission is a new session.
 //
 // The camera the player had is kept as text (Camera::Write) and goes into
-// the saves made meanwhile, and back to the player with "Step back in".
+// the saves made meanwhile, and back to the player with "Resume".
 // =======================================================================
 
 #ifndef __WORLDSHELL_H

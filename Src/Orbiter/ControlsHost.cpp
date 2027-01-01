@@ -693,7 +693,7 @@ void Orbiter::QuickLoad (bool held)
 	t = -1;
 #ifndef _WIN32
 	const std::string save = SaveToLoad ();
-	if (save.empty ()) { oapiAddNotification (OAPINOTIF_ERROR, "No save to load", ""); return; }
+	if (save.empty ()) { oapiAddNotification (OAPINOTIF_ERROR, "No quicksave", ""); return; }
 	if (worldShell && worldShell->IsOn ()) worldShell->Load (save);
 	else RequestRelaunch (save, true);
 #endif

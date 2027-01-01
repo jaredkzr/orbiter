@@ -498,7 +498,7 @@ void Vessel::Impacted (const Vector &gpos, const Vector &gvel, double speed)
 		strcat (cbuf, ": set down");
 		if (this == g_focusobj) {
 			char detail[300];
-			snprintf (detail, sizeof (detail), "%s hit %s at %.0f m/s and was set down there (damage is off)", Name(), proxybody ? proxybody->Name() : "the ground", speed);
+			snprintf (detail, sizeof (detail), "%s hit %s at %.0f m/s (damage off)", Name(), proxybody ? proxybody->Name() : "the ground", speed);
 			flightevent::Post (flightevent::WARNING, "Impact", detail);
 		}
 	}
@@ -515,7 +515,7 @@ void Vessel::RelSwallowed (const CelestialBody *hole)
 		char title[160];
 		snprintf (title, sizeof (title), "%s lost", Name());
 		std::string key = g_pOrbiter->Controls ().Key ("ships");
-		flightevent::Post (flightevent::DANGER, title, cbuf, key.c_str(), "Switch to another vessel");
+		flightevent::Post (flightevent::DANGER, title, cbuf, key.c_str(), "Switch ship");
 	}
 }
 
@@ -525,7 +525,7 @@ void Vessel::RelHorizon (const CelestialBody *hole)
 	sprintf (cbuf, "%s crossed the event horizon of %s: no way back", Name(), hole->Name());
 	if (this == g_focusobj) {
 		char detail[200];
-		snprintf (detail, sizeof (detail), "%s is inside %s: there is no way back", Name(), hole->Name());
+		snprintf (detail, sizeof (detail), "%s can't escape %s", Name(), hole->Name());
 		flightevent::Post (flightevent::DANGER, "Event horizon crossed", detail);
 	} else LOGOUT ("%s", cbuf);
 }
@@ -533,7 +533,7 @@ void Vessel::RelHorizon (const CelestialBody *hole)
 void Vessel::RelDiverged ()
 {
 	reldrive.on = false;
-	if (reltrip) reltrip->Abort ("The flight could not be integrated: the drive stopped");
+	if (reltrip) reltrip->Abort ("Drive stopped: trajectory error");
 }
 
 reltravel::Controller *Vessel::RelTrip (bool create)

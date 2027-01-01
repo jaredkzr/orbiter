@@ -229,7 +229,7 @@ void StackBreak::ContactLoads (SuperVessel *sv, const std::vector<contact::Point
 			if (t.parent[c] >= 0) Fail (sv, Beyond (t, (int)c), "a crash", crash / STACK_CRASH_SPEED);
 		if (sv->breaking) {
 			char detail[256];
-			snprintf (detail, sizeof (detail), "Docks torn apart in a crash at %.1f m/s", crash);
+			snprintf (detail, sizeof (detail), "Crash at %.1f m/s", crash);
 			for (DWORD c = 0; c < nv; c++)
 				if (sv->vlist[c].vessel == g_focusobj) { flightevent::Post (flightevent::WARNING, "Stack broke apart", detail); break; }
 		}
@@ -266,7 +266,7 @@ void StackBreak::ContactLoads (SuperVessel *sv, const std::vector<contact::Point
 	if (sv->breaking) {
 		// (the speed of the blow: the stack's velocity change at the contacts)
 		char detail[256];
-		snprintf (detail, sizeof (detail), "Docks torn apart in an impact at %.1f m/s", dv);
+		snprintf (detail, sizeof (detail), "Impact at %.1f m/s", dv);
 		for (DWORD c = 0; c < nv; c++)
 			if (sv->vlist[c].vessel == g_focusobj) { flightevent::Post (flightevent::WARNING, "Stack broke apart", detail); break; }
 	}
@@ -314,7 +314,7 @@ void StackBreak::WaterLoads (SuperVessel *sv, const std::vector<Vector> &partF, 
 	if (sv->breaking) {
 		sv->water_Xf.clear();
 		char detail[256];
-		snprintf (detail, sizeof (detail), "Docks torn apart hitting the water at %.1f m/s", entry);
+		snprintf (detail, sizeof (detail), "Water impact at %.1f m/s", entry);
 		for (DWORD c = 0; c < nv; c++)
 			if (sv->vlist[c].vessel == g_focusobj) { flightevent::Post (flightevent::WARNING, "Stack broke apart", detail); break; }
 	}

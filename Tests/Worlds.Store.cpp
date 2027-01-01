@@ -256,7 +256,7 @@ TEST_CASE ("DamagedSavesFound", "[worlds]")
 	for (char c : good) { if (c == '\n') crlf += '\r'; crlf += c; }
 	CHECK (check (crlf));
 	CHECK_FALSE (CheckSave ((r.dir / "gone.scn").string (), err));
-	CHECK (err == "The save is missing.");
+	CHECK (err == "Save missing");
 }
 
 TEST_CASE ("NewestSaveThatOpens", "[worlds]")

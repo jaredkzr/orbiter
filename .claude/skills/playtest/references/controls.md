@@ -26,15 +26,15 @@ layout.
 | `alt+Left/Right/Up/Down` | cockpit: switch panels |
 | `Keypad +` / `Keypad -` | external: camera closer / farther |
 | `alt+=` / `alt+-` | zoom in / out (field of view) |
-| `alt+C` | Camera dialog |
+| `alt+C` | Camera window |
 | `F3`, `[`, `]` | ships: list, previous, next |
 | `F6` Settings; `F7` base builder; `F11` replay; `M` map view; `F10` main menu | |
 | `Escape` | close the focused dialog, else the flight menu (pause, settings, quit) |
-| `P` | pause; `.` / `,` time faster / slower, `/` real time |
-| `F5` / `F9` held 0.7 s | quick save / quick load |
+| `P` | pause; `.` / `,` increase / decrease time warp, `/` real time |
+| `F5` / `F9` held 0.7 s | quicksave / quickload |
 | `F2` | HUD on/off; `alt+H` HUD mode (orbit, surface, docking); `alt+R` HUD reference |
 | `Tab` (held) | this ship's keys, lit while pressed |
-| `alt+F1` | key sheet |
+| `alt+F1` | keyboard shortcuts |
 
 Mouse: right-drag turns the camera (external: about the target);
 wheel: camera distance (external) or zoom (cockpit); `alt`+wheel: field

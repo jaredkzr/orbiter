@@ -32,7 +32,7 @@ lua is ("right", set ("l_yaw"), 7, 0.8)
 lua is ("up", set ("l_pitch"), 7, 0.8)
 lua is ("right_engine_too", set ("r_yaw"), set ("l_yaw"))
 lua is ("the_bell_followed", at ("r_yaw"), set ("r_yaw"), 0.01)
-click "@ui:Both together"
+click "@ui:Link engines"
 wait 3
 drag "@ui:Right engine" "@ui:Right engine+-0.104,0h"
 wait 5

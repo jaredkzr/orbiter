@@ -23,9 +23,9 @@ static UINT Access3[] = {0, 1, 2, 3, 4, 5, 6, 7, 21, 23, 24, 26};
 const dgvmove::Move MOVE[] = {
 	{"Access1", "Open the access panel", "Close the access panel", Access1, sizeof Access1 / sizeof *Access1, 1, {0.2140, 1.4350, 3.9520}, {0.0000, 1.0000, 0.0000}, 2.05949, 0.80, -1},
 	{"Access2", "Open the access panel", "Close the access panel", Access2, sizeof Access2 / sizeof *Access2, 1, {-1.0540, 1.0200, 3.9470}, {0.0000, 1.0000, 0.0000}, -2.05949, 0.80, -1},
-	{"MasksL", "Let the oxygen masks down", "Stow the oxygen masks", MasksL, sizeof MasksL / sizeof *MasksL, 1, {-0.1800, 1.6220, 4.5500}, {0.0000, 0.0000, 1.0000}, -1.83260, 0.35, -1},
-	{"MasksR", "Let the oxygen masks down", "Stow the oxygen masks", MasksR, sizeof MasksR / sizeof *MasksR, 1, {0.1800, 1.6220, 4.5500}, {0.0000, 0.0000, 1.0000}, 1.83260, 0.35, -1},
-	{"MaskP", "Let the oxygen mask down", "Stow the oxygen mask", MaskP, sizeof MaskP / sizeof *MaskP, 1, {-0.3000, 1.3040, 6.2772}, {-1.0000, -0.0000, -0.0000}, 1.83260, 0.35, -1},
+	{"MasksL", "Deploy the oxygen masks", "Stow the oxygen masks", MasksL, sizeof MasksL / sizeof *MasksL, 1, {-0.1800, 1.6220, 4.5500}, {0.0000, 0.0000, 1.0000}, -1.83260, 0.35, -1},
+	{"MasksR", "Deploy the oxygen masks", "Stow the oxygen masks", MasksR, sizeof MasksR / sizeof *MasksR, 1, {0.1800, 1.6220, 4.5500}, {0.0000, 0.0000, 1.0000}, 1.83260, 0.35, -1},
+	{"MaskP", "Deploy the oxygen mask", "Stow the oxygen mask", MaskP, sizeof MaskP / sizeof *MaskP, 1, {-0.3000, 1.3040, 6.2772}, {-1.0000, -0.0000, -0.0000}, 1.83260, 0.35, -1},
 	{"Access3", "Open the access panel", "Close the access panel", Access3, sizeof Access3 / sizeof *Access3, 1, {0.1690, 0.3850, 0.0180}, {0.0000, 1.0000, 0.0000}, 2.05949, 0.80, -1},
 };
 enum { ACCESS1, ACCESS2, MASKSL, MASKSR, MASKP, ACCESS3, NMOVE };

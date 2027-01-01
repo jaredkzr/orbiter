@@ -41,7 +41,7 @@ std::string Fmt (const char *f, ...)
 
 bool Surface (Planet *pl, std::string &err)
 {
-	if (!pl) { err = "no body"; return false; }
+	if (!pl) { err = "no body selected"; return false; }
 	if (!pl->HasGround ()) { err = std::string (pl->Name ()) + " has no surface"; return false; } // (a gas giant: its floating bases' decks)
 	return true;
 }
@@ -96,9 +96,9 @@ Vessel *FromLines (const std::string &n, const std::string &cls, const VESSELSTA
 Result Make (const std::string &cls, const std::string &name, VESSELSTATUS2 &vs)
 {
 	Result r;
-	if (name.find_first_of (" \t:") != std::string::npos) { r.err = "the name may not hold spaces or colons"; return r; } // (a save could not read it back)
+	if (name.find_first_of (" \t:") != std::string::npos) { r.err = "names can't contain spaces or colons"; return r; } // (a save could not read it back)
 	std::string n = Name (cls, name);
-	if (g_psys->GetVessel (n.c_str (), true)) { r.err = "a ship is named " + n + " already"; return r; }
+	if (g_psys->GetVessel (n.c_str (), true)) { r.err = "a ship named " + n + " already exists"; return r; }
 	std::vector<std::string> lines;
 	if (vs.status == 1 && !(vs.base && strchr (((Base*)vs.base)->Name (), ':'))) lines = GroundLines (cls); // (a base's name with a colon could not be read back)
 	if (!lines.empty ()) r.v = FromLines (n, cls, vs, lines);
@@ -148,13 +148,13 @@ std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std:
 	const Vessel *on = LandedNear (pl, b, lng, lat, PAD_HALF * scale, self);
 	const Vessel *w = dynamic_cast<const Vessel*> (ls->vessel);
 	if (ls->status && !(self && w == self)) {
-		return Fmt ("pad %d is taken by %s", pad + 1, w ? w->Name () : on ? on->Name () : "a ship");
+		return Fmt ("pad %d taken by %s", pad + 1, w ? w->Name () : on ? on->Name () : "a ship");
 	}
-	if (on) return Fmt ("pad %d is taken by %s", pad + 1, on->Name ());
+	if (on) return Fmt ("pad %d taken by %s", pad + 1, on->Name ());
 	if (cls.empty ()) return "";
-	if (!Vessel::ClassExists (cls.c_str ())) return "no vessel class " + cls;
+	if (!Vessel::ClassExists (cls.c_str ())) return "ship class " + cls + " not installed";
 	double s = ClassSize (cls);
-	if (!Fits (s, scale)) return Fmt ("%s is too big for pad %d (%.0f m, the pad %.0f m)", cls.c_str (), pad + 1, s, PAD_HALF * scale);
+	if (!Fits (s, scale)) return Fmt ("%s is too big for pad %d (%.0f m, pad %.0f m)", cls.c_str (), pad + 1, s, PAD_HALF * scale);
 	return "";
 }
 
@@ -165,12 +165,12 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	Base *b = pl->GetBase (base.c_str ());
 	if (!b) return "no base " + base;
 	if (rwy < 0 || rwy >= (int)b->nRwy () || end < 0 || end > 1) return Fmt ("no runway %d", rwy + 1);
-	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "no vessel class " + cls;
+	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "ship class " + cls + " not installed";
 	const RwySpec *r = b->RwyStatus (rwy);
 	double lng, lat, hdg;
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
-	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR, self)) return std::string ("the runway end is taken by ") + on->Name ();
+	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR, self)) return std::string ("runway taken by ") + on->Name ();
 	// [start] (or a ship farther along it: in the way of a takeoff, up to the middle; from there it is the other end's)
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), 0.0, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), 0.0, lng, lat, hdg);
@@ -182,7 +182,7 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 		const double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
 		const double along = dn * cos (hdg) + de * sin (hdg), across = de * cos (hdg) - dn * sin (hdg);
 		if (along > 0.0 && along < 0.5 * r->length && std::fabs (across) < RUNWAY_HALF && std::fabs (sp->alt0 - ground) < v->Size () + 50.0)
-			return std::string ("the runway end is taken by ") + v->Name ();
+			return std::string ("runway taken by ") + v->Name ();
 	}
 	return "";
 }
@@ -191,7 +191,7 @@ Result OnPad (Planet *pl, const std::string &base, int pad, const std::string &c
 {
 	Result r;
 	if (!(r.err = PadRefusal (pl, base, pad, cls)).empty ()) return r;
-	if (cls.empty ()) { r.err = "no vessel class"; return r; }
+	if (cls.empty ()) { r.err = "no ship selected"; return r; }
 	Base *b = pl->GetBase (base.c_str ());
 	VESSELSTATUS2 vs;
 	memset (&vs, 0, sizeof (vs));
@@ -218,7 +218,7 @@ Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const st
 {
 	Result r;
 	if (!(r.err = RunwayRefusal (pl, base, rwy, end, cls)).empty ()) return r;
-	if (cls.empty ()) { r.err = "no vessel class"; return r; }
+	if (cls.empty ()) { r.err = "no ship selected"; return r; }
 	VESSELSTATUS2 vs;
 	memset (&vs, 0, sizeof (vs));
 	vs.version = 2;
@@ -233,16 +233,16 @@ std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string
 {
 	std::string err;
 	if (!Surface (pl, err)) return err;
-	if (oapiIsWater ((OBJHANDLE)pl, lng, lat)) return "that is water";
+	if (oapiIsWater ((OBJHANDLE)pl, lng, lat)) return "location is on water";
 	const double reach = 30.0 + (cls.empty () ? 0.0 : ClassSize (cls));
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
 		if (v == self || !sp || sp->ref != pl || v->KillPending () || v->Destroyed () || sp->alt > v->Size () + 10.0) continue;
 		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
-		if (std::hypot (dn, de) < reach + v->Size ()) return std::string ("too near ") + v->Name ();
+		if (std::hypot (dn, de) < reach + v->Size ()) return std::string ("too close to ") + v->Name ();
 	}
-	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "no vessel class " + cls;
+	if (!cls.empty () && !Vessel::ClassExists (cls.c_str ())) return "ship class " + cls + " not installed";
 	return "";
 }
 
@@ -250,7 +250,7 @@ Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::stri
 {
 	Result r;
 	if (!(r.err = GroundRefusal (pl, lng, lat, cls)).empty ()) return r;
-	if (cls.empty ()) { r.err = "no vessel class"; return r; }
+	if (cls.empty ()) { r.err = "no ship selected"; return r; }
 	VESSELSTATUS2 vs;
 	memset (&vs, 0, sizeof (vs));
 	vs.version = 2;
@@ -265,8 +265,8 @@ Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::stri
 Result ToOrbit (Planet *pl, const OrbitRequest &q, const std::string &cls, const std::string &name)
 {
 	Result r;
-	if (!pl) { r.err = "no body"; return r; }
-	if (cls.empty () || !Vessel::ClassExists (cls.c_str ())) { r.err = "no vessel class " + cls; return r; }
+	if (!pl) { r.err = "no body selected"; return r; }
+	if (cls.empty () || !Vessel::ClassExists (cls.c_str ())) { r.err = "ship class " + cls + " not installed"; return r; }
 	Vector p, v;
 	if (!OrbitState (GGRAV * pl->Mass (), pl->Size (), q, p, v, r.err)) return r;
 	Vector gp (mul (pl->RotObliq (), p)), gv (mul (pl->RotObliq (), v)); // (the body's equator, not turning, in the global frame)

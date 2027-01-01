@@ -113,7 +113,7 @@ void PropulsionSubsystem::clbkPreStep(double simt, double simdt, double mjd)
 	if (m_throttle > 0.0 && !QC()->GroundContact() && oapiGetTimeAcceleration() > 1.0 + 1e-6) {
 		oapiSetTimeAcceleration(1.0);
 		if (QC() == oapiGetFocusInterface())
-			oapiAddNotification(OAPINOTIF_WARNING, "Time acceleration off", "The quadcopter's flight controller needs real time while it flies");
+			oapiAddNotification(OAPINOTIF_WARNING, "Time warp off", "Not available while the quadcopter flies");
 	}
 
 	// throttle/vspd command

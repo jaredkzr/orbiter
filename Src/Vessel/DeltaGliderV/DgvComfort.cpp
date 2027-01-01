@@ -281,7 +281,7 @@ std::string DgvComfort::HeldWords () const
 	const int h = loose.Held (), i = MealOf (h);
 	if (h < 0) return "";
 	if (h == drink) return !sips ? "" : weight > 0.5 ? "Take a sip" : "Squeeze out a drop";
-	if (h == camera) return "Let go of the camera (hold: throw it)";
+	if (h == camera) return "Release the camera (hold to throw)";
 	if (i < 0) return "";
 	const Meal &m = meal[i];
 	if (!m.open) return "Open the packet";
@@ -295,13 +295,13 @@ bool DgvComfort::UseHeld ()
 	if (h == drink) {
 		sips--;
 		const person::Pose &p = loose.Thing (h).pose;
-		if (weight > 0.5) { if (!sips) ship.Notice ("The pouch is empty: its place in the rack or the galley's tap fills it"); }
+		if (weight > 0.5) { if (!sips) ship.Notice ("Pouch empty. Refill it at the rack or the galley tap"); }
 		else Spill (W (person::Apply (p, {0, 0.010, 0.100 + DROP})), _V(p.R[2], p.R[5], p.R[8]) * 0.10, DROP);
 		return true;
 	}
 	Meal &m = meal[i];
 	if (!m.open) { m.open = true; oapiAudioClick (1); return true; }
-	if (m.bites == BITES) ship.Notice (std::string (MENU[i]) + (m.temp > 48 ? ": hot, and good" : m.temp > 30 ? ": lukewarm" : ": cold, but it will do"));
+	if (m.bites == BITES) ship.Notice (std::string (MENU[i]) + (m.temp > 48 ? ": hot" : m.temp > 30 ? ": lukewarm" : ": cold"));
 	m.bites--;
 	if (ship.Host ().Active ()) ship.Host ().Sys ().Air ().Eat (MEAL / BITES);
 	if (!m.bites) loose.Call (h, "empty packet");

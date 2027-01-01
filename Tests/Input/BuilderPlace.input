@@ -79,7 +79,7 @@ lua check ("undo_again", table.getn (objs ()) == 1 and st ().undo >= 1, table.ge
 click @builder.cat.pad.large
 move @builder.ship0
 wait 5
-lua check ("ship_rule", st ().verdict == 2 and st ().why:find ("ship") ~= nil, string.format ("verdict %d %s", st ().verdict, st ().why))
+lua check ("ship_rule", st ().verdict == 2 and st ().why:find ("blocked by " .. v:get_name (), 1, true) ~= nil, string.format ("verdict %d %s", st ().verdict, st ().why))
 click @builder.ship0
 wait 10
 lua check ("ship_refused", table.getn (objs ()) == 1, table.getn (objs ()) .. " objects")

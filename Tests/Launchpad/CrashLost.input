@@ -1,6 +1,6 @@
 # [start] A player's only ship flown into the runway in the world: the crash is
 # watched for as long as the player likes: no map by itself (WorldShell::Step),
-# no way back into the cockpit, no throttle; the map from the Esc menu, with "Put a ship".
+# no way back into the cockpit, no throttle; the map from the Esc menu, with "Place ship".
 # Not registered (it needs the damage model): ORBITER_DAMAGE=1 and Player.input's environment.
 timeout 200
 waitfor @shell.stepin

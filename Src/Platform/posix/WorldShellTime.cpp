@@ -99,12 +99,12 @@ void WorldShell::DrawClock (float y, float h)
 	x += dw + gap;
 	const float by = y + (h - ib) * 0.5f;
 	ImGui::SetCursorScreenPos (ImVec2 (x, by));
-	if (ui::IconButton (running ? ICON_LC_PAUSE : ICON_LC_PLAY, running ? "Pause" : "Let the time run", !running)) RunTime (!running);
+	if (ui::IconButton (running ? ICON_LC_PAUSE : ICON_LC_PLAY, running ? "Pause" : "Resume", !running)) RunTime (!running);
 	uianchor::SetItem ("shell.time.run");
 	x += ib + gap;
 	ImGui::SetCursorScreenPos (ImVec2 (x, by));
 	ImGui::BeginDisabled (warp <= 1.0);
-	if (ui::IconButton (ICON_LC_CHEVRONS_LEFT, "Slower")) Warp (std::pow (10.0, std::ceil (std::log10 (warp) - 1e-6) - 1.0));
+	if (ui::IconButton (ICON_LC_CHEVRONS_LEFT, "Decrease time warp")) Warp (std::pow (10.0, std::ceil (std::log10 (warp) - 1e-6) - 1.0));
 	ImGui::EndDisabled ();
 	uianchor::SetItem ("shell.time.slower");
 	x += ib + gap;
@@ -115,13 +115,13 @@ void WorldShell::DrawClock (float y, float h)
 	x += sw + gap;
 	ImGui::SetCursorScreenPos (ImVec2 (x, by));
 	ImGui::BeginDisabled (warp >= WARP_MOST);
-	if (ui::IconButton (ICON_LC_CHEVRONS_RIGHT, "Faster")) Warp (std::pow (10.0, std::floor (std::log10 (warp) + 1e-6) + 1.0));
+	if (ui::IconButton (ICON_LC_CHEVRONS_RIGHT, "Increase time warp")) Warp (std::pow (10.0, std::floor (std::log10 (warp) + 1e-6) + 1.0));
 	ImGui::EndDisabled ();
 	uianchor::SetItem ("shell.time.faster");
 	const float end = ImGui::GetItemRectMax ().x;
 	if (!running) {
 		ImGui::SetCursorScreenPos (ImVec2 (end + ui::Px (12), y + ui::Px (9)));
-		ui::Badge ("Paused", ui::CAUTION);
+		ui::Badge ("PAUSED", ui::CAUTION);
 	}
 }
 
@@ -166,13 +166,13 @@ void WorldShell::DrawDate ()
 	if (ui::SecondaryButton ("Today", ImVec2 (ui::Px (110), 0))) ReadDate (40587.0 + time (nullptr) / 86400.0), error.clear ();
 	uianchor::SetItem ("shell.date.today");
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
-	const bool go = Big (ICON_LC_CALENDAR_CLOCK "   Go to this date") || primary;
+	const bool go = Big (ICON_LC_CALENDAR_CLOCK "   Set date") || primary;
 	uianchor::SetItem ("shell.date.go");
 	if (!error.empty ()) Wrapped (error, ui::WARNING), uianchor::SetItem ("shell.date.error");
 	if (!go) return;
 	const int year = (int)std::lround (when.year);
 	if (when.day > DaysIn (when.month + 1, year)) {
-		error = std::string (MONTHS[when.month]) + " has " + std::to_string (DaysIn (when.month + 1, year)) + " days.";
+		error = std::string (MONTHS[when.month]) + " has " + std::to_string (DaysIn (when.month + 1, year)) + " days";
 		return;
 	}
 	struct tm t {};
@@ -186,16 +186,16 @@ void WorldShell::DrawDate ()
 void WorldShell::ToDate (double mjd)
 {
 	const std::string no = shipedit::DateRefusal ();
-	if (!no.empty ()) { error = Capital (no) + "."; return; }
+	if (!no.empty ()) { error = Capital (no); return; }
 	if (orbiter->SaveWorld ("change").empty ()) {
-		error = "Nothing changed, the world could not be saved: " + orbiter->World ().SaveError ();
+		error = "Couldn't save world: " + orbiter->World ().SaveError ();
 		return;
 	}
 	const double was = td.MJD1;
 	shipedit::ToDate (mjd);
 	const std::string save = orbiter->SaveWorld ("autosave");
 	if (save.empty ()) {
-		error = "The world could not be saved: " + orbiter->World ().SaveError ();
+		error = "Couldn't save world: " + orbiter->World ().SaveError ();
 		shipedit::ToDate (was);
 		return;
 	}

@@ -146,9 +146,9 @@ struct View {
 const char *Reason (osys::PayloadBay::Why w, const PayloadType &t, char *buf, size_t n)
 {
 	using Why = osys::PayloadBay::Why;
-	if (w == Why::Aboard) return "already aboard";
-	if (w == Why::Full) return "four payloads at most";
-	std::snprintf (buf, n, w == Why::FrontTaken ? "needs the front %d m" : "needs %d m free in a row", t.length);
+	if (w == Why::Aboard) return "already on board";
+	if (w == Why::Full) return "maximum four payloads";
+	std::snprintf (buf, n, w == Why::FrontTaken ? "needs the front %d m" : "needs %d m of free space", t.length);
 	return buf;
 }
 
@@ -314,12 +314,12 @@ void DgvPayloadWindow::Sums ()
 	const float u = Unit ();
 	auto kg = [&](const char *id) { double x = 0; ship.Host ().Channel (std::string ("sys:store:") + id, x); return x; };
 	Value ("Payload", Thousands (draft.Mass ()) + " kg");
-	Value ("Ship, tanks full", Thousands (ship.MassWith (draft, 1)) + " kg");
+	Value ("Mass with full tanks", Thousands (ship.MassWith (draft, 1)) + " kg");
 	const int people = 1 + ship.Passengers ();
 	const float right = ImGui::GetCursorPosX () + ImGui::GetContentRegionAvail ().x, b = 26 * u;
 	const bool board = ship.Host ().Active () && !ship.Host ().CrewLocked () && (ship.GroundContact () || ship.DockingStatus (0));
 	ImGui::AlignTextToFramePadding ();
-	ImGui::TextColored (Colour (DIM), "People aboard");
+	ImGui::TextColored (Colour (DIM), "On board");
 	ImGui::SameLine (right - 2 * b - 26 * u);
 	ImGui::BeginDisabled (!board || people < 2);
 	if (ImGui::Button ("-##people", ImVec2 (b, 0))) ship.Board (people - 2);
@@ -331,13 +331,13 @@ void DgvPayloadWindow::Sums ()
 	ImGui::BeginDisabled (!board || people > DeltaGliderV::MAX_PASSENGERS);
 	if (ImGui::Button ("+##people", ImVec2 (b, 0))) ship.Board (people);
 	ImGui::EndDisabled ();
-	if (!ship.HasWarpDrive ()) Value ("Beds", draft.Beds () ? std::to_string (draft.Beds ()) : "none");      // (no room for any beside it)
+	if (!ship.HasWarpDrive ()) Value ("Beds", draft.Beds () ? std::to_string (draft.Beds ()) : "None");      // (no room for any beside it)
 	if (ship.Host ().Active () && ship.Host ().Sys ().Control ("module") != 0) {   // the living module: day or night, a look inside
 		const bool night = ship.Host ().Sys ().Control ("mod_night") != 0;
 		const float w = (ImGui::GetContentRegionAvail ().x - 8 * u) / 2;
-		if (ImGui::Button (night ? "Table up, beds away##night" : "Beds down##night", ImVec2 (w, 0))) ship.Host ().SetControl ("mod_night", night ? 0 : 1);
+		if (ImGui::Button (night ? "Stow beds##night" : "Deploy beds##night", ImVec2 (w, 0))) ship.Host ().SetControl ("mod_night", night ? 0 : 1);
 		ImGui::SameLine (0, 8 * u);
-		if (ImGui::Button ("Look inside##module", ImVec2 (w, 0))) oapiSetPanel (DgvCockpit::MODULE);
+		if (ImGui::Button ("Cabin view##module", ImVec2 (w, 0))) oapiSetPanel (DgvCockpit::MODULE);
 		for (const auto &[name, control] : {std::pair {"Lights", "mod_light"}, std::pair {"Emergency lights", "mod_emer"}}) {
 			bool on = ship.Host ().Sys ().Control (control) != 0;
 			if (ImGui::Checkbox (name, &on)) ship.Host ().SetControl (control, on ? 1 : 0);
@@ -345,14 +345,14 @@ void DgvPayloadWindow::Sums ()
 		}
 	}
 	if (ship.HasWarpDrive ()) WarpDrive ();
-	char s[32] = "no data";
+	char s[32] = "No data";
 	if (ship.Host ().Active ()) {
 		const double d = draft.SupplyDays (people, kg ("food"), kg ("o2"));
 		if (d < 1) std::snprintf (s, sizeof s, "%.0f hours", d * 24);
 		else if (d < 10) std::snprintf (s, sizeof s, d < 1.05 ? "1 day" : std::fabs (d - std::round (d)) < 0.05 ? "%.0f days" : "%.1f days", d);
 		else std::snprintf (s, sizeof s, "%.0f days", std::floor (d));
 	}
-	Value ("Supplies last", s);
+	Value ("Supplies", s);
 
 	// the balance: the range flown, the centre of mass with empty (white) and full tanks (blue)
 	ImDrawList *dl = ImGui::GetWindowDrawList ();
@@ -364,7 +364,7 @@ void DgvPayloadWindow::Sums ()
 	dl->AddRectFilled (ImVec2 (at (CG_FORE), o.y), ImVec2 (at (CG_AFT), o.y + h), Ink (GOOD, 0.33f), h / 2);
 	for (double full : {0.0, 1.0}) { const float x = at (ship.CentreZ (draft, full)); dl->AddRectFilled (ImVec2 (x - 2 * u, o.y - 4 * u), ImVec2 (x + 2 * u, o.y + h + 4 * u), full ? Ink (ACCENT) : Ink (TEXT), 2 * u); }
 	ImGui::Dummy (ImVec2 (w, h + 4 * u));
-	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Centre of mass: white with empty tanks, blue with full ones.\nGreen: the range the ship flies well in.");
+	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Centre of mass: white with empty tanks, blue with full tanks\nGreen: safe range");
 	Heading ("Nose");
 	ImGui::SameLine (ImGui::GetCursorPosX () + (w - ImGui::CalcTextSize ("Balance").x) / 2);
 	Heading ("Balance");
@@ -406,9 +406,9 @@ void DgvPayloadWindow::OnDraw ()
 	const auto ground = ship.Nearby ();                       // (payloads set down here: a line under the drawings)
 	const float rows = 2 * ImGui::GetTextLineHeightWithSpacing () + ImGui::GetFrameHeight () + 26 * u + (ground.empty () ? 0 : ImGui::GetFrameHeightWithSpacing ());
 	const float s = std::max (30 * u, std::min (left / VIEW_LONG, (ImGui::GetContentRegionAvail ().y - rows) / (TOP_HIGH + SIDE_HIGH)));
-	Heading ("From above, nose to the left");
+	Heading ("Top view");
 	Drawing (true, s, open);
-	Heading ("From the side");
+	Heading ("Side view");
 	Drawing (false, s, open);
 	ImGui::Dummy (ImVec2 (0, 2 * u));
 	ImGui::AlignTextToFramePadding ();
@@ -417,7 +417,7 @@ void DgvPayloadWindow::OnDraw ()
 	if (!open) {
 		std::string t;
 		for (auto &i : draft.Items ()) t += (t.empty () ? "" : "  |  ") + draft.Type (i.type)->name + (draft.Type (i.type)->releasable ? ": release key " + std::to_string (i.key) : ": fixed");
-		Heading (t.empty () ? "The bay is empty." : t.c_str ());
+		Heading (t.empty () ? "Bay empty" : t.c_str ());
 	} else if (sel >= 0) {
 		const osys::BayItem item = draft.Items ()[sel];
 		ImGui::TextUnformatted ((draft.Type (item.type)->name + ", " + Thousands (draft.ItemMass (item)) + " kg").c_str ());
@@ -434,16 +434,16 @@ void DgvPayloadWindow::OnDraw ()
 		ImGui::SameLine (0, 8 * u);
 		const bool changed = draft.Changed (ship.Bay ()), loose = draft.Type (item.type)->releasable;
 		ImGui::BeginDisabled (changed || !loose);
-		const bool down = ImGui::Button ("Set down", ImVec2 (bw, 0));
+		const bool down = ImGui::Button ("Unload", ImVec2 (bw, 0));
 		ImGui::EndDisabled ();
 		if (ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip (!loose ? "Fixed to the ship" : changed ? "Apply or undo the changes first" : "On the ground beside the ship, to load again later");
+			ImGui::SetTooltip (!loose ? "Fixed to the ship" : changed ? "Apply or undo changes first" : "Place on the ground beside the ship");
 		ImGui::SameLine (0, 8 * u);
 		const bool r = ImGui::Button ("Remove", ImVec2 (bw, 0));
 		if (f || a) { if (draft.Move (sel, f ? fore : aft)) selected = f ? fore : aft; }
 		else if (r) { draft.Remove (sel); selected = -1; }
 		else if (down && ship.SetDown (sel)) Reset ();
-	} else Heading (draft.Items ().empty () ? "The bay is empty. Add a payload from the list." : "Drag a payload along the bay, or click it to select it.");
+	} else Heading (draft.Items ().empty () ? "Bay empty" : "Drag to move, click to select");
 	if (!ground.empty ()) {
 		ImGui::AlignTextToFramePadding ();
 		ImGui::TextColored (Colour (DIM), "On the ground");
@@ -459,7 +459,7 @@ void DgvPayloadWindow::OnDraw ()
 			ImGui::BeginDisabled (!open || changed || !room);
 			const bool up = ImGui::Button (label);
 			ImGui::EndDisabled ();
-			if (open && (changed || !room) && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip (changed ? "Apply or undo the changes first" : "No room in the bay");
+			if (open && (changed || !room) && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip (changed ? "Apply or undo changes first" : "No room in the bay");
 			if (up) { if (ship.TakeUp (g.h)) Reset (); break; }
 		}
 	}
@@ -468,10 +468,10 @@ void DgvPayloadWindow::OnDraw ()
 	ImGui::SameLine (left + gap);
 	ImGui::BeginGroup ();
 	ImGui::BeginChild ("##side", ImVec2 (side, 0));
-	Heading ("Add a payload");
+	Heading ("Payloads");
 	AddList (open);
 	ImGui::Dummy (ImVec2 (0, 2 * u));
-	Heading ("With this load");
+	Heading ("Loadout");
 	Sums ();
 	ImGui::EndChild ();
 	ImGui::EndGroup ();
@@ -483,10 +483,10 @@ void DgvPayloadWindow::OnDraw ()
 	bool balanced = true;
 	for (double full : {0.0, 1.0}) { const double z = ship.CentreZ (draft, full); balanced &= z > CG_AFT - 0.01 && z < CG_FORE + 0.01; }
 	ImGui::AlignTextToFramePadding ();
-	if (!open) Heading (("View only: " + locked + ".").c_str ());
-	else if (!balanced) ImGui::TextColored (Colour (WARNING), "Out of balance: move or remove a payload.");
-	else if (changed) ImGui::TextColored (Colour (CAUTION), "Changes not applied yet.");
-	else ImGui::TextColored (Colour (GOOD), draft.Items ().empty () ? "Landed, doors open: ready to load." : "Loaded.");
+	if (!open) Heading (("View only: " + locked).c_str ());
+	else if (!balanced) ImGui::TextColored (Colour (WARNING), "Out of balance: move or remove a payload");
+	else if (changed) ImGui::TextColored (Colour (CAUTION), "Changes not applied");
+	else ImGui::TextColored (Colour (GOOD), draft.Items ().empty () ? "Ready to load" : "Loaded");
 	const float bw = 130 * u;
 	ImGui::SameLine (ImGui::GetCursorPosX () + ImGui::GetContentRegionAvail ().x - 2 * bw - 8 * u);
 	ImGui::BeginDisabled (!changed);

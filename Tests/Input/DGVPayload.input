@@ -89,7 +89,7 @@ click "@ui:Apply"
 wait 5
 click "@ui:Bay from above"
 wait 2
-click "@ui:Set down"
+click "@ui:Unload"
 wait 5
 lua is ("set_down", ch ("payloads"), 0)
 lua is ("nearby", ch ("nearby"), 1)

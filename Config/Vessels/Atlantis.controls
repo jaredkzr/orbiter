@@ -6,5 +6,5 @@ antenna | key Ctrl+U | label Ku-band antenna
 arm_grapple | key 8
 arm_stow | key 9
 suit_out | key E
-stage | key J | label Next stage: boosters, tank, payload
-ship_window | key Ctrl+Space | label Robot arm dialog
+stage | key J | label Jettison stage
+ship_window | key Ctrl+Space | label Robot arm

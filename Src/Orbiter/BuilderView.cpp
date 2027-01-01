@@ -379,7 +379,7 @@ void BuilderView::DrawSite ()
 	while (pl->GetBase (("Base " + std::to_string (n)).c_str ())) n++;
 	std::string name = "Base " + std::to_string (n);
 	if (pl->HasSurface ()) { // (a gas giant: floating bases only)
-		if (ImGui::Button (ICON_LC_PLUS " New base here")) {
+		if (ImGui::Button (ICON_LC_PLUS " New base")) {
 			baseedit::Result r = g_pOrbiter->BaseEditor ().CreateBase (pl, name, pivLng, pivLat);
 			if (r.ok) Opened (name);
 			else message = r.err;
@@ -398,7 +398,7 @@ void BuilderView::DrawSite ()
 	ImGui::SetNextItemWidth (ui::Px (150));
 	if (ImGui::InputDouble ("##floatalt", &floatKm, 1.0, 10.0, "%.1f km")) floatKm = std::max (0.0, floatKm);
 	uianchor::SetItem ("builder.site.alt");
-	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("The decks' altitude over the mean radius");
+	if (ImGui::IsItemHovered ()) ImGui::SetTooltip ("Deck altitude");
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
 
 	// its bases, nearest the camera's point first
@@ -956,7 +956,7 @@ void BuilderView::DrawPlace ()
 		std::string cur = basetext::ObjectsText (c.d.objects);
 		if (!sent.empty ()) {
 			if (cur == sent) stack.Push (sent);
-			else message = "the edit was refused";
+			else message = "couldn't edit base";
 			sent.clear ();
 		}
 		if (!stack.Undos () && !stack.Redos ()) stack.Push (cur); // (the list before any edit)
@@ -966,7 +966,7 @@ void BuilderView::DrawPlace ()
 		ImGui::SameLine ();
 		ImGui::TextDisabled ("%s%d objects", c.b->Stock () ? "stock, " : "", (int)c.d.objects.size ());
 	}
-	if (ImGui::Button (ICON_LC_ARROW_LEFT " Sites")) { step = 0, base.clear (); mapDirty = true; Disarm (); selected = -1; return; }
+	if (ImGui::Button (ICON_LC_ARROW_LEFT " Bases")) { step = 0, base.clear (); mapDirty = true; Disarm (); selected = -1; return; }
 	uianchor::SetItem ("builder.sites");
 	ImGui::SameLine ();
 	ImGui::BeginDisabled (!stack.CanUndo ());
@@ -984,7 +984,7 @@ void BuilderView::DrawPlace ()
 		uianchor::SetItem ("builder.reset");
 	}
 	if (wantReset) {
-		ImGui::TextWrapped ("Put %s back as it ships? Your changes to it are lost.", base.c_str ());
+		ImGui::TextWrapped ("Reset %s? Your changes can't be recovered.", base.c_str ());
 		if (ImGui::Button ("Reset")) {
 			baseedit::Result r = g_pOrbiter->BaseEditor ().ResetBase (c.pl, base);
 			if (r.ok) { selected = -1; Disarm (); stack.Clear (); sent.clear (); message.clear (); }
@@ -993,14 +993,14 @@ void BuilderView::DrawPlace ()
 		}
 		uianchor::SetItem ("builder.reset.yes");
 		ImGui::SameLine ();
-		if (ImGui::Button ("Keep it")) wantReset = false;
+		if (ImGui::Button ("Cancel")) wantReset = false;
 	}
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
-	if (!ok) { ImGui::TextDisabled ("(being made)"); return; }
+	if (!ok) { ImGui::TextDisabled ("Loading\xE2\x80\xA6"); return; }
 	DrawCatalogue (c);
-	if (arm != Arm::NONE) ImGui::TextDisabled ("%s", ("Turn: " + g_pOrbiter->Controls ().Key ("build_left") + (g_pOrbiter->Controls ().Key ("build_left").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right") + "    15 deg: " + g_pOrbiter->Controls ().Key ("build_left_fine") + (g_pOrbiter->Controls ().Key ("build_left_fine").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right_fine")).c_str ());
-	else if (selected >= 0) ImGui::TextDisabled ("Drag the arrows or the ring; R turns it, Delete removes it.");
-	else ImGui::TextDisabled ("Choose a piece, or click one to select it.");
+	if (arm != Arm::NONE) ImGui::TextDisabled ("%s", ("Turn: " + g_pOrbiter->Controls ().Key ("build_left") + (g_pOrbiter->Controls ().Key ("build_left").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right") + "    15\xC2\xB0: " + g_pOrbiter->Controls ().Key ("build_left_fine") + (g_pOrbiter->Controls ().Key ("build_left_fine").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right_fine")).c_str ());
+	else if (selected >= 0) ImGui::TextDisabled ("Drag the arrows to move, the ring to turn");
+	else ImGui::TextDisabled ("Select a piece");
 	DrawScene (c);
 }
 
@@ -1015,7 +1015,7 @@ void BuilderView::Display ()
 	ImGui::SetNextWindowPos (ImVec2 (vp->WorkPos.x + ui::Px (12), vp->WorkPos.y + ui::Px (72)), ImGuiCond_Appearing); // (below the camera's info)
 	ImGui::SetNextWindowSize (ImVec2 (ui::Px (340), ui::Px (560)), ImGuiCond_Appearing);
 	bool open = true;
-	if (ImGui::Begin (ICON_LC_HAMMER " Build###builder", &open, ImGuiWindowFlags_NoCollapse)) {
+	if (ImGui::Begin (ICON_LC_HAMMER " Base builder###builder", &open, ImGuiWindowFlags_NoCollapse)) {
 		ImVec2 p = ImGui::GetWindowPos ();
 		uianchor::Set ("builder.window", p.x + ui::Px (40), p.y + ui::Px (10));
 		if (step == 0) DrawSite ();
@@ -1024,7 +1024,7 @@ void BuilderView::Display ()
 		if (ImGui::Button (ICON_LC_CHECK " Done")) open = false;
 		uianchor::SetItem ("builder.done");
 		ImGui::PushTextWrapPos (0.0f);
-		ImGui::TextDisabled ("Right-drag turns the view, middle-drag (or Shift+right) moves it, the wheel zooms.");
+		ImGui::TextDisabled ("Right-drag: rotate. Middle-drag or Shift+right-drag: pan. Wheel: zoom");
 		ImGui::PopTextWrapPos ();
 	}
 	ImGui::End ();

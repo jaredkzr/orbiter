@@ -105,9 +105,8 @@ int WorldBases::End ()
 	}
 	if (failed || !parseError.empty ()) {
 		std::string n = std::to_string (failed) + (failed == 1 ? " entry" : " entries");
-		if (!parseError.empty ()) n += " and a damaged section (kept as it is)";
-		n += ", see Orbiter.log";
-		oapiAddNotification (OAPINOTIF_WARNING, "Some saved bases could not be placed", n.c_str ());
+		if (!parseError.empty ()) n += ", damaged section kept";
+		oapiAddNotification (OAPINOTIF_WARNING, "Couldn't place some bases", n.c_str ());
 	}
 	return failed;
 }

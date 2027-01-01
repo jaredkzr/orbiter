@@ -1,5 +1,5 @@
 # The launch dialog (Src/Orbiter/DlgLaunch.cpp, base builder M6): the Esc
-# menu's "Launch a ship" opens it; at Brighton Beach pad 1 (taken by GL-01)
+# menu's "Launch ship" opens it; at Brighton Beach pad 1 (taken by GL-01)
 # a launch is refused, on pad 3 it makes a new delta-glider there, in focus;
 # into orbit: a polar 100 km orbit of the Moon; the map dialog's rocket
 # button opens it with the selected base chosen (Baikonur:
@@ -14,8 +14,8 @@ wait 10
 
 # the Esc menu's row opens it
 key Escape
-waitfor "@ui:Launch a ship"
-click "@ui:Launch a ship"
+waitfor "@ui:Launch ship"
+click "@ui:Launch ship"
 waitfor @launch.window
 lua s = st (); check ("open", s.open and not s.lost, string.format ("open %s, lost %s", tostring (s.open), tostring (s.lost)))
 
@@ -44,8 +44,8 @@ lua check ("pad3", not s.open and v:get_name () ~= "GL-01" and v:get_classname (
 
 # into orbit: the Moon, 100 km, inclination 90
 key Escape
-waitfor "@ui:Launch a ship"
-click "@ui:Launch a ship"
+waitfor "@ui:Launch ship"
+click "@ui:Launch ship"
 waitfor @launch.mode.orbit
 click @launch.mode.orbit
 waitfor @launch.alt

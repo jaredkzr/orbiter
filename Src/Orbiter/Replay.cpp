@@ -338,7 +338,7 @@ void Replay::StartExport ()
 	std::error_code ec;
 	std::filesystem::create_directories (exportDir, ec);
 	if (ec) {
-		status = "Could not create " + exportDir;
+		status = "Couldn't create " + exportDir;
 		return;
 	}
 	t = std::max (Start(), tIn);
@@ -369,9 +369,9 @@ void Replay::FinishExport ()
 		snprintf (cmd, sizeof(cmd), "ffmpeg -y -loglevel error -framerate %d -i \"%s/frame_%%05d.png\" -c:v libx264 -pix_fmt yuv420p -crf 18 \"%s/replay.mp4\" %s",
 			exportFps, exportDir.c_str(), exportDir.c_str(), quiet);
 		if (std::system (cmd) == 0) status = exportDir + "/replay.mp4 (" + std::to_string (exportFrame) + " frames)";
-		else status = "Video encoding failed; frames in " + exportDir;
+		else status = "Couldn't encode video. Frames saved in " + exportDir;
 	} else {
-		status = std::to_string (exportFrame) + " frames in " + exportDir + " (no ffmpeg for a video)";
+		status = std::to_string (exportFrame) + " frames saved in " + exportDir + " (video needs ffmpeg)";
 	}
 	LOGOUT ("Replay export: %s", status.c_str());
 }
@@ -447,7 +447,7 @@ void Replay::Display ()
 	ImGui::SameLine (x0 + (cw - tw) * 0.5f);
 	ImGui::SetCursorPosY (y0);
 	ImGui::BeginDisabled (exporting);
-	if (tool (ICON_LC_SKIP_BACK, "To the start", "replay.start")) Seek (t0);
+	if (tool (ICON_LC_SKIP_BACK, "Go to start", "replay.start")) Seek (t0);
 	same (y0, 0, gap);
 	if (tool (ICON_LC_REWIND, "Back 10 s", "replay.back")) Seek (t - 10.0);
 	same (y0, 0, gap);
@@ -463,7 +463,7 @@ void Replay::Display ()
 	same (y0, 0, gap);
 	if (tool (ICON_LC_FAST_FORWARD, "Forward 10 s", "replay.forward")) Seek (t + 10.0);
 	same (y0, 0, gap);
-	if (tool (ICON_LC_SKIP_FORWARD, "To the end", "replay.end")) Seek (t1);
+	if (tool (ICON_LC_SKIP_FORWARD, "Go to end", "replay.end")) Seek (t1);
 	same (y0, 0, gap);
 	char sbuf[32];
 	snprintf (sbuf, sizeof(sbuf), "%g\xC3\x97", speed);
@@ -487,7 +487,10 @@ void Replay::Display ()
 	ImGui::SetCursorPosY (y0);
 	bool exit = ui::SecondaryButton (ICON_LC_RADIO "  Live", ImVec2 (lw, bh));
 	uianchor::SetItem ("replay.live");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Back to the simulation (F5)");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) {
+		const std::string key = g_pOrbiter->Controls ().Key ("replay");
+		ImGui::SetTooltip ("%s", ("Return to flight" + (key.empty () ? "" : " (" + key + ")")).c_str ());
+	}
 	if (exit) {
 		ImGui::End ();
 		Exit ();
@@ -537,20 +540,20 @@ void Replay::Display ()
 	ImGui::SetCursorPosY (y1 + (bh - fh) * 0.5f);
 	ui::Toggle ("Cinematic camera", &cinematic);
 	uianchor::SetItem ("replay.cinematic");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("The camera follows the keys (a smooth path through them)");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Follow the keyframes smoothly");
 	same (y1, 0, ui::Px (14));
-	if (ui::SecondaryButton (ICON_LC_DIAMOND_PLUS "  Add key", ImVec2 (0, bh))) AddKey ();
+	if (ui::SecondaryButton (ICON_LC_DIAMOND_PLUS "  Add keyframe", ImVec2 (0, bh))) AddKey ();
 	uianchor::SetItem ("replay.addkey");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Keep the camera's view at this time");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Save the camera view at this time");
 	same (y1, 0, gap);
 	ImGui::BeginDisabled (keys.empty());
-	if (ui::SecondaryButton (ICON_LC_DIAMOND_MINUS "  Delete key", ImVec2 (0, bh))) {
+	if (ui::SecondaryButton (ICON_LC_DIAMOND_MINUS "  Delete keyframe", ImVec2 (0, bh))) {
 		auto it = std::min_element (keys.begin(), keys.end(), [this](const CamKey &a, const CamKey &b) { return fabs (a.t - t) < fabs (b.t - t); });
 		if (it != keys.end()) keys.erase (it);
 	}
 	uianchor::SetItem ("replay.deletekey");
 	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip (keys.empty() ? "No keys" : "Delete the key nearest this time");
+		ImGui::SetTooltip (keys.empty() ? "No keyframes" : "Delete the nearest keyframe");
 	ImGui::EndDisabled ();
 	float leftEnd = ImGui::GetItemRectMax().x;
 
@@ -572,7 +575,7 @@ void Replay::Display ()
 		ImGui::SetCursorScreenPos (ImVec2 (sp.x, sp.y + (bh - fh) * 0.5f));
 		ImGui::ProgressBar ((float)std::clamp (frac, 0.0, 1.0), ImVec2 (std::max (ui::Px (60), smax - sp.x), 0), buf);
 	} else {
-		const char *msg = !status.empty() ? status.c_str() : "Drag the timeline to scrub. F5: back to the simulation.";
+		const char *msg = !status.empty() ? status.c_str() : "Drag the timeline to scrub";
 		ui::PushFont (f.body, ui::SIZE_SMALL);
 		ImVec2 ms = ImGui::CalcTextSize (msg);
 		ImGui::PushClipRect (sp, ImVec2 (smax, sp.y + bh), true);
@@ -584,11 +587,11 @@ void Replay::Display ()
 	same (y1, ex);
 	if (ui::SecondaryButton ("In", ImVec2 (0, bh))) tIn = t, tOut = std::max (tOut, t);
 	uianchor::SetItem ("replay.in");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("The export starts here");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Set export start");
 	same (y1, 0, gap);
 	if (ui::SecondaryButton ("Out", ImVec2 (0, bh))) tOut = t, tIn = std::min (tIn, t);
 	uianchor::SetItem ("replay.out");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("The export ends here");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Set export end");
 	same (y1 + (bh - fh) * 0.5f, 0, gap);
 	int fpsIdx = (exportFps == 30 ? 0 : 1);
 	ImGui::SetNextItemWidth (fw);

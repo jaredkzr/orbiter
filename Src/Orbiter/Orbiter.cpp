@@ -413,7 +413,7 @@ Orbiter::Orbiter ()
 	RegisterMenuCmd("MFD",      "MenuInfoBar/Default/ExtMFD.png", [](void *) {if (g_pOrbiter->GetMfdWindows()) g_pOrbiter->GetMfdWindows()->Open();});
 	RegisterMenuCmd("Info",     "MenuInfoBar/info.png",     [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgInfo>();});
 	RegisterMenuCmd("Record",   "MenuInfoBar/record.png",   [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgRecorder>();});
-	RegisterMenuCmd("Function", "MenuInfoBar/function.png", [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgFunction>();}); // (shown when a plugin has added one)
+	RegisterMenuCmd("Functions", "MenuInfoBar/function.png", [](void *) {g_pOrbiter->DlgMgr()->EnsureEntry<DlgFunction>();}); // (shown when a plugin has added one)
 
 }
 
@@ -1083,7 +1083,7 @@ void Orbiter::CloseSession ()
 		// and not into Scenarios/(Current state): that would carry the world's
 		// bases and designs into an ordinary scenario
 		if (SaveWorld ("autosave").empty ()) // (the launcher says so)
-			lastLaunchError = "World " + world.Name () + ": the exit save failed: " + world.SaveError ();
+			lastLaunchError = "Couldn't save " + world.Name () + ": " + world.SaveError ();
 	} else if (!bBackdrop && !noSave) {
 		const char* desc = pConfig->CfgDebugPrm.bSaveExitScreen ? "CurrentState_img" : "CurrentState";
 		SaveScenario (CurrentScenario, desc, 2);
@@ -1700,8 +1700,8 @@ void Orbiter::SetWarpFactor (double warp, bool force, double delay)
 		if (warp > lim) {
 			warp = std::max (lim, std::min (td.Warp(), warp));
 			char cbuf[64];
-			snprintf (cbuf, sizeof (cbuf), "%gx while flying in the atmosphere", lim);
-			flightevent::Post (flightevent::INFO, "Time acceleration limited", cbuf);
+			snprintf (cbuf, sizeof (cbuf), "%g\xC3\x97 in the atmosphere", lim);
+			flightevent::Post (flightevent::INFO, "Time warp limited", cbuf);
 			if (warp == td.Warp()) return;
 		}
 	}
@@ -2084,8 +2084,8 @@ std::string Orbiter::SaveWorld (const char *kind)
 	std::error_code ec;
 	std::string path = std::filesystem::absolute (worlds::NextSavePath (world.Dir (), kind), ec).string ();
 	if (!std::filesystem::is_directory (std::filesystem::path (path).parent_path (), ec)) {
-		world.SetSaveError ("cannot save: no folder " + std::filesystem::path (path).parent_path ().string ());
-		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
+		world.SetSaveError ("save folder missing");
+		LOGOUT_ERR ("World %s: cannot save: no folder %s", world.Name ().c_str (), std::filesystem::path (path).parent_path ().string ().c_str ());
 		return "";
 	}
 	char desc[256];
@@ -2095,8 +2095,8 @@ std::string Orbiter::SaveWorld (const char *kind)
 	world.EndSave ();
 	world.Saved ();
 	if (!ok) {
-		world.SetSaveError ("cannot write " + path);
-		LOGOUT_ERR ("World %s: %s", world.Name ().c_str (), world.SaveError ().c_str ());
+		world.SetSaveError ("the file can't be written");
+		LOGOUT_ERR ("World %s: cannot write %s", world.Name ().c_str (), path.c_str ());
 		return "";
 	}
 	world.SetSaveError ("");
@@ -2121,8 +2121,8 @@ VOID Orbiter::Quicksave ()
 		std::string path = SaveWorld ("quick");
 		if (!path.empty ()) {
 			if (gclient) gclient->clbkSaveFrameScaled ((path.substr (0, path.size () - 4) + ".jpg").c_str (), 480, 270, 0.85f, !td.FixedStep ());
-			oapiAddNotification (OAPINOTIF_SUCCESS, "Saved", std::filesystem::path (path).stem ().string ().c_str ());
-		} else oapiAddNotification (OAPINOTIF_ERROR, "Failed to save", world.Name ().c_str ());
+			oapiAddNotification (OAPINOTIF_SUCCESS, "World saved", world.Name ().c_str ());
+		} else oapiAddNotification (OAPINOTIF_ERROR, "Couldn't save world", world.Name ().c_str ());
 		return;
 	}
 	char desc[256], fname[512];
@@ -2140,9 +2140,9 @@ VOID Orbiter::Quicksave ()
 	g_qsaveid = std::max<DWORD> (g_qsaveid, (DWORD)std::max (n, 0)) + 1;
 	snprintf (fname, sizeof (fname), "Quicksave\\%s %04d", base.c_str(), (int)g_qsaveid);
 	if(SaveScenario (fname, desc, 0))
-		oapiAddNotification(OAPINOTIF_SUCCESS, "Scenario saved successfully", fname);
+		oapiAddNotification(OAPINOTIF_SUCCESS, "Flight saved", fname + strlen ("Quicksave\\"));
 	else
-		oapiAddNotification(OAPINOTIF_ERROR, "Failed to save scenario", fname);
+		oapiAddNotification(OAPINOTIF_ERROR, "Couldn't save flight", fname + strlen ("Quicksave\\"));
 }
 
 //-----------------------------------------------------------------------------
@@ -2688,8 +2688,8 @@ VOID Orbiter::UpdateWorld ()
 			if (td.Warp() > lim) {
 				CapWarp (lim);
 				char cbuf[64];
-				snprintf (cbuf, sizeof (cbuf), "%gx while flying in the atmosphere", lim);
-				flightevent::Post (flightevent::INFO, "Time acceleration limited", cbuf);
+				snprintf (cbuf, sizeof (cbuf), "%g\xC3\x97 in the atmosphere", lim);
+				flightevent::Post (flightevent::INFO, "Time warp limited", cbuf);
 			}
 		}
 	}

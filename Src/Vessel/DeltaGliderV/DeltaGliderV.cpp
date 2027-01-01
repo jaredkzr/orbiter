@@ -1032,7 +1032,7 @@ int DeltaGliderV::Passengers () const
 bool DeltaGliderV::Board (int n)
 {
 	if (!host.Active () || host.CrewLocked () || n < 0 || n > MAX_PASSENGERS) return false;
-	if (!GroundContact () && !DockingStatus (0)) { Message ("Passengers board and leave on the ground or docked"); return false; }
+	if (!GroundContact () && !DockingStatus (0)) { Message ("Passengers can only board or leave when landed or docked"); return false; }
 	host.Sys ().Air ().SetCrewCount (1 + n);
 	if (Recording ()) RecordEvent ("CREW", std::to_string (1 + n).c_str ());
 	return true;
@@ -1119,7 +1119,7 @@ void DeltaGliderV::BurstBay ()
 	bool broke = false;
 	for (DWORD i = 0, n = GetPartCount (); i < n; i++)
 		if (GetPartInfo (i, &pi) && !(pi.flags & PART_LOST) && std::strstr (pi.name, "bay door")) broke = BreakPart (i, 3) || broke;
-	if (broke) Message ("Payload torn loose: it broke through the bay doors");
+	if (broke) Message ("Payload torn loose through the bay doors");
 }
 
 void DeltaGliderV::CheckBay ()
@@ -1209,7 +1209,7 @@ bool DeltaGliderV::WarpOrder (DgvWarpDrive::Order what, bool on)
 {
 	using Order = DgvWarpDrive::Order;
 	if (host.CrewLocked ()) return false;
-	const char *why = on ? WarpRefusal (what) : HasWarpDrive () ? nullptr : "not aboard";
+	const char *why = on ? WarpRefusal (what) : HasWarpDrive () ? nullptr : "not installed";
 	if (why) { Message (std::string ("Warp drive: ") + why); return false; }
 	if (what == Order::Charge || what == Order::Field) return host.SetControl (what == Order::Field ? "wd_field" : "wd_charge", on);
 	return host.SetControl ("wd_unfold", (what == Order::Unfold) == on) && host.SetControl ("wd_hold", 0);
@@ -1234,7 +1234,7 @@ void DeltaGliderV::WarpStep (double simdt)
 	const DgvWarpDrive::Ship s = WarpShip ();
 	if (had && s.aboard && s.air > DgvWarpDrive::AIR_TEARS) {      // (its hinges are made for space)
 		const int i = WarpItem ();
-		if (DetachChild (slot[bay->Items ()[i].at], RELEASE_SPEED)) { bay->Remove (i); Message ("Warp drive: torn off by the air"); }
+		if (DetachChild (slot[bay->Items ()[i].at], RELEASE_SPEED)) { bay->Remove (i); Message ("Warp drive torn off by air pressure"); }
 	}
 	if (!HasWarpDrive ()) host.Sys ().Elec ().SetAccumulatorEnergy ("warp", 0);
 	DgvWarpDrive::Orders o {order ("wd_unfold"), order ("wd_hold"), order ("wd_charge"), order ("wd_field")};
@@ -1255,8 +1255,8 @@ bool DeltaGliderV::ArmCargo (int key, bool on)
 		const int i = bay->ByKey (key);
 		if (i < 0) { Message (slot_ + "no payload"); return false; }
 		const osys::PayloadType *t = bay->Type (bay->Items ()[i].type);
-		if (!t->releasable) { Message (slot_ + t->name + " is fixed to the ship"); return false; }
-		if (!Powered ("bay_power")) { Message (slot_ + "the latches need bay power"); return false; }
+		if (!t->releasable) { Message (slot_ + t->name + " can't be released"); return false; }
+		if (!Powered ("bay_power")) { Message (slot_ + "no bay power"); return false; }
 	}
 	return host.SetControl ("cargo_arm" + std::to_string (key), on ? 1 : 0);
 }
@@ -1323,8 +1323,8 @@ bool DeltaGliderV::CargoFunction (int key, int n)
 std::string DeltaGliderV::BayLocked () const
 {
 	if (host.CrewLocked ()) return "the crew is incapacitated";
-	if (!GroundContact () || GetGroundspeed () > 0.1) return "land and stop to change the load";
-	if (door[BAY].pos < 1) return Powered ("hydraulics") ? "open the bay doors to change the load" : "open the bay doors to change the load (they need the hydraulic pump)";
+	if (!GroundContact () || GetGroundspeed () > 0.1) return "land and stop first";
+	if (door[BAY].pos < 1) return Powered ("hydraulics") ? "open the bay doors first" : "open the bay doors first (hydraulic pump required)";
 	return {};
 }
 
@@ -1370,7 +1370,7 @@ bool DeltaGliderV::SetDown (int i)
 	const osys::PayloadType t = *bay->Type (item.type);
 	std::string why = BayLocked ();
 	OBJHANDLE h = Payload (item.at), planet = GetSurfaceRef ();
-	if (why.empty () && !t.releasable) why = t.name + " is fixed to the ship";
+	if (why.empty () && !t.releasable) why = t.name + " can't be released";
 	if (!why.empty () || !h || !planet) { Message ("Payload bay: " + why); return false; }
 
 	const osys::PayloadBox b = osys::BodyBox (t);
@@ -1397,7 +1397,7 @@ bool DeltaGliderV::SetDown (int i)
 		RecordEvent ("PAYLOAD_DOWN", event);
 	}
 	if (!PutDown (item.at, at)) return false;
-	Message (t.name + " set down on the " + (at.x < 0 ? "left" : "right"));
+	Message (t.name + " unloaded, " + (at.x < 0 ? "left" : "right"));
 	return true;
 }
 
@@ -1469,7 +1469,7 @@ bool DeltaGliderV::PutAboard (OBJHANDLE h, const std::string &type)
 	for (auto &i : bay->Items ()) if (i.at == at) PlaceSlot (i);
 	const bool ok = AttachChild (h, slot[at], oapiGetVesselInterface (h)->GetAttachmentHandle (true, 0));
 	CheckBay ();                                                // (not attached: out of the bay again)
-	if (ok) Message (name + " aboard");
+	if (ok) Message (name + " on board");
 	return ok;
 }
 
@@ -1548,8 +1548,8 @@ bool DeltaGliderV::ToggleNose (osys::Airlock::Door d)
 	const bool on[2] = {host.Sys ().Control (id[0]) != 0, host.Sys ().Control (id[1]) != 0};
 	if (!on[d] && !host.CrewLocked ()) {
 		std::string why = nose.Refusal (d, on, NoseAir ());
-		if (d == osys::Airlock::OUTER && Docked ()) why = "a vessel is docked";
-		else if (d == osys::Airlock::OUTER && door[NOSE].pos < 1) why = "open the nosecone first";
+		if (d == osys::Airlock::OUTER && Docked ()) why = "a ship is docked";
+		else if (d == osys::Airlock::OUTER && door[NOSE].pos < 1) why = "open the nose cone first";
 		if (!why.empty ()) { Message ("Nose airlock: " + why); return false; }
 	}
 	return host.Toggle (id[d]);
@@ -1574,7 +1574,7 @@ bool DeltaGliderV::ToggleCabinVent ()
 	if (!host.Active ()) return false;
 	if (host.Sys ().Control ("cab_vent") == 0 && !host.CrewLocked ()) {
 		std::string why;
-		if (airlock.Open (osys::Airlock::INNER) || host.Sys ().Control ("inner_valve") != 0) why = "shut the airlock's inner door first";
+		if (airlock.Open (osys::Airlock::INNER) || host.Sys ().Control ("inner_valve") != 0) why = "close the airlock's inner door first";
 		else if (1 + Passengers () > SUITS && host.Sys ().Control ("module") == 0) why = "two suits for " + std::to_string (1 + Passengers ()) + " people";
 		if (!why.empty ()) { Message ("Cabin vent: " + why); return false; }
 	}
@@ -1606,8 +1606,8 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 {
 	if (host.CrewLocked ()) return false;
 	if ((door[d].target > 0.5) != open && d != HOVER && !Powered ("hydraulics")) {
-		static const char *const NAME[NDOOR] = {"Gear", "Nosecone", "Top hatch", "Retro doors", "Radiator", "Airbrake", "Bay doors", "Hover doors"};
-		Message (std::string (NAME[d]) + (open ? " set to open" : " set to close") + ": moves once the hydraulic pump is on");
+		static const char *const NAME[NDOOR] = {"Landing gear", "Nose cone", "Top hatch", "Retro doors", "Radiator", "Airbrake", "Bay doors", "Hover doors"};
+		Message (std::string (NAME[d]) + (open ? " set to open" : " set to close") + ", waiting for hydraulic pump");
 	}
 	if (d == RADIATOR && !open && warp.Out ()) { Message ("Radiator: fold the warp drive first"); return false; }
 	if (d == RADIATOR) { // the radiator is a systems switch: the animation follows it
@@ -1618,11 +1618,11 @@ bool DeltaGliderV::Command (DoorId d, bool open)
 		if (host.Active ()) return host.SetControl ("rad_switch", open ? 1 : 0);
 	}
 	if (d == GEAR && !open && GroundContact ()) {
-		Message ("Gear: locked down by the weight on the wheels");
+		Message ("Landing gear: locked by weight on wheels");
 		return false;
 	}
 	if (d == NOSE && !open && (nose.Open (osys::Airlock::OUTER) || (host.Active () && host.Sys ().Control ("nose_out") != 0))) {
-		Message ("Nosecone: shut the airlock's outer hatch first");
+		Message ("Nose cone: close the airlock's outer hatch first");
 		return false;
 	}
 	if (d == BAY && !open && warp.Out ()) { Message ("Bay doors: fold the warp drive first"); return false; }
@@ -1676,9 +1676,9 @@ void DeltaGliderV::WhyNoThrust ()
 	std::string why;
 	if (ringed) why = "fold the warp drive first";
 	else if (!on) why = starting ? "the reactors are still starting" : "the reactors are off";
-	else if (!thrust) why = "the reactors' mode gives no thrust";
-	else if (mains && !Powered ("main_valves")) why = "the main engine valves are shut";
-	else if (hover && !Powered ("aux_valves")) why = "the hover engine valves are shut";
+	else if (!thrust) why = "the reactors are not in thrust mode";
+	else if (mains && !Powered ("main_valves")) why = "the main engine valves are closed";
+	else if (hover && !Powered ("aux_valves")) why = "the hover engine valves are closed";
 	if (why.empty ()) return;
 	idleThrottle = true;
 	Message ("No thrust: " + why);
@@ -1741,7 +1741,7 @@ void DeltaGliderV::WarpGuard ()
 	bool any = false;
 	for (const char *c : {"rx1_manual", "rx2_manual", "rx1_mstart", "rx2_mstart"})
 		if (host.Sys().Control (c) != 0) any |= host.SetControl (c, 0);
-	if (any) Message ("Reactor control: automatic (time acceleration above 100)");
+	if (any) Message ("Reactor control: automatic (time warp above 100\xC3\x97)");
 }
 
 void DeltaGliderV::Instruments (bool hudOn, bool mfdL, bool mfdR)
@@ -1967,7 +1967,7 @@ bool DeltaGliderV::GimbalWindowOpen () const { return gimbalPanel && gimbalPanel
 bool DeltaGliderV::MasterShutdown ()
 {
 	if (host.CrewLocked ()) { Message (host.LockMessage ()); return false; }
-	if (!GroundContact () && !DockingStatus (0)) { Message ("Master shutdown: on the ground or docked only"); return false; }
+	if (!GroundContact () && !DockingStatus (0)) { Message ("Master shutdown: only when landed or docked"); return false; }
 	return host.ColdDark ();
 }
 
