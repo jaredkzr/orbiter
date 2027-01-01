@@ -72,7 +72,8 @@ void Replay::Record ()
 		r.pos = v->GPos(), r.vel = v->GVel();
 		r.omega = v->s0->omega;
 		r.q = v->s0->Q;
-		r.carried = v->Carried ();
+		for (const Vessel *c = v; c && !r.carried; c = c->AttachParent ()) r.carried = c->Carried (); // (with what it carries: the ring itself)
+		if (v->WarpIf () && v->WarpIf ()->Now () != warpflight::IDLE) r.warp = std::make_shared<warpflight::Drive::View> (v->WarpIf ()->Seen ());
 		r.th.reserve (v->m_thruster.size());
 		for (const ThrustSpec *ts : v->m_thruster) r.th.push_back ((float)ts->level);
 		r.anim.reserve (v->nanim);
@@ -121,6 +122,7 @@ bool Replay::Enter ()
 		l.cpos = v->cpos, l.cvel = v->cvel;
 		for (const ThrustSpec *ts : v->m_thruster) l.th.push_back (ts->level), l.thperm.push_back (ts->level_permanent);
 		for (UINT k = 0; k < v->nanim; k++) l.anim.push_back (v->anim[k].state);
+		if (v->WarpIf ()) l.warp = v->WarpIf ()->Seen ();
 		live.push_back (std::move (l));
 	}
 	liveDebris.clear();
@@ -152,6 +154,7 @@ void Replay::Exit ()
 		Vessel *v = l.v;
 		v->s0->Set (l.s);
 		v->cpos = l.cpos, v->cvel = l.cvel;
+		if (v->WarpIf ()) v->Warp ().Show (l.warp);
 		for (size_t k = 0; k < l.th.size() && k < v->m_thruster.size(); k++)
 			v->m_thruster[k]->level = l.th[k], v->m_thruster[k]->level_permanent = l.thperm[k];
 		for (size_t k = 0; k < l.anim.size() && k < v->nanim; k++) v->anim[k].state = l.anim[k];
@@ -204,12 +207,13 @@ void Replay::Show (double simt)
 		if (dt > 0.0) {
 			s->pos = a.pos * h00 + a.vel * (h10 * dt) + b->pos * h01 + b->vel * (h11 * dt);
 			s->vel = a.pos * d00 + a.vel * d10 + b->pos * d01 + b->vel * d11;
-			if (a.carried) s->pos = a.pos + (b->pos - a.pos) * u, s->vel = a.vel + (b->vel - a.vel) * u;
+			if (a.carried || b->carried) s->pos = a.pos + (b->pos - a.pos) * u, s->vel = a.vel + (b->vel - a.vel) * u;
 		} else s->pos = b->pos, s->vel = b->vel;
 		Quaternion q;
 		q.interp (a.q, b->q, u);
 		s->SetRot (q);
 		s->omega = a.omega + (b->omega - a.omega) * u;
+		if (v->WarpIf ()) v->Warp ().Show (a.warp && b->warp ? (u < 0.5 ? *a.warp : *b->warp) : warpflight::Drive::View ());
 		if (v->cbody) v->cpos = s->pos - v->cbody->GPos(), v->cvel = s->vel - v->cbody->GVel();
 		for (size_t k = 0; k < a.th.size() && k < b->th.size() && k < v->m_thruster.size(); k++)
 			v->m_thruster[k]->level = a.th[k] + (b->th[k] - a.th[k]) * u;

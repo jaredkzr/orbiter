@@ -744,8 +744,13 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			const auto &node = in.nodes[nextNode];
 			Vector rr2, rv2;
 			RefState (ref[0], y[0], rr2, rv2);
-			Vector dvg = maneuver::ToGlobal (node.dv, rr2, rv2);
-			pred->nodes.push_back (NodeState{t, in.bodies[ref[0]].body, rr2, rv2, dvg});
+			// (the frame of its velocity change: that of its own body, if it has one)
+			Vector fr (rr2), fv (rv2);
+			if (node.ref)
+				for (size_t i = 0; i < in.bodies.size(); i++)
+					if (in.bodies[i].body == node.ref && c.active[i]) RefState ((int)i, y[0], fr, fv);
+			Vector dvg = maneuver::ToGlobal (node.dv, fr, fv);
+			pred->nodes.push_back (NodeState{t, in.bodies[ref[0]].body, rr2, rv2, dvg, fr, fv});
 			y[0].v += dvg;
 			nextNode++;
 			NewSeg (pred->segs, ref[0], (int)nextNode - 1);

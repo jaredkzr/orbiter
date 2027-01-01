@@ -6,6 +6,7 @@
 // =======================================================================
 
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "BlackHole.h"
 #include "Orbiter.h"
 #include "Vessel.h"
@@ -537,6 +538,7 @@ namespace reltravel {
 			endKey = Key (settings.fastest ? 0.0 : settings.tripTime);
 			return false;
 		};
+		if (vessel->WarpIf () && vessel->WarpIf ()->Now () != warpflight::IDLE) return refuse ("Warp drive engaged");
 		if (problem == PROB_TARGET) return refuse ("No target");
 		if (problem == PROB_DOCKED) return refuse ("Docked or attached: undock first");
 		if (problem == PROB_TIME) return refuse ("Trip time too short");

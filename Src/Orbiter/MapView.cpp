@@ -703,9 +703,7 @@ void MapView::DrawWarpTrip (ImDrawList *dl)
 	if (path.size () > 1) {
 		// (what is still ahead: one point of it each half second)
 		std::vector<Vector> ahead (1, g_focusobj->GPos ());
-		const double total = d->TimeLeft () / std::max (1.0 - d->Progress (), 1e-6);
-		const size_t i0 = d->Carried () ? (size_t)(d->Progress () * total / 0.5) + 2 : 0;
-		for (size_t i = i0; i + 1 < path.size (); i++) ahead.push_back (path[i]);
+		for (size_t i = d->PathNext (); i + 1 < path.size (); i++) ahead.push_back (path[i]);
 		ahead.push_back (d->DropOut ());
 		DrawPath (dl, ahead, COL, 2.0f, !d->Carried ());
 	}
@@ -805,7 +803,7 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 
 		// handles: prograde/retrograde, normal/antinormal, radial out/in
 		Vector pro, nml, rad;
-		maneuver::Frame (ns.r, ns.v, pro, nml, rad);
+		maneuver::Frame (ns.fr, ns.fv, pro, nml, rad);
 		const Vector axes[3] = { pro, nml, rad };
 		const ImU32 cols[3] = { COL_PRO, COL_NML, COL_RAD };
 		double eps = 1e-3 * (gp - camPos).length();

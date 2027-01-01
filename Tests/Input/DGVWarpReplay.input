@@ -1,0 +1,34 @@
+# The instant replay of a trip on the warp drive (Tests/Input/DGVWarpReplay.scn):
+# the ship and the ring it carries stay together, and live goes on as it was.
+
+lua v = vessel.get_focusinterface ()
+lua function ring () return vessel.get_interface ("DGV-1-warp_drive") end
+lua function off () return vec.length (vec.sub (v:get_globalpos (), ring ():get_globalpos ())) end
+lua function far () return vec.length (v:get_relativepos (oapi.get_objhandle ("Earth"))) end
+lua v:do_action ("warp_target:Moon")
+wait 1100
+lua check ("engage", v:do_action ("toggle:wd_go"), "to the Moon")
+wait 1500
+lua check ("under way", v:get_channel ("dgv:warp:phase") == 2, "the ship is carried")
+lua near, d1 = off (), far ()
+lua check ("ring", near < 30, string.format ("%.2f m from the ship", near))
+
+key F5
+waitfor @replay.live
+click @replay.play
+click @replay.timeline.lo->@replay.timeline.hi*0.8
+wait 3
+lua d8 = far ()
+lua check ("replayed", d8 < d1 and d8 > 7e6, string.format ("%.0f km from the Earth, live %.0f km", d8 / 1000, d1 / 1000))
+lua check ("together", math.abs (off () - near) < 0.1, string.format ("the ring %.2f m from the ship", off ()))
+click @replay.timeline.lo->@replay.timeline.hi*0.93
+wait 3
+lua check ("together still", math.abs (off () - near) < 0.1, string.format ("the ring %.2f m from the ship", off ()))
+click @replay.timeline.lo->@replay.timeline.hi*0.2
+wait 3
+lua check ("before", far () < 6.9e6 and math.abs (off () - near) < 0.1, string.format ("%.0f km from the Earth, not yet under way there", far () / 1000))
+
+click @replay.live
+wait 5
+lua check ("live", oapi.get_replay () == nil and v:get_channel ("dgv:warp:phase") == 2 and far () >= d1, "the trip goes on")
+exit

@@ -156,3 +156,101 @@ TEST_CASE ("Let go, the ship comes by where it should", "[warp]")
 	CHECK (PassHeight (6.371e6, 1e5) == Approx (3.1855e5));
 	CHECK (PassHeight (1.1e4, 0) == 2e4);
 }
+
+namespace {
+	// a body and, if of any weight, the planet it goes round on a circle
+	std::vector<Source> Moon (double mu, double muP, double a)
+	{
+		const double w = muP > 0 ? std::sqrt (muP / (a * a * a)) : 0.0;
+		auto at = [=](double t) { return Vector (a * std::cos (w * t), 0, a * std::sin (w * t)); };
+		std::vector<Source> s { { mu, at } };
+		if (muP > 0) s.push_back ({ muP, [](double) { return Vector (); } });
+		return s;
+	}
+	Vector Vel (const Source &s) { return (s.pos (0.5) - s.pos (-0.5)); }
+}
+
+TEST_CASE ("A goal close to a planet does not lead through it", "[warp]")
+{
+	// a small moon at 2.3 radii of a planet with rings up to 2 (well within its clear sphere)
+	Body p = At (5 * AU_, 30, 6e7, 0);
+	p.keep = 2.0 * p.radius;
+	Body sun = Sun ();
+	for (double deg : { 0.0, 50.0, 120.0, 180.0, 260.0 }) {
+		INFO ("moon at " << deg);
+		const double a = deg * 0.017453292519943295;
+		Body m = p;
+		m.keep = 0, m.radius = 2e5, m.pos += Vector (std::cos (a), 0, std::sin (a)) * (2.3 * p.radius);
+		State s;
+		s.pos = Vector (AU_, 0, 0);
+		const Trip t = Ahead (s, Vector (), { sun, p, m }, 2, Vector (0, 1e6, 0));
+		REQUIRE (t.ok);
+		CHECK (Nearest (t, p) > 0.99 * 2.0);
+	}
+}
+
+TEST_CASE ("A long burn sinks, and its lowest point is told", "[warp]")
+{
+	// 12 km/s at Mars with 14 m/s^2: some 12 minutes, most of the way round that side
+	const double mu = 4.28e13, rp = 3.39e6 + 3e5;
+	const Engine e { 14.0, 4e4 };
+	const std::vector<Source> src (Moon (mu, 0, 0));
+	const Vector vel (0, 0, -14000);
+	Vector at;
+	double t;
+	REQUIRE (DropPoint (vel, mu, rp, 1.02e7, 900, Vector (0, -1, 0), at, t));
+	const Arrival a = Arrive (at, vel, 0, src, 0, 1e9, e, 3 * t);
+	CHECK_FALSE (a.match);
+	CHECK (a.pass.at.length () == Approx (rp).epsilon (0.003));
+	CHECK (a.mid == a.pass.t);
+	CHECK (a.burn.low < a.pass.at.length () + 1.0);
+	CHECK (std::min (a.burn.low, a.burn.after) < rp - 1e4);
+	// (flown in small steps by another rule: the same)
+	Vector x (at), v (vel);
+	const double T = BurnTime (a.dv.length (), e), dt = 0.02;
+	double low = 1e300;
+	for (double s = 0; s < a.mid + 0.5 * T; s += dt) {
+		const double on = s - (a.mid - 0.5 * T);
+		Vector g (x * (-mu / (x.length2 () * x.length ())));
+		if (on >= 0) g += a.dv.unit () * (e.accel / (1.0 - e.accel * on / e.exhaust));
+		v += g * dt, x += v * dt;
+		low = std::min (low, x.length ());
+	}
+	CHECK (low == Approx (a.burn.low).margin (500));
+	CHECK (v.dist (a.burn.vel) < 5.0);
+	CHECK (x.dist (a.burn.at) < 3000);
+	// (bound after it, about Mars)
+	CHECK (0.5 * a.burn.vel.length2 () - mu / a.burn.at.length () < 0);
+}
+
+TEST_CASE ("Beside a small moon the ship comes to rest", "[warp]")
+{
+	// Phobos: no orbit about it holds 20 km up
+	const std::vector<Source> src (Moon (7.1e5, 4.28e13, 9.376e6));
+	const Engine e { 11.0, 4e4 };
+	const Vector vel (Vel (src[0]) + Vector (9000, 2000, -12000)), w (vel - Vel (src[0]));
+	const Vector side (crossp (w, Vector (0, 1, 0)).unit ());
+	const Vector x (src[0].pos (0) + side * 3.1e4 - w * 1100.0);
+	const Arrival a = Arrive (x, vel, 0, src, 0, 8e3, e, 3000);
+	REQUIRE (a.match);
+	CHECK (a.burn.vel.length () < 1.0);
+	CHECK (std::fabs (dotp (a.burn.at - a.pass.at, a.pass.vel.unit ())) < 2e3); // (there, not hundreds of km past it: it brakes harder towards the end)
+	CHECK (a.mid < a.pass.t);
+	CHECK (a.dv.length () > 0.9 * w.length ());
+}
+
+TEST_CASE ("Let go within a giant's pull, the burn counts the whole fall", "[warp]")
+{
+	// Saturn, its rings: a ship let go bound, 2 km/s relative to it
+	const double mu = 3.793e16, rp = 1.5e8;
+	const Vector vel (0, 0, -2000);
+	Vector at;
+	double t;
+	REQUIRE (DropPoint (vel, mu, rp, 1.81e8, 600, Vector (0, -1, 0), at, t));
+	REQUIRE (vel.length2 () - 2 * mu / at.length () < 0);
+	const Arrival a = Arrive (at, vel, 0, Moon (mu, 0, 0), 0, 1e10, { 12.0, 4e4 }, 3 * t);
+	const double vp = std::sqrt (vel.length2 () + 2 * mu * (1 / a.pass.at.length () - 1 / at.length ()));
+	CHECK (a.pass.at.length () == Approx (rp).epsilon (0.003));
+	CHECK (a.pass.vel.length () == Approx (vp).epsilon (0.002));
+	CHECK (a.dv.length () == Approx (std::fabs (vp - std::sqrt (mu / a.pass.at.length ()))).epsilon (0.01));
+}

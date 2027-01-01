@@ -23,8 +23,8 @@ namespace warppath {
 
 		double Clear (const Body &b, const Vector &goal)
 		{
-			// (a goal within the sphere, as a moon's close to its planet: a smaller one)
-			return std::min (b.clear > 0.0 ? b.clear : CLEAR * b.radius, 0.85 * goal.dist (b.pos));
+			// (a goal within the sphere, as a moon's close to its planet: a smaller one, but never into the body, its air or its rings)
+			return std::max (std::min (b.clear > 0.0 ? b.clear : CLEAR * b.radius, 0.85 * goal.dist (b.pos)), b.Keep ());
 		}
 	}
 
@@ -109,7 +109,7 @@ namespace warppath {
 		Trip r;
 		State s (s0);
 		std::vector<Body> bodies (bodies0);
-		const double h = 0.5;
+		const double h = PATH_STEP;
 		r.path.push_back (s.pos);
 		while (r.time < most && !s.there) {
 			const double dt = Carry (s, vel, bodies, goalBody, goalOfs, h);
@@ -224,6 +224,92 @@ namespace warppath {
 			if (r1.length () < best.at.length ()) best = { r1, w1, t };
 		}
 		return best;
+	}
+
+	double BurnTime (double dv, const Engine &e)
+	{
+		if (!(e.accel > 0.0)) return 0.0;
+		return e.exhaust > 0.0 ? e.exhaust / e.accel * (1.0 - std::exp (-dv / e.exhaust)) : dv / e.accel;
+	}
+
+	Burn Brake (Vector x, Vector v, double t, const std::vector<Source> &src, size_t by, double tMid, const Vector &dv, const Engine &e)
+	{
+		const double size = dv.length (), T = BurnTime (size, e), t0 = std::max (t, tMid - 0.5 * T), t1 = t0 + T;
+		const Vector dir (size > 0.0 ? dv / size : Vector ());
+		Burn b;
+		b.low = 1e300;
+		b.near_.assign (src.size (), 1e300);
+		auto note = [&](const Vector &p, double tt) {
+			for (size_t i = 0; i < src.size (); i++) b.near_[i] = std::min (b.near_[i], p.dist (src[i].pos (tt)));
+		};
+		auto acc = [&](const Vector &p, double tt, bool on) {
+			Vector a;
+			for (const Source &s : src) {
+				const Vector d (s.pos (tt) - p);
+				const double r = std::max (d.length (), 1.0);
+				a += d * (s.mu / (r * r * r));
+			}
+			if (on) a += dir * (e.accel / (e.exhaust > 0.0 ? std::max (1.0 - e.accel * (tt - t0) / e.exhaust, 1e-3) : 1.0));
+			return a;
+		};
+		auto fly = [&](double end, bool on) {
+			while (t < end - 1e-9) {
+				double h = on ? std::min (end - t, T / 60.0) : end - t;
+				for (const Source &s : src) {
+					const Vector d (s.pos (t) - x), w (v - (s.pos (t + 1.0) - s.pos (t - 1.0)) * 0.5);
+					const double r = std::max (d.length (), 1.0);
+					h = std::min ({ h, 0.05 * std::sqrt (r * r * r / s.mu), std::max (0.05 * r / std::max (w.length (), 1.0), 0.05) });
+				}
+				const Vector a1 (acc (x, t, on)), v2 (v + a1 * (0.5 * h)), a2 (acc (x + v * (0.5 * h), t + 0.5 * h, on));
+				const Vector v3 (v + a2 * (0.5 * h)), a3 (acc (x + v2 * (0.5 * h), t + 0.5 * h, on));
+				const Vector v4 (v + a3 * h), a4 (acc (x + v3 * h, t + h, on));
+				x += (v + v2 * 2.0 + v3 * 2.0 + v4) * (h / 6.0), v += (a1 + a2 * 2.0 + a3 * 2.0 + a4) * (h / 6.0), t += h;
+				note (x, t);
+			}
+		};
+		note (x, t);
+		fly (t0, false);
+		if (T > 0.0) fly (t1, true);
+		else v += dv;
+		b.low = b.near_[by], b.t = t;
+		b.at = x - src[by].pos (t), b.vel = v - (src[by].pos (t + 1.0) - src[by].pos (t - 1.0)) * 0.5;
+		const double mu = src[by].mu, r = b.at.length (), en = 0.5 * b.vel.length2 () - mu / r, h2 = crossp (b.at, b.vel).length2 ();
+		b.after = r;
+		if (en < 0.0 || dotp (b.at, b.vel) < 0.0) b.after = h2 / mu / (1.0 + std::sqrt (std::max (0.0, 1.0 + 2.0 * en * h2 / (mu * mu))));
+		return b;
+	}
+
+	Arrival Arrive (const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e, double longest)
+	{
+		Arrival a;
+		a.pass = Coast (x, v, t, src, by, longest);
+		const double mu = src[by].mu, rp = a.pass.at.length (), vp = a.pass.vel.length ();
+		if (!(hold > 0.0)) hold = 1e300;
+		a.match = rp > hold, a.mid = a.pass.t;
+		a.dv = a.pass.vel * ((a.match ? 0.0 : std::sqrt (mu / rp)) / vp - 1.0);
+		a.burn = Brake (x, v, t, src, by, a.pass.t, a.dv, e);
+		if (!a.match) {
+			// (against the motion at the lowest point: what it leaves of a long burn is an ellipse, good while it holds)
+			const double en = 0.5 * a.burn.vel.length2 () - mu / a.burn.at.length ();
+			if (en < 0.0 && -mu / en - a.burn.after < hold && -mu / en < 6.0 * rp) return a;
+		}
+		// (else aimed so that the burn ends in what is wanted, its planet's pull and its own length counted in)
+		for (int i = 0; i < 12; i++) {
+			Vector want;
+			if (!a.match) {
+				const double r = a.burn.at.length ();
+				const Vector up (a.burn.at / r);
+				Vector on (a.pass.vel - up * dotp (a.pass.vel, up));
+				want = on.unit () * std::sqrt (mu / r);
+			}
+			const Vector off (want - a.burn.vel);
+			const double past = a.match ? dotp (a.burn.at - a.pass.at, a.pass.vel) / (vp * vp) : 0.0; // [s]
+			if (off.length () < 0.2 && std::fabs (past) < 0.02) break;
+			a.dv += off, a.mid -= past;
+			a.burn = Brake (x, v, t, src, by, a.mid, a.dv, e);
+		}
+		if (a.match) a.burn.after = a.burn.at.length ();
+		return a;
 	}
 
 } // namespace warppath

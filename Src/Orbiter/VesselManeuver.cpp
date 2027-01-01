@@ -7,6 +7,7 @@
 
 #include "Vessel.h"
 #include "Celbody.h"
+#include "WarpFlight.h"
 #include "Orbiter.h"
 #include "Log.h"
 #include "Astro.h"
@@ -183,9 +184,15 @@ void Vessel::UpdateBurn ()
 
 	if (burn.phase == BurnState::NONE) {
 		// velocity change in the orbital frame at the node (two-body estimate)
-		Vector r0 (GPos() - cbody->GPos()), v0 (GVel() - cbody->GVel()), r, v;
-		double mu = Ggrav * cbody->Mass();
-		if (!maneuver::Kepler (r0, v0, mu, tnode - td.SimT1, r, v)) return;
+		Vector r, v;
+		if (node.ref) { // (about a body of its own, which need not be the reference body yet)
+			if (tnode - td.SimT1 > 86400.0) return;
+			warpflight::CoastTo (this, node.ref, tnode, r, v);
+		} else {
+			Vector r0 (GPos() - cbody->GPos()), v0 (GVel() - cbody->GVel());
+			double mu = Ggrav * cbody->Mass();
+			if (!maneuver::Kepler (r0, v0, mu, tnode - td.SimT1, r, v)) return;
+		}
 		Vector dvg = maneuver::ToGlobal (node.dv, r, v);
 		double dv = dvg.length();
 		if (dv < DV_DONE) { // nothing to do

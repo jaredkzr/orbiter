@@ -11,6 +11,7 @@
 #include "RelTravel.h"
 #include "WarpFlight.h"
 #include <sstream>
+#include <algorithm>
 #include "SuperVessel.h"
 #include "Config.h"
 #include "Pane.h"
@@ -373,11 +374,16 @@ bool Vessel::ParseScenarioLineDirect (char *line)
 	} else if (!_strnicmp (line, "AFCMODE", 7)) {
 		sscanf (line+7, "%d", &ctrlsurfmode);
 		return true;
-	} else if (!_strnicmp (line, "MNODE", 5)) { // manoeuvre node: mjd dv_prograde dv_normal dv_radial [AUTO]
+	} else if (!_strnicmp (line, "MNODE", 5)) { // manoeuvre node: mjd dv_prograde dv_normal dv_radial [AUTO] [REF body]
 		maneuver::Node n;
-		char flag[16] = "";
-		if (sscanf (line+5, "%lf%lf%lf%lf%15s", &n.mjd, &n.dv.x, &n.dv.y, &n.dv.z, flag) >= 4) {
-			n.autoburn = !_stricmp (flag, "AUTO");
+		char flag[3][64] = {};
+		if (sscanf (line+5, "%lf%lf%lf%lf%63s%63s%63s", &n.mjd, &n.dv.x, &n.dv.y, &n.dv.z, flag[0], flag[1], flag[2]) >= 4) {
+			n.autoburn = !_stricmp (flag[0], "AUTO");
+			for (int k = 0; k < 2; k++) if (!_stricmp (flag[k], "REF")) {
+				std::string name (flag[k+1]);
+				std::replace (name.begin (), name.end (), '_', ' ');
+				n.ref = dynamic_cast<const CelestialBody*> (g_psys->GetObj (name.c_str (), true));
+			}
 			AddManeuverNode (n);
 		}
 		return true;

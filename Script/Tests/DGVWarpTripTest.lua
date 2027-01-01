@@ -1,7 +1,8 @@
 -- The DeltaGlider V's warp drive takes ships from a low Earth orbit (Scenarios/Tests/DGVWarpTripTest.scn): TM to the Moon,
 -- TR to Mars; the velocity each has relative to the Sun is the one it set off with, and it comes past its target as the
 -- plan said, for the burn the plan said. TD lets go on the way and sets off again; of TT a part breaks off on the way; TE has
--- charge for the Moon, not for Mars. TR is saved under way for DGVWarpTripLoadTest.
+-- charge for the Moon, not for Mars. TR is saved under way for DGVWarpTripLoadTest, and once there, with TE turning into the
+-- course, for DGVWarpTurnLoadTest. (Their burns flown: DGVWarpArrivalTest.)
 local L = dofile("Script/Tests/DGVWarpTripLib.lua")
 local check, near, ch, w, log = L.check, L.near, L.ch, L.w, L.log
 
@@ -18,7 +19,7 @@ L.run("DGVWarpTripTest", function ()
 	local plan = {}
 	for _, v in ipairs({M, R}) do
 		local p = {}
-		for _, n in ipairs({"time", "burn", "height", "pass", "dv", "best_in", "best_burn"}) do p[n] = w(v, n) end
+		for _, n in ipairs({"time", "burn", "height", "pass_height", "pass", "dv", "best_in", "best_burn"}) do p[n] = w(v, n) end
 		plan[v] = p
 		log(string.format("%s: %.0f s, burn %.0f m/s of %.0f left at %.0f km, %.0f s after the drop-out; best %.0f m/s in %.0f s", v:get_name(), p.time, p.burn, p.dv, p.height / 1000, p.pass, p.best_burn, p.best_in))
 	end
@@ -66,7 +67,7 @@ L.run("DGVWarpTripTest", function ()
 			check("save", w(R, "phase") == 2 and oapi.savescenario("Tests/DGVWarpTripRoundtrip", "Saved by DGVWarpTripTest"), "under way")
 			local f = io.open("DGVWarpTrip.values", "w")
 			local v = L.sunvel(R)
-			f:write(string.format("%.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", v.x, v.y, v.z, plan[R].burn, plan[R].height, w(R, "left"), ch(R, "sys:acc:warp"))); f:close()
+			f:write(string.format("%.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", v.x, v.y, v.z, plan[R].burn, plan[R].pass_height, w(R, "left"), ch(R, "sys:acc:warp"))); f:close()
 			local fn = "Scenarios/Tests/DGVWarpTripRoundtrip.scn"
 			f = io.open(fn); local s = f:read("*a"); f:close()
 			local k
@@ -87,10 +88,25 @@ L.run("DGVWarpTripTest", function ()
 	proc.wait_simdt(13)
 	check("field down", w(R, "field") == 0 and ch(R, "sys:ctrl:wd_field") == 0 and ch(R, "sys:ctrl:wd_go") == 0, "by itself")
 	check("fold", R:do_action("toggle:wd_unfold") and w(R, "pass_ahead") == 1, "the ring folds, the lowest point is ahead")
+	check("other", R:do_action("warp_target:Moon") and w(R, "target") ~= "Mars" and w(R, "arrived") == 1 and R:do_action("warp_target:Mars"), "another target chosen: still arrived at Mars")
+	-- saved there, and another turning
+	oapi.set_focusobject(E:get_handle())
+	local left = w(E, "time")
+	check("last", E:do_action("toggle:wd_go") and w(E, "phase") == 1, "TE to the Moon")
+	proc.wait_frames(5)
+	check("save there", oapi.savescenario("Tests/DGVWarpTurnRoundtrip", "Saved by DGVWarpTripTest"), "TR arrived, TE turning")
+	local f = io.open("DGVWarpTurn.values", "w"); f:write(string.format("%.6f %.6f\n", plan[R].burn, w(E, "left"))); f:close()
+	local fn = "Scenarios/Tests/DGVWarpTurnRoundtrip.scn"
+	f = io.open(fn); local s = f:read("*a"); f:close()
+	s = s:gsub("Script Tests/DGVWarpTripTest", "Script Tests/DGVWarpTurnLoadTest", 1)
+	f = io.open(fn, "w"); f:write(s); f:close()
 	check("node", R:do_action("warp_burn") and R:get_maneuvernodecount() == 1, "the burn planned")
 	oapi.set_tacc(10)
 	-- past their targets
+	local hm, bm = L.pass(M, "Moon", 2000)
+	check("moon", near(hm, plan[M].pass_height, 0.01 * plan[M].pass_height + 3e3) and near(bm, plan[M].burn, 0.02 * plan[M].burn), string.format("%.1f km, burn %.0f m/s (said %.1f km, %.0f m/s)", hm / 1000, bm, plan[M].pass_height / 1000, plan[M].burn))
+	oapi.set_focusobject(R:get_handle())
 	local h, b, s = L.pass(R, "Mars", 2000)
-	check("mars", near(h, plan[R].height, 0.05 * plan[R].height + 10e3) and near(b, plan[R].burn, 0.02 * plan[R].burn), string.format("%.0f km, burn %.0f m/s (said %.0f km, %.0f m/s), ring at %.2f", h / 1000, b, plan[R].height / 1000, plan[R].burn, w(R, "way")))
+	check("mars", near(h, plan[R].pass_height, 0.01 * plan[R].pass_height + 3e3) and near(b, plan[R].burn, 0.02 * plan[R].burn), string.format("%.0f km, burn %.0f m/s (said %.0f km, %.0f m/s), ring at %.2f", h / 1000, b, plan[R].pass_height / 1000, plan[R].burn, w(R, "way")))
 	check("folded", w(R, "way") == 0, "in time")
 end)

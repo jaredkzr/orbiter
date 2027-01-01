@@ -54,13 +54,22 @@ double DeltaGliderV::DeltaVLeft () const
 	return fuel > 0 && m > fuel ? GetThrusterIsp0 (th_main[0]) * std::log (m / (m - fuel)) : 0;
 }
 
+// [N] what the main engines give with the ring folded: those whose reactor runs (none: both, to be started for it)
+double DeltaGliderV::ArrivalThrust () const
+{
+	int n = 0;
+	for (const char *rx : {"rx1", "rx2"}) n += host.Sys ().Elec ().ReactorState (rx) == osys::Electrical::RxState::On;
+	return (n ? n : 2) * mainMax;
+}
+
 const WARPPLAN &DeltaGliderV::WarpPlan ()
 {
-	const double now = oapiGetSysTime ();
+	const double now = oapiGetSysTime (), simt = oapiGetSimTime (); // (every second; in fast time as often as the flight moves on)
 	const OBJHANDLE h = WarpTarget ();
-	if (h == planFor && now - planAt < 1 && now >= planAt) return plan;
-	planAt = now, planFor = h;
-	oapiWarpPlan (GetHandle (), h, PREPARE, 2 * mainMax / GetMass (), &plan);   // (the engines as they are with the ring folded)
+	const double age = now - planAt;
+	if (h == planFor && age >= 0 && age < (std::fabs (simt - planSimT) > 20 ? 0.1 : 1)) return plan;
+	planAt = now, planSimT = simt, planFor = h;
+	oapiWarpPlan (GetHandle (), h, PREPARE, ArrivalThrust () / GetMass (), GetThrusterIsp0 (th_main[0]), &plan);
 	return plan;
 }
 
@@ -71,7 +80,7 @@ const char *DeltaGliderV::WarpGoRefusal ()
 	if (!WarpTarget ()) return "choose a target";
 	const WARPPLAN &p = WarpPlan ();
 	if (p.why) return p.why;
-	return WarpEnergy () * DgvWarpDrive::UNDER_WAY < p.time ? "charge it first" : nullptr;
+	return p.time > DgvWarpDrive::UNDER_WAY ? "out of range" : WarpEnergy () * DgvWarpDrive::UNDER_WAY < p.time ? "charge it first" : nullptr;
 }
 
 bool DeltaGliderV::WarpGo (bool on)
@@ -85,7 +94,7 @@ bool DeltaGliderV::WarpGo (bool on)
 		return host.SetControl ("wd_go", 0);
 	}
 	const char *why = WarpGoRefusal ();
-	if (!why) why = oapiWarpEngage (GetHandle (), WarpTarget (), PREPARE, 2 * mainMax / GetMass ());
+	if (!why) why = oapiWarpEngage (GetHandle (), WarpTarget (), PREPARE, ArrivalThrust () / GetMass (), GetThrusterIsp0 (th_main[0]));
 	if (why) { Message (std::string ("Warp drive: ") + why); return false; }
 	oapiGetWarpState (GetHandle (), &trip);
 	return host.SetControl ("wd_go", 1);
@@ -106,13 +115,18 @@ void DeltaGliderV::WarpTripStep (DgvWarpDrive::Orders &o, double simdt)
 	}
 	if (underWay && !trip.phase && trip.arrived) Message ("Warp drive: arrived at " + WarpText ("target"));
 	underWay = trip.phase != 0;
+	if (!trip.phase && trip.arrived && !Playback ()) {        // (past the lowest point: the arrival is over)
+		VECTOR3 r, v;
+		GetRelativePos (trip.target, r), GetRelativeVel (trip.target, v);
+		if (dotp (r, v) >= 0) oapiWarpDrop (GetHandle ());
+	}
 }
 
 bool DeltaGliderV::WarpPassAhead () const
 {
-	if (trip.phase || !trip.arrived || !trip.target || GetGravityRef () != trip.target) return false;
+	if (trip.phase || !trip.arrived || !trip.target) return false;
 	VECTOR3 r, v;
-	GetRelativePos (trip.target, r), GetRelativeVel (trip.target, v);
+	GetRelativePos (trip.target, r), GetRelativeVel (trip.target, v);     // (by a small moon its planet still is the reference)
 	return dotp (r, v) < 0;
 }
 
@@ -160,7 +174,9 @@ bool DeltaGliderV::WarpStrip (const std::string &q, double &v)
 		const WARPPLAN &p = WarpPlan ();
 		if (q == "burn") v = p.burn;                       // [m/s]
 		else if (q == "time") v = p.time;
-		else if (q == "height") v = p.height;
+		else if (q == "height") v = p.height;             // [m] the lowest with the burn flown; without it: pass_height
+		else if (q == "pass_height") v = p.passHeight;
+		else if (q == "match") v = p.match ? 1 : 0;
 		else if (q == "pass") v = p.pass;
 		else if (q == "best_in") v = p.bestIn;
 		else if (q == "best_burn") v = p.bestBurn;

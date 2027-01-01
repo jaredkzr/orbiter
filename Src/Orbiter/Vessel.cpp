@@ -877,6 +877,7 @@ void Vessel::PostCreation ()
 	}
 	// if not customised at this point:
 	SetDefaultReentryStream ();
+	if (warpdrive) warpdrive->Loaded ();
 }
 
 void Vessel::ModulePostCreation ()
@@ -2982,6 +2983,7 @@ int Vessel::Dock (Vessel *target, DWORD mydid, DWORD tgtdid, DWORD mode)
 	if (supervessel)
 		if (supervessel->isComponent (target)) return 3;
 		// error: we are already docked to the target (directly or indirectly)
+	for (Vessel *v : { this, target }) if (v->warpdrive) v->warpdrive->Drop ();
 
 	// (how they met, for the sound: the ports' closing speed, the stacks' reduced mass)
 	double dockSpeed, dockMass;
@@ -3336,6 +3338,7 @@ bool Vessel::AttachToParent (Vessel *parent, AttachmentSpec *asp, AttachmentSpec
 {
 	if (attach) DetachFromParent(); // already attached to a parent
 	if (!as) return false;
+	if (warpdrive) warpdrive->Drop ();
 	as->mate = parent;
 	as->mate_attach = asp;
 	InitAttachmentToParent (as, allow_loose);
@@ -6466,6 +6469,7 @@ void Vessel::ApplySavedDamage ()
 void Vessel::Destroy (const char *reason)
 {
 	if (destroyed || supervessel || attach) return;
+	if (warpdrive) warpdrive->Drop ();
 	StackBreak::ParentDestroyed (this, reason); // (its payloads let go: StackBreak.h)
 	const std::vector<structure::Part> &parts = Structure().Parts();
 	if (part_lost.size() != parts.size()) part_lost.assign (parts.size(), 0);
@@ -6989,7 +6993,7 @@ void Vessel::PostUpdate ()
 		if (ndock && !Carried ()) {
 			for (DWORD iv = 0; iv < g_psys->nVessel(); iv++) {
 				Vessel *v = g_psys->GetVessel(iv);
-				if (v == this || !v->ndock || v->proxybody != proxybody) continue;
+				if (v == this || !v->ndock || v->proxybody != proxybody || v->Carried ()) continue;
 				double dst = s0->pos.dist (v->GPos());
 				if (dst > size + v->Size() + 1e3) continue; // not a candidate
 
@@ -8181,9 +8185,12 @@ void Vessel::WriteDefault (ostream &ofs) const
 	if (ctrlsurfmode)
 		ofs << "  AFCMODE " << ctrlsurfmode << endl;
 
-	for (const auto &n : mnodes)
+	for (const auto &n : mnodes) {
+		std::string ref (n.ref ? n.ref->Name () : "");
+		std::replace (ref.begin (), ref.end (), ' ', '_');
 		ofs << "  MNODE " << setprecision(10) << n.mjd << ' ' << setprecision(4)
-			<< n.dv.x << ' ' << n.dv.y << ' ' << n.dv.z << (n.autoburn ? " AUTO" : "") << endl;
+			<< n.dv.x << ' ' << n.dv.y << ' ' << n.dv.z << (n.autoburn ? " AUTO" : "") << (n.ref ? " REF " + ref : "") << endl;
+	}
 
 	// relativistic travel: the ideal drive, the clock carried along (less
 	// the simulation time; written from a second: every clock drifts by
@@ -9816,7 +9823,9 @@ bool VESSEL::GetManeuverNode (DWORD idx, MANEUVERNODE &node) const
 
 bool VESSEL::SetManeuverNode (DWORD idx, const MANEUVERNODE &node) const
 {
-	return vessel->SetManeuverNode (idx, MakeNode (node));
+	maneuver::Node n (MakeNode (node));
+	if (idx < vessel->ManeuverNodes().size()) n.ref = vessel->ManeuverNodes()[idx].ref;
+	return vessel->SetManeuverNode (idx, n);
 }
 
 bool VESSEL::DelManeuverNode (DWORD idx) const

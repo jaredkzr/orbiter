@@ -104,6 +104,7 @@ public:
 	// ... and its trips (DgvWarpTrip.cpp): one target, where it would take the ship and what it costs there
 	OBJHANDLE WarpTarget () const;                      // nullptr: none chosen
 	bool SetWarpTarget (const std::string &name);       // a planet or moon of the Solar System
+	double ArrivalThrust () const;
 	const WARPPLAN &WarpPlan ();                        // from here, at most a second old
 	double DeltaVLeft () const;                         // [m/s] the main engines', with the bay's hydrogen
 	const char *WarpGoRefusal ();                       // nullptr: it goes now
@@ -256,7 +257,7 @@ private:
 	std::string warpTarget;                                     // a body's name
 	WARPPLAN plan {};
 	WARPSTATE trip {};
-	double planAt = -1e9;                                       // [s] real time
+	double planAt = -1e9, planSimT = -1e30;                     // [s] real time, flight time
 	OBJHANDLE planFor = nullptr;
 	bool underWay = false;                                      // a step ago
 	bool sysRan = false;                                        // its systems have been stepped since it was loaded

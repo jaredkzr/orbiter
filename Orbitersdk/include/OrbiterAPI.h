@@ -3924,9 +3924,11 @@ typedef struct {
 	double time;     ///< [s] the trip's, with the turn into its course
 	double distance; ///< [m] the way
 	double speed;    ///< [m/s] the highest
-	double height;   ///< [m] of the lowest point after the drop-out
-	double pass;     ///< [s] from the drop-out to there
-	double burn;     ///< [m/s] into the circular orbit at that height
+	double height;   ///< [m] of the lowest point after the drop-out, the arrival burn flown by the burn autopilot
+	double passHeight; ///< [m] of the lowest point without a burn
+	double pass;     ///< [s] from the drop-out to that
+	double burn;     ///< [m/s] into orbit there
+	BOOL match;      ///< the burn brings the vessel to rest beside the target (too small to hold an orbit about it)
 	double bestIn;   ///< [s] until the moment in the present orbit at which the burn is least (0: now)
 	double bestBurn; ///< [m/s] the burn then, about
 } WARPPLAN;
@@ -3948,14 +3950,15 @@ typedef struct {
  * \brief A trip to a planet or moon from the vessel's present place and velocity.
  * \param prep [s] the vessel needs after the drop-out until it can burn
  * \param accel [m/s^2] its engines give then
+ * \param exhaust [m/s] their exhaust's velocity (how fast its mass falls; 0: not at all)
  * \return false if it cannot go (plan->why); the plan's figures are then 0
  */
-OAPIFUNC bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, WARPPLAN *plan);
+OAPIFUNC bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan);
 
 /// \brief Sets off on a trip. \return NULL, or what keeps the vessel from going
-OAPIFUNC const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel);
+OAPIFUNC const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust);
 
-/// \brief Lets the vessel go here and now, with the velocity it kept.
+/// \brief Lets the vessel go here and now, with the velocity it kept. After an arrival: that is done with (no arrival burn to plan).
 OAPIFUNC void oapiWarpDrop (OBJHANDLE hVessel);
 
 /// \brief State of a vessel's trip. \return false: not a vessel

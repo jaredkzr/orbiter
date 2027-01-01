@@ -29,6 +29,7 @@ namespace warppath {
 	const double CLEAR = 3.0;        ///< [radii] the clear sphere round a body (Saturn's rings reach 2.3)
 	const double CLEAR_SUN = 2.25e10; ///< [m] the Sun's (0.15 AU)
 	const double LARGE = 1e6;        ///< [m] the radius from which a body slows the ship and is steered round
+	const double PATH_STEP = 0.5;    ///< [s] between the points of a trip's path
 	const double LOWEST = 0.03;      ///< [radii] the height from which the field can carry a ship
 
 	/// A body at the start of a stretch; it moves evenly over it
@@ -36,6 +37,8 @@ namespace warppath {
 		Vector pos, vel;
 		double radius = 0.0;
 		double clear = 0.0;          ///< radius of its clear sphere (0: CLEAR radii)
+		double keep = 0.0;           ///< [m] never nearer than this on the way: its ground, air and rings (0: 1.05 radii)
+		double Keep () const { return keep > 0.0 ? keep : 1.05 * radius; }
 	};
 
 	/// The ship on its way
@@ -84,6 +87,32 @@ namespace warppath {
 	/// A coast from x, v at time t past source `by`: the lowest point (relative to it) and the speed there, its time
 	struct Pass { Vector at, vel; double t = 0.0; };
 	Pass Coast (Vector x, Vector v, double t, const std::vector<Source> &src, size_t by, double longest);
+
+	/// What the ship brakes with: [m/s^2] at the start of the burn, [m/s] of the exhaust (0: its mass stays)
+	struct Engine { double accel = 0.0, exhaust = 0.0; };
+	double BurnTime (double dv, const Engine &e);
+
+	/// A burn flown as the burn autopilot does it: from x, v at time t a coast, then full thrust in one direction (that of
+	/// dv) till dv is reached, the burn centred on tMid. Places and velocities relative to source `by`.
+	struct Burn {
+		Vector at, vel;              ///< at its end
+		double t = 0.0;              ///< then
+		double low = 0.0;            ///< [m] the lowest radius on the way and during the burn
+		double after = 0.0;          ///< [m] the lowest radius of the orbit it ends in, if it comes lower again; else that at the end
+		std::vector<double> near_;   ///< [m] the least distance from each source, till the burn's end
+	};
+	Burn Brake (Vector x, Vector v, double t, const std::vector<Source> &src, size_t by, double tMid, const Vector &dv, const Engine &e);
+
+	/// What brings a ship to rest beside the body, or into a circular orbit about it
+	struct Arrival {
+		Pass pass;                   ///< the coast's lowest point
+		Vector dv;                   ///< the burn there
+		double mid = 0.0;            ///< the burn's middle [s]: the pass; to stop beside the body somewhat earlier (a ship grows lighter: it brakes harder towards the end)
+		bool match = false;          ///< beside the body, at its velocity: the pass is beyond where an orbit about it would hold
+		Burn burn;                   ///< as it is flown
+	};
+	/// hold: [m] the radius up to which an orbit about the body holds (half its Hill sphere's; 0: any)
+	Arrival Arrive (const Vector &x, const Vector &v, double t, const std::vector<Source> &src, size_t by, double hold, const Engine &e, double longest);
 
 } // namespace warppath
 

@@ -29,8 +29,9 @@ namespace warpflight {
 
 	enum Phase { IDLE, TURN, CARRY };
 
-	/// What the ship needs after it is let go: [s] before it can burn (a ring to fold), [m/s^2] what its engines give
-	struct Needs { double prep = 0.0, accel = 0.0; };
+	/// What the ship needs after it is let go: [s] before it can burn (a ring to fold), [m/s^2] what its engines
+	/// give then, [m/s] of their exhaust
+	struct Needs { double prep = 0.0, accel = 0.0, exhaust = 0.0; };
 
 	struct Plan {
 		const char *why = nullptr;   ///< it can't go (nullptr: it can), short, for a message
@@ -38,9 +39,11 @@ namespace warpflight {
 		double time = 0.0;           ///< [s] the trip's, the turn with it
 		double length = 0.0;         ///< [m]
 		double top = 0.0;            ///< [m/s]
-		double height = 0.0;         ///< [m] of the lowest point after it is let go
-		double toPass = 0.0;         ///< [s] from there to it
-		double burn = 0.0;           ///< [m/s] into the circular orbit at that height
+		double height = 0.0;         ///< [m] of the lowest point after it is let go, the arrival burn flown
+		double passHeight = 0.0;     ///< [m] of the lowest point without the burn
+		double toPass = 0.0;         ///< [s] from the drop-out to that
+		double burn = 0.0;           ///< [m/s] into orbit there
+		bool match = false;          ///< or to rest beside the body (none holds an orbit there)
 		double bestIn = 0.0;         ///< [s] until the moment of this orbit at which that is least (0: now, or not in orbit)
 		double bestBurn = 0.0;       ///< [m/s] then, about
 		Vector course;               ///< unit vector, at the start
@@ -69,6 +72,7 @@ namespace warpflight {
 		/// how strong the field's work is seen: 0 none .. 1 (eased in and out)
 		double Strength () const;
 		const std::vector<Vector> &Path () const { return path; }
+		size_t PathNext () const;                   ///< the first point of it still ahead
 		Vector DropOut () const;                    ///< the drop-out point (global, now)
 
 		/// The step's motion, in CARRY: the whole of it
@@ -76,14 +80,20 @@ namespace warpflight {
 		/// The turn into the course, in TURN, on top of the step's motion
 		void Turn (StateVectors &s1);
 
+		/// Read from a scenario, all bodies and ships there: its target and its way found
+		void Loaded ();
 		void Write (std::ostream &ofs) const;
 		void Read (const char *line);
 		/// (a recorded flight played back: shown, not flown)
 		std::string Event () const;
 		void Play (const char *event);
 		void Played (const Vector &moved, double dt);
+		/// (instant replay: what is to be seen of it at a moment)
+		struct View { Phase phase = IDLE; const CelestialBody *target = nullptr; warppath::State state; double total = 0.0, turned = 0.0; bool arrived = false; };
+		View Seen () const { return { phase, target, state, total, turned, arrived }; }
+		void Show (const View &v) { phase = v.phase, target = v.target, state = v.state, total = v.total, turned = v.turned, arrived = v.arrived; }
 
-		/// A manoeuvre node for the burn into the circular orbit at the lowest point ahead
+		/// A manoeuvre node for the arrival burn at the lowest point ahead over the trip's target
 		bool PlanBurn () const;
 		static constexpr double TURN_RATE = 0.21;   ///< [rad/s]
 		static constexpr double TIME_ACC = 10.0;    ///< the time acceleration held to
@@ -108,8 +118,14 @@ namespace warpflight {
 		double total = 0.0;                         // [s] the trip
 		double turned = 0.0;                        // [s] into the turn
 		bool arrived = false;
+		mutable const CelestialBody *lastFor = nullptr; // (the trip worked out last, where the next working out starts)
+		mutable double lastTime = 150.0;
 		std::vector<Vector> path;
+		double pathFrom = 0.0;                      // [s] under way at its first point
 	};
+
+	/// Where a ship coasting from now on is at time t, and its velocity, relative to a body: under its pull, its planet's and the Sun's
+	void CoastTo (const Vessel *v, const CelestialBody *b, double t, Vector &r, Vector &w);
 
 } // namespace warpflight
 

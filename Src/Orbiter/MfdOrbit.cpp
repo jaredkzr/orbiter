@@ -750,6 +750,7 @@ void Instrument_Orbit::DrawInteractive (const Matrix &irot)
 		const maneuver::Node &nd = nodes[i];
 		double dt = (nd.mjd - t) * 86400.0;
 		if (nd.mjd < td.MJD0) continue; // past
+		if (nd.ref && nd.ref != elref) continue; // (about another body)
 		Vector rn, vn;
 		if (!maneuver::Kepler (r, v, mu, dt, rn, vn)) break;
 		Vector dvg = maneuver::ToGlobal (nd.dv, rn, vn);

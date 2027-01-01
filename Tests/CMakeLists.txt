@@ -792,6 +792,13 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVWarpTripLoadTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED DGVWarpTrip)
+	add_test(
+		NAME Scenario.DGVWarpTurnLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVWarpTurnRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTurnLoadTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVWarpTrip)
+	set_tests_properties(Scenario.DGVWarpArrivalTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.DGVWarpTripRecordTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP DGVWarpTripRecording)
 	add_test(
 		NAME Scenario.DGVWarpTripPlaybackTest

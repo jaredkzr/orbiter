@@ -280,6 +280,7 @@ void DgvPayloadWindow::WarpDrive ()
 	const State now = d.Now ();
 	char s[64];
 	std::snprintf (s, sizeof s, now == State::Deploying || now == State::Folding || now == State::Stopped ? "%s, %.0f%%" : "%s", now == State::Fault ? DgvWarpDrive::Name (d.Why ()) : DgvWarpDrive::Name (now), 100 * d.Way ());
+	s[0] = (char)std::toupper ((unsigned char)s[0]);
 	Value ("Warp drive", s);
 	std::snprintf (s, sizeof s, "%.0f MJ", ship.WarpEnergy () * sys.Elec ().AccumulatorCapacity ("warp") / 1e6);
 	Value ("Flywheels", s);
@@ -287,7 +288,7 @@ void DgvPayloadWindow::WarpDrive ()
 		ImGui::BeginDisabled (why != nullptr);
 		const bool hit = ImGui::Button (label, ImVec2 (wide, 0));
 		ImGui::EndDisabled ();
-		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper (why[0]), why + 1);
+		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper ((unsigned char)why[0]), why + 1);
 		return hit;
 	};
 	const bool moves = now == State::Deploying || now == State::Folding, unfold = sys.Control ("wd_unfold") != 0;
@@ -329,7 +330,7 @@ void DgvPayloadWindow::WarpTrip ()
 		const bool hit = ImGui::Button (label, ImVec2 (all, 0));
 		ImGui::PopStyleColor (4);
 		ImGui::EndDisabled ();
-		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper (why[0]), why + 1);
+		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper ((unsigned char)why[0]), why + 1);
 		return hit;
 	};
 	if (t.phase) {
@@ -369,13 +370,13 @@ void DgvPayloadWindow::WarpTrip ()
 		ImGui::EndCombo ();
 	}
 	if (!now) return;
-	if (ship.WarpPassAhead ()) {                                // (arrived: what is left is the burn)
+	if (ship.WarpPassAhead () && now == t.target) {                                // (arrived: what is left is the burn)
 		if (ship.GetManeuverNodeCount ()) value ("Arrival burn", "Planned");
 		else if (action ("Plan arrival burn##warp", nullptr)) oapiWarpPlanBurn (ship.GetHandle ());
 		return;
 	}
 	const WARPPLAN &p = ship.WarpPlan ();
-	if (p.why) value ("Trip", std::string (1, (char)std::toupper (p.why[0])) + (p.why + 1), CAUTION);
+	if (p.why) value ("Trip", std::string (1, (char)std::toupper ((unsigned char)p.why[0])) + (p.why + 1), CAUTION);
 	else {
 		value ("Trip time", ship.WarpText ("time"));
 		value ("Lowest point", ship.WarpText ("height"));

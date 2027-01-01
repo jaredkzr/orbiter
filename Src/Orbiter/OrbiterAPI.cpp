@@ -665,23 +665,23 @@ DLLEXPORT bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on)
 	return v->SetRelDrive (accel, on);
 }
 
-DLLEXPORT bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, WARPPLAN *plan)
+DLLEXPORT bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan)
 {
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !plan || !g_psys->isVessel (v)) return false;
 	memset (plan, 0, sizeof (WARPPLAN));
-	const warpflight::Plan p (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel }));
+	const warpflight::Plan p (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }));
 	if ((plan->why = p.why)) return false;
 	plan->time = p.time, plan->distance = p.length, plan->speed = p.top;
-	plan->height = p.height, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
+	plan->height = p.height, plan->passHeight = p.passHeight, plan->match = p.match, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
 	return true;
 }
 
-DLLEXPORT const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel)
+DLLEXPORT const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust)
 {
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !g_psys->isVessel (v)) return "not a ship";
-	return v->Warp ().Engage (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel });
+	return v->Warp ().Engage (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust });
 }
 
 DLLEXPORT void oapiWarpDrop (OBJHANDLE hVessel)
