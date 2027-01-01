@@ -15,7 +15,7 @@ running: [LINUX.md](LINUX.md).
 - **Tests:** run the tests of the area you changed. The full `ctest` suite runs
   only when the user approves that run. Say what you did not run.
 - **No hosted CI:** verify locally. Don't enable workflows or add CI files.
-- **Agents:** at most 2 at once. An agent given a task starts none of its own.
+- **Agents:** at most 3 at once. An agent given a task starts none of its own.
 - **Licence:** `OVP/VulkanClient` is MIT. Never copy or translate code from
   `OVP/D3D9Client` (LGPL); use it only to see what a feature does.
 - **Target:** the Vulkan client only. New features need no D3D9 support. The
@@ -27,7 +27,7 @@ running: [LINUX.md](LINUX.md).
 | --- | --- |
 | `Src/Orbiter` | the simulation core, in-flight windows (`Dlg*.cpp`), settings |
 | `Src/Platform/posix` | the start screen, world map, worlds, missions |
-| `Src/Vessel` | the ships (`DeltaGliderV` is the flagship) |
+| `Src/Vessel` | the ships (`DeltaGliderV`, the DG-V, is the flagship and the default: use it for playtests, scenarios and examples unless the task needs another) |
 | `Src/Systems`, `Src/Person` | ship systems; people in the cabin |
 | `OVP/VulkanClient` | the graphics client; its settings and their text: `GfxSettings.cpp` |
 | `Config/Controls/Functions.cfg` | the configurable controls: labels and default keys |
