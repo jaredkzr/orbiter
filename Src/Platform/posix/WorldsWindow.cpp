@@ -335,13 +335,13 @@ void WorldsWindow::DrawWorld (Result &res)
 		}
 		uianchor::SetItem ("worlds.saveas");
 	}
-	if (ui::SecondaryButton (ICON_LC_PENCIL "  Rename", ImVec2 (half, bh))) {
+	if (ui::SecondaryButton (ICON_LC_PENCIL "  Rename\xE2\x80\xA6", ImVec2 (half, bh))) {
 		ask = RENAME, focusName = true, error.clear ();
 		snprintf (askName, sizeof (askName), "%s", wi->name.c_str ());
 	}
 	uianchor::SetItem ("worlds.rename");
 	ImGui::SameLine ();
-	if (ui::SecondaryButton (ICON_LC_COPY "  Duplicate", ImVec2 (half, bh))) {
+	if (ui::SecondaryButton (ICON_LC_COPY "  Duplicate\xE2\x80\xA6", ImVec2 (half, bh))) {
 		ask = DUPLICATE, focusName = true, error.clear ();
 		snprintf (askName, sizeof (askName), "%s", worlds::FreeName (root, wi->name).c_str ());
 	}

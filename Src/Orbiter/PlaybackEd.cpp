@@ -17,7 +17,7 @@ static bool CompareEvents (const PlaybackEvent *first, const PlaybackEvent *seco
   return first->T0() < second->T0();
 }
 
-DlgPlaybackEditor::DlgPlaybackEditor() : ImGuiDialog("Playback Editor", {900,600}) {
+DlgPlaybackEditor::DlgPlaybackEditor() : ImGuiDialog("Playback editor", {900,600}) {
 	SetHelp("html/orbiter.chm", "/playbackedit.htm");
 
 	m_sysfname = nullptr;
@@ -31,7 +31,7 @@ DlgPlaybackEditor::~DlgPlaybackEditor() {
 void DlgPlaybackEditor::OnDraw() {
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_HorizontalScrollbar;
 
-	ImGui::Text("Playback Editor - Simulation time : %f", td.SimT0);
+	ImGui::Text("Simulation time: %.2f s", td.SimT0);
 	ImGui::BeginChild("ChildL", ImVec2(ImGui::GetContentRegionAvail().x/2.0, 0), ImGuiChildFlags_ResizeX,  window_flags);
 
     const ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable;
@@ -151,7 +151,7 @@ void DlgPlaybackEditor::OnDraw() {
 		SaveEventFile();
 	}
 	ImGui::SameLine();
-	if(ImGui::Button("Discard uncommited changes")) {
+	if(ImGui::Button("Discard changes")) {
 		ClearEvents();
 		ScanEventFile();
 	}
@@ -302,7 +302,7 @@ void PlaybackEvent::WriteEvent (ofstream &ofs, const char *eventtype, const char
 }
 
 void PlaybackEvent::DrawEdit() {
-	ImGui::InputText("Event Time", m_tmp_t0, sizeof(m_tmp_t0), ImGuiInputTextFlags_CharsDecimal);
+	ImGui::InputText("Event time (s)", m_tmp_t0, sizeof(m_tmp_t0), ImGuiInputTextFlags_CharsDecimal);
 }
 
 void PlaybackEvent::ApplyChanges() {
@@ -422,7 +422,7 @@ void TaccEvent::DrawPreview() {
 void TaccEvent::DrawEdit() {
 	PlaybackEvent::DrawEdit();
 
-    ImGui::SliderFloat("Time Acceleration", &tmp_tacc, 0.1f, 10000.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderFloat("Time warp", &tmp_tacc, 0.1f, 10000.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
 	ImGui::InputText("Delay (s)", tmp_delay, sizeof(tmp_delay), ImGuiInputTextFlags_CharsDecimal);
 
 }
@@ -489,7 +489,7 @@ void CameraEvent::DrawPreview() {
 
 void CameraEvent::DrawEdit() {
 	PlaybackEvent::DrawEdit();
-	ImGui::Text("Camera configuration: ");
+	ImGui::Text("Camera");
 	ImGui::SameLine();
 	ImGui::TextUnformatted(m_tmp_modestr);
 
@@ -497,7 +497,7 @@ void CameraEvent::DrawEdit() {
 	int np = g_camera->nPreset();
 	if(np) {
 		ImGui::Separator();
-		ImGui::TextUnformatted("Presets:");
+		ImGui::TextUnformatted("Presets");
 		for(int i=0;i<np;i++) {
 			CameraMode *cm = g_camera->GetPreset (i);
 			cm->GetDescr (descr, 256);
@@ -509,7 +509,7 @@ void CameraEvent::DrawEdit() {
 		}
 	}
 	ImGui::Separator();
-	ImGui::Text("Current view: ");
+	ImGui::Text("Current view");
 	CameraMode *cm = g_camera->GetCMode();
 	char cbuf[256];
 	cm->Store (cbuf);
@@ -707,12 +707,12 @@ void NotecolEvent::Write (ofstream &ofs)
 
 void NotecolEvent::DrawPreview() {
     ImVec4 col = { (float)r,(float)g,(float)b,1.0 };
-	ImGui::TextColored(col, "COLOR");
+	ImGui::TextColored(col, "COLOUR");
 }
 
 void NotecolEvent::DrawEdit() {
 	PlaybackEvent::DrawEdit();
-	ImGui::Text("Note Color");
+	ImGui::Text("Note colour");
 	ImGui::ColorPicker3("Color", m_tmp, ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel);
 }
 void NotecolEvent::ApplyChanges() {
@@ -753,7 +753,7 @@ void NotesizeEvent::DrawPreview() {
 
 void NotesizeEvent::DrawEdit() {
 	PlaybackEvent::DrawEdit();
-	ImGui::InputText("Note Size", m_tmp_size, sizeof(m_tmp_size), ImGuiInputTextFlags_CharsDecimal);
+	ImGui::InputText("Note size", m_tmp_size, sizeof(m_tmp_size), ImGuiInputTextFlags_CharsDecimal);
 }
 void NotesizeEvent::ApplyChanges() {
 	PlaybackEvent::ApplyChanges();

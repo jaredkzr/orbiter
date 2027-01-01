@@ -33,7 +33,7 @@ const std::vector<Row> &Pairs ()
 		{"Pitch down, up", {"fine_pitch_down", "fine_pitch_up"}}, {"Yaw", {"fine_yaw_left", "fine_yaw_right"}}, {"Roll", {"fine_roll_left", "fine_roll_right"}},
 		{"Forward, back", {"fine_forward", "fine_back"}}, {"Left, right", {"fine_left", "fine_right"}}, {"Up, down", {"fine_up", "fine_down"}},
 		{"Throttle", {"throttle_up", "throttle_down"}}, {"Full throttle, cut", {"throttle_full", "throttle_cut"}},
-		{"Full main, retro (held)", {"main_held", "retro_held"}}, {"Hover", {"hover_up", "hover_down"}}, {"Retro", {"retro_up", "retro_down"}},
+		{"Full throttle, retro (hold)", {"main_held", "retro_held"}}, {"Hover", {"hover_up", "hover_down"}}, {"Retro", {"retro_up", "retro_down"}},
 		{"Scramjets", {"scramjet_up", "scramjet_down"}}, {"Pods", {"pods_up", "pods_down"}},
 		{"Prograde, retrograde", {"prograde", "retrograde"}}, {"Normal, antinormal", {"normal", "antinormal"}},
 		{"Wheel brakes, left, right", {"brake_left", "brake_right"}}, {"Trim", {"trim_down", "trim_up"}},
@@ -45,7 +45,7 @@ const std::vector<Row> &Pairs ()
 		{"Tilt ground camera", {"tilt_left", "tilt_right", "tilt_up", "tilt_down"}}, {"Camera closer, farther", {"closer", "farther"}},
 		{"Next, previous view", {"camera_next", "camera_previous"}}, {"Zoom out, in", {"zoom_out", "zoom_in"}},
 		{"Zoom out, in one step", {"zoom_out_step", "zoom_in_step"}}, {"Planetarium, object labels", {"names_sky", "names_ground"}},
-		{"Decrease, increase time warp", {"time_slower", "time_faster"}}, {"Quicksave, quickload (hold)", {"save", "load"}}, {"Previous, next ship", {"ship_previous", "ship_next"}},
+		{"Decrease, increase time warp", {"time_slower", "time_faster"}}, {"Quicksave, load (hold)", {"save", "load"}}, {"Previous, next ship", {"ship_previous", "ship_next"}},
 		{"Move", {"walk_ahead", "walk_left", "walk_back", "walk_right"}}, {"Up, down", {"walk_up", "walk_down"}}, {"Turn", {"turn_left", "turn_right"}},
 		{"Turn 90\xC2\xB0", {"build_left", "build_right"}}, {"Turn 15\xC2\xB0", {"build_left_fine", "build_right_fine"}}, {"Undo, redo", {"build_undo", "build_redo"}},
 	};

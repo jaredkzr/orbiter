@@ -998,7 +998,7 @@ void BuilderView::DrawPlace ()
 	if (!message.empty ()) ImGui::TextColored (ImVec4 (1, 0.45f, 0.35f, 1), "%s", message.c_str ());
 	if (!ok) { ImGui::TextDisabled ("Loading\xE2\x80\xA6"); return; }
 	DrawCatalogue (c);
-	if (arm != Arm::NONE) ImGui::TextDisabled ("%s", ("Turn: " + g_pOrbiter->Controls ().Key ("build_left") + (g_pOrbiter->Controls ().Key ("build_left").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right") + "    15 deg: " + g_pOrbiter->Controls ().Key ("build_left_fine") + (g_pOrbiter->Controls ().Key ("build_left_fine").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right_fine")).c_str ());
+	if (arm != Arm::NONE) ImGui::TextDisabled ("%s", ("Turn: " + g_pOrbiter->Controls ().Key ("build_left") + (g_pOrbiter->Controls ().Key ("build_left").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right") + "    15\xC2\xB0: " + g_pOrbiter->Controls ().Key ("build_left_fine") + (g_pOrbiter->Controls ().Key ("build_left_fine").empty () ? "" : ", ") + g_pOrbiter->Controls ().Key ("build_right_fine")).c_str ());
 	else if (selected >= 0) ImGui::TextDisabled ("Drag the arrows to move, the ring to turn");
 	else ImGui::TextDisabled ("Select a piece");
 	DrawScene (c);

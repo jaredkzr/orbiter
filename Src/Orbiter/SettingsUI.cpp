@@ -522,7 +522,7 @@ void SettingsUI::PageScenery ()
 	ImGui::EndDisabled ();
 	ToggleRow ("City lights", nullptr, &v.bNightlights);
 	ImGui::BeginDisabled (!v.bNightlights);
-	SliderRow ("Night light brightness", nullptr, &v.LightBrightness, 0.0, 1.0, "%.2f");
+	SliderRow ("City light brightness", nullptr, &v.LightBrightness, 0.0, 1.0, "%.2f");
 	ImGui::EndDisabled ();
 	bool elev = v.ElevMode != 0;
 	if (ToggleRow ("Terrain elevation", nullptr, &elev)) v.ElevMode = elev ? 2 : 0;
@@ -566,7 +566,7 @@ void SettingsUI::PageSimulation ()
 	static const char *damage[] = { "Off", "On" };
 	ComboRow ("Damage", "Overload, heat and impacts can damage ships", &l.DamageSetting, damage, 2);
 	static const char *sysfail[] = { "Warnings only", "Full" };
-	ComboRow ("System failures", "Failures can end the flight", &l.SystemsFailures, sysfail, 2);
+	ComboRow ("System failures", "Full: failures can end the flight", &l.SystemsFailures, sysfail, 2);
 	// [basebuilder] (read when a world's session starts)
 	SliderRow ("Autosave", "0 saves only on exit", &l.WorldAutosaveMin, 0.0, 30.0, "%.0f min");
 
@@ -614,7 +614,7 @@ void SettingsUI::PageInstruments ()
 
 void SettingsUI::PageControls ()
 {
-	static const char *const TABS[] = {"Keyboard", "Gamepad"};
+	static const char *const TABS[] = {"Keyboard", "Controller"};
 	const ImVec2 p = ImGui::GetCursorScreenPos ();
 	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2 (0, 0));
 	if (ImGui::BeginChild ("##ctltabs", ImVec2 (ui::Px (240), ImGui::GetFrameHeight () + ui::Px (6)), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))

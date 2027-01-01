@@ -1209,7 +1209,7 @@ bool DeltaGliderV::WarpOrder (DgvWarpDrive::Order what, bool on)
 {
 	using Order = DgvWarpDrive::Order;
 	if (host.CrewLocked ()) return false;
-	const char *why = on ? WarpRefusal (what) : HasWarpDrive () ? nullptr : "not aboard";
+	const char *why = on ? WarpRefusal (what) : HasWarpDrive () ? nullptr : "not installed";
 	if (why) { Message (std::string ("Warp drive: ") + why); return false; }
 	if (what == Order::Charge || what == Order::Field) return host.SetControl (what == Order::Field ? "wd_field" : "wd_charge", on);
 	return host.SetControl ("wd_unfold", (what == Order::Unfold) == on) && host.SetControl ("wd_hold", 0);

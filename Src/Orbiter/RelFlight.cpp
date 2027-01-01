@@ -533,7 +533,7 @@ void Vessel::RelHorizon (const CelestialBody *hole)
 void Vessel::RelDiverged ()
 {
 	reldrive.on = false;
-	if (reltrip) reltrip->Abort ("The flight could not be integrated: the drive stopped");
+	if (reltrip) reltrip->Abort ("Drive stopped: trajectory error");
 }
 
 reltravel::Controller *Vessel::RelTrip (bool create)
