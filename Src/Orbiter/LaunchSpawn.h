@@ -32,13 +32,15 @@ Result ToOrbit (Planet *pl, const OrbitRequest &q, const std::string &cls, const
 
 /// [start] a ship standing on the ground at a place [rad], heading hdg [rad]
 Result OnGround (Planet *pl, double lng, double lat, double hdg, const std::string &cls, const std::string &name);
-/// a place's state (as PadRefusal): water, another ship there
-std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls);
+/// a place's state (as PadRefusal): water, another ship there. self: a ship that would move there, not in its own way
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls, const Vessel *self = nullptr);
 
 /// a pad's state for a class (cls empty: occupancy only): "" free, else the reason it is refused
-std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls);
+std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls, const Vessel *self = nullptr);
 /// a runway start's state (as PadRefusal)
-std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls);
+std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls, const Vessel *self = nullptr);
+/// where a ship of a size [m] stands at the start of a runway [rad] (that is there: RunwayRefusal)
+void RunwayPlace (const Planet *pl, const std::string &base, int rwy, int end, double size, double &lng, double &lat, double &hdg);
 
 /// a class's size [m]: a ship of the class made and not put in the world (cached for the session)
 double ClassSize (const std::string &cls);

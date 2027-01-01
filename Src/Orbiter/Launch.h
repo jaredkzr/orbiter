@@ -18,14 +18,17 @@ namespace launch {
 
 /// an orbit asked for: circular at altKm, or apKm/peKm (apPe); over the
 /// body's equator, inclined by incDeg, its ascending node at lanDeg
-struct OrbitRequest { bool apPe = false; double altKm = 300, apKm = 0, peKm = 0, incDeg = 0, lanDeg = 0; };
+struct OrbitRequest { bool apPe = false; double altKm = 300, apKm = 0, peKm = 0, incDeg = 0, lanDeg = 0, argpDeg = 0, anomDeg = 0; };
 
 /// A ship's state on the orbit q about a body (gravitational parameter mu
 /// [m^3/s^2], radius R [m]) in the body's non-rotating equatorial frame
 /// (Orbiter's: y to the north pole, the node's longitude from +x towards +z,
-/// east): at its periapsis, which is its ascending node (argument of
-/// periapsis 0). False (err): "periapsis under the surface", "apoapsis below periapsis".
+/// east): the periapsis argpDeg on from the ascending node, the ship anomDeg
+/// on from the periapsis (its true anomaly; both 0: at the node). False (err): "periapsis under the surface", "apoapsis below periapsis".
 bool OrbitState (double mu, double R, const OrbitRequest &q, Vector &pos, Vector &vel, std::string &err);
+
+/// The orbit a state (that frame) is on, as a request with apPe. False: not a closed one
+bool OrbitOf (double mu, double R, const Vector &pos, const Vector &vel, OrbitRequest &q);
 
 /// a runway's start: inset [m] from end 1 (lng1, lat1 [rad]) towards end 2
 /// on a body of radius R [m]; its heading [rad] from end 1 to end 2

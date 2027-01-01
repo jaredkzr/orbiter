@@ -38,6 +38,13 @@ void GearSubsystem::LowerGear ()
 
 // --------------------------------------------------------------
 
+void GearSubsystem::SetGear (bool down)
+{
+	gearctrl->SetGear (down);
+}
+
+// --------------------------------------------------------------
+
 void GearSubsystem::RaiseGear ()
 {
 	gearctrl->RaiseGear ();
@@ -125,6 +132,18 @@ GearControl::GearControl (GearSubsystem *_subsys)
 		VC_GEARLEVER_ref, VC_GEARLEVER_axis, (float)(-70*RAD));
 	anim_gearlever = DG()->CreateAnimation (0.5);
 	DG()->AddAnimationComponent (anim_gearlever, 0, 1, &GearLeverTransform);
+}
+
+// --------------------------------------------------------------
+
+void GearControl::SetGear (bool down)
+{
+	if (down) gear_state.SetOpened(), glever_state.SetOpened();
+	else      gear_state.SetClosed(), glever_state.SetClosed();
+	clbkPostCreation ();
+	DG()->UpdateStatusIndicators();
+	DG()->TriggerPanelRedrawArea (0, ELID_LEVER);
+	DG()->TriggerRedrawArea (2, 0, ELID_INDICATOR);
 }
 
 // --------------------------------------------------------------

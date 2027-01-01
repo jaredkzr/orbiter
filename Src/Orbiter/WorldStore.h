@@ -8,6 +8,7 @@
 //   <root>/<Name>/Saves/start.scn  save 0 (never rotated)
 //                       autosave-NNNN.scn   the newest few kept
 //                       quick-NNNN.scn      quicksaves (never deleted)
+//                       change-NNNN.scn     before ships were changed on the map (the newest few kept)
 //                       <stem>.jpg          a save's thumbnail (optional)
 //   <root>/<Name>/ShipDefs/        Creator ship design snapshots (ShipDefs.h)
 //
@@ -91,10 +92,10 @@ std::vector<SaveInfo> Saves (const std::string &worldDir);
 /// The path for the next save of a kind: Saves/<kind>-NNNN.scn, one past the highest present
 std::string NextSavePath (const std::string &worldDir, const std::string &kind);
 
-/// Remove all but the newest `keep` autosaves (and their thumbnails); returns
+/// Remove all but the newest `keep` saves of a kind (and their thumbnails); returns
 /// the number removed. protect: a save kept whatever its age (the one the
 /// session was loaded from: Restart goes back to it)
-int RotateAutosaves (const std::string &worldDir, int keep = 5, const std::string &protect = std::string ());
+int RotateAutosaves (const std::string &worldDir, int keep = 5, const std::string &protect = std::string (), const std::string &kind = "autosave");
 
 /// The world a save belongs to ("" none)
 std::string WorldOfSave (const std::string &scnPath);

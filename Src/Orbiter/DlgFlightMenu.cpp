@@ -207,6 +207,10 @@ void DlgFlightMenu::Display ()
 		close = true;
 		map->Open ();
 	}
+	if (map && !over && g_focusobj && Entry (ICON_LC_PENCIL, "Change this ship")) { // [edit]
+		close = true;
+		map->OpenShip (g_focusobj->Name ());
+	}
 #endif
 	if (!map && Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
 		close = true;

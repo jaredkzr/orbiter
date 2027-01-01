@@ -80,6 +80,7 @@ set(headless_src
 	Builder.cpp
 	Launch.cpp
 	LaunchSpawn.cpp
+	ShipEdit.cpp
 	VesselClasses.cpp
 	DlgLaunch.cpp
 	BaseEdit.cpp
@@ -250,6 +251,7 @@ set(headless_src
 	${PLATFORM_DIR}/posix/WorldsWindow.cpp
 	${PLATFORM_DIR}/posix/MissionsWindow.cpp
 	${PLATFORM_DIR}/posix/WorldShell.cpp
+	${PLATFORM_DIR}/posix/WorldShellEdit.cpp
 	${PLATFORM_DIR}/posix/PlayerRun.cpp
 )
 

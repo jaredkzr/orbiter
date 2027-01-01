@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "Launch.h"
+#include <algorithm>
 #include <cmath>
 #include <set>
 
@@ -106,4 +107,37 @@ TEST_CASE ("Ship names", "[UniqueName]")
 	CHECK (launch::UniqueName ("Vessels/DeltaGlider", t) == "DeltaGlider-2");
 	CHECK (launch::UniqueName ("Meridian", t) == "Meridian-1");
 	CHECK (launch::UniqueName ("Meridian/S1", t) == "S1-1");
+}
+
+TEST_CASE ("A place on an orbit, and the orbit of a state", "[OrbitRoundTrip]")
+{
+	for (double inc : { 0.0, 28.5, 90.0, 120.0 }) for (double ap : { 200.0, 900.0 }) for (double lan : { 0.0, 40.0, 310.0 }) for (double w : { 0.0, 75.0, 260.0 }) for (double ta : { 0.0, 100.0, 330.0 }) {
+		launch::OrbitRequest q, b;
+		q.apPe = true, q.apKm = ap, q.peKm = 200, q.incDeg = inc, q.lanDeg = lan, q.argpDeg = w, q.anomDeg = ta;
+		Vector p, v, p2, v2;
+		std::string err;
+		REQUIRE (launch::OrbitState (MU, R, q, p, v, err));
+		REQUIRE (launch::OrbitOf (MU, R, p, v, b));
+		CHECK (b.apKm == Approx (ap).margin (1e-5));
+		CHECK (b.peKm == Approx (200).margin (1e-5));
+		CHECK (b.incDeg == Approx (inc).margin (1e-5));
+		// (the angles are not each defined on a circle or over the equator: the state they give is)
+		REQUIRE (launch::OrbitState (MU, R, b, p2, v2, err));
+		CHECK ((p2 - p).length () < 0.1);
+		CHECK ((v2 - v).length () < 1e-4);
+		if (inc > 0 && ap > 200) {
+			CHECK (std::remainder (b.lanDeg - lan, 360.0) == Approx (0).margin (1e-5));
+			CHECK (std::remainder (b.argpDeg - w, 360.0) == Approx (0).margin (1e-4));
+			CHECK (std::max ({ b.lanDeg, b.argpDeg, b.anomDeg }) < 359.9999999);
+			CHECK (std::remainder (b.anomDeg - ta, 360.0) == Approx (0).margin (1e-4));
+		}
+	}
+}
+
+TEST_CASE ("States that are on no closed orbit", "[OrbitOpen]")
+{
+	launch::OrbitRequest q;
+	const double r = R + 100e3, esc = std::sqrt (2 * MU / r);
+	CHECK_FALSE (launch::OrbitOf (MU, R, Vector (r, 0, 0), Vector (0, 0, 1.01 * esc), q));
+	CHECK_FALSE (launch::OrbitOf (MU, R, Vector (r, 0, 0), Vector (10, 0, 0), q)); // (straight up)
 }

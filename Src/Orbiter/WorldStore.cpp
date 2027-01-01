@@ -70,7 +70,7 @@ bool ParseStem (const std::string &stem, std::string &kind, int &number)
 	if (d == std::string::npos || d + 1 >= stem.size ()) return false;
 	for (size_t i = d + 1; i < stem.size (); i++) if (!std::isdigit ((unsigned char)stem[i])) return false;
 	kind = stem.substr (0, d);
-	if (kind != "autosave" && kind != "quick") return false;
+	if (kind != "autosave" && kind != "quick" && kind != "change") return false;
 	number = std::atoi (stem.c_str () + d + 1);
 	return true;
 }
@@ -357,14 +357,14 @@ std::string NextSavePath (const std::string &worldDir, const std::string &kind)
 	return (fs::path (worldDir) / "Saves" / name).string ();
 }
 
-int RotateAutosaves (const std::string &worldDir, int keep, const std::string &protect)
+int RotateAutosaves (const std::string &worldDir, int keep, const std::string &protect, const std::string &kind)
 {
 	std::error_code ec;
 	auto same = [&](const std::string &a) {
 		return !protect.empty () && fs::weakly_canonical (fs::absolute (a, ec), ec) == fs::weakly_canonical (fs::absolute (protect, ec), ec);
 	};
 	std::vector<SaveInfo> autos;
-	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == "autosave" && !same (s.path)) autos.push_back (s);
+	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == kind && !same (s.path)) autos.push_back (s);
 	// (by number: the newest are the highest, whatever the files' times)
 	std::sort (autos.begin (), autos.end (), [](const SaveInfo &a, const SaveInfo &b) { return a.number > b.number; });
 	int removed = 0;

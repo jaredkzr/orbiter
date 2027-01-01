@@ -37,7 +37,7 @@ static std::string When (const std::string &utc)
 
 const char *SaveLabel (const std::string &kind)
 {
-	return kind == "quick" ? "Saved by you" : kind == "autosave" ? "Autosave" : kind == "start" ? "The start" : "Save";
+	return kind == "quick" ? "Saved by you" : kind == "autosave" ? "Autosave" : kind == "change" ? "Before a change" : kind == "start" ? "The start" : "Save";
 }
 
 std::string SavePicture (const std::string &save)
@@ -170,15 +170,6 @@ bool BeginQuestion (const char *id, float w)
 	ImGui::PopStyleVar (2);
 	ImGui::PopStyleColor ();
 	return keep;
-}
-
-void Title (const std::string &s)
-{
-	ui::PushFont (ui::GetFonts ().strong, ui::SIZE_TITLE);
-	ImGui::PushTextWrapPos (0.0f);
-	ImGui::TextUnformatted (s.c_str ());
-	ImGui::PopTextWrapPos ();
-	ui::PopFont ();
 }
 
 } // namespace

@@ -79,6 +79,10 @@ std::string RunwayName (const RwySpec *r, int end, double R)
 	return buf;
 }
 
+} // namespace
+
+namespace playerui {
+
 std::string Coord (double lng, double lat)
 {
 	char buf[64];
@@ -95,7 +99,7 @@ void Title (const std::string &s)
 	ui::PopFont ();
 }
 
-bool Big (const char *label, bool main = true)
+bool Big (const char *label, bool main)
 {
 	const ImVec2 sz (-FLT_MIN, ImGui::GetFrameHeight () * (main ? 1.7f : 1.35f));
 	ImGui::PushStyleVar (ImGuiStyleVar_FrameRounding, ui::Px (8));
@@ -110,7 +114,8 @@ std::string Capital (std::string s)
 	return s;
 }
 
-} // namespace
+} // namespace playerui
+using playerui::Coord; using playerui::Title; using playerui::Big; using playerui::Capital;
 
 WorldShell::WorldShell (Orbiter *o): ImGuiDialog ("World"), orbiter (o), pics (o)
 {
@@ -259,6 +264,17 @@ void WorldShell::TurnOn ()
 		if (!worldsWin) worldsWin = std::make_unique<WorldsWindow> (orbiter);
 		worldsWin->Show ();
 		page = WORLDS;
+	}
+	undo.clear (), editSaved = false, edit.ship.clear ();
+	if (!openShip.empty ()) {
+		const Vessel *v = g_psys->GetVessel (openShip.c_str ());
+		openShip.clear ();
+		if (v && !v->Destroyed () && !v->KillPending ()) {
+			SeeShip (v);
+			gdist = tgdist;
+			phi = tphi, theta = ttheta, dist = tdist;
+			BeginEdit (v);
+		}
 	}
 	PlaceCamera ();
 	LOGOUT ("World map: on");
@@ -654,15 +670,15 @@ std::string WorldShell::SiteName (const Site &s) const
 	}
 }
 
-std::string WorldShell::SiteRefusal (const Site &s, const std::string &cls) const
+std::string WorldShell::SiteRefusal (const Site &s, const std::string &cls, const Vessel *self) const
 {
 	Planet *pl = Body ();
 	switch (s.kind) {
-	case Site::PAD: return launch::PadRefusal (pl, base, s.index, cls);
-	case Site::RUNWAY: return launch::RunwayRefusal (pl, base, s.index, s.end, cls);
+	case Site::PAD: return launch::PadRefusal (pl, base, s.index, cls, self);
+	case Site::RUNWAY: return launch::RunwayRefusal (pl, base, s.index, s.end, cls, self);
 	case Site::GROUND:
 		if (!td.FixedStep () && pl && !pl->GroundAhead (s.lat, s.lng)) return ""; // (not known yet: Put looks again)
-		return launch::GroundRefusal (pl, s.lng, s.lat, cls);
+		return launch::GroundRefusal (pl, s.lng, s.lat, cls, self);
 	default: return "";
 	}
 }
@@ -742,6 +758,7 @@ void WorldShell::Back ()
 	if (page == WORLDS && worldsWin && worldsWin->Back ()) return;
 	if (page != MAP) { page = MAP; return; }
 	orbiter->DropGroundWait ();
+	if (!edit.ship.empty ()) { if (edit.asked) edit.asked = false; else EndEdit (); return; }
 	if (ground) { ToGlobe (); return; }
 	if (card != CONTINUE) { card = CONTINUE, site = Site (), ship.clear (), error.clear (); return; }
 	if (!atStart) WhenAt (g_focusobj, [this] { StepIn (g_focusobj, true); }); // (Esc from the flight's map: back into it)
@@ -1192,13 +1209,19 @@ void WorldShell::DrawSites ()
 
 void WorldShell::DrawRight ()
 {
-	const float w = ui::Px (card == CONTINUE || card == SHIP ? 442 : 400), x = W - ui::Px (42) - w, y = ui::Px (99);
+	// (a ship being changed: a place clicked is where it is to go, its card stays; another ship clicked is that one's card)
+	if (!edit.ship.empty ()) {
+		if (card == SHIP && ship != edit.ship) edit.ship.clear ();
+		else card = EDIT;
+	}
+	const float w = ui::Px (card == CONTINUE || card == SHIP || card == EDIT ? 442 : 400), x = W - ui::Px (42) - w, y = ui::Px (99);
 	const bool list = card == BASE || card == PLACE || card == ORBIT || card == WHERE;
 	playerui::Begin ("##shellright", x, y, w, list ? H - y - ui::Px (150) : 0.0f);
 	KeepPanel ();
 	switch (card) {
 	case CONTINUE: DrawContinue (); break;
 	case SHIP: DrawShipCard (); break;
+	case EDIT: DrawEdit (); break;
 	case WHERE: DrawWhere (); break;
 	case ORBIT: DrawOrbitForm (); DrawPut (); break;
 	case BASE:
@@ -1281,19 +1304,12 @@ void WorldShell::DrawShipCard ()
 		return;
 	}
 	uianchor::SetItem ("shell.getin");
+	if (Big (ICON_LC_PENCIL "   Change", false)) { BeginEdit (v); return; }
+	uianchor::SetItem ("shell.ship.change");
 	const SurfParam *sp = v->GetSurfParam ();
 	if (!ground && sp && sp->ref == Body () && v->GetStatus () == FLIGHTSTATUS_LANDED) {
-		if (Big (ICON_LC_MAP_PIN "   See it from nearby", false)) {
-			WhenAt (v, [this, n = ship] {
-				const Vessel *v = g_psys->GetVessel (n.c_str ());
-				const SurfParam *sp = v ? v->GetSurfParam () : nullptr;
-				if (!sp || sp->ref != Body ()) return;
-				if (const Base *b = BaseOf (v)) ShowBase (b);
-				else ShowPlace (sp->lng, sp->lat), site = Site ();
-				pivLng = sp->lng, pivLat = sp->lat, tgdist = 200.0;
-				ship = n, card = SHIP;
-			});
-		}
+		if (Big (ICON_LC_MAP_PIN "   See it from nearby", false))
+			WhenAt (v, [this, n = ship] { if (const Vessel *v = g_psys->GetVessel (n.c_str ())) SeeShip (v), ship = n, card = SHIP; });
 		uianchor::SetItem ("shell.ship.nearby");
 	}
 }
@@ -1313,9 +1329,15 @@ void WorldShell::DrawWhere ()
 	}
 	uianchor::SetItem ("shell.where.orbit");
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
+	DrawBases (0);
+}
+
+/// the body's bases, to go to one (h: the list's height, 0 all there is)
+void WorldShell::DrawBases (float h)
+{
 	ui::SectionHeader (("Bases, " + body).c_str ());
 	const Planet *pl = Body ();
-	ImGui::BeginChild ("##wherebases", ImVec2 (0, 0));
+	ImGui::BeginChild ("##wherebases", ImVec2 (0, h));
 	if (pl && !pl->nBase ()) ui::TextDim ("None");
 	for (DWORD i = 0; pl && i < pl->nBase (); i++) {
 		const Base *b = pl->GetBase (i);
@@ -1411,7 +1433,7 @@ void WorldShell::DrawDock ()
 {
 	struct Item { const char *icon, *label, *anchor; bool active; };
 	const Item items[] = {
-		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP) },
+		{ ICON_LC_MAP, "Map", "shell.dock.map", page == MAP && (card == CONTINUE || card == SHIP || card == EDIT) },
 		{ ICON_LC_ROCKET, "Put a ship", "shell.dock.put", page == MAP && (card == BASE || card == PLACE || card == WHERE || card == ORBIT) },
 		{ ICON_LC_HAMMER, "Build a base", "shell.dock.build", false },
 		{ ICON_LC_FLAG, "Missions", "shell.dock.missions", page == MISSIONS },
@@ -1450,6 +1472,7 @@ void WorldShell::DrawDock ()
 	}
 	ImGui::End ();
 	ImGui::PopStyleVar ();
+	if (hit >= 0 && hit <= 2) edit.ship.clear ();
 	switch (hit) {
 	case 0: page = MAP; ToGlobe (); break;
 	case 1: page = MAP; if (ground) { if (const Base *b = TheBase ()) { if (site.kind == Site::NONE) ChooseFirstFree (b); card = BASE; } else card = PLACE; } else card = WHERE; ship.clear (); break;

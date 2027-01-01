@@ -28,6 +28,7 @@ public:
 	GearSubsystem (DeltaGlider *v);
 	void LowerGear ();
 	void RaiseGear ();
+	void SetGear (bool down); ///< at once
 	const AnimState2 &GearState() const;
 
 private:
@@ -48,6 +49,7 @@ public:
 	void LowerGear ();
 	void RaiseGear ();
 	void RevertGear ();
+	void SetGear (bool down);
 	inline const AnimState2 &GearState() const { return gear_state; }
 	void clbkPostStep (double simt, double simdt, double mjd);
 	bool clbkLoadPanel2D (int panelid, PANELHANDLE hPanel, DWORD viewW, DWORD viewH);

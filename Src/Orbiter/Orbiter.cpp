@@ -2105,7 +2105,7 @@ std::string Orbiter::SaveWorld (const char *kind)
 	if (worldShell && worldShell->IsOn ()) worldShell->KeepPicture (path); // [start] (no flight to see: the last picture of one)
 #endif
 	// (the save the session was loaded from stays: Restart goes back to it)
-	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())));
+	if (!strcmp (kind, "autosave") || !strcmp (kind, "change")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())), kind);
 	worlds::Touch (world.Dir ());
 	LOGOUT ("World %s: saved %s", world.Name ().c_str (), path.c_str ());
 	return path;

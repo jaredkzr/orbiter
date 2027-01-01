@@ -49,13 +49,13 @@ bool Surface (Planet *pl, std::string &err)
 /// a ship at the ground of the body within reach [m] of a place - landed, or not
 /// yet (touching down, standing with an engine on, hovering low: within its
 /// size and a margin of the ground); null: none
-const Vessel *LandedNear (const Planet *pl, const Base *b, double lng, double lat, double reach)
+const Vessel *LandedNear (const Planet *pl, const Base *b, double lng, double lat, double reach, const Vessel *self)
 {
 	const double ground = b->Floating () ? b->Elevation () : pl->GroundElevation (lng, lat); // (the pad's: its deck, or the ground)
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
-		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed ()) continue;
+		if (v == self || !sp || sp->ref != pl || v->KillPending () || v->Destroyed ()) continue;
 		if (v->GetStatus () != FLIGHTSTATUS_LANDED && sp->alt > v->Size () + 10.0) continue;
 		if (std::fabs (sp->alt0 - ground) > v->Size () + 50.0) continue; // [basebuilder] M7 (on another level: a deck over or under it)
 		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
@@ -133,7 +133,7 @@ void Forget ()
 	sizes.clear ();
 }
 
-std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls)
+std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std::string &cls, const Vessel *self)
 {
 	std::string err;
 	if (!Surface (pl, err)) return err;
@@ -145,9 +145,9 @@ std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std:
 	const LpadSpec *ls = b->PadStatus (pad);
 	double lng, lat;
 	b->Pad_EquPos (pad, lng, lat);
-	const Vessel *on = LandedNear (pl, b, lng, lat, PAD_HALF * scale);
-	if (ls->status) {
-		const Vessel *w = dynamic_cast<const Vessel*> (ls->vessel);
+	const Vessel *on = LandedNear (pl, b, lng, lat, PAD_HALF * scale, self);
+	const Vessel *w = dynamic_cast<const Vessel*> (ls->vessel);
+	if (ls->status && !(self && w == self)) {
 		return Fmt ("pad %d is taken by %s", pad + 1, w ? w->Name () : on ? on->Name () : "a ship");
 	}
 	if (on) return Fmt ("pad %d is taken by %s", pad + 1, on->Name ());
@@ -158,7 +158,7 @@ std::string PadRefusal (Planet *pl, const std::string &base, int pad, const std:
 	return "";
 }
 
-std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls)
+std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls, const Vessel *self)
 {
 	std::string err;
 	if (!Surface (pl, err)) return err;
@@ -170,7 +170,7 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	double lng, lat, hdg;
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), RUNWAY_CLEAR, lng, lat, hdg);
-	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR)) return std::string ("the runway end is taken by ") + on->Name ();
+	if (const Vessel *on = LandedNear (pl, b, lng, lat, RUNWAY_CLEAR, self)) return std::string ("the runway end is taken by ") + on->Name ();
 	// [start] (or a ship farther along it: in the way of a takeoff, up to the middle; from there it is the other end's)
 	if (end == 0) RunwayStart (r->lng1, r->lat1, r->lng2, r->lat2, pl->Size (), 0.0, lng, lat, hdg);
 	else RunwayStart (r->lng2, r->lat2, r->lng1, r->lat1, pl->Size (), 0.0, lng, lat, hdg);
@@ -178,7 +178,7 @@ std::string RunwayRefusal (Planet *pl, const std::string &base, int rwy, int end
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
-		if (!sp || sp->ref != pl || v->GetStatus () != FLIGHTSTATUS_LANDED || v->KillPending () || v->Destroyed ()) continue;
+		if (v == self || !sp || sp->ref != pl || v->GetStatus () != FLIGHTSTATUS_LANDED || v->KillPending () || v->Destroyed ()) continue;
 		const double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
 		const double along = dn * cos (hdg) + de * sin (hdg), across = de * cos (hdg) - dn * sin (hdg);
 		if (along > 0.0 && along < 0.5 * r->length && std::fabs (across) < RUNWAY_HALF && std::fabs (sp->alt0 - ground) < v->Size () + 50.0)
@@ -205,26 +205,31 @@ Result OnPad (Planet *pl, const std::string &base, int pad, const std::string &c
 	return Make (cls, name, vs);
 }
 
+void RunwayPlace (const Planet *pl, const std::string &base, int rwy, int end, double size, double &lng, double &lat, double &hdg)
+{
+	const RwySpec *rs = const_cast<Planet*> (pl)->GetBase (base.c_str ())->RwyStatus (rwy);
+	const double inset = RUNWAY_CLEAR + size;
+	if (end == 0) RunwayStart (rs->lng1, rs->lat1, rs->lng2, rs->lat2, pl->Size (), inset, lng, lat, hdg);
+	else RunwayStart (rs->lng2, rs->lat2, rs->lng1, rs->lat1, pl->Size (), inset, lng, lat, hdg);
+	if (hdg < 0.0) hdg += 2.0 * PI;
+}
+
 Result OnRunway (Planet *pl, const std::string &base, int rwy, int end, const std::string &cls, const std::string &name)
 {
 	Result r;
 	if (!(r.err = RunwayRefusal (pl, base, rwy, end, cls)).empty ()) return r;
 	if (cls.empty ()) { r.err = "no vessel class"; return r; }
-	const RwySpec *rs = pl->GetBase (base.c_str ())->RwyStatus (rwy);
-	double inset = RUNWAY_CLEAR + ClassSize (cls);
 	VESSELSTATUS2 vs;
 	memset (&vs, 0, sizeof (vs));
 	vs.version = 2;
 	vs.rbody = (OBJHANDLE)pl;
 	vs.status = 1;
-	if (end == 0) RunwayStart (rs->lng1, rs->lat1, rs->lng2, rs->lat2, pl->Size (), inset, vs.surf_lng, vs.surf_lat, vs.surf_hdg);
-	else RunwayStart (rs->lng2, rs->lat2, rs->lng1, rs->lat1, pl->Size (), inset, vs.surf_lng, vs.surf_lat, vs.surf_hdg);
-	if (vs.surf_hdg < 0.0) vs.surf_hdg += 2.0 * PI;
+	RunwayPlace (pl, base, rwy, end, ClassSize (cls), vs.surf_lng, vs.surf_lat, vs.surf_hdg);
 	vs.arot.x = 10.0;
 	return Make (cls, name, vs);
 }
 
-std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls)
+std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string &cls, const Vessel *self)
 {
 	std::string err;
 	if (!Surface (pl, err)) return err;
@@ -233,7 +238,7 @@ std::string GroundRefusal (Planet *pl, double lng, double lat, const std::string
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		const SurfParam *sp = v->GetSurfParam ();
-		if (!sp || sp->ref != pl || v->KillPending () || v->Destroyed () || sp->alt > v->Size () + 10.0) continue;
+		if (v == self || !sp || sp->ref != pl || v->KillPending () || v->Destroyed () || sp->alt > v->Size () + 10.0) continue;
 		double dn = (sp->lat - lat) * pl->Size (), de = remainder (sp->lng - lng, 2.0 * PI) * pl->Size () * cos (lat);
 		if (std::hypot (dn, de) < reach + v->Size ()) return std::string ("too near ") + v->Name ();
 	}

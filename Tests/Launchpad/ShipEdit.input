@@ -1,0 +1,245 @@
+# [edit] A ship changed on the world's map (Src/Platform/posix/WorldShellEdit.cpp,
+# Src/Orbiter/ShipEdit.h), as a player does it: from the flight menu, moved to a
+# pad, on an orbit, to a state, set down again with its gear down, turned, its
+# tanks, each undone; a second ship removed, the last one kept. Worlds go to
+# TestWorlds4 (ShipEditTest.cmake).
+
+timeout 20
+waitfor @shell.stepin
+wait 10
+lua function V (n) return vessel.get_interface (n or "DV-01") end
+lua function near (n, a, b, e) check (n, math.abs (a - b) <= e, string.format ("%.6f, expected %.6f +- %g", a, b, e)) end
+lua function there (f) local h = io.open ("TestWorlds4/My world/Saves/" .. f, "r"); if h then h:close () end; return h ~= nil end
+lua function state (n) local v = V (n); local e = oapi.get_objhandle ("Earth"); local g = oapi.get_globalpos (e); local w = oapi.get_globalvel (e); return vec.sub (oapi.get_globalpos (v:get_handle ()), g), vec.sub (oapi.get_globalvel (v:get_handle ()), w) end
+lua function landed (n) return V (n):get_flightstatus () % 2 == 1 end
+lua function gear () return V ():get_channel ("dgv:gear") end
+lua function equ () local p = V ():get_equpos (); return p.lng, p.lat, p.rad end
+lua lng0, lat0 = equ ()
+
+# from the flight: the menu's entry opens the map at the ship
+click @shell.stepin
+wait 30
+key Escape
+waitfor "@ui:Change this ship"
+click "@ui:Change this ship"
+waitfor @shell.edit.go
+wait 10
+lua check ("nothing saved yet", not there ("change-0001.scn"), "saved before a change")
+
+# to a pad, and back
+waitfor @shell.site.Pad_3
+click @shell.site.Pad_3
+wait 3
+click @shell.edit.go
+wait 15
+lua lng1, lat1 = equ (); check ("on the pad", landed () and math.abs (lng1 - lng0) + math.abs (lat1 - lat0) > 1e-6, "not moved")
+lua check ("pad taken", oapi.get_basebyname (oapi.get_objhandle ("Earth"), "Cape Canaveral") ~= nil and there ("change-0001.scn"), "no save before the change")
+click @shell.edit.undo
+wait 15
+lua a, b = equ (); near ("undone lng", a, lng0, 1e-8); near ("undone lat", b, lat0, 1e-8); check ("undone landed", landed (), "in flight")
+
+# an orbit: its numbers
+click @shell.edit.orbit
+wait 3
+click @shell.edit.ap
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 500
+key Tab
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 350
+key Tab
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 51.6
+key Tab
+wait 3
+click @shell.edit.go
+wait 15
+lua R = oapi.get_size (oapi.get_objhandle ("Earth")); el, prm = V ():get_elementsex (oapi.get_objhandle ("Earth")); near ("apoapsis", (prm.ApD - R) / 1e3, 500, 0.5); near ("periapsis", (prm.PeD - R) / 1e3, 350, 0.5)
+lua check ("in flight", not landed (), "still landed")
+lua p, w = state (); f = vec.sub (V ():local2global ({x=0,y=0,z=1}), V ():local2global ({x=0,y=0,z=0})); near ("along its way", vec.dotp (f, w) / vec.length (w), 1, 1e-4)
+
+# turned: retrograde, a spin, and both undone
+click @shell.edit.turn
+waitfor @shell.edit.retrograde
+wait 3
+click @shell.edit.retrograde
+wait 10
+lua function along () local p, w = state (); local f = vec.sub (V ():local2global ({x=0,y=0,z=1}), V ():local2global ({x=0,y=0,z=0})); return vec.dotp (f, w) / vec.length (w) end
+lua near ("retrograde", along (), -1, 1e-4)
+click @shell.edit.pitch
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 30
+key Tab
+wait 10
+lua near ("pitch", math.deg (V ():get_pitch ()), 30, 0.2)
+click @shell.edit.spin.x
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 2
+key Tab
+wait 2
+lua near ("spin", math.deg (V ():get_angvel ().x), 2, 0.05)
+click @shell.edit.spin.stop
+wait 10
+lua near ("spin stopped", vec.length (V ():get_angvel ()), 0, 1e-4)
+click @shell.edit.undo
+wait 2
+click @shell.edit.undo
+wait 2
+click @shell.edit.undo
+wait 2
+click @shell.edit.undo
+wait 10
+lua near ("prograde again", along (), 1, 1e-3)
+
+# exact: 10 km over the equator at longitude 0, standing still over the ground
+click @shell.edit.move
+wait 3
+click @shell.edit.exact
+wait 3
+click @shell.edit.ground
+wait 3
+click @shell.edit.px
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 6381.01
+key Tab
+text 0
+key Tab
+text 0
+key Tab
+text 0
+key Tab
+text 0
+key Tab
+text 200
+key Tab
+wait 3
+click @shell.edit.go
+wait 2
+lua a, b, r = equ (); near ("longitude", math.deg (a), 0, 0.01); near ("latitude", math.deg (b), 0, 0.01); near ("height", r, 6381010, 60)
+lua near ("ground speed", V ():get_groundspeed (), 200, 4)
+
+# under the ground: refused, and nothing to undo from it
+wait 10
+click @shell.edit.px
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 6000
+key Tab
+wait 3
+click @shell.edit.go
+waitfor @shell.edit.error
+lua a, b, r = equ (); check ("refused under the ground", r > 6.3e6, "moved")
+
+# back on the orbit; flown, its gear raised; then set down on a pad: on its wheels
+click @shell.edit.undo
+wait 15
+lua el, prm = V ():get_elementsex (oapi.get_objhandle ("Earth")); near ("the orbit again", (prm.ApD - R) / 1e3, 500, 1)
+click @shell.edit.done
+waitfor @shell.getin
+click @shell.getin
+wait 30
+key G
+wait 300
+lua g0 = gear (); check ("gear going up", g0 < 1, "down")
+key Escape
+waitfor "@ui:Change this ship"
+click "@ui:Change this ship"
+waitfor @shell.edit.place
+click @shell.edit.place
+wait 3
+waitfor @shell.where.China_Lake
+click @shell.where.China_Lake
+waitfor @shell.site.Pad_3
+click @shell.site.Pad_3
+wait 3
+click @shell.edit.go
+wait 20
+lua check ("set down", landed () and gear () == 1, "gear " .. tostring (gear ()))
+
+# its tanks: a slider held and drawn is one change
+click @shell.edit.fuel
+waitfor @shell.edit.tank.all
+wait 3
+lua m0 = V ():get_propellantmass (V ():get_propellanthandle (0)); M = V ():get_propellantmaxmass (V ():get_propellanthandle (0))
+click @shell.edit.tank.1+60,0
+wait 5
+lua m1 = V ():get_propellantmass (V ():get_propellanthandle (0)); check ("less fuel", m1 < 0.9 * M and m1 > 0.01 * M, m1 .. " of " .. M)
+click @shell.edit.undo
+wait 5
+lua near ("fuel again", V ():get_propellantmass (V ():get_propellanthandle (0)), m0, 1e-3 * M)
+
+# the only ship stays
+click @shell.edit.remove
+waitfor @shell.edit.remove.yes
+click @shell.edit.remove.yes
+waitfor @shell.edit.error
+lua check ("the last ship stays", V () ~= nil and vessel.get_count () >= 1, "gone")
+click @shell.edit.done
+waitfor @shell.ship.change
+
+# another ship put: docked (by the script), moved away alone, docked again by Undo; then removed
+click @shell.site.Pad_2
+waitfor @shell.put.only
+wait 3
+click @shell.put.only
+wait 20
+lua n = vessel.get_count (); check ("put", n == 2, n .. " ships")
+lua for i = 0, n - 1 do local v = vessel.get_interface (i); if v:get_name () ~= "DV-01" then other = v:get_name () end end; oapi.write_log ("ShipEdit: the other ship is " .. other)
+click @shell.site.Pad_2
+waitfor @shell.ship.change
+click @shell.ship.change
+waitfor @shell.edit.orbit
+wait 3
+click @shell.edit.orbit
+wait 3
+click @shell.edit.go
+wait 15
+lua check ("the other in orbit", not landed (other) and landed (), "not moved")
+lua function docked () return V (other):get_dockstatus (V (other):get_dockhandle (0)) ~= nil end
+lua r = V ():dock (V (other):get_handle (), 0, 0, 2); check ("docked", r == 0 and docked (), "dock: " .. tostring (r))
+wait 3
+click @shell.edit.ap
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 900
+key Tab
+wait 3
+click @shell.edit.go
+wait 15
+lua check ("moved alone", not docked () and not landed (), "still docked")
+lua near ("its orbit", (select (2, V (other):get_elementsex (oapi.get_objhandle ("Earth"))).ApD - R) / 1e3, 900, 1)
+click @shell.edit.undo
+wait 15
+lua check ("docked again", docked (), "not docked")
+lua near ("its orbit again", (select (2, V (other):get_elementsex (oapi.get_objhandle ("Earth"))).ApD - R) / 1e3, 300, 1)
+waitfor @shell.edit.remove
+wait 3
+click @shell.edit.remove
+waitfor @shell.edit.remove.yes
+click @shell.edit.remove.yes
+wait 20
+lua check ("removed", vessel.get_count () == 1 and V () ~= nil and vessel.get_focusinterface ():get_name () == "DV-01", vessel.get_count () .. " ships")
+lua check ("one save a visit", there ("change-0002.scn") and not there ("change-0003.scn"), "not two")
+waitfor @shell.stepin
+click @shell.stepin
+wait 30
+lua check ("in the ship", select (2, oapi.get_cameramode ()) == "cockpit", "camera outside")
+lua oapi.write_log ("ShipEdit.input: at its end")
+key Escape
+waitfor "@ui:Save and quit"
+click "@ui:Save and quit"
+wait 60

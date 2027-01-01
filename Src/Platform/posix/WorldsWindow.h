@@ -98,6 +98,12 @@ inline std::string Anchor (std::string s) { for (char &c : s) if (c == ' ') c = 
 	float Spaced (const char *text, float spacing, ImU32 col, float size, ImVec2 p);
 	/// wrapped text in a palette colour (ui::Colour)
 	void Wrapped (const std::string &s, int colour);
+	/// a card's title; its big buttons (main: the one Enter presses); a sentence's capital (WorldShell.cpp)
+	void Title (const std::string &s);
+	bool Big (const char *label, bool main = true);
+	std::string Capital (std::string s);
+	/// "28.52° N, 80.67° W" [rad]
+	std::string Coord (double lng, double lat);
 }
 
 #endif // !__WORLDSWINDOW_H

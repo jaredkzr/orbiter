@@ -95,6 +95,7 @@ set(common_src
 	Builder.cpp
 	Launch.cpp
 	LaunchSpawn.cpp
+	ShipEdit.cpp
 	VesselClasses.cpp
 	DlgLaunch.cpp
 	BaseEdit.cpp

@@ -2410,6 +2410,14 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 {
 	if (msgid == VMSG_PANELKEY) return cockpit->PanelKey (prm) ? 1 : 0;
 	if (msgid == VMSG_PARTLOST) { PartsLost (); return 0; }
+	if (msgid == VMSG_GEAR) {
+		if (prm >= 0) {
+			door[GEAR].pos = door[GEAR].target = prm ? 1 : 0;
+			SetAnimation (door[GEAR].anim, door[GEAR].pos);
+			SetTouchdown (prm != 0);
+		}
+		return door[GEAR].pos < 1 ? 1 : 2;
+	}
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
 		std::string name = c->name;
