@@ -26,3 +26,4 @@ wheel 30
 click "@ui:Current ship"
 waitfor "@ui:Maximum thrust (vacuum)"
 lua check ("object_info", true, "both buttons show their object")
+exit
