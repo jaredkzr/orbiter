@@ -1088,7 +1088,7 @@ double Camera::GroundElevation (const Planet *ref, double lng, double lat, doubl
 	double elev = 0.0;
 	ElevationManager *emgr = ref->ElevMgr();
 	if (emgr) {
-		int reslvl = (int)(32.0-log(max(go.alt,100.0))*LOG2);
+		int reslvl = (int)(32.0-log(max(alt,100.0))*LOG2);
 		elev = emgr->Elevation (lat, lng, reslvl, &etile);
 	}
 	return elev;
