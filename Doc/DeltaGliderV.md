@@ -289,7 +289,7 @@ the headrest). Alt and the arrow keys (Orbiter layout: Ctrl) turn the head: from
 Alt+Left from Docking is a **passenger's seat**: a view only, nothing is in reach (Alt+Right leads back). With the living
 module aboard, Alt+Left leads on into it.
 
-**Out of the seat** (O, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
+**In the cabin** (O, Leave or return to seat, SEAT once more while seated, or Alt+Up from a passenger's seat): the pilot moves about the cabin, the
 airlocks and the living module. In free fall they float; with weight (on the ground, in the air, under thrust) they walk, step
 over sills, stoop under door frames and climb down into the footwell. Walls, furniture and shut doors stop them.
 
@@ -385,7 +385,7 @@ ship's oxygen, and smoke or bad air does not harm them; low pressure still does.
 
 On the safety page (SAF) MSK works the masks, and it says what is wrong and what to do. None of it would damage the ship: a fire left alone burns
 its fuse through after four minutes, a hole empties the cabin in hours. Smoke and thin air harm the crew only with Orbiter's
-"Systems failures" option.
+"System failures" option.
 
 Saved with the flight: `SAFETY`, `OPEN`, `SYS CTRL` and `SYS SMOKE` lines. Channels: `dgv:safety:<fire, fire_level, leak, charge, spares, smoke, smoke_mod,
 mask, masks_out, hole_x, .., Access1..3>`; to set, for tests: `dgv:safety:fault` (0 any, 1 fuse, 2 fire, 3 leak), `dgv:safety:Access1`; controls `fuse_<lamps, fan, heater,
@@ -576,13 +576,13 @@ front, open to the airlock), satellite (2), medium and small crate (2, 1), suppl
 by default.
 
 The **payload window** (PAYLOAD BAY on the Docking page, or Alt+P) draws the bay to scale from above and from the side. Landed,
-stopped and with the bay doors open, choose a plan or add payloads from the list (pointed at, one shows where it would go),
-drag them along the bay or move them with the buttons, then APPLY; until then nothing changes. The balance bar shows the
+stopped and with the bay doors open, choose a loadout or add payloads from the list (pointed at, one shows where it would go),
+drag them along the bay or move them with the buttons, then Apply; until then nothing changes. The balance bar shows the
 centre of mass with empty (white) and full tanks (blue) in the range the ship flies well in. A payload that stays aboard or
 moves keeps what is left in it; taken off and added anew it is full. Passengers board at once with + and -. Otherwise the
 window only shows.
 
-**Set down** puts the selected satellite or crate on the ground beside the ship, 12 m out so that the ship can roll away
+**Unload** puts the selected satellite or crate on the ground beside the ship, 12 m out so that the ship can roll away
 (up to eight, first on the left). It stays there, also in a saved scenario, on any ground. What stands within 20 m of a
 landed ship with its bay doors open is listed under the drawings and loads into the foremost place it fits. Living module,
 tank and supply pack are fixed to the ship.
@@ -597,7 +597,7 @@ systems run only while it, or the ship it is aboard, is the one flown. Channels:
 `sat:turn`; scenario: `WINGS <out> <turn> <seconds since its release, -1: done>` and `SYS` lines. Another payload gets
 systems with the key `systems` in its file; the wings are the satellite mesh's.
 
-**In the living module** (Alt+Left from the passenger's seat, or Look inside in the payload window): by day two benches and a
+**In the living module** (Alt+Left from the passenger's seat, or Cabin view in the payload window): by day two benches and a
 table for four, by night the table folds down against the rear wall and four beds come out. The wall panel beside the washroom shows
 its air, temperature and the days the supplies last. Its keys, also in the payload window:
 
@@ -716,14 +716,14 @@ way out is the docking port's own hatch: eight petals that open outwards, 0.7 m 
 - Channels `dgv:nose_inner`, `dgv:nose_outer` (0 shut .. 1 open), `sys:press:nose`, `sys:store:n2`; actions `toggle:nose_in`,
   `toggle:nose_out`, `toggle:cab_vent`.
 
-## The Systems failures option
+## The System failures option
 
 Off (the default, "Warnings only"): the systems warn but the crew is never
-harmed. On ("Failures can end the flight"): bad air or temperature in the
+harmed. On ("Full"): bad air or temperature in the
 cabin impairs, then incapacitates the crew; an incapacitated crew ends the
 flight: thrust, keys, the MFD's buttons and every switch are refused and a
-banner says why ("Crew incapacitated: Cabin CO2 reached 4.0 kPa. The flight is
-over; reload to try again."). Example: with the scrubber off, CO2 reaches the
+banner says why ("Crew incapacitated: Cabin CO2 reached 4.0 kPa. Flight over.
+Load a save to continue."). Example: with the scrubber off, CO2 reaches the
 incapacitating 4 kPa after about 15 hours with the pilot alone, about 3 with four passengers; the crew is incapacitated two
 minutes later.
 

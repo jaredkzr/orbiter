@@ -487,7 +487,7 @@ and on). Toggling steps to the next position, round.
 | `do` | object or [object] | the effects, in order |
 | `enabledWhen` | string | a channel expression; the key does nothing while it does not hold |
 | `event` | string | the flight recorder's event type (default `ACTION`) |
-| `arm` | object | [impl13] `{"speed": v, "alt": h}`: the key or a step only arms the action; it runs by itself once the airspeed is below v [m/s] and the height over the ground below h [m] (a parachute: "Chute armed, opens below ..." on the test-flight card) |
+| `arm` | object | [impl13] `{"speed": v, "alt": h}`: the key or a step only arms the action; it runs by itself once the airspeed is below v [m/s] and the height over the ground below h [m] (a parachute: "Parachute armed, opens below ..." on the test-flight card) |
 
 Effects: `{"toggle": "<anim>"}` (open or opening: close; else open, as
 the DG's gear); `{"set": "<anim>", "value": v}` (move to v);

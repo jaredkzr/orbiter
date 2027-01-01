@@ -390,7 +390,7 @@ These are for testing and tuning (`1` turns a feature on, `0` off).
 | `ORBITER_AUDIO_TEST_TONE=<vessel>[:<Hz>[:<level>]]` | a sine on a vessel, heard as any sound source: travel time, Doppler, shock cone (tests) |
 | `ORBITER_AUDIO_LOG=1` | what is heard of each sound source (travel time, Doppler, levels), twice a second in `Orbiter.log` (`2`: silent ones too); sonic booms also on the console (`events`: the moments only - callouts, booms, the drive - not each source's state) |
 | `ORBITER_AUDIO_VESSELS=0` | no sounds of the vessels themselves (engines, thrusters, air): only test tones |
-| `ORBITER_AUDIO_ADAPT=1`, `ORBITER_AUDIO_ADAPT=0` | the adapting listening level on / off, whatever the settings' "Dynamic range" says (renders: off by default, the physical levels) |
+| `ORBITER_AUDIO_ADAPT=1`, `ORBITER_AUDIO_ADAPT=0` | the adapting listening level on / off, whatever the settings' "Dynamic range compression" says (renders: off by default, the physical levels) |
 | `ORBITER_AUDIO_RADIO=0` | no radio: chatter, the ground's replies (tests) |
 | `ORBITER_AUDIO_MUSIC=1`, `ORBITER_AUDIO_MUSIC=0` | the music on / off, whatever the settings say (renders: off by default) |
 | `ORBITER_AUDIO_HRTF=1`, `ORBITER_AUDIO_HRTF=0` | binaural sound (headphones, `Sound/HRTF/kemar.hrtf`) on / off, whatever the settings' "Headphones" says |

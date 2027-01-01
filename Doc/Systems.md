@@ -206,7 +206,7 @@ Overrides of the default thresholds below, by code and level:
 Cabin alerts use the crew volume; a ship without crew has none.
 
 **The failures gate.** Crew status escalates only when failures are enabled
-(`SetFailuresEnabled`; the game's "Systems failures" option). Off: alerts
+(`SetFailuresEnabled`; the game's "System failures" option). Off: alerts
 still raise and dead buses still kill their loads, but the crew is never
 harmed. On: any impair-level condition held 60 s → `Impaired`; any
 incapacitate-level condition held 120 s → `Incapacitated`, which is final for
@@ -312,12 +312,12 @@ does; `Doc/DeltaGliderV.md`):
 | `sys:crew` | 0 nominal, 1 impaired, 2 incapacitated |
 | `sys:caution`, `sys:warning`, `sys:alerts` | master lights; number of alerts |
 | `sys:alert:<code>` | 0 none, 1 caution, 2 warning (e.g. `sys:alert:RX_HOT:rx1`) |
-| `sys:failures` | the Systems failures option |
+| `sys:failures` | the System failures option |
 | `sys:reasonlen` | length of the crew status's reason (tests) |
 
   Actions (`oapiVesselAction`, Lua `v:do_action`): `quickstart`, `cold`,
   `toggle:<control>`.
-- The **Systems failures** option (Settings, Simulation: "Warnings only" /
-  "Failures can end the flight"; `SystemsFailures` in Orbiter.cfg;
+- The **System failures** option (Settings, Simulation: "Warnings only" /
+  "Full"; `SystemsFailures` in Orbiter.cfg;
   `ORBITER_SYSTEMS_FAILURES=0/1` overrides) is read each step through
   `oapiSystemsFailures()`.
