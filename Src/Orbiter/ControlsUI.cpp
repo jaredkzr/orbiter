@@ -28,11 +28,11 @@ namespace {
 const std::vector<Row> &Pairs ()
 {
 	static const std::vector<Row> p = {
-		{"Nose down, up", {"pitch_down", "pitch_up"}}, {"Yaw", {"yaw_left", "yaw_right"}}, {"Roll", {"roll_left", "roll_right"}},
+		{"Pitch down, up", {"pitch_down", "pitch_up"}}, {"Yaw", {"yaw_left", "yaw_right"}}, {"Roll", {"roll_left", "roll_right"}},
 		{"Forward, back", {"move_forward", "move_back"}}, {"Left, right", {"move_left", "move_right"}}, {"Up, down", {"move_up", "move_down"}},
-		{"Nose down, up", {"fine_pitch_down", "fine_pitch_up"}}, {"Yaw", {"fine_yaw_left", "fine_yaw_right"}}, {"Roll", {"fine_roll_left", "fine_roll_right"}},
+		{"Pitch down, up", {"fine_pitch_down", "fine_pitch_up"}}, {"Yaw", {"fine_yaw_left", "fine_yaw_right"}}, {"Roll", {"fine_roll_left", "fine_roll_right"}},
 		{"Forward, back", {"fine_forward", "fine_back"}}, {"Left, right", {"fine_left", "fine_right"}}, {"Up, down", {"fine_up", "fine_down"}},
-		{"Throttle", {"throttle_up", "throttle_down"}}, {"Full throttle, off", {"throttle_full", "throttle_cut"}},
+		{"Throttle", {"throttle_up", "throttle_down"}}, {"Full throttle, cut", {"throttle_full", "throttle_cut"}},
 		{"Full main, retro (held)", {"main_held", "retro_held"}}, {"Hover", {"hover_up", "hover_down"}}, {"Retro", {"retro_up", "retro_down"}},
 		{"Scramjets", {"scramjet_up", "scramjet_down"}}, {"Pods", {"pods_up", "pods_down"}},
 		{"Prograde, retrograde", {"prograde", "retrograde"}}, {"Normal, antinormal", {"normal", "antinormal"}},
@@ -40,14 +40,14 @@ const std::vector<Row> &Pairs ()
 		{"Airbrake", {"airbrake_out", "airbrake_in"}}, {"Outer, inner airlock", {"airlock_outer", "airlock_inner"}},
 		{"Robot arm: grapple, stow", {"arm_grapple", "arm_stow"}}, {"HUD, mode", {"hud", "hud_mode"}},
 		{"Panel, seat", {"panel_left", "panel_right", "panel_up", "panel_down"}}, {"Lean", {"lean_left", "lean_right", "lean_forward", "lean_back"}},
-		{"Shift the panel", {"shift_left", "shift_right", "shift_up", "shift_down"}}, {"Left, right MFD", {"mfd_left", "mfd_right"}},
-		{"Look", {"look_left", "look_right", "look_up", "look_down"}}, {"Camera round the ship", {"orbit_left", "orbit_right", "orbit_up", "orbit_down"}},
-		{"Ground camera: tilt", {"tilt_left", "tilt_right", "tilt_up", "tilt_down"}}, {"Closer, farther", {"closer", "farther"}},
-		{"Next, previous view", {"camera_next", "camera_previous"}}, {"Wider, narrower view", {"zoom_out", "zoom_in"}},
-		{"Wider, narrower, one step", {"zoom_out_step", "zoom_in_step"}}, {"Names in the sky, on the ground", {"names_sky", "names_ground"}},
-		{"Slower, faster", {"time_slower", "time_faster"}}, {"Save, load (hold)", {"save", "load"}}, {"Previous, next ship", {"ship_previous", "ship_next"}},
+		{"Pan panel", {"shift_left", "shift_right", "shift_up", "shift_down"}}, {"Left, right MFD", {"mfd_left", "mfd_right"}},
+		{"Look", {"look_left", "look_right", "look_up", "look_down"}}, {"Orbit camera", {"orbit_left", "orbit_right", "orbit_up", "orbit_down"}},
+		{"Tilt ground camera", {"tilt_left", "tilt_right", "tilt_up", "tilt_down"}}, {"Camera closer, farther", {"closer", "farther"}},
+		{"Next, previous view", {"camera_next", "camera_previous"}}, {"Zoom out, in", {"zoom_out", "zoom_in"}},
+		{"Zoom out, in one step", {"zoom_out_step", "zoom_in_step"}}, {"Planetarium, object labels", {"names_sky", "names_ground"}},
+		{"Decrease, increase time warp", {"time_slower", "time_faster"}}, {"Quicksave, quickload (hold)", {"save", "load"}}, {"Previous, next ship", {"ship_previous", "ship_next"}},
 		{"Move", {"walk_ahead", "walk_left", "walk_back", "walk_right"}}, {"Up, down", {"walk_up", "walk_down"}}, {"Turn", {"turn_left", "turn_right"}},
-		{"Turn 90 degrees", {"build_left", "build_right"}}, {"Turn 15 degrees", {"build_left_fine", "build_right_fine"}}, {"Undo, redo", {"build_undo", "build_redo"}},
+		{"Turn 90\xC2\xB0", {"build_left", "build_right"}}, {"Turn 15\xC2\xB0", {"build_left_fine", "build_right_fine"}}, {"Undo, redo", {"build_undo", "build_redo"}},
 	};
 	return p;
 }
@@ -329,7 +329,7 @@ void KeysPage::Draw (Orbiter *o)
 			Function (o, f, w);
 			n++;
 		}
-		if (!n) ui::TextDim ("Nothing found");
+		if (!n) ui::TextDim ("No results");
 	}
 	ImGui::EndChild ();
 	Assign (o);
@@ -348,8 +348,8 @@ void LoadBar (Orbiter *o)
 	const ImVec2 p (vp->Pos.x + (vp->Size.x - w) * 0.5f, vp->Pos.y + vp->Size.y * 0.42f);
 	dl->AddRectFilled (p, ImVec2 (p.x + w, p.y + h), ui::Col32 (ui::PANEL, 0.95f), ui::Px (8));
 	ui::PushFont (ui::GetFonts ().medium, ui::SIZE_BODY);
-	const ImVec2 t = ImGui::CalcTextSize ("Load");
-	dl->AddText (ImVec2 (p.x + (w - t.x) * 0.5f, p.y + ui::Px (8)), ui::Col32 (ui::TEXT), "Load");
+	const ImVec2 t = ImGui::CalcTextSize ("Quickload");
+	dl->AddText (ImVec2 (p.x + (w - t.x) * 0.5f, p.y + ui::Px (8)), ui::Col32 (ui::TEXT), "Quickload");
 	ui::PopFont ();
 	const float y = p.y + h - ui::Px (10), a = p.x + ui::Px (14), b = p.x + w - ui::Px (14);
 	dl->AddRectFilled (ImVec2 (a, y), ImVec2 (b, y + ui::Px (3)), ui::Col32 (ui::RAISED), ui::Px (2));
@@ -386,7 +386,7 @@ void Overlay::Display ()
 	};
 	std::vector<std::vector<Section>> cols;
 	if (c.Place (v) == controls::CABIN)
-		cols = {{pick ("Out of the seat", {"walk_ahead", "walk_up", "turn_left", "look_left", "use", "leave_seat"})}};
+		cols = {{pick ("Cabin", {"walk_ahead", "walk_up", "turn_left", "look_left", "use", "leave_seat"})}};
 	else {
 		Section ship {"Ship", {}};
 		for (Section &s : Sheet (g_pOrbiter, v)) if (s.title == v->Name ()) { ship.rows = s.rows; break; }
