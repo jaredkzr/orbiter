@@ -17,7 +17,7 @@ extern PlanetarySystem *g_psys;
 
 // a number of FloatStr or DistStr with its unit: "12.3k", "N" -> "12.3 kN"
 static std::string Si(const char *number, const char *unit) {
-	std::string s(number);
+	std::string s(*number == ' ' ? number+1 : number); // (the formatters' place for the sign)
 	if (s.size() > 2 && s.compare(s.size()-2, 2, "AU") == 0) return s.insert(s.size()-2, " ");
 	if (!s.empty() && strchr("kMGT", s.back())) s.insert(s.size()-1, " ");
 	else s += ' ';
@@ -161,7 +161,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Mean radius");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(Si (DistStr (vessel->Size())+1, "m").c_str());
+                ImGui::TextUnformatted(Si (DistStr (vessel->Size()), "m").c_str());
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Principal moments of inertia");
@@ -185,7 +185,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(1);
                     double th = vessel->GetThrusterGroupMaxth (thgrp[i]);
                     if (th > 0.0) {
-                        ImGui::TextUnformatted(Si (FloatStr (th)+1, "N").c_str());
+                        ImGui::TextUnformatted(Si (FloatStr (th), "N").c_str());
                     } else {
                         ImGui::Text("N/A");
                     }
@@ -268,20 +268,20 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Altitude");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(Si (DistStr (sp->alt)+1, "m").c_str());
+                ImGui::TextUnformatted(Si (DistStr (sp->alt), "m").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Ground speed");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(Si (FloatStr (sp->groundspd)+1, "m/s").c_str());
+                ImGui::TextUnformatted(Si (FloatStr (sp->groundspd), "m/s").c_str());
 
             Vector V (mul (sp->L2H, tmul (vessel->ProxyBody()->GRot(), sp->groundvel_glob)));
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Vertical speed");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(Si (V.y < 0.0 ? FloatStr (V.y) : FloatStr (V.y)+1, "m/s").c_str());
+                ImGui::TextUnformatted(Si (FloatStr (V.y), "m/s").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -330,7 +330,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Pressure");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(p)+1, "Pa").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(p), "Pa").c_str());
 
                 ImGui::EndTable();
             }
@@ -350,13 +350,13 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Dynamic pressure");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(dynp)+1, "Pa").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(dynp), "Pa").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("True airspeed");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(sp->airspd)+1, "m/s").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(sp->airspd), "m/s").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
@@ -368,19 +368,19 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Lift");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(L)+(L >= 0 ? 1:0), "N").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(L), "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Drag");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(D)+1, "N").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(D), "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Weight");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(Si (FloatStr(vessel->GetWeight())+1, "N").c_str());
+                    ImGui::TextUnformatted(Si (FloatStr(vessel->GetWeight()), "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
@@ -621,7 +621,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Surface pressure");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(Si (FloatStr (ap->p0)+1, "Pa").c_str());
+                ImGui::TextUnformatted(Si (FloatStr (ap->p0), "Pa").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -895,7 +895,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
                             ImGui::TableSetColumnIndex(0);
                             ImGui::TextUnformatted(nav->GetId());
                             ImGui::TableSetColumnIndex(1);
-                            ImGui::Text("%06.2f MHz, range %s", nav->GetFreq(), Si (DistStr (nav->GetRange())+1, "m").c_str());
+                            ImGui::Text("%06.2f MHz, range %s", nav->GetFreq(), Si (DistStr (nav->GetRange()), "m").c_str());
                     }
                 }
                 ImGui::EndTable();

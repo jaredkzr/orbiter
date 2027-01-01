@@ -63,7 +63,8 @@ local function main()
 		local t = f:read("*a"); f:close(); return t
 	end
 	local function count(t, pat) local n = 0; for _ in t:gmatch(pat) do n = n + 1 end return n end
-	local n0 = count(logtext(), "not available")
+	local REFUSED = "Landing gear up/down not available"
+	local n0 = count(logtext(), REFUSED)
 	oapi.set_focusobject("GW")
 	proc.wait_frames(2)
 	oapi.simulatebufferedkey(OAPI_KEY.G)
@@ -72,8 +73,8 @@ local function main()
 	proc.wait_frames(2)
 	local t = logtext()
 	check("refused key", gw:get_channel("anim:gear") == 1, "G on GW: the gear stays down")
-	check("refused message", count(t, "not available") - n0 == 1 and t:find(" not available") ~= nil,
-		string.format("one \"not available\" message for two presses (%d)", count(t, "not available") - n0))
+	check("refused message", count(t, REFUSED) - n0 == 1,
+		string.format("one \"not available\" message for two presses (%d)", count(t, REFUSED) - n0))
 	oapi.set_focusobject("GB")
 	proc.wait_frames(2)
 	oapi.simulatebufferedkey(OAPI_KEY.G) -- (GB, the focus now: allowed - its gear is up - but undone at once)

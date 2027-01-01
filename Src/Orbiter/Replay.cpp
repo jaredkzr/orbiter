@@ -487,7 +487,10 @@ void Replay::Display ()
 	ImGui::SetCursorPosY (y0);
 	bool exit = ui::SecondaryButton (ICON_LC_RADIO "  Live", ImVec2 (lw, bh));
 	uianchor::SetItem ("replay.live");
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Return to flight (%s)", g_pOrbiter->Controls ().Key ("replay").c_str ());
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) {
+		const std::string key = g_pOrbiter->Controls ().Key ("replay");
+		ImGui::SetTooltip ("%s", ("Return to flight" + (key.empty () ? "" : " (" + key + ")")).c_str ());
+	}
 	if (exit) {
 		ImGui::End ();
 		Exit ();
