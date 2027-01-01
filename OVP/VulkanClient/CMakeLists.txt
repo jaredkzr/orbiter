@@ -163,6 +163,7 @@ set(SHADER_SRC
 	Shaders/shock.frag
 	Shaders/shock_vapour.frag
 	Shaders/warp_field.frag
+	Shaders/warp_seat.frag
 	Shaders/scorch.vert
 	Shaders/scorch.frag
 	Shaders/particle_emit.comp

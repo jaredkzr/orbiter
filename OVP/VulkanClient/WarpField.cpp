@@ -6,14 +6,18 @@
 #include <cmath>
 #include "plasma_vol.vert.h"
 #include "warp_field.frag.h"
+#include "warp_seat.frag.h"
 
 namespace {
 	struct DrawPC { float toField[16], shape[4], box[4], look[4], misc[4]; }; // (warp_field.frag; the box as plasma_vol.vert draws it)
 	static_assert (sizeof (DrawPC) <= 128, "push constants");
 	constexpr float HALF = 3.4f, AFT = -9.0f, AHEAD = 7.0f; // the box [sizes]
+	constexpr float SEAT_HALF = 9.0f, SEAT_AFT = -14.0f, SEAT_AHEAD = 70.0f, SEAT_RUN = 3.0f; // from within; how much faster they run
 
 	// subtle, medium, strong: the light bent [pixels at 1440 lines], the rim's light, the threads' (of white), their number
 	const struct { float bend, rim, thread, many; } LOOK[3] = { { 7.0f, 0.10f, 0.10f, 0.06f }, { 14.0f, 0.26f, 0.24f, 0.10f }, { 26.0f, 0.60f, 0.60f, 0.17f } };
+	// from within: the threads' width [of the view's height], the light round the course, the threads' (of white), their number
+	const struct { float wide, glow, thread, many; } SEAT[3] = { { 0.0011f, 0.010f, 0.17f, 0.11f }, { 0.0014f, 0.022f, 0.38f, 0.20f }, { 0.0019f, 0.050f, 0.85f, 0.32f } };
 }
 
 bool WarpFieldRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout)
@@ -71,8 +75,9 @@ bool WarpFieldRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout
 	const VkFormat fmt[2] = { ctx->sceneFormat, VK_FORMAT_R8_UNORM }; // (Scene::REACTIVE_FORMAT)
 	VkPipelineRenderingCreateInfo rci{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
 	rci.colorAttachmentCount = 2, rci.pColorAttachmentFormats = fmt, rci.depthAttachmentFormat = ctx->depthFormat;
-	const VkShaderModule m[2] = { ctx->CreateShaderModule (spv_plasma_vol_vert, spv_plasma_vol_vert_size), ctx->CreateShaderModule (spv_warp_field_frag, spv_warp_field_frag_size) };
-	const VkPipelineShaderStageCreateInfo st[2] = {
+	const VkShaderModule m[3] = { ctx->CreateShaderModule (spv_plasma_vol_vert, spv_plasma_vol_vert_size),
+		ctx->CreateShaderModule (spv_warp_field_frag, spv_warp_field_frag_size), ctx->CreateShaderModule (spv_warp_seat_frag, spv_warp_seat_frag_size) };
+	VkPipelineShaderStageCreateInfo st[2] = {
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, m[0], "main" },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, m[1], "main" } };
 	VkGraphicsPipelineCreateInfo g{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -80,6 +85,10 @@ bool WarpFieldRenderer::Init (vkc::Context *c, VkDescriptorSetLayout frameLayout
 	g.pViewportState = &vps, g.pRasterizationState = &rs, g.pMultisampleState = &ms, g.pDepthStencilState = &ds;
 	g.pColorBlendState = &cb, g.pDynamicState = &dy, g.layout = layout;
 	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &pipe));
+	// (from within: added to the scene)
+	st[1].module = m[2], att[0].blendEnable = VK_TRUE, att[0].colorBlendOp = att[0].alphaBlendOp = VK_BLEND_OP_ADD;
+	att[0].srcColorBlendFactor = att[0].dstColorBlendFactor = att[0].srcAlphaBlendFactor = att[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &seat));
 	for (VkShaderModule x : m) vkDestroyShaderModule (ctx->device, x, nullptr);
 	return true;
 }
@@ -88,7 +97,7 @@ void WarpFieldRenderer::Shutdown ()
 {
 	if (!ctx) return;
 	FreeImages ();
-	if (pipe) vkDestroyPipeline (ctx->device, pipe, nullptr), pipe = VK_NULL_HANDLE;
+	for (VkPipeline *p : { &pipe, &seat }) if (*p) vkDestroyPipeline (ctx->device, *p, nullptr), *p = VK_NULL_HANDLE;
 	if (layout) vkDestroyPipelineLayout (ctx->device, layout, nullptr);
 	if (setLayout) vkDestroyDescriptorSetLayout (ctx->device, setLayout, nullptr);
 	if (pool) vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -124,8 +133,10 @@ void WarpFieldRenderer::CreateImages ()
 
 void WarpFieldRenderer::SetPrepass (VkImageView prepass)
 {
-	if (!pipe || !wanted) return;
-	const bool anew = gen != ctx->SwapchainGeneration () || !source.image;
+	if (!pipe) return;
+	if (!level) { if (source.image) FreeImages (); wanted = outside = false; return; } // (turned off: its memory back)
+	if (!wanted) return;
+	const bool anew = outside && (gen != ctx->SwapchainGeneration () || !source.image);
 	if (!anew && prepass == prepassView && ready) return;
 	if (anew) CreateImages ();
 	else ctx->WaitIdle (); // (the set may be in use)
@@ -134,11 +145,12 @@ void WarpFieldRenderer::SetPrepass (VkImageView prepass)
 	const VkImageLayout R = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	const VkDescriptorImageInfo ii[2] = { { nearestClamp, prepassView, R }, { linearClamp, source.view, R } };
 	VkWriteDescriptorSet w[2]{};
-	for (uint32_t i = 0; i < 2; i++) {
+	const uint32_t N = source.image ? 2 : 1; // (from within the ship no copy is read: warp_seat.frag)
+	for (uint32_t i = 0; i < N; i++) {
 		w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w[i].dstSet = set, w[i].dstBinding = i, w[i].descriptorCount = 1;
 		w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, w[i].pImageInfo = &ii[i];
 	}
-	vkUpdateDescriptorSets (ctx->device, 2, w, 0, nullptr);
+	vkUpdateDescriptorSets (ctx->device, N, w, 0, nullptr);
 	ready = true;
 }
 
@@ -153,15 +165,19 @@ void WarpFieldRenderer::Begin (VkDescriptorSet fs, double simt, float wh)
 void WarpFieldRenderer::Add (double strength, double speed, double size, const VECTOR3 &centre, const VECTOR3 &dir, const VECTOR3 &ref, bool inside)
 {
 	if (!On () || strength < 0.005 || !(size > 0.0)) return;
-	wanted = true; // (the image: made at the next frame's start)
-	if (!ready || ships.size () >= 4) return;
+	wanted = true, outside |= !inside; // (the image: made at the next frame's start)
+	if (!ready || (!inside && !source.image) || ships.size () >= 4) return;
 	const double dist = length (centre);
 	if (size < 0.004 * dist) return;
 	// (faster by each power of ten, from 1.5 sizes a second by a planet to some 6 between the worlds)
 	if (ships.empty ()) run = std::fmod (run + step * (1.5 + 0.9 * std::max (0.0, std::log10 (std::max (speed, 1.0)) - 5.0)), 7200.0);
 	Ship s;
 	s.strength = strength, s.run = run, s.size = size, s.dist = dist, s.inside = inside;
-	const VECTOR3 e3 = unit (dir), e1 = unit (crossp (e3, ref)), e2 = crossp (e3, e1);
+	const VECTOR3 e3 = unit (dir);
+	VECTOR3 e1 = crossp (e3, ref);
+	if (length (e1) < 1e-3) e1 = crossp (e3, std::fabs (e3.x) < 0.7 ? _V(1, 0, 0) : _V(0, 1, 0)); // (its up along the course)
+	e1 = unit (e1);
+	const VECTOR3 e2 = crossp (e3, e1);
 	const MATRIX3 R = _M (e1.x, e1.y, e1.z, e2.x, e2.y, e2.z, e3.x, e3.y, e3.z);
 	const double k = 1.0 / size;
 	s.toField = Mat4::Scale (k, k, k) * Mat4::FromRotTrans (R, -mul (R, centre));
@@ -192,20 +208,26 @@ void WarpFieldRenderer::Prepare ()
 
 void WarpFieldRenderer::Draw ()
 {
-	if (!prepared || !Pending ()) return;
+	if (ships.empty ()) return;
 	VkCommandBuffer cmd = ctx->Cmd ();
 	const VkDescriptorSet sets[2] = { frameSet, set };
-	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
 	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 0, nullptr);
 	const auto &L = LOOK[std::clamp (level, 1, 3) - 1];
+	const auto &S = SEAT[std::clamp (level, 1, 3) - 1];
 	for (const Ship &s : ships) {
+		if (!s.inside && !prepared) continue;
 		DrawPC p{};
 		s.toField.ToFloat (p.toField);
 		const float k = (float)s.strength;
 		p.shape[0] = 1.12f, p.shape[1] = 1.45f, p.shape[2] = (float)s.size, p.shape[3] = HALF; // (the shell across, along)
 		p.box[0] = AFT, p.box[2] = AHEAD, p.box[3] = (float)s.run;
-		p.look[0] = s.inside ? 0.0f : L.bend * ctx->RenderExtent ().height / 1440.0f * k;
-		p.look[1] = s.inside ? 0.0f : L.rim * white * k, p.look[2] = L.thread * white * k, p.look[3] = L.many;
+		p.look[0] = L.bend * ctx->RenderExtent ().height / 1440.0f * k;
+		p.look[1] = L.rim * white * k, p.look[2] = L.thread * white * k, p.look[3] = L.many;
+		if (s.inside) {
+			p.shape[3] = SEAT_HALF, p.box[0] = SEAT_AFT, p.box[2] = SEAT_AHEAD, p.box[3] *= SEAT_RUN;
+			p.look[0] = S.wide, p.look[1] = S.glow * white * k, p.look[2] = S.thread * white * k, p.look[3] = S.many;
+		}
+		vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s.inside ? seat : pipe);
 		vkCmdPushConstants (cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof (p), &p);
 		vkCmdDraw (cmd, 36, 1, 0, 0);
 	}
