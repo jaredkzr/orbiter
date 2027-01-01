@@ -20,6 +20,7 @@ void Vessel::StepRumble ()
 	Rumble::Air air;
 	const bool on = fstatus == FLIGHTSTATUS_FREEFLIGHT && sp.is_in_atm && !attach && !supervessel && !destroyed && !bSurfaceContact && !water.wet;
 	if (on && sp.dynp > 1.0) {
+		air.limit = rumbleLimit;
 		air.mass = mass, air.size = size, air.q = sp.dynp, air.mach = sp.atmM;
 		// the wings: a rolling ship's falling one meets the flow at a larger angle
 		const Vector &w = sp.airvel_ship;
@@ -85,4 +86,9 @@ DLLEXPORT bool oapiGetVesselRumble (OBJHANDLE hVessel, VECTOR3 *shift, MATRIX3 *
 	*shift = MakeVECTOR3 (s);
 	*rot = _M(q.m11, q.m12, q.m13, q.m21, q.m22, q.m23, q.m31, q.m32, q.m33);
 	return true;
+}
+
+DLLEXPORT void oapiSetVesselLimitBuffet (OBJHANDLE hVessel, double level)
+{
+	if (hVessel && ((Body*)hVessel)->Type () == OBJTP_VESSEL) ((Vessel*)hVessel)->SetLimitBuffet (level);
 }

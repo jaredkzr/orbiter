@@ -89,7 +89,7 @@ void Rumble::Step (const Air &air, bool on, double warp, double t, double dt)
 		// stall: with what the separated flow presses on the wing with, full from 0.4 g
 		const double press = air.q * air.wing / m;
 		for (int i = 0; i < 2; i++) {
-			h[i] = STALL * std::min (press * air.sep[i] / (0.4 * G), 1.0);
+			h[i] = STALL * std::max (std::min (press * air.sep[i] / (0.4 * G), 1.0), std::clamp (air.limit, 0.0, 1.0));
 			r[i] = NIBBLE * DEG * air.sep[i] * std::min (press / (0.5 * G), 1.0);
 		}
 		// re-entry: from about 20 Pa (98 km), full above 1 kPa (75 km), dying out from Mach 12 to 5 (50 to 40 km)

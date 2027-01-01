@@ -67,7 +67,15 @@ local function main()
 	launch(v, 9000, 100, 20, 10)
 	fly(v, 6, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
 	r = fly(v, 15, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
+	local warned = r.d
 	check("stall held off", r.aoa > 15 and r.aoa < 25 and r.a < math.rad(0.1), say(r))
+	check("limit felt", r.d > 0.0004 and r.d < 0.0015 and r.mean < 0.05 * r.a, string.format("a faint shake there, up to %.2f mm", r.d * 1000))
+
+	-- within the limits: none, in a glide nor in a good pull
+	launch(v, 4000, 150, 0, 6)
+	fly(v, 3, {[AIRCTRL.ELEVATORTRIM] = 0, [AIRCTRL.ELEVATOR] = 0.2}) -- (the last one fades)
+	r = fly(v, 5, {[AIRCTRL.ELEVATORTRIM] = 0, [AIRCTRL.ELEVATOR] = 0.2})
+	check("no shake within", r.d < 1e-4, "a fifth of the stick: " .. say(r))
 
 	-- the stall: put there again in every step, with the jets off (the flight computer would leave it)
 	local jets = v:get_rcsmode()
@@ -76,6 +84,7 @@ local function main()
 	fly(v, 2, nil, stalled)
 	r = fly(v, 15, nil, stalled)
 	check("stall", r.aoa > 30 and r.a > math.rad(0.1) and r.a < math.rad(1) and r.d > 0.0005 and r.d < 0.02 and r.mean < 0.05 * r.a, say(r))
+	check("stall stronger", r.d > 1.5 * warned, "more than the shake at the limit")
 	check("stall felt", r.shake < 0.5, string.format("the felt acceleration changes by up to %.2f m/s2 in a step: no tremble in it", r.shake))
 	v:set_rcsmode(jets)
 	for _, c in ipairs({AIRCTRL.ELEVATOR, AIRCTRL.ELEVATORTRIM}) do v:set_adclevel(c, 0) end
