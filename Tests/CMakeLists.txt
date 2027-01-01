@@ -269,6 +269,16 @@ set_target_properties(Relativity.Kinematics PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_test(NAME Relativity.Kinematics COMMAND $<TARGET_FILE:Relativity.Kinematics>)
 set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 
+# The way of a warp drive between the bodies: speed, course, drop-out point, arrival burn
+add_executable(Warp.Path Warp.Path.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/WarpPath.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Warp.Path PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Warp.Path Catch2::Catch2WithMain)
+set_target_properties(Warp.Path PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Warp.Path COMMAND $<TARGET_FILE:Warp.Path>)
+set_tests_properties(Warp.Path PROPERTIES TIMEOUT 60)
+
 # Kinds of stars (the Relativistic Travel MFD's list of targets)
 add_executable(Stars.Class Stars.Class.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/StarClass.cpp)
 target_include_directories(Stars.Class PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
