@@ -1209,9 +1209,10 @@ void WorldShell::DrawSites ()
 
 void WorldShell::DrawRight ()
 {
-	// (a ship being changed: a place clicked is where it is to go, its card stays; another ship clicked is that one's card)
+	// (a ship being changed: a place clicked is where it is to go, its card stays; another ship clicked is the one to go to, or else that one's card)
 	if (!edit.ship.empty ()) {
-		if (card == SHIP && ship != edit.ship) edit.ship.clear ();
+		if (card == SHIP && ship != edit.ship && edit.tab == 0 && edit.to == edit.SHIP) edit.mate = ship, edit.port = edit.theirs = -1, ship = edit.ship, card = EDIT;
+		else if (card == SHIP && ship != edit.ship) edit.ship.clear ();
 		else card = EDIT;
 	}
 	const float w = ui::Px (card == CONTINUE || card == SHIP || card == EDIT ? 442 : 400), x = W - ui::Px (42) - w, y = ui::Px (99);

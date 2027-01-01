@@ -31,6 +31,7 @@ public:
 	const AnimState2 &NconeState() const;
 	void OpenNcone ();
 	void CloseNcone ();
+	void SetNcone (bool open); ///< at once
 
 	const AnimState2 &LadderState() const;
 	void ExtendLadder();
@@ -61,6 +62,7 @@ public:
 	inline const AnimState2 &NconeState() const { return ncone_state; }
 	void OpenNcone();
 	void CloseNcone();
+	void SetNcone (bool open);
 	void RevertNcone ();
 	void clbkPostStep (double simt, double simdt, double mjd);
 	bool clbkLoadPanel2D (int panelid, PANELHANDLE hPanel, DWORD viewW, DWORD viewH);

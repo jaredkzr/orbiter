@@ -1,0 +1,135 @@
+# [edit] A ship put by another one on the world's map (Src/Platform/posix/
+# WorldShellEdit.cpp, Src/Orbiter/ShipEdit.h): beside one on the ground and in
+# orbit, docked to one (its nosecone opened), undone; what is refused. Worlds go
+# to TestWorlds5 (ShipEditTest.cmake).
+
+timeout 20
+waitfor @shell.stepin
+wait 10
+lua function V (n) return vessel.get_interface (n or "DV-01") end
+lua function near (n, a, b, e) check (n, math.abs (a - b) <= e, string.format ("%.6f, expected %.6f +- %g", a, b, e)) end
+lua function landed (n) return V (n):get_flightstatus () % 2 == 1 end
+lua E = oapi.get_objhandle ("Earth"); R = oapi.get_size (E)
+lua function sep (a, b) return vec.sub (oapi.get_globalpos (V (a):get_handle ()), oapi.get_globalpos (V (b):get_handle ())) end
+lua function rvel (a, b) return vec.length (vec.sub (oapi.get_globalvel (V (a):get_handle ()), oapi.get_globalvel (V (b):get_handle ()))) end
+lua function nose (n) return vec.sub (V (n):local2global ({x=0,y=0,z=1}), V (n):local2global ({x=0,y=0,z=0})) end
+lua function alt (n) return vec.length (vec.sub (oapi.get_globalpos (V (n):get_handle ()), oapi.get_globalpos (E))) - R end
+lua function way (n) local w = vec.sub (oapi.get_globalvel (V (n):get_handle ()), oapi.get_globalvel (E)); return vec.sdiv and vec.sdiv (w, vec.length (w)) or {x=w.x/vec.length (w), y=w.y/vec.length (w), z=w.z/vec.length (w)} end
+lua function docked (n) return V (n):get_dockstatus (V (n):get_dockhandle (0)) ~= nil end
+lua function cone (n) return V (n):get_channel ("dgv:nose") end
+lua lng0, lat0 = V ():get_equpos ().lng, V ():get_equpos ().lat
+
+# the only ship: no other to go to
+click @shell.stepin
+wait 30
+key Escape
+waitfor "@ui:Change this ship"
+click "@ui:Change this ship"
+waitfor @shell.edit.ship
+wait 10
+click @shell.edit.ship
+wait 3
+lua oapi.launch_orbit (E, {alt=400, inc=30, lan=40}, "DeltaGliderV", "A1"); oapi.launch_orbit (E, {alt=500, inc=51, lan=10}, "ISS", "S1")
+wait 10
+
+# beside one in orbit: ahead of it, on its orbit
+waitfor @shell.edit.mate.A1
+click @shell.edit.mate.A1
+wait 3
+click @shell.edit.go
+wait 2
+lua d = sep (nil, "A1"); S = V ():get_size () + V ("A1"):get_size ()
+lua near ("ahead: distance", vec.length (d), 100 + S, 1); near ("ahead: way", vec.dotp (d, way ("A1")) / vec.length (d), 1, 1e-3)
+lua near ("ahead: height", alt (), alt ("A1"), 1); near ("ahead: nose to it", vec.dotp (nose (), d) / vec.length (d), -1, 1e-3); check ("ahead: in flight", not landed (), "landed")
+lua near ("ahead: no drift", rvel (nil, "A1"), 0, 0.3)
+
+# above, at 250 m
+wait 10
+click @shell.edit.side.3
+click @shell.edit.gap
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 250
+key Tab
+wait 3
+click @shell.edit.go
+wait 2
+lua near ("above: height", alt () - alt ("A1"), 250 + S, 1); near ("above: distance", vec.length (sep (nil, "A1")), 250 + S, 1); near ("above: velocity", rvel (nil, "A1"), 0, 0.1)
+
+# docked: both nosecones open; undone: apart, and shut again
+wait 10
+click @shell.edit.docked
+wait 3
+lua check ("cones shut", cone () == 0 and cone ("A1") == 0, tostring (cone ()) .. " " .. tostring (cone ("A1")))
+click @shell.edit.go
+wait 10
+lua check ("docked", docked () and docked ("A1"), "not docked"); check ("cones open", cone () == 1 and cone ("A1") == 1, tostring (cone ()) .. " " .. tostring (cone ("A1")))
+lua near ("docked: velocity", rvel (nil, "A1"), 0, 0.05); check ("docked: near", vec.length (sep (nil, "A1")) < S, vec.length (sep (nil, "A1")))
+click @shell.edit.undo
+wait 10
+lua check ("undocked", not docked () and not docked ("A1"), "docked"); check ("cones shut again", cone () == 0 and cone ("A1") == 0, tostring (cone ()) .. " " .. tostring (cone ("A1")))
+lua near ("undone: above again", vec.length (sep (nil, "A1")), 250 + S, 2)
+
+# the station: a port of its choosing
+click @shell.edit.ship
+wait 3
+click @shell.edit.mate.S1
+wait 3
+click @shell.edit.theirs
+waitfor @shell.edit.theirs.3
+wait 3
+click @shell.edit.theirs.3
+wait 3
+click @shell.edit.go
+wait 10
+lua check ("at the station's port 3", docked () and V ("S1"):get_dockstatus (V ("S1"):get_dockhandle (2)) ~= nil, "not there")
+# from the station straight beside it: undocked
+click @shell.edit.beside
+wait 3
+click @shell.edit.go
+wait 5
+lua check ("left the station", not docked () and V ("S1"):get_dockstatus (V ("S1"):get_dockhandle (2)) == nil, "docked")
+click @shell.edit.undo
+wait 10
+lua check ("at the station again", docked () and V ("S1"):get_dockstatus (V ("S1"):get_dockhandle (2)) ~= nil, "not there")
+
+# back to the runway, one step at a time
+click @shell.edit.undo
+wait 5
+click @shell.edit.undo
+wait 5
+click @shell.edit.undo
+wait 15
+lua near ("the runway: lng", V ():get_equpos ().lng, lng0, 1e-8); near ("the runway: lat", V ():get_equpos ().lat, lat0, 1e-8); check ("the runway: landed", landed (), "in flight")
+click @shell.edit.done
+waitfor @shell.back
+click @shell.back
+wait 10
+
+# the other way round: A1 on the ground, to the right of DV-01; not docked there
+waitfor @shell.ship.A1
+click @shell.ship.A1
+waitfor @shell.ship.change
+click @shell.ship.change
+waitfor @shell.edit.ship
+wait 3
+click @shell.edit.ship
+wait 3
+click @shell.edit.mate.DV-01
+wait 3
+click @shell.edit.docked
+waitfor @shell.edit.nodock
+click @shell.edit.beside
+wait 3
+click @shell.edit.side.4
+wait 3
+click @shell.edit.go
+wait 30
+lua d = sep ("A1", nil); hx = nose (); right = vec.sub (V ():local2global ({x=1,y=0,z=0}), V ():local2global ({x=0,y=0,z=0}))
+lua check ("on the ground", landed ("A1"), "in flight"); near ("right of it", vec.dotp (d, right) / vec.length (d), 1, 0.02); near ("as far", vec.length (d), 250 + S, 2); near ("its heading", vec.dotp (nose ("A1"), hx), 1, 1e-3)
+lua check ("DV-01 stayed", math.abs (V ():get_equpos ().lng - lng0) < 1e-9, "moved")
+lua oapi.write_log ("ShipMeet.input: at its end")
+key Escape
+wait 5
+exit

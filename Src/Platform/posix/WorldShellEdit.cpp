@@ -62,7 +62,8 @@ void WorldShell::TurnTo (const Vessel *v)
 void WorldShell::BeginEdit (const Vessel *v)
 {
 	edit.ship = ship = v->Name ();
-	edit.tab = 0, edit.to = v->GetStatus () == FLIGHTSTATUS_LANDED ? 0 : 1;
+	edit.tab = 0, edit.to = v->GetStatus () == FLIGHTSTATUS_LANDED ? edit.PLACE : edit.ORBIT;
+	edit.mate.clear (), edit.port = edit.theirs = -1;
 	edit.asked = false, edit.fresh = true, edit.sliding = -1;
 	site = Site ();
 	error.clear ();
@@ -80,14 +81,14 @@ void WorldShell::EndEdit ()
 
 // ---- the changes ----------------------------------------------------------
 
-bool WorldShell::BeforeEdit (const Vessel *v, shipedit::Before::What what)
+bool WorldShell::BeforeEdit (const Vessel *v, shipedit::Before::What what, const Vessel *mate)
 {
 	if (!editSaved && orbiter->SaveWorld ("change").empty ()) {
 		error = "Nothing changed, the world could not be saved: " + orbiter->World ().SaveError ();
 		return false;
 	}
 	editSaved = true;
-	undo.push_back (shipedit::Keep (v, what));
+	undo.push_back (shipedit::Keep (v, what, mate));
 	return true;
 }
 
@@ -108,11 +109,17 @@ void WorldShell::MoveHere ()
 {
 	Vessel *v = g_psys->GetVessel (edit.ship.c_str ());
 	Planet *pl = Body ();
-	if (!v || !pl || !BeforeEdit (v, shipedit::Before::MOVE)) return;
+	Vessel *mate = edit.to == edit.SHIP ? g_psys->GetVessel (edit.mate.c_str ()) : nullptr;
+	if (!v || !pl || !BeforeEdit (v, shipedit::Before::MOVE, edit.how ? mate : nullptr)) return;
 	cities::RestFar (0.6); // (as when one is put: this frame and the next few are long)
 	std::string err;
-	if (edit.to == 1) err = shipedit::ToOrbit (v, pl, edit.orbit);
-	else if (edit.to == 2) err = shipedit::ToState (v, pl, (shipedit::Frame)edit.frame, edit.pos * 1e3, edit.vel);
+	if (edit.to == edit.SHIP) {
+		static const shipedit::Side air[] = { shipedit::AHEAD, shipedit::BEHIND, shipedit::ABOVE, shipedit::BELOW }, land[] = { shipedit::AHEAD, shipedit::BEHIND, shipedit::LEFT, shipedit::RIGHT };
+		if (!mate) err = "no ship chosen";
+		else if (edit.how) err = shipedit::ToDock (v, mate, edit.port, edit.theirs);
+		else err = shipedit::Beside (v, mate, (mate->GetStatus () == FLIGHTSTATUS_LANDED ? land : air)[edit.side], edit.gap);
+	} else if (edit.to == edit.ORBIT) err = shipedit::ToOrbit (v, pl, edit.orbit);
+	else if (edit.to == edit.EXACT) err = shipedit::ToState (v, pl, (shipedit::Frame)edit.frame, edit.pos * 1e3, edit.vel);
 	else switch (site.kind) {
 	case Site::PAD: err = shipedit::ToPad (v, pl, base, site.index); break;
 	case Site::RUNWAY: err = shipedit::ToRunway (v, pl, base, site.index, site.end); break;
@@ -122,7 +129,8 @@ void WorldShell::MoveHere ()
 	Edited (err);
 	if (!err.empty ()) return;
 	if (camShip == edit.ship) camShip.clear (); // (the view it was left with was of the old place)
-	if (edit.to) {
+	if (edit.to == edit.SHIP) SeeShip (v);
+	else if (edit.to) {
 		if (ground) ToGlobe (), card = EDIT;
 		TurnTo (v);
 	}
@@ -264,11 +272,11 @@ void WorldShell::ReadState (const Vessel *v, const Planet *pl)
 
 void WorldShell::DrawMove (Vessel *v)
 {
-	static const char *const to[] = { "Place", "Orbit", "Exact" }, *const anchors[] = { "shell.edit.place", "shell.edit.orbit", "shell.edit.exact" };
+	static const char *const to[] = { "Place", "Orbit", "Ship", "Exact" }, *const anchors[] = { "shell.edit.place", "shell.edit.orbit", "shell.edit.ship", "shell.edit.exact" };
 	const ImVec2 p = ImGui::GetCursorScreenPos ();
 	const float w = ImGui::GetContentRegionAvail ().x, h = ImGui::GetFrameHeight ();
-	if (ui::Segmented ("##editto", to, 3, &edit.to)) error.clear (), edit.fresh = true;
-	for (int i = 0; i < 3; i++) uianchor::Set (anchors[i], p.x + w * (i + 0.5f) / 3, p.y + h * 0.5f);
+	if (ui::Segmented ("##editto", to, 4, &edit.to)) error.clear (), edit.fresh = true;
+	for (int i = 0; i < 4; i++) uianchor::Set (anchors[i], p.x + w * (i + 0.5f) / 4, p.y + h * 0.5f);
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 	const Planet *pl = Body ();
 	bool ok = pl != nullptr;
@@ -286,7 +294,9 @@ void WorldShell::DrawMove (Vessel *v)
 			if (!no.empty ()) Wrapped (Capital (no) + ".", ui::WARNING);
 			ok = no.empty ();
 		}
-	} else if (edit.to == 1) {
+	} else if (edit.to == edit.SHIP) {
+		ok = DrawByShip (v) && ok;
+	} else if (edit.to == edit.ORBIT) {
 		launch::OrbitRequest &q = edit.orbit;
 		ui::SectionHeader ((body + " orbit").c_str ());
 		EditField ("Highest point", "##eap", "shell.edit.ap", &q.apKm, "%.3f km", 0.0, 1e12);
@@ -316,15 +326,83 @@ void WorldShell::DrawMove (Vessel *v)
 	}
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 	ImGui::BeginDisabled (!ok);
-	const bool go = Big (ICON_LC_MOVE "   Move it here") || (primary && ok);
+	const bool go = Big (edit.to == edit.SHIP && edit.how ? ICON_LC_LINK "   Dock it" : ICON_LC_MOVE "   Move it here") || (primary && ok);
 	ImGui::EndDisabled ();
 	uianchor::SetItem ("shell.edit.go");
 	if (!go) return;
 	double lng = site.lng, lat = site.lat;
 	if (const Base *b = edit.to == 0 && site.kind != Site::GROUND ? TheBase () : nullptr) b->EquPos (lng, lat);
-	When (edit.to == 0 ? pl : nullptr, lng, lat, [this, n = edit.ship, t = edit.to, s = site, b = base, bd = body] {
+	const Vessel *mate = edit.to == edit.SHIP ? g_psys->GetVessel (edit.mate.c_str ()) : nullptr;
+	const SurfParam *sp = mate && mate->GetStatus () == FLIGHTSTATUS_LANDED ? mate->GetSurfParam () : nullptr;
+	if (sp && sp->ref && sp->ref->Type () == OBJTP_PLANET) lng = sp->lng, lat = sp->lat, pl = (const Planet*)sp->ref;
+	When (edit.to == 0 || sp ? pl : nullptr, lng, lat, [this, n = edit.ship, t = edit.to, s = site, b = base, bd = body] {
 		if (n == edit.ship && t == edit.to && bd == body && b == base && s.kind == site.kind && s.index == site.index && s.end == site.end && s.lng == site.lng && s.lat == site.lat) MoveHere ();
 	});
+}
+
+bool WorldShell::DrawByShip (Vessel *v)
+{
+	// the other ship: from the list, or clicked on the map (DrawRight)
+	// (also those nobody flies but that can be docked to: the stations)
+	std::vector<Vessel*> all;
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		Vessel *s = g_psys->GetVessel (i);
+		if (s != v && !s->Destroyed () && !s->KillPending () && !s->isAttached () && (s->GetEnableFocus () || s->nDock ())) all.push_back (s);
+	}
+	if (all.empty ()) { ui::TextDim ("No other ship"); return false; }
+	Vessel *o = g_psys->GetVessel (edit.mate.c_str ());
+	if (std::find (all.begin (), all.end (), o) == all.end ()) o = nullptr, edit.mate.clear ();
+	if (!o && all.size () == 1) o = all[0], edit.mate = o->Name ();
+	const float row = ImGui::GetFrameHeightWithSpacing () * 1.15f;
+	ImGui::BeginChild ("##editmates", ImVec2 (0, row * std::min<float> (all.size (), 5.5f)));
+	for (Vessel *s : all) {
+		if (ui::ListRow ((std::string ("##m") + s->Name ()).c_str (), ICON_LC_ROCKET, s->Name (), Where (s).c_str (), s == o)) o = s, edit.mate = s->Name (), edit.port = edit.theirs = -1, error.clear ();
+		uianchor::SetItem (playerui::Anchor (std::string ("shell.edit.mate.") + s->Name ()).c_str ());
+	}
+	ui::ScrollFade ();
+	ImGui::EndChild ();
+	if (!o) return false;
+	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
+	auto choice = [this] (const char *id, const char *const *labels, const char *const *anchors, int n, int *sel) {
+		const ImVec2 p = ImGui::GetCursorScreenPos ();
+		const float w = ImGui::GetContentRegionAvail ().x, h = ImGui::GetFrameHeight ();
+		if (ui::Segmented (id, labels, n, sel)) error.clear ();
+		for (int i = 0; i < n; i++) uianchor::Set (anchors[i], p.x + w * (i + 0.5f) / n, p.y + h * 0.5f);
+		ImGui::Dummy (ImVec2 (0, ui::Px (2)));
+	};
+	static const char *const how[] = { "Beside", "Docked" }, *const ha[] = { "shell.edit.beside", "shell.edit.docked" };
+	choice ("##edithow", how, ha, 2, &edit.how);
+	const bool landed = o->GetStatus () == FLIGHTSTATUS_LANDED;
+	if (!edit.how) {
+		static const char *const air[] = { "Ahead", "Behind", "Above", "Below" }, *const land[] = { "Ahead", "Behind", "Left", "Right" };
+		static const char *const sa[] = { "shell.edit.side.1", "shell.edit.side.2", "shell.edit.side.3", "shell.edit.side.4" };
+		choice ("##editside", landed ? land : air, sa, 4, &edit.side);
+		EditField ("Distance", "##egap", "shell.edit.gap", &edit.gap, "%.0f m", 1.0, 1e6);
+		return true;
+	}
+	const std::vector<int> mine (shipedit::Ports (v, v)), theirs (shipedit::Ports (o, v));
+	const std::string no = landed ? std::string (o->Name ()) + " stands on the ground." : mine.empty () ? std::string (v->Name ()) + " has no docking port."
+		: theirs.empty () ? std::string (o->Name ()) + " has no free docking port." : "";
+	if (!no.empty ()) { Wrapped (no, ui::WARNING); uianchor::SetItem ("shell.edit.nodock"); return false; }
+	auto port = [&](const char *label, const char *id, const char *anchor, const std::vector<int> &free, int &p) {
+		if (std::find (free.begin (), free.end (), p) == free.end ()) p = free[0];
+		if (free.size () < 2) return;
+		ImGui::AlignTextToFramePadding ();
+		ImGui::TextUnformatted (label);
+		ImGui::SameLine (ui::Px (LABEL));
+		ImGui::SetNextItemWidth (-FLT_MIN);
+		if (ui::BeginCombo (id, ("Port " + std::to_string (p + 1)).c_str ())) {
+			for (int f : free) {
+				if (ImGui::Selectable (("Port " + std::to_string (f + 1)).c_str (), f == p)) p = f, error.clear ();
+				uianchor::SetItem ((std::string (anchor) + "." + std::to_string (f + 1)).c_str ());
+			}
+			ImGui::EndCombo ();
+		}
+		uianchor::SetItem (anchor);
+	};
+	port (v->Name (), "##eport", "shell.edit.port", mine, edit.port);
+	port (o->Name (), "##etheirs", "shell.edit.theirs", theirs, edit.theirs);
+	return true;
 }
 
 void WorldShell::DrawTurn (Vessel *v)

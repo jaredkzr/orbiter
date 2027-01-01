@@ -1,9 +1,9 @@
-# [edit] Launchpad.ShipEdit: Orbiter run as a player starts it, with
-# Tests/Launchpad/ShipEdit.input on a fresh TestWorlds4 (ORBITER_WORLDS_DIR).
+# [edit] Launchpad.ShipEdit, ShipMeet: Orbiter run as a player starts it, with
+# Tests/Launchpad/<SCRIPT>.input on a fresh WORLDS folder (ORBITER_WORLDS_DIR).
 # Fails on Orbiter's exit code, on any "TestInput: FAIL" in its log, or if the
 # script did not get to its end.
-#   -DEXE=<Orbiter> -DROOT=<build root>
-file(REMOVE_RECURSE "${ROOT}/TestWorlds4")
+#   -DEXE=<Orbiter> -DROOT=<build root> -DSCRIPT=<name> -DWORLDS=<folder>
+file(REMOVE_RECURSE "${ROOT}/${WORLDS}")
 execute_process(
 	COMMAND "${EXE}" -p VulkanClient "--fixedstep=0.02"
 	WORKING_DIRECTORY "${ROOT}"
@@ -15,12 +15,12 @@ message ("${out}")
 set(fails "")
 if (DEFINED ENV{ORBITER_LOG} AND EXISTS "$ENV{ORBITER_LOG}")
 	file(STRINGS "$ENV{ORBITER_LOG}" fails REGEX "TestInput: FAIL")
-	file(STRINGS "$ENV{ORBITER_LOG}" last REGEX "ShipEdit.input: at its end")
+	file(STRINGS "$ENV{ORBITER_LOG}" last REGEX "${SCRIPT}.input: at its end")
 	if (NOT last)
 		set(fails "${fails} the script did not get to its end")
 	endif()
 endif()
-file(REMOVE_RECURSE "${ROOT}/TestWorlds4")
+file(REMOVE_RECURSE "${ROOT}/${WORLDS}")
 if (NOT res EQUAL 0 OR fails)
 	message ("ShipEditTest: failed (exit ${res}) ${fails}")
 else()

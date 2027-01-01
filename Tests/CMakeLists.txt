@@ -1647,16 +1647,20 @@ if (ORBITER_TEST_EXE)
 			PASS_REGULAR_EXPRESSION "PlayerTest: passed" FAIL_REGULAR_EXPRESSION "PlayerTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds3;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Kerbal;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Player.input")
 
-		# [edit] a ship changed on the map (Src/Platform/posix/WorldShellEdit.cpp)
-		add_test(
-			NAME "Launchpad.ShipEdit"
-			COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}"
-				-P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/ShipEditTest.cmake
-			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
-		)
-		set_tests_properties(Launchpad.ShipEdit PROPERTIES TIMEOUT 250
-			PASS_REGULAR_EXPRESSION "ShipEditTest: passed" FAIL_REGULAR_EXPRESSION "ShipEditTest: failed"
-			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds4;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Kerbal;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/ShipEdit.input")
+		# [edit] a ship changed on the map, put by another one (Src/Platform/posix/WorldShellEdit.cpp)
+		set(_editWorlds 4)
+		foreach(_edit ShipEdit ShipMeet)
+			add_test(
+				NAME "Launchpad.${_edit}"
+				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}" "-DSCRIPT=${_edit}" "-DWORLDS=TestWorlds${_editWorlds}"
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/Launchpad/ShipEditTest.cmake
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Launchpad.${_edit} PROPERTIES TIMEOUT 250
+				PASS_REGULAR_EXPRESSION "ShipEditTest: passed" FAIL_REGULAR_EXPRESSION "ShipEditTest: failed"
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds${_editWorlds};ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Kerbal;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/${_edit}.input")
+			math(EXPR _editWorlds "${_editWorlds} + 1")
+		endforeach()
 
 		# FSR 4 as the upscaler (the default: OVP/VulkanClient/Fsr4.h): a session runs and
 		# ends with it - or, where FSR 4 is not built in or the graphics card is

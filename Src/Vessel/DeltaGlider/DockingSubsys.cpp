@@ -52,6 +52,13 @@ void DockingCtrlSubsystem::CloseNcone ()
 
 // --------------------------------------------------------------
 
+void DockingCtrlSubsystem::SetNcone (bool open)
+{
+	noseconectrl->SetNcone (open);
+}
+
+// --------------------------------------------------------------
+
 void DockingCtrlSubsystem::ExtendLadder ()
 {
 	eladderctrl->ExtendLadder();
@@ -158,6 +165,18 @@ void NoseconeCtrl::CloseNcone ()
 		((DockingCtrlSubsystem*)Parent())->RetractLadder(); // retract ladder before closing the nose cone
 
 	DG()->RecordEvent ("NOSECONE", "CLOSE");
+}
+
+// --------------------------------------------------------------
+
+void NoseconeCtrl::SetNcone (bool open)
+{
+	if (open) ncone_state.SetOpened(), nlever_state.SetOpened();
+	else      ncone_state.SetClosed(), nlever_state.SetClosed();
+	clbkPostCreation ();
+	DG()->UpdateStatusIndicators();
+	DG()->TriggerPanelRedrawArea (0, ELID_LEVER);
+	DG()->TriggerRedrawArea (0, 0, ELID_INDICATOR);
 }
 
 // --------------------------------------------------------------

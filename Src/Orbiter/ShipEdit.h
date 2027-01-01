@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+class CelestialBody;
 class Planet;
 class Vessel;
 
@@ -37,14 +38,18 @@ struct Before {
 	enum What { MOVE, TURN, FUEL } what = MOVE;
 	std::string ship;
 	VESSELSTATUS2 vs {};
+	double simt = 0;                     // (when: a few steps run after each change)
 	bool afloat = false;
 	int gear = 0;                        // (VMSG_GEAR's answer)
 	std::vector<double> fuel;            // [kg]
 	std::vector<maneuver::Node> nodes;
 	struct Dock { int port, theirs; std::string mate; };
 	std::vector<Dock> docks;
+	struct Cover { std::string ship; int port, state; }; // (VMSG_DOCKCOVER's answer)
+	std::vector<Cover> covers;
 };
-Before Keep (const Vessel *v, Before::What what);
+/// (mate: the ship it is to be docked to, whose ports may be opened for it)
+Before Keep (const Vessel *v, Before::What what, const Vessel *mate = nullptr);
 /// The ship as it was ("" done): what was changed is set back, no more
 std::string Restore (const Before &b);
 
@@ -57,6 +62,15 @@ std::string ToRunway (Vessel *v, Planet *pl, const std::string &base, int rwy, i
 std::string ToGround (Vessel *v, Planet *pl, double lng, double lat, double hdg);
 std::string ToOrbit (Vessel *v, Planet *pl, const launch::OrbitRequest &q);
 std::string ToState (Vessel *v, Planet *pl, Frame f, const Vector &pos, const Vector &vel);
+
+enum Side { AHEAD, BEHIND, ABOVE, BELOW, LEFT, RIGHT }; ///< ahead: on the orbit, or of its nose on the ground (there: no above, below)
+/// beside another ship, clear of it (and of what is docked to it) by gap [m]: at
+/// its velocity and with the nose to it, or on the ground with its heading
+std::string Beside (Vessel *v, const Vessel *o, Side s, double gap);
+/// docked to a ship in flight, port to port (covers opened)
+std::string ToDock (Vessel *v, Vessel *o, int port, int theirs);
+/// the ports of o that v could be docked to (its own, o == v: all will be free)
+std::vector<int> Ports (const Vessel *o, const Vessel *v);
 
 /// where it is, as ToState takes it
 void StateOf (const Vessel *v, const Planet *pl, Frame f, Vector &pos, Vector &vel);

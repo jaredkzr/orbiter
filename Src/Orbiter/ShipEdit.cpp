@@ -18,6 +18,7 @@
 #include <cstring>
 
 extern PlanetarySystem *g_psys;
+extern TimeData td;
 
 namespace shipedit {
 namespace {
@@ -29,6 +30,50 @@ int Gear (const Vessel *v, int prm)
 {
 	VESSEL *i = Interface (v);
 	return i->Version () >= 2 ? ((VESSEL3*)i)->clbkGeneric (VMSG_GEAR, prm, nullptr) : 0;
+}
+
+/// VMSG_DOCKCOVER to the ship's module (1 open, 0 closed, -1 asked)
+int Cover (const Vessel *v, int port, int prm)
+{
+	VESSEL *i = Interface (v);
+	return i->Version () >= 2 ? ((VESSEL3*)i)->clbkGeneric (VMSG_DOCKCOVER, prm, &port) : 0;
+}
+
+/// a ship and what it carries: how far they reach from its middle [m]
+double Reach (const Vessel *v)
+{
+	double r = v->Size ();
+	for (DWORD j = 0; j < v->nAttachChild (); j++)
+		if (const Vessel *c = v->AttachChild (j)) r = std::max (r, v->GPos ().dist (c->GPos ()) + Reach (c));
+	return r;
+}
+
+/// the ships docked together with o, but for v (which is to leave them)
+std::vector<const Vessel*> Complex (const Vessel *o, const Vessel *v)
+{
+	std::vector<const Vessel*> l { o };
+	for (size_t i = 0; i < l.size (); i++)
+		for (DWORD n = 0; n < l[i]->nDock (); n++) {
+			const Vessel *m = l[i]->DockMate (n);
+			if (m && m != v && std::find (l.begin (), l.end (), m) == l.end ()) l.push_back (m);
+		}
+	return l;
+}
+
+/// how far they reach from o in a direction [m]
+double Reach (const std::vector<const Vessel*> &l, const Vector &dir)
+{
+	double r = 0.0;
+	for (const Vessel *m : l) r = std::max (r, dotp (m->GPos () - l[0]->GPos (), dir) + Reach (m));
+	return r;
+}
+
+/// it is carried by v, or by what v carries
+bool Carried (const Vessel *c, const Vessel *v)
+{
+	for (DWORD j = 0; j < v->nAttachChild (); j++)
+		if (const Vessel *a = v->AttachChild (j)) if (a == c || Carried (c, a)) return true;
+	return false;
 }
 
 double Gm (const Planet *pl) { return GGRAV * pl->Mass (); }
@@ -86,7 +131,7 @@ void Leave (Vessel *v)
 	}
 }
 
-void Clear (VESSELSTATUS2 &vs, Planet *pl)
+void Clear (VESSELSTATUS2 &vs, const CelestialBody *pl)
 {
 	memset (&vs, 0, sizeof (vs));
 	vs.version = 2;
@@ -106,17 +151,23 @@ std::string SetDown (Vessel *v, VESSELSTATUS2 &vs)
 	return "";
 }
 
-/// set free at r, w from the body's middle (global frame), its nose along its way
-std::string SetFree (Vessel *v, Planet *pl, const Vector &r, const Vector &w)
+/// set free at r, w from the body's middle (global frame), turned as R says
+std::string SetFree (Vessel *v, const CelestialBody *b, const Vector &r, const Vector &w, const Matrix &R)
 {
 	VESSELSTATUS2 vs;
 	Leave (v);
-	Clear (vs, pl);
+	Clear (vs, b);
 	vs.rpos = _V(r.x, r.y, r.z), vs.rvel = _V(w.x, w.y, w.z);
-	EulerAngles (w.length () > 1e-3 ? Look (w, r) : Make (pl, r, Attitude ()), vs.arot);
+	EulerAngles (R, vs.arot);
 	v->SetState2 (&vs);
-	LOGOUT ("Edit: %s set at %s, %.3f km up, %.1f m/s", v->Name (), pl->Name (), (r.length () - pl->Size ()) * 1e-3, w.length ());
+	LOGOUT ("Edit: %s set at %s, %.3f km up, %.1f m/s", v->Name (), b->Name (), (r.length () - b->Size ()) * 1e-3, w.length ());
 	return "";
+}
+
+/// its nose along its way
+std::string SetFree (Vessel *v, const Planet *pl, const Vector &r, const Vector &w)
+{
+	return SetFree (v, pl, r, w, w.length () > 1e-3 ? Look (w, r) : Make (pl, r, Attitude ()));
 }
 
 } // namespace
@@ -198,6 +249,99 @@ std::string ToState (Vessel *v, Planet *pl, Frame f, const Vector &pos, const Ve
 	}
 	if (r.length () < pl->Size () + ground + v->Size ()) return "that is under the ground";
 	return SetFree (v, pl, r, w);
+}
+
+std::string Beside (Vessel *v, const Vessel *o, Side s, double gap)
+{
+	std::string err = Held (v);
+	if (!err.empty ()) return err;
+	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship to put it beside";
+	const std::vector<const Vessel*> theirs (Complex (o, v));
+	if (o->GetStatus () == FLIGHTSTATUS_LANDED) {
+		const SurfParam *sp = o->GetSurfParam ();
+		if (!sp || !sp->ref || sp->ref->Type () != OBJTP_PLANET || s == ABOVE || s == BELOW) return "not there";
+		Planet *pl = (Planet*)sp->ref;
+		const double hdg = AttitudeOf (o, pl).heading;
+		const double az = hdg + (s == BEHIND ? PI : s == LEFT ? -0.5 * PI : s == RIGHT ? 0.5 * PI : 0.0);
+		Vector n, u, e;
+		Horizon (pl, o->GPos () - pl->GPos (), n, u, e);
+		const double d = (Reach (theirs, n * cos (az) + e * sin (az)) + gap + Reach (v)) / pl->Size ();
+		// (along the great circle: near a pole too)
+		const double lat = asin (std::clamp (sin (sp->lat) * cos (d) + cos (sp->lat) * sin (d) * cos (az), -1.0, 1.0));
+		const double lng = sp->lng + atan2 (sin (az) * sin (d) * cos (sp->lat), cos (d) - sin (sp->lat) * sin (lat));
+		return ToGround (v, pl, remainder (lng, 2.0 * PI), lat, hdg);
+	}
+	if (s == LEFT || s == RIGHT) return "not there";
+	const CelestialBody *b = o->ElRef ();
+	if (!b) return "no body";
+	const Vector r0 (o->GPos () - b->GPos ()), w0 (o->GVel () - b->GVel ());
+	const Vector up (r0.unit ());
+	const double wr = dotp (w0, up);
+	const Vector flat (w0 - up * wr); // (its way over the ground)
+	const double wt = flat.length ();
+	const Vector way (w0.length () > 1e-3 ? w0.unit () : mul (o->GRot (), Vector (0, 0, 1)));
+	Vector r (r0), w (w0);
+	if (s == ABOVE || s == BELOW) {
+		const Vector dir (s == ABOVE ? up : -up);
+		r += dir * (Reach (theirs, dir) + gap + Reach (v));
+	} else {
+		const Vector dir (s == AHEAD ? way : -way);
+		const double d = Reach (theirs, dir) + gap + Reach (v);
+		if (wt > 0.7 * w0.length () && wt > 1e-3) { // on the same orbit: turned about the body's middle, so that it stays there
+			const Vector t (flat / wt);
+			const double a = (s == AHEAD ? d : -d) / r0.length (), c = cos (a), sn = sin (a);
+			const Vector u1 (up * c + t * sn), t1 (t * c - up * sn);
+			r = u1 * r0.length (), w = u1 * wr + t1 * wt;
+		} else r += dir * d;
+	}
+	const Vector g (b->GPos () + r);
+	if (b->Type () == OBJTP_PLANET) {
+		const Planet *pl = (const Planet*)b;
+		double ground = 0.0, lng, lat, rad;
+		if (pl->HasGround ()) pl->GlobalToEquatorial (g, lng, lat, rad), ground = pl->GroundElevation (lng, lat);
+		if (r.length () < pl->Size () + ground + Reach (v)) return "that is under the ground";
+	}
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *x = g_psys->GetVessel (i);
+		if (x == v || x->Destroyed () || x->KillPending () || Carried (x, v) || std::find (theirs.begin (), theirs.end (), x) != theirs.end ()) continue;
+		bool on = false; // (carried by one of them: in their reach)
+		for (const Vessel *m : theirs) on = on || Carried (x, m);
+		if (!on && x->GPos ().dist (g) < x->Size () + Reach (v)) return std::string (x->Name ()) + " is in the way";
+	}
+	return SetFree (v, b, r, w, Look (r0 - r, s == ABOVE || s == BELOW ? way : up));
+}
+
+std::vector<int> Ports (const Vessel *o, const Vessel *v)
+{
+	std::vector<int> l;
+	for (DWORD n = 0; n < o->nDock (); n++)
+		if (!o->DockBroken (n) && (o == v || !o->DockMate (n) || o->DockMate (n) == v)) l.push_back ((int)n);
+	return l;
+}
+
+std::string ToDock (Vessel *v, Vessel *o, int port, int theirs)
+{
+	std::string err = Held (v);
+	if (!err.empty ()) return err;
+	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship to dock to";
+	const std::string name (o->Name ());
+	if (o->isAttached ()) return "another ship carries " + name;
+	if (o->standHold) return name + " is held on its launch stand";
+	if (o->GetStatus () == FLIGHTSTATUS_LANDED) return name + " stands on the ground";
+	const std::vector<int> a (Ports (v, v)), b (Ports (o, v));
+	if (a.empty ()) return "it has no docking port";
+	if (b.empty ()) return name + " has no free docking port";
+	if (std::find (a.begin (), a.end (), port) == a.end ()) return "its docking port is broken";
+	if (std::find (b.begin (), b.end (), theirs) == b.end ()) return "that port is not free";
+	const CelestialBody *body = o->ElRef ();
+	if (!body) return "no body";
+	// free and at its velocity first, then drawn to the port
+	SetFree (v, body, o->GPos () - body->GPos (), o->GVel () - body->GVel (), o->GRot ());
+	Cover (v, port, 1);
+	Cover (o, theirs, 1);
+	if (v->Dock (o, port, theirs, 2)) return "it did not dock";
+	LOGOUT ("Edit: %s docked at port %d to %s, port %d", v->Name (), port + 1, name.c_str (), theirs + 1);
+	return "";
 }
 
 void StateOf (const Vessel *v, const Planet *pl, Frame f, Vector &pos, Vector &vel)
@@ -284,11 +428,12 @@ Vector SpinOf (const Vessel *v)
 	return Vector (w.x, -w.y, w.z);
 }
 
-Before Keep (const Vessel *v, Before::What what)
+Before Keep (const Vessel *v, Before::What what, const Vessel *mate)
 {
 	Before b;
 	b.what = what;
 	b.ship = v->Name ();
+	b.simt = td.SimT0;
 	memset (&b.vs, 0, sizeof (b.vs));
 	b.vs.version = 2;
 	const_cast<Vessel*> (v)->GetState2 (&b.vs); // (no lists asked: none made)
@@ -300,6 +445,9 @@ Before Keep (const Vessel *v, Before::What what)
 	b.nodes = v->ManeuverNodes ();
 	for (DWORD n = 0; n < v->nDock (); n++)
 		if (const Vessel *m = v->DockMate (n)) b.docks.push_back ({ (int)n, (int)v->GetDockParams (n)->matedock, m->Name () });
+	for (const Vessel *c : { v, mate })
+		if (c) for (DWORD n = 0; n < c->nDock (); n++)
+			if (const int st = Cover (c, (int)n, -1)) b.covers.push_back ({ c->Name (), (int)n, st });
 	return b;
 }
 
@@ -332,6 +480,12 @@ std::string Restore (const Before &b)
 		err = launch::PadRefusal (pl, base->Name (), vs.port, "", v);
 		if (!err.empty ()) return err;
 	}
+	if (!landed) { // (where it would be by now: the others have moved on since)
+		const double dt = td.SimT0 - b.simt;
+		const Vector r (vs.rpos.x, vs.rpos.y, vs.rpos.z), g (r * (-GGRAV * ((const CelestialBody*)vs.rbody)->Mass () / pow (r.length (), 3.0)));
+		vs.rpos.x += (vs.rvel.x + 0.5 * g.x * dt) * dt, vs.rpos.y += (vs.rvel.y + 0.5 * g.y * dt) * dt, vs.rpos.z += (vs.rvel.z + 0.5 * g.z * dt) * dt;
+		vs.rvel.x += g.x * dt, vs.rvel.y += g.y * dt, vs.rvel.z += g.z * dt;
+	}
 	if (b.what == Before::MOVE) Leave (v);
 	if (landed) {
 		vs.rpos = _V(0, 0, 0); // (the orientation is this place's)
@@ -342,6 +496,10 @@ std::string Restore (const Before &b)
 	v->SetState2 (&vs);
 	if (b.what != Before::MOVE) return "";
 	for (const maneuver::Node &n : b.nodes) v->AddManeuverNode (n);
+	for (const Before::Cover &c : b.covers) {
+		const Vessel *m = g_psys->GetVessel (c.ship.c_str ());
+		if (m && !m->KillPending () && c.port < (int)m->nDock () && Cover (m, c.port, -1) != c.state) Cover (m, c.port, c.state == 2 ? 1 : 0);
+	}
 	for (const Before::Dock &d : b.docks) {
 		Vessel *m = g_psys->GetVessel (d.mate.c_str ());
 		if (m && !m->KillPending () && d.theirs < (int)m->nDock () && !m->DockMate (d.theirs) && !v->DockMate (d.port)) v->Dock (m, d.port, d.theirs, 2);

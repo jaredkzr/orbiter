@@ -125,6 +125,7 @@ private:
 	// a ship changed (WorldShellEdit.cpp)
 	void DrawEdit ();
 	void DrawMove (Vessel *v);
+	bool DrawByShip (Vessel *v);  ///< beside another ship, or docked to it; false: not possible as chosen
 	void DrawTurn (Vessel *v);
 	void DrawFuel (Vessel *v);
 	void ReadState (const Vessel *v, const Planet *pl); ///< (edit.pos, edit.vel in edit.frame)
@@ -135,7 +136,7 @@ private:
 	bool EditField (const char *label, const char *id, const char *anchor, double *v, const char *fmt, double lo = -1e300, double hi = 1e300);
 	/// The world saved before the first change of this visit, the ship kept for Undo.
 	/// False: it could not be saved (error says so), nothing is to be changed
-	bool BeforeEdit (const Vessel *v, shipedit::Before::What what);
+	bool BeforeEdit (const Vessel *v, shipedit::Before::What what, const Vessel *mate = nullptr);
 	void Edited (const std::string &err); ///< a change made ("") or refused
 	void MoveHere ();
 	void Undo ();
@@ -196,7 +197,12 @@ private:
 	struct {
 		std::string ship;      // the one being changed ("" none)
 		int tab = 0;           // move, turn, fuel
-		int to = 0;            // a place, an orbit, a state
+		enum To { PLACE, ORBIT, SHIP, EXACT };
+		int to = PLACE;
+		std::string mate;      // (SHIP) the other one
+		int how = 0, side = 0; // beside it (shipedit::Side, as drawn), docked
+		double gap = 100.0;    // [m]
+		int port = -1, theirs = -1;
 		bool more = false;     // all of the orbit's numbers
 		bool asked = false;    // remove it? asked
 		int sliding = -1;      // (the tank whose slider is held, 1000 all of them)

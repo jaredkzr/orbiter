@@ -2418,6 +2418,14 @@ int DeltaGliderV::clbkGeneric (int msgid, int prm, void *context)
 		}
 		return door[GEAR].pos < 1 ? 1 : 2;
 	}
+	if (msgid == VMSG_DOCKCOVER) {
+		if (*(const int*)context != 0) return 0;
+		if (prm >= 0) {
+			door[NOSE].pos = door[NOSE].target = prm ? 1 : 0;
+			SetAnimation (door[NOSE].anim, door[NOSE].pos);
+		}
+		return door[NOSE].pos < 1 ? 1 : 2;
+	}
 	if (msgid == VMSG_CHANNEL_GET || msgid == VMSG_CHANNEL_SET) {
 		VESSELCHANNEL *c = (VESSELCHANNEL*)context;
 		std::string name = c->name;

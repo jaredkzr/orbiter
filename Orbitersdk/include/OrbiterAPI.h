@@ -2359,6 +2359,7 @@ typedef union {
 #define VMSG_ACTION            0x0008 ///< an action run (oapiVesselAction on a module vessel): context the action's name (const char*); return 1 if run
 #define VMSG_PANELKEY         0x0009 ///< a key for the panel to the left, right, above or below (prm: 0..3) pressed in the virtual cockpit; return 1 if the vessel has done something about it itself (a turn of the head) instead of the change to the neighbour position
 #define VMSG_GEAR              0x000A ///< the landing gear set at once, without its motion (a ship moved while the time stands): prm 1 down, 0 up, -1 only asked; return 2 if it is down, 1 if it is not, 0 without a gear to set
+#define VMSG_DOCKCOVER         0x000B ///< what covers a docking port (a nosecone, bay doors) set at once, without its motion: context the port's index (const int*), prm 1 open, 0 closed, -1 only asked; return 2 if it is open, 1 if it is not, 0 if nothing covers that port
 #define VMSG_USER              0x1000 ///< base index for user-defined messages
 //@}
 

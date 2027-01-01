@@ -1064,6 +1064,7 @@ public:
 
 	inline DWORD nDock () const { return ndock; }
 	inline Vessel *DockMate (DWORD n) const { return dock[n]->mate; }
+	bool DockBroken (DWORD n) const { return PortLost (n); } // (the port went with a part broken off)
 
 	void RelDockingPos (const Vessel *target, UINT mydid, UINT tgtdid, Vector &P, Matrix &R);
 	// Calculate the relative position 'P' and orientation 'R' of 'target'
