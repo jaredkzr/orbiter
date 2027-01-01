@@ -72,6 +72,11 @@ std::string ToDock (Vessel *v, Vessel *o, int port, int theirs);
 /// the ports of o that v could be docked to (its own, o == v: all will be free)
 std::vector<int> Ports (const Vessel *o, const Vessel *v);
 
+/// Why the world's date cannot be set ("" it can): a ship in the air, or on its way out of a body's reach
+std::string DateRefusal ();
+/// The world at another date: what is on an orbit goes on along it, what stands stays; burns planned for before are gone
+void ToDate (double mjd);
+
 /// where it is, as ToState takes it
 void StateOf (const Vessel *v, const Planet *pl, Frame f, Vector &pos, Vector &vel);
 /// the orbit it is on about the body (false: none that closes)

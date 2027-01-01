@@ -11,6 +11,7 @@
 #include "Vessel.h"
 #include "Relativity.h"
 #include "RelTravel.h"
+#include "Element.h"
 #include "Util.h"
 #include "Log.h"
 #include <algorithm>
@@ -19,6 +20,7 @@
 
 extern PlanetarySystem *g_psys;
 extern TimeData td;
+extern Orbiter *g_pOrbiter;
 
 namespace shipedit {
 namespace {
@@ -342,6 +344,36 @@ std::string ToDock (Vessel *v, Vessel *o, int port, int theirs)
 	if (v->Dock (o, port, theirs, 2)) return "it did not dock";
 	LOGOUT ("Edit: %s docked at port %d to %s, port %d", v->Name (), port + 1, name.c_str (), theirs + 1);
 	return "";
+}
+
+std::string DateRefusal ()
+{
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		const Vessel *v = g_psys->GetVessel (i);
+		if (!v->GetEnableFocus () || v->Destroyed () || v->KillPending () || v->isAttached ()) continue;
+		if (v->RelTripIf () && v->RelTripIf ()->Engaged ()) return std::string (v->Name ()) + " is on a trip";
+		if (v->GetStatus () == FLIGHTSTATUS_LANDED || Interface (v)->GroundContact ()) continue; // (or rests there, afloat)
+		const CelestialBody *b = v->ElRef ();
+		if (!b) continue;
+		Elements el;
+		el.Setup (v->Mass (), b->Mass (), 0.0);
+		el.Calculate (v->GPos () - b->GPos (), v->GVel () - b->GVel (), td.SimT0);
+		if (el.PeDist () < b->Size ()) return std::string (v->Name ()) + " is in flight: land it or put it on an orbit first";
+		if (el.e >= 1.0 && b->Type () == OBJTP_PLANET) return std::string (v->Name ()) + " is leaving " + b->Name ();
+	}
+	return "";
+}
+
+void ToDate (double mjd)
+{
+	g_pOrbiter->Timejump (mjd, PROP_ORBITAL_ELEMENTS | PROP_SORBITAL_FIXEDSTATE);
+	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
+		Vessel *v = g_psys->GetVessel (i);
+		const std::vector<maneuver::Node> nodes (v->ManeuverNodes ());
+		if (std::none_of (nodes.begin (), nodes.end (), [&](const maneuver::Node &n) { return n.mjd <= mjd; })) continue;
+		v->ClearManeuverNodes ();
+		for (const maneuver::Node &n : nodes) if (n.mjd > mjd) v->AddManeuverNode (n);
+	}
 }
 
 void StateOf (const Vessel *v, const Planet *pl, Frame f, Vector &pos, Vector &vel)

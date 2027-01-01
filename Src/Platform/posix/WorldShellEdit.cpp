@@ -61,6 +61,7 @@ void WorldShell::TurnTo (const Vessel *v)
 
 void WorldShell::BeginEdit (const Vessel *v)
 {
+	RunTime (false);
 	edit.ship = ship = v->Name ();
 	edit.tab = 0, edit.to = v->GetStatus () == FLIGHTSTATUS_LANDED ? edit.PLACE : edit.ORBIT;
 	edit.mate.clear (), edit.port = edit.theirs = -1;

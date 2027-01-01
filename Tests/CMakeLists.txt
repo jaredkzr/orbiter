@@ -1647,9 +1647,9 @@ if (ORBITER_TEST_EXE)
 			PASS_REGULAR_EXPRESSION "PlayerTest: passed" FAIL_REGULAR_EXPRESSION "PlayerTest: failed"
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_NO_SCATTER=1;ORBITER_NO_SAVE=1;ORBITER_WORLDS_DIR=TestWorlds3;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Kerbal;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Launchpad/Player.input")
 
-		# [edit] a ship changed on the map, put by another one (Src/Platform/posix/WorldShellEdit.cpp)
+		# [edit] a ship changed on the map, put by another one; the map's clock (Src/Platform/posix/WorldShellEdit.cpp, WorldShellTime.cpp)
 		set(_editWorlds 4)
-		foreach(_edit ShipEdit ShipMeet)
+		foreach(_edit ShipEdit ShipMeet WorldTime)
 			add_test(
 				NAME "Launchpad.${_edit}"
 				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}" "-DSCRIPT=${_edit}" "-DWORLDS=TestWorlds${_editWorlds}"

@@ -252,6 +252,7 @@ set(headless_src
 	${PLATFORM_DIR}/posix/MissionsWindow.cpp
 	${PLATFORM_DIR}/posix/WorldShell.cpp
 	${PLATFORM_DIR}/posix/WorldShellEdit.cpp
+	${PLATFORM_DIR}/posix/WorldShellTime.cpp
 	${PLATFORM_DIR}/posix/PlayerRun.cpp
 )
 

@@ -81,7 +81,7 @@ public:
 
 private:
 	enum Page { MAP, WORLDS, SETTINGS, MISSIONS };
-	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT };
+	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE };
 
 	void TurnOn ();
 	void TurnOff (); ///< the camera given back is the caller's
@@ -140,6 +140,17 @@ private:
 	void Edited (const std::string &err); ///< a change made ("") or refused
 	void MoveHere ();
 	void Undo ();
+
+	// the time (WorldShellTime.cpp)
+	void RunTime (bool run);      ///< the world's time runs while the map is open, or stands
+	void Warp (double w);
+	void StepTime ();
+	void DrawClock (float y, float h);
+	void OpenDate ();
+	void ReadDate (double mjd);
+	void DrawDate ();
+	void ToDate (double mjd);
+
 	void Remove ();
 	void Back ();
 
@@ -153,6 +164,7 @@ private:
 	std::string Where (const Vessel *v) const; ///< "Cape Canaveral", "Moon", "Earth orbit"
 	const Base *BaseOf (const Vessel *v) const;
 	std::vector<Vessel*> Ships () const;
+	std::vector<Vessel*> Stations () const; ///< on orbits, to dock to: nobody flies them
 
 	Orbiter *orbiter;
 	std::string openShip;      // (OpenShip)
@@ -214,6 +226,9 @@ private:
 		shipedit::Attitude att; // [deg]
 		Vector spin;           // [deg/s]
 	} edit;
+	bool running = false;      // (the time: at warp; stands: warp is what it will run at)
+	double warp = 1.0;
+	struct { double day = 1, year = 2000, hour = 0, minute = 0; int month = 0; } when; // (the date asked for)
 	std::vector<shipedit::Before> undo; // (this visit's)
 	bool editSaved = false;    // (the world saved before this visit's first change)
 
