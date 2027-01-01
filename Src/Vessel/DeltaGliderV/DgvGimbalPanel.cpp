@@ -18,11 +18,13 @@ void DgvGimbalPanel::Display ()
 	if (!open && !hud) return;
 	const ImVec2 screen = ImGui::GetIO ().DisplaySize;
 	const float u = screen.y / 1080;                         // (Unit () is known only in the window)
-	ImGui::SetNextWindowPos (ImVec2 (10 * u, 84 * u), ImGuiCond_FirstUseEver);
+	// (the tag has a window of its own, always in its place: in the glass cockpit under the engine gauges)
+	if (open) ImGui::SetNextWindowPos (ImVec2 (10 * u, 84 * u), ImGuiCond_FirstUseEver);
+	else ImGui::SetNextWindowPos (ImVec2 (10 * u, (view < 0 ? 236 : 84) * u));
 	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, open ? ImVec2 (10 * u, 8 * u) : ImVec2 (0, 0));
 	ImGui::PushStyleVar (ImGuiStyleVar_WindowMinSize, ImVec2 (8, 8));
 	ImGui::PushStyleColor (ImGuiCol_WindowBg, Colour (PAPER, open ? 0.82f : 0.55f));
-	const bool draw = ImGui::Begin (Name ().c_str (), nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize
+	const bool draw = ImGui::Begin ((open ? Name () : Name () + " tag").c_str (), nullptr, (open ? 0 : ImGuiWindowFlags_NoSavedSettings) | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize
 		| ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus);
 	ImGui::PopStyleColor ();
 	ImGui::PopStyleVar (2);

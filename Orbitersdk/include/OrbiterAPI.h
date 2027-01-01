@@ -5005,6 +5005,18 @@ OAPIFUNC void oapiCameraRotPolar (double dpolar);
 OAPIFUNC void oapiCameraSetCockpitDir (double polar, double azimuth, bool transition = false);
 
 	/**
+	* \brief Set where the pilot of the current virtual cockpit looks at rest.
+	* \param polar polar angle [rad]
+	* \param azimuth azimuth angle [rad]
+	* \note To be called from VESSEL2::clbkLoadVC(). The camera looks there when it comes
+	*  into the cockpit, and returns there when the view is reset. Also takes effect while
+	*  the camera is outside. Back to 0,0 whenever another cockpit is loaded.
+	* \note The angles are relative to the default view direction, as for
+	*  oapiCameraSetCockpitDir().
+	*/
+OAPIFUNC void oapiCameraSetCockpitHome (double polar, double azimuth);
+
+	/**
 	* \brief Attach the camera to a new target, or switch between internal and external camera mode.
 	* \param hObj handle of the new camera target 
 	* \param mode camera mode (0=internal, 1=external, 2=don't change)

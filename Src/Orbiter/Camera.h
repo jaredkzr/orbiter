@@ -221,7 +221,11 @@ public:
 
 	void ResetCockpitDir (bool smooth=true);
 	void ResetCockpitDir (double ph, double th, bool smooth=true);
-	// Reset cockpit camera to current default or specified direction
+	// Reset cockpit camera to the seat's look (SetCockpitHome) or specified direction
+
+	void SetCockpitHome (double ph, double th) { home_phi = ph, home_tht = th; }
+	bool HasCockpitHome () const { return home_phi != 0.0 || home_tht != 0.0; }
+	// Where the seat looks, relative to the default direction: on coming inside and on a reset
 
 	void SetCatchAngle (double cangle);
 	// Set the angle [rad] over which the camera auto-centers to its default direction
@@ -484,6 +488,7 @@ private:
 	} cockpitprm;
 	double cphi, ctheta;   // current azimuth and polar angles of cockpit camera direction
 	double cphi0, ctheta0; // default cockpit camera direction
+	double home_phi = 0.0, home_tht = 0.0; // the seat's look (SetCockpitHome)
 	double cntr_phi, cntr_tht;
 	double catchangle;     // off-center angle for camera auto-center
 

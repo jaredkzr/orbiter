@@ -175,6 +175,7 @@ add_executable(Worlds.Store Worlds.Store.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/Wor
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/WorldStart.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/ShipList.cpp)
 target_include_directories(Worlds.Store PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
 target_link_libraries(Worlds.Store Catch2::Catch2WithMain)
+target_compile_definitions(Worlds.Store PRIVATE SHIPS_CFG="${CMAKE_SOURCE_DIR}/Config/Launchpad/Ships.cfg")
 set_target_properties(Worlds.Store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
 add_test(NAME Worlds.Store COMMAND $<TARGET_FILE:Worlds.Store>)
 set_tests_properties(Worlds.Store PROPERTIES TIMEOUT 30)

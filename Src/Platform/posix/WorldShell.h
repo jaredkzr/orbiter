@@ -79,6 +79,7 @@ private:
 	void TurnOn ();
 	void TurnOff (); ///< the camera given back is the caller's
 	void StepIn (Vessel *v, bool asLeft);
+	void TakeSeat ();
 	void Leave (const std::string &save); ///< cover, then the other session
 
 	// the camera
@@ -129,6 +130,7 @@ private:
 	bool on = false, wantOn = false, openSaves = false, atStart = false, building = false;
 	int cover = 0, settle = 0, frames = 0;
 	std::string boarding;      // the ship to step into as soon as it is whole
+	std::string seated;        // the ship whose cockpit is ready for it (TakeSeat)
 	int boardFrames = 0;        // (its frames on the map so far)
 	int unseen = 0;             // (its frames on the map without its graphics)
 	std::string leaving;       // the save (or mission) to open next, once the cover has been shown

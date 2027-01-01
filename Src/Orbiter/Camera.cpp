@@ -260,7 +260,7 @@ void Camera::SetIntMode (IntCamMode mode)
 	if (!external_view) {
 		if (intmode != CAMERA_VIRTUALCOCKPIT || !RecallVCParams()) {
 			rpos.Set (nullvec);
-			SetCockpitDir (0,0);
+			SetCockpitDir (home_phi, home_tht);
 		}
 	}
 }
@@ -471,7 +471,7 @@ void Camera::Attach (Body *_target, int mode)
 		SetDefaultCockpitDir (*vessel->CamDir0(), vessel->CamTilt0());
 		if (intmode != CAMERA_VIRTUALCOCKPIT || !RecallVCParams()) {
 			rpos.Set (nullvec);
-			SetCockpitDir (0,0);
+			SetCockpitDir (home_phi, home_tht);
 		}
 		SetCatchAngle (vessel->CamCatchRange());
 		grot.Set (target->GRot() * rrot);
@@ -820,13 +820,13 @@ void Camera::FrameWreck (double radius)
 void Camera::ResetCockpitDir (bool smooth)
 {
 	if (!external_view) {
-		cntr_phi = 0;
-		cntr_tht = 0;
+		cntr_phi = home_phi;
+		cntr_tht = home_tht;
 		if (smooth) {
 			action = CAMERA_RECENTER;
 			rot_smooth = true;
 		} else
-			SetCockpitDir (0.0, 0.0);
+			SetCockpitDir (home_phi, home_tht);
 	}
 }
 
@@ -1493,7 +1493,7 @@ void Camera::Update ()
 		switch (action) {
 		case CAMERA_NORMAL:
 			if (!mbdown[1] && !brot && !IsCockpitDefaultDir() && (fabs (normangle (cphi)) < catchangle) && (fabs (normangle (ctheta)) < catchangle))
-				ResetCockpitDir();
+				ResetCockpitDir (0.0, 0.0);
 			break;
 		case CAMERA_RECENTER:
 			pf = 1e10; // init stopping test

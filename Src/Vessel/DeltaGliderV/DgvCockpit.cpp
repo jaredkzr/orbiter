@@ -425,6 +425,8 @@ bool DgvCockpit::Load (int id)
 	}
 	leant = 0;
 	shown = fresh = seated = true;
+	look[0] = view == MODULE ? PI : 0, look[1] = view == SEAT ? LEVEL_LOOK : (view >= MODULE ? -10 : -4) * RAD;
+	oapiCameraSetCockpitHome (look[0], look[1]);
 	Hull (false);
 	return true;
 }
@@ -1074,8 +1076,7 @@ void DgvCockpit::Step (double dt)
 	if (power && !powered && !fresh) upAt = oapiGetSysTime ();   // (not on coming into the cockpit of a running ship)
 	powered = power;
 	if (fresh) lightShown = -1, frostShown = -1, drawnAt = -1;
-	if (seated) oapiCameraSetCockpitDir (view == MODULE ? PI : 0, view == SEAT ? LEVEL_LOOK : (view >= MODULE ? -10 : -4) * RAD);   // (the first look)
-	seated = false;
+	if (seated && oapiCameraInternal ()) oapiCameraSetCockpitDir (look[0], look[1]), seated = false;   // (the first look; loaded from outside: on coming in)
 	const double own = oapiGetTimeAcceleration () == 1 ? oapiGetSimStep () : dt;   // (the pilot moves in real time; the same but for fixed steps: tests)
 	if (Free ()) {
 		if (ship.Host ().CrewLocked ()) roam.Ask ({});

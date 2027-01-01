@@ -130,7 +130,7 @@ void StartScreen::Display ()
 	}
 }
 
-/// the first world: a delta-glider on the runway at Cape Canaveral, by day
+/// the first world: the first ship of the list on the runway at Cape Canaveral, by day
 bool MakeFirstWorld (Orbiter *o, const std::string &root, std::string &save, std::string &err)
 {
 	std::string cfg (o->Cfg ()->CfgDirPrm.ConfigDir);

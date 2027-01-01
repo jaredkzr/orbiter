@@ -28,7 +28,8 @@ lua s = st (); check ("base", s.body == "Moon" and s.base == "Brighton Beach", s
 click @launch.filter
 text DeltaGlider
 wait 2
-click @launch.class0
+# (the first match is the DeltaGlider V)
+click @launch.class1
 click @launch.site0
 click @launch.go
 wait 3

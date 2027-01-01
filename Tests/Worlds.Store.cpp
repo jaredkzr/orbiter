@@ -402,6 +402,15 @@ TEST_CASE ("ShipNames", "[start]")
 	CHECK (worldstart::ShipName ("", {}) == "Ship-01");
 }
 
+TEST_CASE ("TheShippedList", "[start]")
+{
+	std::ifstream is (fs::path (SHIPS_CFG));
+	shiplist::Lists l = shiplist::Parse (is);
+	auto s = shiplist::Offered (l, { "Deltaglider", "DeltaGliderV", "VkTest_Atlantis" });
+	REQUIRE (s.size () == 2); // (no test ship)
+	CHECK (s[0].cls == "DeltaGliderV"); // (a new world's first ship)
+}
+
 TEST_CASE ("PrebuiltShipsOnly", "[start]")
 {
 	std::istringstream is ("; a note\nShip = Deltaglider | GL | Delta-glider | A line | pad runway ground orbit | GEAR 1 1.0000; X 2\n"
