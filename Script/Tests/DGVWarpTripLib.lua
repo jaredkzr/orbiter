@@ -21,6 +21,9 @@ function L.pass(v, body, limit)
 	local d = vec.length(r)
 	return d - R, vec.length(u) - math.sqrt(mu / d), oapi.get_simtime() - t0
 end
+-- the burn said, against an instant change at the lowest point: it is aimed for its length (12 minutes at Mars), so that it
+-- ends near a circle, which costs up to 3% more
+function L.cost(said, b) return said > 0.98 * b and said < 1.03 * b end
 function L.run(name, main)
 	L.name = name
 	local ok, err = xpcall(main, debug.traceback)
