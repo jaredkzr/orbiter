@@ -26,7 +26,7 @@ namespace {
 	{
 		static const std::pair<const char*, const char*> ICONS[] = {
 			{"Attitude", ICON_LC_ROTATE_3D}, {"Fine attitude", ICON_LC_ROTATE_3D}, {"Engines", ICON_LC_FLAME}, {"Autopilots", ICON_LC_NAVIGATION},
-			{"Camera", ICON_LC_CAMERA}, {"Time and program", ICON_LC_CLOCK}, {"Cockpit and HUD", ICON_LC_GAUGE}, {"Map", ICON_LC_MAP}, {"Base builder", ICON_LC_HAMMER},
+			{"Camera", ICON_LC_CAMERA}, {"Time and flight", ICON_LC_CLOCK}, {"Cockpit and HUD", ICON_LC_GAUGE}, {"Map", ICON_LC_MAP}, {"Base builder", ICON_LC_HAMMER},
 		};
 		for (const auto &i : ICONS) if (group == i.first) return i.second;
 		return ICON_LC_COMMAND;
@@ -166,7 +166,7 @@ void DlgKeyHelp::Display ()
 
 	// title, search, close
 	ui::PushFont (f.strong, ui::SIZE_TITLE - 2.0f);
-	ImGui::TextUnformatted (ICON_LC_KEYBOARD "  Keys");
+	ImGui::TextUnformatted (ICON_LC_KEYBOARD "  Keyboard shortcuts");
 	ui::PopFont ();
 	float right = ImGui::GetWindowContentRegionMax ().x;
 	ImGui::SameLine (right - ui::Px (300));
@@ -238,7 +238,7 @@ void DlgKeyHelp::Display ()
 	}
 	if (!shown) {
 		ImGui::SetCursorScreenPos (ImVec2(origin.x, origin.y + ui::Px (30)));
-		ui::TextDim ("Nothing found");
+		ui::TextDim ("No results");
 	} else {
 		ImGui::SetCursorScreenPos (ImVec2(origin.x, *std::max_element (colY.begin(), colY.end())));
 		ImGui::Dummy (ImVec2(0, 0));

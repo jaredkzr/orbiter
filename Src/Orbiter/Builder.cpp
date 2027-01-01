@@ -89,7 +89,7 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 	}
 	std::vector<bool> aeroOf (d.objects.size (), false); // (on a floating base: which objects are aerostats)
 	if (floating) {
-		if (const basekit::Piece *pc = basekit::PieceOf (d.objects[index], c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; } // [basebuilder] M9 (its table: a ground base's)
+		if (const basekit::Piece *pc = basekit::PieceOf (d.objects[index], c); pc && pc->hasPad) { k.v = BAD, k.why = "launch mounts need solid ground"; return k; } // [basebuilder] M9 (its table: a ground base's)
 		for (size_t i = 0; i < d.objects.size (); i++) aeroOf[i] = basetext::IsAerostat (d.objects[i]);
 		if (!aero && !walk) {
 			std::vector<basetext::Deck> decks = AerostatDecks (d);
@@ -117,16 +117,16 @@ Check Rules (const basetext::Doc &d, int index, const basekit::Catalogue &c, con
 		for (const Ship &s : ships) {
 			basekit::Rect grown = s.rect;
 			grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
-			if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return k; }
+			if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "blocked by " + s.name; return k; }
 		}
-		if (!floating && g.Water (m.x, m.z)) { k.v = BAD, k.why = "open sea"; return k; }
+		if (!floating && g.Water (m.x, m.z)) { k.v = BAD, k.why = "open water"; return k; }
 	}
 	if (floating) return k; // (the ground far below)
 	double slope = 0.0;
 	for (const basekit::Rect &m : mine) slope = std::max (slope, g.SlopeDeg (m));
 	if (slope > SLOPE_WARN) {
 		char buf[64];
-		snprintf (buf, sizeof (buf), "steep ground (%.0f deg)", slope);
+		snprintf (buf, sizeof (buf), "steep ground (%.0f\xC2\xB0)", slope);
 		k.v = WARN, k.why = buf;
 	}
 	return k;
@@ -171,14 +171,14 @@ Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c)
 	Check k;
 	if (!basetext::Floating (after)) return k;
 	std::vector<basetext::Deck> decks = AerostatDecks (after);
-	if (decks.empty ()) { k.v = BAD, k.why = "a floating base keeps one aerostat"; return k; }
+	if (decks.empty ()) { k.v = BAD, k.why = "a floating base needs one aerostat"; return k; }
 	for (const basetext::Object &o : after.objects) // [basebuilder] M9
-		if (const basekit::Piece *pc = basekit::PieceOf (o, c); pc && pc->hasPad) { k.v = BAD, k.why = "a launch mount needs the ground"; return k; }
+		if (const basekit::Piece *pc = basekit::PieceOf (o, c); pc && pc->hasPad) { k.v = BAD, k.why = "launch mounts need solid ground"; return k; }
 	std::vector<int> owner;
 	std::vector<basekit::Rect> r = basekit::Footprints (after, c, &owner);
 	for (size_t i = 0; i < r.size (); i++)
 		if (!basetext::IsAerostat (after.objects[owner[i]]) && basetext::WalkwayTag (after.objects[owner[i]]).empty () // (a walkway: between the decks, M9)
-			&& !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off a deck"; return k; }
+			&& !OnDeck (r[i], decks)) { k.v = BAD, k.why = "pieces would be off the deck"; return k; }
 	return k;
 }
 
@@ -213,7 +213,7 @@ Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const 
 				for (const Ship &s : ships) {
 					basekit::Rect grown = s.rect;
 					grown.hx += SHIP_MARGIN, grown.hz += SHIP_MARGIN;
-					if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "a ship is there: " + s.name; return true; }
+					if (builder::Overlap (m, grown)) { k.v = BAD, k.why = "blocked by " + s.name; return true; }
 				}
 		}
 		return false;

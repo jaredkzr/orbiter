@@ -43,8 +43,8 @@ struct Ship { basekit::Rect rect; std::string name; };
 
 /// the rules for the object at index of d where d places it: another piece's
 /// footprint overlapped (BAD "overlaps <its mesh or keyword>"), a ship within
-/// SHIP_MARGIN (BAD "a ship is there: <name>"), open sea under its centre (BAD
-/// "open sea"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)");
+/// SHIP_MARGIN (BAD "blocked by <name>"), open sea under its centre (BAD
+/// "open water"), ground steeper than SLOPE_WARN (WARN "steep ground (N deg)");
 /// on a floating base, a piece off the decks (BAD "off the deck"), no water
 /// or slope rules. A road may overlap pads, runways and other roads (M8)
 /// With before (the list before a move or turn of that object), overlaps
@@ -65,8 +65,8 @@ bool OnDeck (const basekit::Rect &r, const std::vector<basetext::Deck> &decks);
 /// the decks d's aerostats make (as basetext::SyncDecks writes them)
 std::vector<basetext::Deck> AerostatDecks (const basetext::Doc &d);
 /// a whole-list change to a floating base (a delete, an undo or redo): BAD
-/// "a floating base keeps one aerostat" with none left, BAD "pieces would be
-/// off a deck" when another piece is off every deck; OK for a ground base
+/// "a floating base needs one aerostat" with none left, BAD "pieces would be
+/// off the deck" when another piece is off every deck; OK for a ground base
 Check DeckCheck (const basetext::Doc &after, const basekit::Catalogue &c);
 
 /// a floating base's default altitude: where pressure (alt [m] -> [Pa])
@@ -76,7 +76,7 @@ double OneBarAltitude (const std::function<double (double alt)> &pressure, doubl
 
 /// a whole-list change (a delete, an undo or redo) next to a ship: every
 /// object added, changed or removed between before and after, its footprint
-/// within SHIP_MARGIN of a ship (BAD "a ship is there: <name>")
+/// within SHIP_MARGIN of a ship (BAD "blocked by <name>")
 Check ShipCheck (const basetext::Doc &before, const basetext::Doc &after, const basekit::Catalogue &c, const std::vector<Ship> &ships);
 
 /// how far from a base's origin ships are looked for: its farthest footprint's

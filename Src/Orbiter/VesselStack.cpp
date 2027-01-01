@@ -607,16 +607,16 @@ struct VesselStack::Impl {
 	bool RunNext (bool key)
 	{
 		if (running >= 0) {
-			if (key && Notify()) flightevent::Post(flightevent::INFO, "Stage: the step is still under way", nullptr, nullptr, nullptr, 2.0);
+			if (key && Notify()) flightevent::Post(flightevent::INFO, "Staging in progress", nullptr, nullptr, nullptr, 2.0);
 			return false;
 		}
 		if (next >= (int)steps.size()) {
-			if (key && Notify()) flightevent::Post(flightevent::INFO, "Stage: no more steps", nullptr, nullptr, nullptr, 2.0);
+			if (key && Notify()) flightevent::Post(flightevent::INFO, "No stages left", nullptr, nullptr, nullptr, 2.0);
 			return false;
 		}
 		if (!enabledExpr[next].Empty() && Eval(enabledExpr[next]) == 0.0) {
 			if (key && Notify()) {
-				std::string title = (steps[next].label.empty() ? steps[next].id : steps[next].label) + ": not available now";
+				std::string title = (steps[next].label.empty() ? steps[next].id : steps[next].label) + " not available";
 				flightevent::Post(flightevent::INFO, title.c_str(), nullptr, nullptr, nullptr, 2.5);
 			}
 			return false;

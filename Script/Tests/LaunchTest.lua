@@ -54,7 +54,7 @@ T.run(function()
 
 	-- the same pad again: taken
 	local h2, e2 = oapi.launch_pad(M, "Brighton Beach", 2, "DeltaGlider")
-	T.check("pad_taken", h2 == nil and e2 == "pad 2 is taken by DeltaGlider-1", e2)
+	T.check("pad_taken", h2 == nil and e2 == "pad 2 taken by DeltaGlider-1", e2)
 
 	-- a ship standing on pad 3 the base does not know of: taken
 	local g = vessel.get_interface("GL-01")
@@ -62,7 +62,7 @@ T.run(function()
 	local ol, ot = B.offset(l3, t3, 15, 0)
 	B.land_at(g, ol, ot)
 	local h3, e3 = oapi.launch_pad(M, "Brighton Beach", 3, "DeltaGlider")
-	T.check("occupied_by_ship", h3 == nil and e3 == "pad 3 is taken by GL-01", e3)
+	T.check("occupied_by_ship", h3 == nil and e3 == "pad 3 taken by GL-01", e3)
 
 	-- too big for a pad
 	local h4, e4 = oapi.launch_pad(M, "Brighton Beach", 4, "ISS")

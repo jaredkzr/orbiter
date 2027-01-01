@@ -49,7 +49,7 @@ namespace {
 		return kv;
 	}
 
-	const char *AA_CHOICES[] = { "Off", "Multisampling (4\xC3\x97)", "Temporal (TAA)", "AMD FSR 3", "AMD FSR 4" };
+	const char *AA_CHOICES[] = { "Off", "MSAA 4\xC3\x97", "TAA", "AMD FSR 3", "AMD FSR 4" };
 	const char *SHOCK_CHOICES[] = { "Off", "Subtle", "Strong" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
 	const char *STYLE_CHOICES[] = { "Camera", "Cinematic" };
@@ -98,95 +98,94 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	const char *G1 = "Anti-aliasing and resolution", *G2 = "Lighting", *G3 = "Effects", *G4 = "Sky";
 
 	Item aa{ "AntiAliasing", GRAPHICS_CFG, "ORBITER_VK_TAA", G1, "Anti-aliasing",
-		"Smooths jagged edges. FSR 3 and FSR 4 also upscale the scene from a lower render resolution. FSR 4 (AMD Radeon RX 6000 and later) runs from AMD's Windows library through a loader; where it is not installed or does not start, FSR 3 is used.", T::CHOICE, T::NEXT_SESSION };
+		"FSR 4 needs a Radeon RX 6000 or newer", T::CHOICE, T::NEXT_SESSION };
 	aa.i = &GfxSettings::antiAliasing, aa.nchoice = 5, aa.choice = AA_CHOICES;
 	items.push_back (aa);
 	items.push_back (slider ("RenderScale", "ORBITER_VK_RENDER_SCALE", G1, "Render resolution",
-		"The 3D scene is rendered at this share of the window's size and upscaled. Lower is faster.",
-		&GfxSettings::renderScale, 0.5f, 1.0f, 0.01f, 100.0f, "%.0f %%"));
+		"Lower is faster",
+		&GfxSettings::renderScale, 0.5f, 1.0f, 0.01f, 100.0f, "%.0f%%"));
 	items.push_back (slider ("Sharpness", "ORBITER_VK_FSR_SHARPNESS", G1, "Sharpening",
-		"Sharpening after FSR 3's upscaling.", &GfxSettings::sharpness, 0.0f, 1.0f, 0.01f, 100.0f, "%.0f %%"));
+		nullptr, &GfxSettings::sharpness, 0.0f, 1.0f, 0.01f, 100.0f, "%.0f%%"));
 	items.back ().requires = "AntiAliasing=3";
 
 	items.push_back (toggle ("RayTracing", "ORBITER_VK_RT_REFLECT", G2, "Ray tracing",
-		"Hardware ray tracing for the reflections and the lighting below.", T::NEXT_SESSION, &GfxSettings::rayTracing, {0, 0, 1, 1}));
+		nullptr, T::NEXT_SESSION, &GfxSettings::rayTracing, {0, 0, 1, 1}));
 	items.back ().rt = true;
-	items.push_back (toggle ("RTReflections", nullptr, G2, "Ray traced reflections",
-		"Reflections of objects outside the view, on shiny surfaces (with screen-space reflections).",
+	items.push_back (toggle ("RTReflections", nullptr, G2, "Ray-traced reflections",
+		nullptr,
 		T::NEXT_SESSION, &GfxSettings::rtReflections, {0, 0, 1, 1}));
 	items.back ().rt = true, items.back ().requires = "RayTracing";
-	items.push_back (toggle ("RTLighting", "ORBITER_VK_RT_LIGHTING", G2, "Ray traced shadows and lighting",
-		"Shadows, ambient occlusion and the light of nearby planets traced in the scene (instead of shadow maps).",
+	items.push_back (toggle ("RTLighting", "ORBITER_VK_RT_LIGHTING", G2, "Ray-traced lighting",
+		nullptr,
 		T::NEXT_SESSION, &GfxSettings::rtLighting, {0, 0, 0, 1}));
 	items.back ().rt = true, items.back ().requires = "RayTracing";
 	items.push_back (toggle ("AmbientOcclusion", "ORBITER_VK_AO", G2, "Ambient occlusion",
-		"Soft contact shadows in creases and corners (screen-space; ray traced lighting replaces it).",
+		nullptr,
 		T::LIVE, &GfxSettings::ao, {0, 1, 1, 1}));
 	items.push_back (toggle ("Reflections", "ORBITER_VK_SSR", G2, "Screen-space reflections",
-		"Reflections of what is on the screen in water and on shiny surfaces.", T::LIVE, &GfxSettings::ssr, {0, 1, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::ssr, {0, 1, 1, 1}));
 	items.push_back (toggle ("EngineLight", "ORBITER_VK_ENGINE_LIGHT", G2, "Engine light",
-		"Engines light up their vessel and the ground.", T::LIVE, &GfxSettings::engineLight, {0, 1, 1, 1}));
-	items.push_back (toggle ("AutoExposure", "ORBITER_VK_AUTOEXPOSURE", G2, "Automatic exposure",
-		"The exposure adapts to the scene's brightness, as a camera's does. Off: fixed for daylight (EV 15).", T::LIVE, &GfxSettings::autoExposure));
+		nullptr, T::LIVE, &GfxSettings::engineLight, {0, 1, 1, 1}));
+	items.push_back (toggle ("AutoExposure", "ORBITER_VK_AUTOEXPOSURE", G2, "Auto exposure",
+		nullptr, T::LIVE, &GfxSettings::autoExposure));
 	Item ps{ "PictureStyle", GRAPHICS_CFG, "ORBITER_VK_PICTURE_STYLE", G2, "Picture style",
-		"Cinematic: a print's contrast and colour, a little fill light in the shadows of a sunlit ship, a cleaner lens, darker nights and a glow on the brightest highlights. Camera: what a camera's sensor records, for comparing with photographs.",
+		nullptr,
 		T::CHOICE, T::LIVE };
 	ps.i = &GfxSettings::pictureStyle, ps.nchoice = 2, ps.choice = STYLE_CHOICES;
 	items.push_back (ps);
 	items.push_back (slider ("LensGlare", "ORBITER_VK_LENS_GLARE", G2, "Lens glare",
-		"The share of all light the camera's lens scatters into a wide glow: bright lights and the Sun veil what is near them. 0: a perfect lens.",
+		nullptr,
 		&GfxSettings::lensGlare, 0.0f, 0.2f, 0.005f, 100.0f, "%.1f %%"));
 	items.push_back (slider ("EyeAdaptation", "ORBITER_VK_EYE_ADAPT", G2, "Eye adaptation",
-		"Shows bright regions as the eye sees them rather than a camera: lit areas at night keep their detail and lights their true size. 0: a camera's picture.",
-		&GfxSettings::eyeAdaptation, 0.0f, 1.0f, 0.05f, 100.0f, "%.0f %%"));
+		"Keeps detail in bright areas at night",
+		&GfxSettings::eyeAdaptation, 0.0f, 1.0f, 0.05f, 100.0f, "%.0f%%"));
 
 	items.push_back (toggle ("Clouds", "ORBITER_VK_CLOUDS", G3, "Volumetric clouds",
-		"Clouds with depth that can be flown through.", T::LIVE, &GfxSettings::clouds, {0, 1, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::clouds, {0, 1, 1, 1}));
 	items.push_back (toggle ("Plumes", "ORBITER_VK_PLUMES", G3, "Volumetric exhaust plumes",
-		"Rocket exhaust drawn as glowing gas, shaped by the air pressure.", T::LIVE, &GfxSettings::plumes, {0, 1, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::plumes, {0, 1, 1, 1}));
 	items.push_back (toggle ("HeatShimmer", "ORBITER_VK_SHIMMER", G3, "Heat shimmer",
-		"The view behind a hot exhaust ripples.", T::LIVE, &GfxSettings::shimmer, {0, 0, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::shimmer, {0, 0, 1, 1}));
 	items.back ().requires = "Plumes";
 	Item sw{ "ShockWaves", GRAPHICS_CFG, "ORBITER_VK_SHOCKS", G3, "Shock waves",
-		"The air about a supersonic ship bends the view behind it. Seen from outside.", T::CHOICE, T::LIVE };
+		nullptr, T::CHOICE, T::LIVE };
 	sw.i = &GfxSettings::shockWaves, sw.nchoice = 3, sw.choice = SHOCK_CHOICES;
 	{ float p[4] = { 0, 1, 1, 1 }; std::copy (p, p + 4, sw.preset); }
 	items.push_back (sw);
-	items.push_back (toggle ("Vapour", "ORBITER_VK_VAPOUR", G3, "Vapour",
-		"Moist air clouds over about a ship near the speed of sound, and over its wings in a hard turn.", T::LIVE, &GfxSettings::vapour, {0, 1, 1, 1}));
+	items.push_back (toggle ("Vapour", "ORBITER_VK_VAPOUR", G3, "Vapour", nullptr, T::LIVE, &GfxSettings::vapour, {0, 1, 1, 1}));
 	items.push_back (toggle ("Particles", "ORBITER_VK_PARTICLES", G3, "Particle effects",
-		"Smoke, exhaust and dust.", T::LIVE, &GfxSettings::particles, {1, 1, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::particles, {1, 1, 1, 1}));
 	items.push_back (slider ("ParticleDensity", "ORBITER_VK_PARTICLE_DENSITY", G3, "Particle density",
-		"More, smaller particles: smoother smoke (slower).", &GfxSettings::particleDensity, 1.0f, 8.0f, 1.0f, 1.0f, "%.0f\xC3\x97"));
+		"Higher is slower", &GfxSettings::particleDensity, 1.0f, 8.0f, 1.0f, 1.0f, "%.0f\xC3\x97"));
 	{ float p[4] = { 1, 2, 3, 4 }; std::copy (p, p + 4, items.back ().preset); }
 	items.back ().requires = "Particles";
 	Item sm{ "SmokeRendering", GRAPHICS_CFG, "ORBITER_VK_SMOKE", G3, "Smoke",
-		"Volumetric: smoke clouds with depth, lit and shadowed. Screen-space: cheaper, flatter. Sprites: cheapest.",
+		"Volumetric is slowest",
 		T::CHOICE, T::LIVE };
 	sm.i = &GfxSettings::smokeRendering, sm.nchoice = 3, sm.choice = SMOKE_CHOICES, sm.requires = "Particles";
 	{ float p[4] = { 0, 1, 2, 2 }; std::copy (p, p + 4, sm.preset); }
 	items.push_back (sm);
 	items.push_back (toggle ("SmokeTrails", "ORBITER_VK_SMOKE_TRAILS", G3, "Launch smoke trails",
-		"Rocket smoke that stays in the sky for minutes, carried by the wind.", T::LIVE, &GfxSettings::smokeTrails, {0, 1, 1, 1}));
+		nullptr, T::LIVE, &GfxSettings::smokeTrails, {0, 1, 1, 1}));
 	items.back ().requires = "Particles";
 	Item fb{ "Fireballs", GRAPHICS_CFG, "ORBITER_VK_FIREBALL", G3, "Crash fireballs",
-		"Volumetric: the fireball of a crash as a ball of burning gas with billows, lit and shadowed (marched at half resolution; full resolution: finer, about four times the cost). Sprites: cheapest.",
+		"Full resolution is about four times slower",
 		T::CHOICE, T::LIVE };
 	fb.i = &GfxSettings::fireballs, fb.nchoice = 3, fb.choice = FIREBALL_CHOICES, fb.requires = "Particles";
 	{ float p[4] = { 0, 1, 1, 1 }; std::copy (p, p + 4, fb.preset); }
 	items.push_back (fb);
 	items.push_back (slider ("CameraShake", "ORBITER_VK_SHAKE", G3, "Camera shake",
-		"The cockpit view jolts in turbulence and buffeting; any view jolts with the thud of an explosion near it.", &GfxSettings::cameraShake, 0.0f, 2.0f, 0.05f, 100.0f, "%.0f %%"));
+		nullptr, &GfxSettings::cameraShake, 0.0f, 2.0f, 0.05f, 100.0f, "%.0f%%"));
 
-	Item it = toggle ("Nebulae", "ORBITER_VK_SKY_NEBULAE", G4, "Nebulae", "Glowing gas clouds of the Milky Way.",
+	Item it = toggle ("Nebulae", "ORBITER_VK_SKY_NEBULAE", G4, "Nebulae", nullptr,
 		T::NEXT_SESSION, &GfxSettings::nebulae, {0, 1, 1, 1});
 	it.file = SKY_CFG;
 	items.push_back (it);
-	it = toggle ("Galaxies", "ORBITER_VK_SKY_OBJECTS", G4, "Galaxies and star clusters", "Other galaxies and the globular clusters.",
+	it = toggle ("Galaxies", "ORBITER_VK_SKY_OBJECTS", G4, "Galaxies and star clusters", nullptr,
 		T::NEXT_SESSION, &GfxSettings::galaxies, {0, 1, 1, 1});
 	it.file = SKY_CFG;
 	items.push_back (it);
-	it = toggle ("ZodiacalLight", "ORBITER_VK_ZODIACAL", G4, "Zodiacal light", "Sunlight scattered by the dust between the planets.",
+	it = toggle ("ZodiacalLight", "ORBITER_VK_ZODIACAL", G4, "Zodiacal light", nullptr,
 		T::NEXT_SESSION, &GfxSettings::zodiacal, {0, 1, 1, 1});
 	it.file = SKY_CFG;
 	items.push_back (it);
@@ -377,16 +376,16 @@ const std::vector<GraphicsSetting> &GfxSettings::List (bool hardwareRT, bool fsr
 		std::copy (it.preset, it.preset + 4, s.preset);
 		s.lockedBy = n < locked.size () && locked[n].size () ? locked[n].c_str () : nullptr;
 		s.requires = it.requires;
-		if (it.rt && !hardwareRT) s.unavailable = "Needs a graphics card with hardware ray tracing";
+		if (it.rt && !hardwareRT) s.unavailable = "Requires hardware ray tracing";
 		if (!strcmp (it.key, "AntiAliasing") && !(fsr && fsr4)) {
 			s.nchoice = fsr ? 4 : 3; // (FSR 4 is not installed; FSR 3 is not built in)
 			float top = (float)(s.nchoice - 1);
 			s.value = std::min (s.value, top), s.effective = std::min (s.effective, top);
 		}
 		if (SceneSamples () > 1 && (!strcmp (it.key, "Reflections") || !strcmp (it.key, "HeatShimmer") || !strcmp (it.key, "ShockWaves") || !strcmp (it.key, "Vapour")))
-			s.unavailable = "Not with multisampling";
+			s.unavailable = "Not available with MSAA";
 		if (!strcmp (it.key, "RenderScale") && !TemporalAA ())
-			s.unavailable = "Needs temporal anti-aliasing or FSR to upscale";
+			s.unavailable = "Requires TAA or FSR";
 	}
 	return list;
 }

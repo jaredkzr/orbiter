@@ -38,7 +38,7 @@ const char *SettingsUI::PageName (Page p)
 
 const char *SettingsUI::NextLaunch () const
 {
-	return where == FLIGHT ? "Applies at next launch" : nullptr;
+	return where == FLIGHT ? "Applies on next load" : nullptr;
 }
 
 // ---- layout -------------------------------------------------------------
@@ -269,7 +269,7 @@ bool SettingsUI::SliderRow (const char *label, const char *help, int *v, int vmi
 bool SettingsUI::VolumeRow (const char *label, const char *help, float *v)
 {
 	int pct = (int)std::lround (*v * 100.0f);
-	if (!SliderRow (label, help, &pct, 0, 100, "%d %%")) return false;
+	if (!SliderRow (label, help, &pct, 0, 100, "%d%%")) return false;
 	*v = pct / 100.0f;
 	return true;
 }
@@ -295,14 +295,14 @@ void SettingsUI::PageDisplay ()
 {
 	CFG_DEVPRM &d = orbiter->Cfg()->CfgDevPrm;
 	Section ("Window", NextLaunch ());
-	ToggleRow ("Fullscreen", "At the desktop's resolution.", &d.bFullscreen);
+	ToggleRow ("Fullscreen", nullptr, &d.bFullscreen);
 	ImGui::BeginDisabled (d.bFullscreen);
 	static const struct { int w, h; } sizes[] = {
 		{1280, 720}, {1280, 800}, {1600, 900}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {3840, 2160}
 	};
 	char cur[32];
 	snprintf (cur, sizeof(cur), "%u \xC3\x97 %u", d.WinW, d.WinH);
-	BeginRow ("Window size", "In pixels, when not fullscreen.", ControlWidth ());
+	BeginRow ("Window size", nullptr, ControlWidth ());
 	if (ui::BeginCombo ("##winsize", cur)) {
 		for (auto &s : sizes) {
 			char lbl[32];
@@ -312,7 +312,7 @@ void SettingsUI::PageDisplay ()
 		ui::EndCombo ();
 	}
 	EndRow ();
-	BeginRow ("Custom size", "Width and height.", ControlWidth ());
+	BeginRow ("Custom size", nullptr, ControlWidth ());
 	int wh[2] = { (int)d.WinW, (int)d.WinH };
 	if (ImGui::InputInt2 ("##custom", wh, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit ()) {
 		d.WinW = (DWORD)std::clamp (wh[0], 320, 16384);
@@ -324,31 +324,31 @@ void SettingsUI::PageDisplay ()
 	Section ("Interface");
 	CFG_UIPRM &u = orbiter->Cfg()->CfgUIPrm;
 	int pct = (int)std::lround (u.UIScale * 100.0f);
-	BeginRow ("Interface size", "Text and controls, on top of the scaling with the window's resolution.", ControlWidth ());
+	BeginRow ("Interface size", nullptr, ControlWidth ());
 	// (applied when the slider is released: the controls would move under the mouse)
 	static int dragPct = -1;
 	int shown = dragPct >= 0 ? dragPct : pct;
-	if (ui::Slider ("##uiscale", &shown, 60, 200, "%d %%", row.ctrlW)) dragPct = shown;
+	if (ui::Slider ("##uiscale", &shown, 60, 200, "%d%%", row.ctrlW)) dragPct = shown;
 	if (ImGui::IsItemDeactivated () && dragPct >= 0) {
 		u.UIScale = (float)(std::lround (dragPct / 5.0) * 5) / 100.0f;
 		dragPct = -1;
 	}
 	EndRow ();
 	static const char *fpsPos[] = { "Off", "Top left", "Top right" };
-	ComboRow ("Frame rate", "Frames per second, frame time and the 1% low, with a graph, in an info box at the top.", &u.FPS, fpsPos, 3);
+	ComboRow ("Frame rate", nullptr, &u.FPS, fpsPos, 3);
 	static const char *barMode[] = { "Show", "Hide", "Auto-hide" };
 	ComboRow ("Menu bar", nullptr, &u.MenuMode, barMode, 3);
 	ComboRow ("Info boxes", nullptr, &u.InfoMode, barMode, 3);
 	SliderRow ("Info box opacity", nullptr, &u.InfoOpacity, 0, 10, "%d");
-	ToggleRow ("Always show the time factor", nullptr, &u.bWarpAlways);
-	ToggleRow ("Date number, simulation time and camera", nullptr, &u.bInfoDetails);
-	ToggleRow ("Key labels", nullptr, &u.bKeyLabels);
+	ToggleRow ("Always show time warp", nullptr, &u.bWarpAlways);
+	ToggleRow ("Detailed info boxes", nullptr, &u.bInfoDetails);
+	ToggleRow ("Key hints", nullptr, &u.bKeyLabels);
 #ifndef _WIN32
 	if (orbiter->Developer ()) ToggleRow ("Live scene behind the launchpad", "Off: a plain background, less work for the graphics card. Applies the next time the launchpad opens.",
 		&u.bLaunchpadBackdrop);
 #else
-	static const char *focus[] = { "Click to focus", "Click for child windows", "Focus follows the mouse" };
-	ComboRow ("Mouse focus", "How a window gets the keyboard's focus.", &u.MouseFocusMode, focus, 3);
+	static const char *focus[] = { "Click", "Click (child windows)", "Follows mouse" };
+	ComboRow ("Window focus", nullptr, &u.MouseFocusMode, focus, 3);
 #endif
 }
 
@@ -372,21 +372,21 @@ int SettingsUI::MatchingPreset () const
 void SettingsUI::SkyRows ()
 {
 	CFG_VISUALPRM &v = orbiter->Cfg()->CfgVisualPrm;
-	if (ToggleRow ("Stars", "Stars drawn as points of light.", &v.bUseStarDots))
+	if (ToggleRow ("Stars", nullptr, &v.bUseStarDots))
 		orbiter->OnOptionChanged (OPTCAT_CELSPHERE, OPTITEM_CELSPHERE_ACTIVATESTARDOTS);
 	ImGui::BeginDisabled (!v.bUseStarDots);
 	StarRenderPrm &sp = v.StarPrm;
 	double lo = std::clamp (sp.mag_lo, 3.0, 12.0);
-	if (SliderRow ("Faintest stars", "Magnitude of the faintest star drawn; fainter ones join the diffuse light.", &lo, 3.0, 12.0, "magnitude %.1f")) {
+	if (SliderRow ("Faintest stars", nullptr, &lo, 3.0, 12.0, "magnitude %.1f")) {
 		sp.mag_lo = lo;
 		if (sp.mag_hi >= sp.mag_lo) sp.mag_hi = sp.mag_lo - 0.01;
 		orbiter->OnOptionChanged (OPTCAT_CELSPHERE, OPTITEM_CELSPHERE_STARDISPLAYPARAM);
 	}
 	ImGui::EndDisabled ();
-	if (ToggleRow ("Diffuse light", "The glow of the Milky Way and of the stars too faint to see one by one.", &v.bUseBgImage))
+	if (ToggleRow ("Milky Way glow", nullptr, &v.bUseBgImage))
 		orbiter->OnOptionChanged (OPTCAT_CELSPHERE, OPTITEM_CELSPHERE_ACTIVATEBGIMAGE);
 	ImGui::BeginDisabled (!v.bUseBgImage);
-	if (SliderRow ("Diffuse light brightness", "0.30: as measured.", &v.CSphereBgIntens, 0.01, 1.0, "%.2f"))
+	if (SliderRow ("Milky Way brightness", nullptr, &v.CSphereBgIntens, 0.01, 1.0, "%.2f"))
 		orbiter->OnOptionChanged (OPTCAT_CELSPHERE, OPTITEM_CELSPHERE_BGIMAGEBRIGHTNESS);
 	ImGui::EndDisabled ();
 }
@@ -413,7 +413,7 @@ void SettingsUI::ClientRow (int i)
 	if (s.lockedBy) snprintf (status, sizeof(status), ICON_LC_LOCK " %s", s.lockedBy), sc = ui::TEXT_FAINT;
 	else if (s.apply != oapi::GraphicsSetting::LIVE && std::fabs (s.value - s.effective) > 1e-4f &&
 		(where == FLIGHT || s.apply == oapi::GraphicsSetting::RESTART))
-		snprintf (status, sizeof(status), "%s", s.apply == oapi::GraphicsSetting::RESTART ? "Applies after a restart" : "Applies at next launch");
+		snprintf (status, sizeof(status), "%s", s.apply == oapi::GraphicsSetting::RESTART ? "Applies after restart" : "Applies on next load");
 	const char *help = s.unavailable ? s.unavailable : s.help;
 	bool disabled = s.lockedBy || s.unavailable || !reqOk;
 	ImGui::BeginDisabled (disabled);
@@ -460,7 +460,7 @@ void SettingsUI::PageGraphics ()
 	oapi::GraphicsClient *gc = orbiter->GetGraphicsClient ();
 	ngs = gc ? gc->clbkGetSettings (&gs) : 0;
 	if (!ngs) {
-		Note (ICON_LC_INFO, "The graphics client has no settings of its own here.");
+		Note (ICON_LC_INFO, "No graphics settings available");
 		Section ("Sky");
 		SkyRows ();
 		return;
@@ -468,7 +468,7 @@ void SettingsUI::PageGraphics ()
 	// quality presets
 	ImGui::Dummy (ImVec2(0, ui::Px (6)));
 	int preset = MatchingPreset (), sel = preset;
-	BeginRow ("Quality", preset < 0 ? "Custom: the settings below differ from the presets." : "Sets the lighting, effects and sky below.",
+	BeginRow ("Quality", preset < 0 ? "Custom" : nullptr,
 		std::min (ui::Px (380), ImGui::GetContentRegionAvail().x * 0.55f));
 	bool pick = ui::Segmented ("##preset", PRESETS, 4, &sel);
 	if (uianchor::Enabled ()) { // (tests: the presets' segments)
@@ -508,45 +508,45 @@ void SettingsUI::PageScenery ()
 {
 	Config *cfg = orbiter->Cfg();
 	CFG_VISUALPRM &v = cfg->CfgVisualPrm;
-	if (where == FLIGHT) Note (ICON_LC_INFO, "These settings apply when a scenario is launched.");
+	if (where == FLIGHT) Note (ICON_LC_INFO, "Applies on next load");
 	Section ("Planets");
 	ToggleRow ("Cloud layers", nullptr, &v.bClouds);
 	ImGui::BeginDisabled (!v.bClouds);
-	ToggleRow ("Cloud shadows", "Clouds cast shadows on the ground.", &v.bCloudShadows);
+	ToggleRow ("Cloud shadows", nullptr, &v.bCloudShadows);
 	ImGui::EndDisabled ();
 	ToggleRow ("Horizon haze", nullptr, &v.bHaze);
 	ToggleRow ("Distance fog", nullptr, &v.bFog);
-	ToggleRow ("Water reflections", "The Sun's glint on water.", &v.bWaterreflect);
+	ToggleRow ("Water reflections", nullptr, &v.bWaterreflect);
 	ImGui::BeginDisabled (!v.bWaterreflect);
-	ToggleRow ("Ripples", "Waves on the water's surface, with whitecaps and surf.", &v.bSpecularRipple);
+	ToggleRow ("Waves", nullptr, &v.bSpecularRipple);
 	ImGui::EndDisabled ();
-	ToggleRow ("Night lights", "City lights on a planet's night side.", &v.bNightlights);
+	ToggleRow ("City lights", nullptr, &v.bNightlights);
 	ImGui::BeginDisabled (!v.bNightlights);
 	SliderRow ("Night light brightness", nullptr, &v.LightBrightness, 0.0, 1.0, "%.2f");
 	ImGui::EndDisabled ();
 	bool elev = v.ElevMode != 0;
-	if (ToggleRow ("Surface elevation", "Mountains and valleys from the elevation data.", &elev)) v.ElevMode = elev ? 2 : 0;
+	if (ToggleRow ("Terrain elevation", nullptr, &elev)) v.ElevMode = elev ? 2 : 0;
 	ImGui::BeginDisabled (!elev);
 	int mode = std::max (0, v.ElevMode - 1);
 	static const char *modes[] = { "Linear", "Cubic" };
-	if (ComboRow ("Elevation interpolation", "Between the elevation data's points.", &mode, modes, 2) && elev) v.ElevMode = mode + 1;
-	ToggleRow ("Procedural terrain detail", "Relief and craters finer than the elevation data (also for ground contact).", &v.bTerrainDetail);
+	if (ComboRow ("Terrain smoothing", nullptr, &mode, modes, 2) && elev) v.ElevMode = mode + 1;
+	ToggleRow ("Procedural terrain detail", "Also affects ground contact", &v.bTerrainDetail);
 	ImGui::EndDisabled ();
 	int lvl = (int)v.PlanetMaxLevel;
-	if (SliderRow ("Surface resolution", "The finest level of the surface tiles.", &lvl, 1, SURF_MAX_PATCHLEVEL2, "level %d")) v.PlanetMaxLevel = (DWORD)lvl;
+	if (SliderRow ("Surface resolution", nullptr, &lvl, 1, SURF_MAX_PATCHLEVEL2, "level %d")) v.PlanetMaxLevel = (DWORD)lvl;
 	float bias = (float)cfg->CfgPRenderPrm.ResolutionBias;
-	if (SliderRow ("Detail distance", "Higher: finer surface meshes farther from the camera (slower).", &bias, -2.0f, 2.0f, "%+.1f"))
+	if (SliderRow ("Detail distance", "Higher is slower", &bias, -2.0f, 2.0f, "%+.1f"))
 		cfg->CfgPRenderPrm.ResolutionBias = bias;
 
-	Section ("Vessels and objects");
-	ToggleRow ("Vessel shadows", nullptr, &v.bVesselShadows);
-	ToggleRow ("Object shadows", "Shadows of buildings and other surface objects.", &v.bShadows);
-	ToggleRow ("Specular reflections", "Shine on vessels and objects.", &v.bSpecular);
+	Section ("Ships and objects");
+	ToggleRow ("Ship shadows", nullptr, &v.bVesselShadows);
+	ToggleRow ("Object shadows", nullptr, &v.bShadows);
+	ToggleRow ("Specular reflections", nullptr, &v.bSpecular);
 	ToggleRow ("Re-entry flames", nullptr, &v.bReentryFlames);
-	ToggleRow ("Particle streams", "Exhaust and smoke of add-on vessels.", &v.bParticleStreams);
-	ToggleRow ("Local light sources", "Spotlights and engine light.", &v.bLocalLight);
+	ToggleRow ("Add-on particle effects", nullptr, &v.bParticleStreams);
+	ToggleRow ("Local light sources", nullptr, &v.bLocalLight);
 	int amb = (int)v.AmbientLevel;
-	if (SliderRow ("Ambient light", "Light on the night side and in shadows (0: none).", &amb, 0, 255, "%d")) cfg->SetAmbientLevel ((DWORD)amb);
+	if (SliderRow ("Ambient light", nullptr, &amb, 0, 255, "%d")) cfg->SetAmbientLevel ((DWORD)amb);
 }
 
 // ---- Simulation -----------------------------------------------------------
@@ -556,30 +556,30 @@ void SettingsUI::PageSimulation ()
 	Config *cfg = orbiter->Cfg();
 	CFG_PHYSICSPRM &p = cfg->CfgPhysicsPrm;
 	CFG_LOGICPRM &l = cfg->CfgLogicPrm;
-	Section ("Vessels");
-	if (ToggleRow ("Limited fuel", "Off: the tanks never run dry.", &l.bLimitedFuel))
+	Section ("Ships");
+	if (ToggleRow ("Limited fuel", nullptr, &l.bLimitedFuel))
 		orbiter->OnOptionChanged (OPTCAT_VESSEL, OPTITEM_VESSEL_LIMITEDFUEL);
-	if (ToggleRow ("Refuel on pads", "Vessels landed on a pad are refuelled.", &l.bPadRefuel))
+	if (ToggleRow ("Refuel on pads", nullptr, &l.bPadRefuel))
 		orbiter->OnOptionChanged (OPTCAT_VESSEL, OPTITEM_VESSEL_PADREFUEL);
 	static const char *fmodel[] = { "Simple", "Realistic" };
-	ComboRow ("Flight model", "Vessels that have two flight models use the one chosen.", &l.FlightModelLevel, fmodel, 2);
-	static const char *damage[] = { "No damage", "Damage and failures" };
-	ComboRow ("Damage", "Vessels can be damaged by overloads, heat and impacts.", &l.DamageSetting, damage, 2);
-	static const char *sysfail[] = { "Warnings only", "Failures can end the flight" };
-	ComboRow ("Systems failures", "Ships with systems (power, heat, cabin air): off, they only warn; on, neglect can incapacitate the crew and end the flight.", &l.SystemsFailures, sysfail, 2);
+	ComboRow ("Flight model", "Only for ships with two flight models", &l.FlightModelLevel, fmodel, 2);
+	static const char *damage[] = { "Off", "On" };
+	ComboRow ("Damage", "Overload, heat and impacts can damage ships", &l.DamageSetting, damage, 2);
+	static const char *sysfail[] = { "Warnings only", "Full" };
+	ComboRow ("System failures", "Failures can end the flight", &l.SystemsFailures, sysfail, 2);
 	// [basebuilder] (read when a world's session starts)
-	SliderRow ("World autosave", "Minutes between a world's autosaves (0: only when the session ends).", &l.WorldAutosaveMin, 0.0, 30.0, "%.0f min");
+	SliderRow ("Autosave", "0 saves only on exit", &l.WorldAutosaveMin, 0.0, 30.0, "%.0f min");
 
 	Section ("Physics engine", NextLaunch ());
-	ToggleRow ("Nonspherical gravity", "The gravity fields of oblate planets (for precise orbits).", &p.bNonsphericalGrav);
-	ToggleRow ("Gravity-gradient torque", "Tidal torques on long vessels.", &p.bDistributedMass);
-	ToggleRow ("Radiation pressure", "The push of sunlight.", &p.bRadiationPressure);
-	ToggleRow ("Atmospheric wind", "Winds move vessels in the air.", &p.bAtmWind);
+	ToggleRow ("Nonspherical gravity", nullptr, &p.bNonsphericalGrav);
+	ToggleRow ("Gravity-gradient torque", nullptr, &p.bDistributedMass);
+	ToggleRow ("Radiation pressure", nullptr, &p.bRadiationPressure);
+	ToggleRow ("Wind", nullptr, &p.bAtmWind);
 
 	Section ("Docking");
-	SliderRow ("Max. closing speed", "Faster approaches are refused.", &p.DockSpeedLimit, 0.05, 5.0, "%.2f m/s");
+	SliderRow ("Max closing speed", nullptr, &p.DockSpeedLimit, 0.05, 5.0, "%.2f m/s");
 	double a = p.DockAngleLimit * DEG;
-	if (SliderRow ("Max. misalignment", "Larger angles between the ports are refused.", &a, 1.0, 45.0, "%.1f\xC2\xB0"))
+	if (SliderRow ("Max misalignment", nullptr, &a, 1.0, 45.0, "%.1f\xC2\xB0"))
 		p.DockAngleLimit = a * RAD;
 }
 
@@ -589,22 +589,22 @@ void SettingsUI::PageInstruments ()
 {
 	CFG_INSTRUMENTPRM &ins = orbiter->Cfg()->CfgInstrumentPrm;
 	CFG_LOGICPRM &l = orbiter->Cfg()->CfgLogicPrm;
-	Section ("Multifunctional displays");
-	if (SliderRow ("Refresh interval", "Time between the displays' updates.", &l.InstrUpdDT, 0.01, 2.0, "%.2f s"))
+	Section ("Multifunction displays (MFD)");
+	if (SliderRow ("Refresh interval", nullptr, &l.InstrUpdDT, 0.01, 2.0, "%.2f s"))
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_MFDUPDATEINTERVAL);
-	if (SliderRow ("Glass cockpit display size", nullptr, &l.MFDSize, 1, 10, "%d"))
+	if (SliderRow ("MFD size", nullptr, &l.MFDSize, 1, 10, "%d"))
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_MFDGENERICSIZE);
-	if (ToggleRow ("Transparent glass cockpit displays", nullptr, &l.bMfdTransparent))
+	if (ToggleRow ("Transparent MFDs", nullptr, &l.bMfdTransparent))
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_MFDGENERICTRANSP);
 	static const char *vcsize[] = { "256 \xC3\x97 256", "512 \xC3\x97 512", "1024 \xC3\x97 1024" };
 	int sel = ins.VCMFDSize >= 1024 ? 2 : ins.VCMFDSize >= 512 ? 1 : 0;
-	if (ComboRow ("Virtual cockpit display resolution", "Texture size of the displays in 3D cockpits.", &sel, vcsize, 3)) {
+	if (ComboRow ("Cockpit MFD resolution", nullptr, &sel, vcsize, 3)) {
 		ins.VCMFDSize = 256 << sel;
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_MFDVCSIZE);
 	}
 
 	Section ("Instrument panels");
-	if (SliderRow ("Panel scroll speed", "Negative: the panel moves the other way.", &l.PanelScrollSpeed, -100.0, 100.0, "%.0f"))
+	if (SliderRow ("Panel scroll speed", "Negative values reverse the direction", &l.PanelScrollSpeed, -100.0, 100.0, "%.0f"))
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_PANELSCROLLSPEED);
 	if (SliderRow ("2D panel scale", nullptr, &l.PanelScale, 0.25, 4.0, "%.2f"))
 		orbiter->OnOptionChanged (OPTCAT_INSTRUMENT, OPTITEM_INSTRUMENT_PANELSCALE);
@@ -614,7 +614,7 @@ void SettingsUI::PageInstruments ()
 
 void SettingsUI::PageControls ()
 {
-	static const char *const TABS[] = {"Keys", "Gamepad"};
+	static const char *const TABS[] = {"Keyboard", "Gamepad"};
 	const ImVec2 p = ImGui::GetCursorScreenPos ();
 	ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2 (0, 0));
 	if (ImGui::BeginChild ("##ctltabs", ImVec2 (ui::Px (240), ImGui::GetFrameHeight () + ui::Px (6)), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))
@@ -638,9 +638,9 @@ void SettingsUI::PageGamepad ()
 #else
 	orbiter->GetInput()->GetJoysticks (&list, &ndev); // (reported by the graphics client)
 #endif
-	Section ("Game controller");
+	Section ("Controller");
 	const char *preview = (j.Joy_idx > 0 && j.Joy_idx <= ndev) ? list[j.Joy_idx-1].tszProductName : "Disabled";
-	BeginRow ("Device", ndev ? nullptr : "No controllers connected.", ControlWidth ());
+	BeginRow ("Device", ndev ? nullptr : "No controller connected", ControlWidth ());
 	if (ui::BeginCombo ("##joy", preview)) {
 		DWORD idx = j.Joy_idx;
 		if (ui::ComboItem ("Disabled", idx == 0)) idx = 0;
@@ -659,14 +659,14 @@ void SettingsUI::PageGamepad ()
 
 #ifndef _WIN32
 	if (orbiter->GetInput()->Gamepad ()) {
-		Section ("Gamepad controls");
+		Section ("Button layout");
 		const char *rows[][2] = {
 			{"Left stick", "Pitch and bank"}, {"Shoulder buttons", "Yaw"},
-			{"Triggers", "Main engine (right: increase, left: decrease)"},
+			{"Triggers", "Throttle up (right), down (left)"},
 			{"Right stick", "Rotate camera"}, {"A", orbiter->Controls ().HasHold () ? "Hold attitude" : "Stop rotation"}, {"B", "RCS mode"},
-			{"X", "HUD mode"}, {"Y", "Cockpit / external view"}, {"D-pad up/down", "Time acceleration"},
+			{"X", "HUD mode"}, {"Y", "Cockpit / external view"}, {"D-pad up/down", "Time warp"},
 			{"D-pad left/right", "Prograde / retrograde"}, {"Left stick button", "Level with horizon"},
-			{"Right stick button", "Reset cockpit camera"}, {"Start", "Pause"}, {"Back", "Menu bar"},
+			{"Right stick button", "Reset view"}, {"Start", "Pause"}, {"Back", "Menu bar"},
 		};
 		ImGui::PushStyleVar (ImGuiStyleVar_CellPadding, ImVec2(ui::Px (10), ui::Px (5)));
 		if (ImGui::BeginTable ("##pad", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
@@ -679,25 +679,25 @@ void SettingsUI::PageGamepad ()
 		}
 		ImGui::PopStyleVar ();
 		ImGui::BeginDisabled (j.Joy_idx == 0);
-		if (SliderRow ("Dead zone", "Stick movement ignored around the centre.", &j.Deadzone, 0, 10000, "%d"))
+		if (SliderRow ("Dead zone", nullptr, &j.Deadzone, 0, 10000, "%d"))
 			orbiter->OnOptionChanged (OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
 		ImGui::EndDisabled ();
 		return;
 	}
 #endif
 	ImGui::BeginDisabled (j.Joy_idx == 0);
-	Section ("Main engine control");
+	Section ("Main engine");
 	static const char *axes[] = { "Keyboard only", "Z-axis", "Slider 0", "Slider 1" };
 	int ax = (int)std::min<DWORD> (j.ThrottleAxis, 3);
 	if (ComboRow ("Throttle axis", nullptr, &ax, axes, 4)) {
 		j.ThrottleAxis = (DWORD)ax;
 		orbiter->OnOptionChanged (OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
 	}
-	ToggleRow ("Ignore throttle on launch", "The throttle's position counts only once it has moved.", &j.bThrottleIgnore);
+	ToggleRow ("Ignore throttle on launch", "Until the throttle is moved", &j.bThrottleIgnore);
 	Section ("Calibration");
-	if (SliderRow ("Throttle saturation", "Throttle movement near the ends that counts as full or none.", &j.ThrottleSaturation, 0, 10000, "%d"))
+	if (SliderRow ("Throttle saturation", nullptr, &j.ThrottleSaturation, 0, 10000, "%d"))
 		orbiter->OnOptionChanged (OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
-	if (SliderRow ("Dead zone", "Stick movement ignored around the centre.", &j.Deadzone, 0, 10000, "%d"))
+	if (SliderRow ("Dead zone", nullptr, &j.Deadzone, 0, 10000, "%d"))
 		orbiter->OnOptionChanged (OPTCAT_JOYSTICK, OPTITEM_JOYSTICK_PARAM);
 	ImGui::EndDisabled ();
 }
@@ -710,42 +710,42 @@ void SettingsUI::PageAudio ()
 	audio::System *as = orbiter->Audio ();
 	bool changed = false;
 	Section ("Sound");
-	changed |= ToggleRow ("Sound", "Off: Orbiter is silent.", &s.bEnabled);
+	changed |= ToggleRow ("Sound", nullptr, &s.bEnabled);
 	if (as) {
 		const audio::Engine &e = as->GetEngine ();
 		char note[320];
 		if (as->Rendering ())
-			snprintf (note, sizeof(note), "Rendering to a file (%u Hz).", e.SampleRate ());
+			snprintf (note, sizeof(note), "Rendering to a file (%u Hz)", e.SampleRate ());
 		else if (e.Active ())
-			snprintf (note, sizeof(note), "Output: %s, %u Hz.", e.DeviceName().empty() ? "the default device" : e.DeviceName().c_str(), e.SampleRate ());
+			snprintf (note, sizeof(note), "Output: %s, %u Hz", e.DeviceName().empty() ? "default device" : e.DeviceName().c_str(), e.SampleRate ());
 		else if (s.bEnabled)
-			snprintf (note, sizeof(note), "No sound device could be opened.");
+			snprintf (note, sizeof(note), "No sound device");
 		else note[0] = '\0';
 		if (note[0]) Note (ICON_LC_VOLUME_2, note);
 	}
 	ImGui::BeginDisabled (!s.bEnabled);
-	changed |= VolumeRow ("Volume", "All of Orbiter's sound.", &s.Master);
+	changed |= VolumeRow ("Master volume", nullptr, &s.Master);
 	static const char *realism[] = { "Physical", "Cinematic" };
-	changed |= ComboRow ("Sound in space", "Physical: sound needs air to travel - silence outside in vacuum, the cockpit hears its own vessel through the hull; it takes its time to arrive. Cinematic: everything heard everywhere, at once.",
+	changed |= ComboRow ("Sound in space", "Physical: no sound in vacuum, except through the hull",
 		&s.Realism, realism, 2);
-	changed |= ToggleRow ("Headphones", "Binaural sound for headphones: each sound filtered as a head and ears would hear it from its direction - ahead, behind, above, below. Off for speakers.", &s.bHrtf);
+	changed |= ToggleRow ("Headphones", "Binaural audio. Turn off for speakers", &s.bHrtf);
 	static const char *compression[] = { "Off", "Light", "Medium", "Strong" };
-	changed |= ComboRow ("Dynamic range", "How much the huge range between a quiet cabin and a launch pad is squeezed. Off: the true levels - a quiet cabin barely audible, a launch overwhelming. Light, Medium: quiet scenes raised as your hearing would adapt, loud ones held. Strong: everything brought close together (at night, at a low volume).",
+	changed |= ComboRow ("Dynamic range compression", "Raises quiet sounds and softens loud ones",
 		&s.Compression, compression, 4);
-	changed |= ToggleRow ("Voice callouts", "The flight called out: altitudes and Mach numbers, liftoff, touchdown, Max Q, docking distances, warnings.", &s.bCallouts);
+	changed |= ToggleRow ("Voice callouts", "Altitude, speed, docking distance and warnings", &s.bCallouts);
 	static const char *voices[] = { "Orbiter", "XRSound" };
-	changed |= ComboRow ("Callout voice", "Whose voice says the callouts. Orbiter: the onboard voice made for Orbiter, for every callout - XRSound's lines too, in XR vessels and add-ons. XRSound: XRSound's original recordings.",
+	changed |= ComboRow ("Callout voice", nullptr,
 		&s.CalloutVoice, voices, 2);
-	changed |= ToggleRow ("Music", "Ambient music, made as it plays, following the flight: the launch, orbit, deep space, an approach. Not a sound of the world: it goes quiet at critical moments.", &s.bMusic);
+	changed |= ToggleRow ("Music", nullptr, &s.bMusic);
 
 	Section ("Mix");
 	static const char *help[audio::NBUS][2] = {
-		{ "Outside", "Engines, wind, impacts: everything heard through the air." },
-		{ "Cockpit", "What reaches the cockpit through the hull, and its own sounds." },
-		{ "Voice callouts", "Altitudes, warnings and the flight's milestones." },
-		{ "Radio", "Ground control and radio chatter." },
-		{ "Music", "The ambient music." },
-		{ "Interface", "Menus, buttons and switches." },
+		{ "Outside", nullptr },
+		{ "Cockpit", nullptr },
+		{ "Voice callouts", nullptr },
+		{ "Radio", nullptr },
+		{ "Music", nullptr },
+		{ "Interface", nullptr },
 	};
 	for (int b = 0; b < audio::NBUS; b++)
 		changed |= VolumeRow (help[b][0], help[b][1], &s.Bus[b]);
@@ -777,28 +777,28 @@ void SettingsUI::PageOverlays ()
 {
 	if (!g_psys) return;
 	CFG_VISHELPPRM &prm = orbiter->Cfg()->CfgVisHelpPrm;
-	static const char *tabs[] = { "Planetarium", "Labels", "Forces", "Axes" };
+	static const char *tabs[] = { "Planetarium", "Object labels", "Forces", "Axes" };
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
 	ui::Segmented ("##overlay", tabs, 4, &overlayTab);
 	ImGui::Dummy (ImVec2(0, ui::Px (4)));
 
 	switch (overlayTab) {
 	case 0: {
-		bool ch = FlagRow ("Planetarium mode", "Grids, constellations and markers on the sky (F9).", &prm.flagPlanetarium, PLN_ENABLE);
+		bool ch = FlagRow ("Planetarium", nullptr, &prm.flagPlanetarium, PLN_ENABLE);
 		ImGui::BeginDisabled (!(prm.flagPlanetarium & PLN_ENABLE));
 		Section ("Grids and circles");
 		ch |= FlagRow ("Celestial grid", nullptr, &prm.flagPlanetarium, PLN_CGRID);
 		ch |= FlagRow ("Ecliptic grid", nullptr, &prm.flagPlanetarium, PLN_EGRID);
 		ch |= FlagRow ("Galactic grid", nullptr, &prm.flagPlanetarium, PLN_GGRID);
 		ch |= FlagRow ("Local horizon grid", nullptr, &prm.flagPlanetarium, PLN_HGRID);
-		ch |= FlagRow ("Target's equator", nullptr, &prm.flagPlanetarium, PLN_EQU);
+		ch |= FlagRow ("Target equator", nullptr, &prm.flagPlanetarium, PLN_EQU);
 		Section ("Constellations");
 		ch |= FlagRow ("Names", nullptr, &prm.flagPlanetarium, PLN_CNSTLABEL);
 		ImGui::BeginDisabled (!(prm.flagPlanetarium & PLN_CNSTLABEL));
-		ch |= FlagRow ("Full names", "Off: abbreviations.", &prm.flagPlanetarium, PLN_CNSTLONG);
+		ch |= FlagRow ("Full names", nullptr, &prm.flagPlanetarium, PLN_CNSTLONG);
 		ImGui::EndDisabled ();
 		ch |= FlagRow ("Boundaries", nullptr, &prm.flagPlanetarium, PLN_CNSTBND);
-		ch |= FlagRow ("Patterns", "Lines between the stars of a constellation.", &prm.flagPlanetarium, PLN_CONST);
+		ch |= FlagRow ("Lines", nullptr, &prm.flagPlanetarium, PLN_CONST);
 		Section ("Celestial markers");
 		ch |= FlagRow ("Markers", nullptr, &prm.flagPlanetarium, PLN_CCMARK);
 		ImGui::BeginDisabled (!(prm.flagPlanetarium & PLN_CCMARK));
@@ -814,17 +814,17 @@ void SettingsUI::PageOverlays ()
 		if (ch) orbiter->OnOptionChanged (OPTCAT_PLANETARIUM, OPTITEM_PLANETARIUM_DISPFLAG);
 		break; }
 	case 1: {
-		bool ch = FlagRow ("Labels", "Names of vessels, bodies, bases and surface features.", &prm.flagMarkers, MKR_ENABLE);
+		bool ch = FlagRow ("Object labels", nullptr, &prm.flagMarkers, MKR_ENABLE);
 		ImGui::BeginDisabled (!(prm.flagMarkers & MKR_ENABLE));
 		Section ("Objects");
-		ch |= FlagRow ("Vessels", nullptr, &prm.flagMarkers, MKR_VMARK);
+		ch |= FlagRow ("Ships", nullptr, &prm.flagMarkers, MKR_VMARK);
 		ch |= FlagRow ("Celestial bodies", nullptr, &prm.flagMarkers, MKR_CMARK);
-		ch |= FlagRow ("Surface bases", nullptr, &prm.flagMarkers, MKR_BMARK);
-		ch |= FlagRow ("Radio beacons", "VOR transmitters.", &prm.flagMarkers, MKR_RMARK);
+		ch |= FlagRow ("Bases", nullptr, &prm.flagMarkers, MKR_BMARK);
+		ch |= FlagRow ("Radio beacons (VOR)", nullptr, &prm.flagMarkers, MKR_RMARK);
 		Section ("Surface features");
-		ch |= FlagRow ("Features", "Mountains, craters, cities and more.", &prm.flagMarkers, MKR_LMARK);
+		ch |= FlagRow ("Features", nullptr, &prm.flagMarkers, MKR_LMARK);
 		ImGui::BeginDisabled (!(prm.flagMarkers & MKR_LMARK));
-		BeginRow ("Body", "Whose features are listed below.", ControlWidth ());
+		BeginRow ("Body", nullptr, ControlWidth ());
 		if (ui::BeginCombo ("##body", featureBody.c_str (), ImGuiComboFlags_HeightLarge)) {
 			for (int i = 0; i < g_psys->nStar (); i++) AddBodyNode (g_psys->GetStar (i));
 			ui::EndCombo ();
@@ -853,7 +853,7 @@ void SettingsUI::PageOverlays ()
 		if (ch) g_psys->ActivatePlanetLabels ((prm.flagMarkers & MKR_ENABLE) && (prm.flagMarkers & MKR_LMARK));
 		break; }
 	case 2: {
-		FlagRow ("Force vectors", "Arrows for the forces on the focus vessel.", &prm.flagBodyForce, BFV_ENABLE);
+		FlagRow ("Force vectors", nullptr, &prm.flagBodyForce, BFV_ENABLE);
 		ImGui::BeginDisabled (!(prm.flagBodyForce & BFV_ENABLE));
 		Section ("Forces");
 		FlagRow ("Weight", nullptr, &prm.flagBodyForce, BFV_WEIGHT);
@@ -861,26 +861,26 @@ void SettingsUI::PageOverlays ()
 		FlagRow ("Lift", nullptr, &prm.flagBodyForce, BFV_LIFT);
 		FlagRow ("Drag", nullptr, &prm.flagBodyForce, BFV_DRAG);
 		FlagRow ("Side force", nullptr, &prm.flagBodyForce, BFV_SIDEFORCE);
-		FlagRow ("Total", "The sum of the forces.", &prm.flagBodyForce, BFV_TOTAL);
+		FlagRow ("Total force", nullptr, &prm.flagBodyForce, BFV_TOTAL);
 		FlagRow ("Torque", nullptr, &prm.flagBodyForce, BFV_TORQUE);
 		Section ("Display");
 		int log = (prm.flagBodyForce & BFV_LOGSCALE) ? 1 : 0;
 		static const char *scale[] = { "Linear", "Logarithmic" };
-		if (ComboRow ("Scale", "Logarithmic: small and large forces both visible.", &log, scale, 2))
+		if (ComboRow ("Scale", nullptr, &log, scale, 2))
 			prm.flagBodyForce = log ? (prm.flagBodyForce | BFV_LOGSCALE) : (prm.flagBodyForce & ~BFV_LOGSCALE);
 		SliderRow ("Length", nullptr, &prm.scaleBodyForce, 0.25f, 4.0f, "%.2f");
 		SliderRow ("Opacity", nullptr, &prm.opacBodyForce, 0.0f, 1.0f, "%.2f");
 		ImGui::EndDisabled ();
 		break; }
 	case 3: {
-		FlagRow ("Frame axes", "The x, y and z axes of objects.", &prm.flagFrameAxes, FAV_ENABLE);
+		FlagRow ("Frame axes", nullptr, &prm.flagFrameAxes, FAV_ENABLE);
 		ImGui::BeginDisabled (!(prm.flagFrameAxes & FAV_ENABLE));
 		Section ("Objects");
-		FlagRow ("Vessels", nullptr, &prm.flagFrameAxes, FAV_VESSEL);
+		FlagRow ("Ships", nullptr, &prm.flagFrameAxes, FAV_VESSEL);
 		FlagRow ("Celestial bodies", nullptr, &prm.flagFrameAxes, FAV_CELBODY);
-		FlagRow ("Surface bases", nullptr, &prm.flagFrameAxes, FAV_BASE);
+		FlagRow ("Bases", nullptr, &prm.flagFrameAxes, FAV_BASE);
 		Section ("Display");
-		FlagRow ("Negative axes", "Also the axes' negative halves.", &prm.flagFrameAxes, FAV_NEGATIVE);
+		FlagRow ("Negative axes", nullptr, &prm.flagFrameAxes, FAV_NEGATIVE);
 		SliderRow ("Length", nullptr, &prm.scaleFrameAxes, 0.25f, 4.0f, "%.2f");
 		SliderRow ("Opacity", nullptr, &prm.opacFrameAxes, 0.0f, 1.0f, "%.2f");
 		ImGui::EndDisabled ();

@@ -55,7 +55,7 @@ namespace {
 
 }
 
-DlgFocus::DlgFocus() : ImGuiDialog(ICON_LC_ROCKET "  Select spacecraft", {380, 460}) {
+DlgFocus::DlgFocus() : ImGuiDialog(ICON_LC_ROCKET "  Switch ship", {380, 460}) {
 	SetHelp("html/orbiter.chm", "/selvessel.htm");
 }
 
@@ -68,7 +68,7 @@ void DlgFocus::SetFocus(const std::string &name) {
 void DlgFocus::OnDraw() {
 	if (m_SelectedShip.empty() && g_focusobj) m_SelectedShip = g_focusobj->Name();
 
-	ui::SearchField ("##filter", "Search by name or class", m_Filter, sizeof(m_Filter));
+	ui::SearchField ("##filter", "Search", m_Filter, sizeof(m_Filter));
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
 	static const char *modes[] = { "All", "Nearby", "By body", "By class" };
 	ui::Segmented ("##mode", modes, IM_ARRAYSIZE(modes), &m_Mode);
@@ -99,11 +99,11 @@ void DlgFocus::OnDraw() {
 	}
 	ImGui::EndDisabled ();
 	if (hasPrev && ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip ("Back to %s", g_pfocusobj->Name());
+		ImGui::SetTooltip ("Switch to %s", g_pfocusobj->Name());
 	ImGui::SameLine (0, gap);
 	bool isFocus = g_focusobj && m_SelectedShip == g_focusobj->Name();
 	ImGui::BeginDisabled (isFocus || m_SelectedShip.empty());
-	if (ui::PrimaryButton (isFocus ? ICON_LC_CROSSHAIR "  In focus" : ICON_LC_CROSSHAIR "  Switch focus", ImVec2(-FLT_MIN, bh)))
+	if (ui::PrimaryButton (isFocus ? ICON_LC_CROSSHAIR "  Current ship" : ICON_LC_CROSSHAIR "  Switch ship", ImVec2(-FLT_MIN, bh)))
 		SetFocus (m_SelectedShip);
 	ImGui::EndDisabled ();
 	m_Fill.FooterEnd ();
@@ -124,7 +124,7 @@ void DlgFocus::DrawList() {
 		if (m_Mode == NEARBY && d > m_Range * 1000.0) continue;
 		std::string g;
 		if (m_Mode == BY_BODY) g = v->ElRef() ? v->ElRef()->Name() : "";
-		else if (m_Mode == BY_CLASS) g = v->ClassName() ? v->ClassName() : "(no class)";
+		else if (m_Mode == BY_CLASS) g = v->ClassName() ? v->ClassName() : "No class";
 		list.push_back ({v, d, g});
 	}
 	if (m_Mode == NEARBY)
@@ -134,8 +134,8 @@ void DlgFocus::DrawList() {
 
 	if (list.empty()) {
 		ImGui::Dummy (ImVec2(0, ui::Px (24)));
-		const char *msg = !flt.empty() ? "No spacecraft match the search" :
-			m_Mode == NEARBY ? "No spacecraft within range" : "No spacecraft can take the focus";
+		const char *msg = !flt.empty() ? "No results" :
+			m_Mode == NEARBY ? "No ships in range" : "No ships available";
 		float tw = ImGui::CalcTextSize (msg).x;
 		ImGui::SetCursorPosX (std::max (ImGui::GetCursorPosX (), (ImGui::GetWindowWidth () - tw) * 0.5f));
 		ui::TextDim ("%s", msg);
@@ -164,7 +164,7 @@ void DlgFocus::DrawList() {
 		if (ui::ListRow (e.v->Name(), focus ? ICON_LC_CROSSHAIR : ICON_LC_ROCKET, e.v->Name(), detail.c_str(),
 			m_SelectedShip == e.v->Name(), &act, focus ? ui::ACCENT : ui::TEXT_FAINT))
 			m_SelectedShip = e.v->Name();
-		if (focus && ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("The focus vessel");
+		if (focus && ImGui::IsItemHovered (ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip ("Current ship");
 		if (act) {
 			m_SelectedShip = e.v->Name();
 			SetFocus (m_SelectedShip);

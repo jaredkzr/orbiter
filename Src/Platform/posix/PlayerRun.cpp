@@ -51,7 +51,7 @@ std::string FolderOf (const std::string &dir) { return fs::path (dir).filename (
 class CoverDlg: public ImGuiDialog {
 public:
 	explicit CoverDlg (const std::string &title): ImGuiDialog ("Opening"), title (title) { active = true; }
-	void Display () override { playerui::Cover (title, "OPENING"); frames++; }
+	void Display () override { playerui::Cover (title, "LOADING"); frames++; }
 	void OnDraw () override {}
 	std::string title;
 	int frames = 0;
@@ -105,7 +105,7 @@ void StartScreen::Display ()
 		if (i ? ui::SecondaryButton (l.c_str (), sz) : ui::PrimaryButton (l.c_str (), sz)) save = offers[i].second;
 		uianchor::SetItem (("start.offer" + std::to_string (i)).c_str ());
 	}
-	if (ui::SecondaryButton (ICON_LC_GLOBE "   Another world or save", sz)) worlds.Show (), page = WORLDS;
+	if (ui::SecondaryButton (ICON_LC_GLOBE "   Worlds and saves", sz)) worlds.Show (), page = WORLDS;
 	uianchor::SetItem ("start.worlds");
 	if (ui::SecondaryButton (ICON_LC_PLUS "   New world", sz)) worlds.Show (true), page = WORLDS;
 	uianchor::SetItem ("start.new");
@@ -142,7 +142,7 @@ bool MakeFirstWorld (Orbiter *o, const std::string &root, std::string &save, std
 	const worldstart::Place &p = worldstart::Places ()[0];
 	const shiplist::Ship *k = nullptr;
 	for (const shiplist::Ship &s : ships) if (!k && (s.where & p.where)) k = &s;
-	if (!k) { err = "No ship is installed that could start there."; return false; }
+	if (!k) { err = "No ship installed for this location"; return false; }
 	const double now = (double)std::time (nullptr) / 86400.0 + 40587.0;
 	worlds::WorldInfo w;
 	if (!worlds::Create (root, worlds::FreeName (root, "My world"), "fresh", worldstart::Text (p, k->cls, worldstart::ShipName (k->prefix, {}), worldstart::DayTime (p, now), k->ground, k->first), w, err)) return false;
@@ -200,7 +200,7 @@ void Orbiter::RunPlayer ()
 		for (const worlds::SaveInfo &s : worlds::Saves (dir)) {
 			if (n == 2) break;
 			if (!worlds::CheckSave (s.path, err)) continue;
-			offers.push_back ({ n || !first ? "Open the save from " + playerui::When (s.when) : first, s.path });
+			offers.push_back ({ n || !first ? "Load save from " + playerui::When (s.when) : first, s.path });
 			n++;
 		}
 	};
@@ -210,13 +210,13 @@ void Orbiter::RunPlayer ()
 		const std::vector<worlds::WorldInfo> list = worlds::List (root);
 		if (list.empty ()) {
 			std::string err;
-			if (!MakeFirstWorld (this, root, save, err)) title = "A world could not be made", text = err;
+			if (!MakeFirstWorld (this, root, save, err)) title = "Couldn't create world", text = err;
 			return;
 		}
 		const worlds::WorldInfo *w = nullptr;
 		for (const worlds::WorldInfo &i : list) if (FolderOf (i.dir) == st.world) w = &i;
 		if (!w && !st.world.empty ()) {
-			title = "\xE2\x80\x9C" + st.world + "\xE2\x80\x9D is gone";
+			title = "\xE2\x80\x9C" + st.world + "\xE2\x80\x9D not found";
 			offerSaves (list[0].dir, ("Open " + list[0].name).c_str ());
 			if (offers.size () > 1) offers.resize (1);
 			return;
@@ -225,11 +225,11 @@ void Orbiter::RunPlayer ()
 		const std::vector<worlds::SaveInfo> saves = worlds::Saves (w->dir);
 		std::string err;
 		if (openingFailed) {
-			title = "Orbiter ended while it opened \xE2\x80\x9C" + w->name + "\xE2\x80\x9D";
+			title = "Couldn't open \xE2\x80\x9C" + w->name + "\xE2\x80\x9D";
 			offerSaves (w->dir, "Try again");
 		} else if (saves.empty () || !worlds::CheckSave (saves[0].path, err)) {
-			title = "The last save of \xE2\x80\x9C" + w->name + "\xE2\x80\x9D cannot be opened";
-			text = (saves.empty () ? std::string ("The world has no saves.") : err);
+			title = "Couldn't open \xE2\x80\x9C" + w->name + "\xE2\x80\x9D";
+			text = (saves.empty () ? std::string ("No saves") : err);
 			offerSaves (w->dir, nullptr);
 		} else save = saves[0].path;
 	};
@@ -261,14 +261,14 @@ void Orbiter::RunPlayer ()
 			if (worlds::CheckSave (save, err)) {
 				const std::string sys = worldstart::SystemOf (save);
 				std::error_code ec;
-				if (!sys.empty () && !fs::exists (ConfigPath (sys.c_str ()), ec)) err = "Its planetary system \xE2\x80\x9C" + sys + "\xE2\x80\x9D is not installed.";
+				if (!sys.empty () && !fs::exists (ConfigPath (sys.c_str ()), ec)) err = "Planetary system \xE2\x80\x9C" + sys + "\xE2\x80\x9D not installed";
 			}
 		} else {
 			std::error_code ec;
-			if (!fs::exists (ScnPath (save.c_str ()), ec)) err = "The file is missing.";
+			if (!fs::exists (ScnPath (save.c_str ()), ec)) err = "File missing";
 		}
 		if (!err.empty ()) {
-			title = "\xE2\x80\x9C" + name + "\xE2\x80\x9D cannot be opened", text = err;
+			title = "Couldn't open \xE2\x80\x9C" + name + "\xE2\x80\x9D", text = err;
 			if (!wd.empty ()) offerSaves (wd, nullptr);
 			save.clear ();
 			continue;
@@ -287,7 +287,7 @@ void Orbiter::RunPlayer ()
 		const std::string played = st.world;
 		if (dropWorld) {
 			std::string e;
-			if (!worlds::Remove (root, played, e)) title = "The world could not be deleted", text = e;
+			if (!worlds::Remove (root, played, e)) title = "Couldn't delete world", text = e;
 			st.world.clear ();
 		}
 		st.opening = false;
@@ -297,7 +297,7 @@ void Orbiter::RunPlayer ()
 		std::string bad = TakeLaunchError (), next = TakeRelaunch ();
 		save.clear ();
 		if (!bad.empty ()) {
-			title = "\xE2\x80\x9C" + name + "\xE2\x80\x9D: something went wrong", text = bad;
+			title = "\xE2\x80\x9C" + name + "\xE2\x80\x9D stopped unexpectedly", text = bad;
 			if (!played.empty ()) offerSaves ((fs::path (root) / played).string (), nullptr);
 			bExitRequested = toWorld = dropWorld = false;
 			mapNext = true;
@@ -333,13 +333,13 @@ bool Orbiter::SaveWorldAs (const std::string &to, std::string &err)
 {
 	const std::string root = worlds::Root (), oldDir = world.Dir (), oldName = world.Name ();
 	// (the one left behind keeps what happened in it)
-	if (world.Changed () && SaveWorld ("autosave").empty ()) { err = "Not saved: " + world.SaveError (); return false; }
+	if (world.Changed () && SaveWorld ("autosave").empty ()) { err = "Couldn't save world: " + world.SaveError (); return false; }
 	worlds::WorldInfo w;
 	if (!worlds::Branch (root, oldDir, to, w, err)) return false;
 	world.Rebind (w.dir, w.name);
 	const std::string save = SaveWorld ("quick");
 	if (save.empty ()) {
-		err = "Not saved: " + world.SaveError ();
+		err = "Couldn't save world: " + world.SaveError ();
 		world.Rebind (oldDir, oldName);
 		std::string e;
 		worlds::Remove (root, FolderOf (w.dir), e);
@@ -361,14 +361,14 @@ bool Orbiter::SaveMission (const std::string &name0, const std::string &about, s
 	dir = (fs::path (dir) / "My missions").string ();
 	name.erase (0, name.find_first_not_of (" \t"));
 	name.erase (name.find_last_not_of (" \t") + 1);
-	if (name.empty ()) { err = "A mission needs a name."; return false; }
+	if (name.empty ()) { err = "Enter a name"; return false; }
 	if (!worlds::ValidName (name, dir, err)) return false;
 	std::error_code ec;
 	auto low = [](std::string s) { for (char &c : s) c = (char)tolower ((unsigned char)c); return s; };
 	for (const auto &e : fs::directory_iterator (dir, ec))
-		if (low (e.path ().filename ().string ()) == low (name + ".scn")) { err = "There is already a mission called " + e.path ().stem ().string () + "."; return false; }
+		if (low (e.path ().filename ().string ()) == low (name + ".scn")) { err = "A mission named " + e.path ().stem ().string () + " already exists"; return false; }
 	fs::create_directories (dir, ec);
-	if (ec) { err = "Cannot make the folder " + dir + ": " + ec.message (); return false; }
+	if (ec) { err = "Couldn't save mission: " + ec.message (); return false; }
 	std::string text (about);
 	for (const char *w : { "BEGIN_", "END_" }) // (no section of the file begins or ends in it)
 		for (size_t p = 0; (p = text.find (w, p)) != std::string::npos;) text[p + strlen (w) - 1] = ' ';
@@ -376,7 +376,7 @@ bool Orbiter::SaveMission (const std::string &name0, const std::string &about, s
 	savingMission = true;
 	const bool ok = SaveScenario (path.c_str (), text.c_str (), 0);
 	savingMission = false;
-	if (!ok) { err = "Cannot write " + path + "."; return false; }
+	if (!ok) { err = "Couldn't save mission"; return false; }
 	if (worldShell) worldShell->KeepPicture (path);
 	LOGOUT ("Mission %s: saved %s", name.c_str (), path.c_str ());
 	return true;
@@ -384,7 +384,7 @@ bool Orbiter::SaveMission (const std::string &name0, const std::string &about, s
 
 std::string Orbiter::WorldFromMission (const std::string &scn, const std::string &title, std::string &err)
 {
-	if (!worlds::CheckSave (scn, err)) { err = "This mission cannot be opened as a world."; return ""; }
+	if (!worlds::CheckSave (scn, err)) { err = "This mission can't be opened as a world"; return ""; }
 	std::ifstream f (scn, std::ios::binary);
 	std::ostringstream text;
 	text << f.rdbuf ();

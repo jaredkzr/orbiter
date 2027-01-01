@@ -20,8 +20,8 @@ lua lng0, lat0 = equ ()
 click @shell.stepin
 wait 30
 key Escape
-waitfor "@ui:Change this ship"
-click "@ui:Change this ship"
+waitfor "@ui:Edit ship"
+click "@ui:Edit ship"
 waitfor @shell.edit.go
 wait 10
 lua check ("nothing saved yet", not there ("change-0001.scn"), "saved before a change")
@@ -155,8 +155,8 @@ key G
 wait 300
 lua g0 = gear (); check ("gear going up", g0 < 1, "down")
 key Escape
-waitfor "@ui:Change this ship"
-click "@ui:Change this ship"
+waitfor "@ui:Edit ship"
+click "@ui:Edit ship"
 waitfor @shell.edit.place
 click @shell.edit.place
 wait 3

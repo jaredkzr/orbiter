@@ -804,7 +804,7 @@ namespace reltravel {
 			bool star = settings.target && settings.target->Type () == OBJTP_STAR;
 			if (settings.arrival == ARRIVE_REST && ((bh && vessel->StrongFieldHole () == bh) || star)) {
 				LOGOUT ("Relativistic travel: %s %s: holding there", vessel->Name(), buf);
-				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position there");
+				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position");
 				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
 				phase = PH_HOLD;
 				EndWarp ();
@@ -1016,7 +1016,7 @@ namespace reltravel {
 				char buf[128];
 				snprintf (buf, sizeof (buf), "Arrived at %s", DisplayName ().c_str());
 				LOGOUT ("Relativistic travel: %s %s (%.3g km short): holding there", vessel->Name(), buf, miss * 1e-3);
-				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position there");
+				if (vessel == g_focusobj) flightevent::Post (flightevent::SUCCESS, buf, "Holding position");
 				if (flown.ok) flown.time = now - flown.t0, flown.ship = ShipClock () - flown.tau0;
 				phase = PH_HOLD, guided = false;
 				EndWarp ();

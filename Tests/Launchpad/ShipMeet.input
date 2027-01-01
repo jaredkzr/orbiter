@@ -23,8 +23,8 @@ lua lng0, lat0 = V ():get_equpos ().lng, V ():get_equpos ().lat
 click @shell.stepin
 wait 30
 key Escape
-waitfor "@ui:Change this ship"
-click "@ui:Change this ship"
+waitfor "@ui:Edit ship"
+click "@ui:Edit ship"
 waitfor @shell.edit.ship
 wait 10
 click @shell.edit.ship

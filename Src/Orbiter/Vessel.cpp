@@ -3117,10 +3117,10 @@ void Vessel::UndockInteractive (const Vessel *exclude, double vsep)
 		Undock (0, exclude, vsep);
 	} else if (ndock) {
 		if (ndock <= 20) {
-			g_select->Open ("Select dock to disengage", ClbkSelect_Undock, ClbkEnter_Undock, (void*)&undockspec);
+			g_select->Open ("Select docking port to undock", ClbkSelect_Undock, ClbkEnter_Undock, (void*)&undockspec);
 		} else {
-			char cbuf[128] = "Select dock to disengage ";
-			sprintf (cbuf+25, "(1-%d)", ndock);
+			char cbuf[128] = "Select docking port to undock ";
+			sprintf (cbuf+strlen(cbuf), "(1-%d)", ndock);
 			g_input->Open (cbuf, 0, 20, ClbkName_Undock, (void*)&undockspec);
 		}
 	}
@@ -6544,8 +6544,8 @@ void Vessel::Destroy (const char *reason)
 			if (v != this && !v->Destroyed () && v->GetEnableFocus ()) other = true;
 		}
 		std::string key = g_pOrbiter->Controls ().Key ("ships");
-		if (other) flightevent::Post (flightevent::DANGER, title, detail, key.c_str(), "Switch to another vessel");
-		else flightevent::Post (flightevent::DANGER, title, detail, "Esc", "Restart, or load a quicksave"); // (the flight menu, as "flight over")
+		if (other) flightevent::Post (flightevent::DANGER, title, detail, key.c_str(), "Switch ship");
+		else flightevent::Post (flightevent::DANGER, title, detail, "Esc", "Restart or load save"); // (the flight menu, as "flight over")
 	}
 }
 

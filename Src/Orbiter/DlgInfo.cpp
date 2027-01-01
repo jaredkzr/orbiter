@@ -15,7 +15,16 @@
 
 extern PlanetarySystem *g_psys;
 
-DlgInfo::DlgInfo() : ImGuiDialog(ICON_FA_CIRCLE_INFO "  Object info", {753,423}) {
+// a number of FloatStr or DistStr with its unit: "12.3k", "N" -> "12.3 kN"
+static std::string Si(const char *number, const char *unit) {
+	std::string s(number);
+	if (s.size() > 2 && s.compare(s.size()-2, 2, "AU") == 0) return s.insert(s.size()-2, " ");
+	if (!s.empty() && strchr("kMGT", s.back())) s.insert(s.size()-1, " ");
+	else s += ' ';
+	return s + unit;
+}
+
+DlgInfo::DlgInfo() : ImGuiDialog(ICON_FA_CIRCLE_INFO "  Object information", {753,423}) {
 	SetHelp("html/orbiter.chm", "/objinfo.htm");
 	m_SelectedTarget = g_psys->GetStar(0)->Name();
 }
@@ -46,7 +55,7 @@ void DlgInfo::DrawTree() {
     for (int i = 0; i < g_psys->nStar(); i++)
         AddCbodyNode (g_psys->GetStar(i));
 
-    if (ImGui::TreeNode("Spaceports")) {
+    if (ImGui::TreeNode("Bases")) {
         for (int i = 0; i < g_psys->nGrav(); i++) {
             Body *obj = g_psys->GetGravObj (i);
             if (obj->Type() != OBJTP_PLANET) continue;
@@ -68,7 +77,7 @@ void DlgInfo::DrawTree() {
         }
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Vessels")) {
+    if (ImGui::TreeNode("Ships")) {
         for (int i = 0; i < g_psys->nVessel(); i++) {
             const char *name = g_psys->GetVessel(i)->Name();
             const bool is_selected = m_SelectedTarget == name;
@@ -98,7 +107,7 @@ void DlgInfo::DrawInfo() {
         DrawInfoBase(base);
         return;
     }
-    ImGui::Text("Select an object on the left panel");
+    ImGui::Text("Select an object");
 }
 
 void DlgInfo::DrawInfoVessel(Vessel *vessel) {
@@ -118,18 +127,18 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 ImGui::TextUnformatted(vessel->ClassName());
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Transponder Frequency");
+                ImGui::TextUnformatted("Transponder frequency");
                 ImGui::TableSetColumnIndex(1);
                 float f;
                 if (vessel->GetXpdrFreq (f))
-                    ImGui::Text("%0.2fMHz", f);
+                    ImGui::Text("%0.2f MHz", f);
                 else
                     ImGui::TextUnformatted("N/A");
             ImGui::EndTable();
         }
         ImGui::EndAnimatedCollapsingHeader();
     }
-    if(ImGui::BeginAnimatedCollapsingHeader("Physical Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(ImGui::BeginAnimatedCollapsingHeader("Physical parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         // Total mass, dry mass, propellant mass, mean radius, P. moment of inertias
         if (ImGui::BeginTable("table Physical Parameters", 2, flags))
         {
@@ -152,10 +161,10 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Mean radius");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%s m", DistStr (vessel->Size())+1);
+                ImGui::TextUnformatted(Si (DistStr (vessel->Size())+1, "m").c_str());
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("P. moments of inertia");
+                ImGui::TextUnformatted("Principal moments of inertia");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("(%4g, %4g, %4g) kg.m²", vessel->PMI().x, vessel->PMI().y, vessel->PMI().z);
 
@@ -163,7 +172,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
         }
         ImGui::EndAnimatedCollapsingHeader();
     }
-    if(ImGui::BeginAnimatedCollapsingHeader("Thrusters Group Ratings (vacuum)", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(ImGui::BeginAnimatedCollapsingHeader("Maximum thrust (vacuum)", ImGuiTreeNodeFlags_DefaultOpen)) {
         //Main, retro, hover   
         const THGROUP_TYPE thgrp[3] = {THGROUP_MAIN, THGROUP_RETRO, THGROUP_HOVER};
         const char *thrtype[] = {"Main", "Retro", "Hover"};
@@ -176,7 +185,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(1);
                     double th = vessel->GetThrusterGroupMaxth (thgrp[i]);
                     if (th > 0.0) {
-                        ImGui::Text("%sN", FloatStr (th)+1);
+                        ImGui::TextUnformatted(Si (FloatStr (th)+1, "N").c_str());
                     } else {
                         ImGui::Text("N/A");
                     }
@@ -188,7 +197,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
 
     const Body *ref = vessel->ElRef();
     const Elements *el = vessel->Els();
-    if(el && ref && ImGui::BeginAnimatedCollapsingHeader("Osculating Elements (Ecliptic Frame)", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(el && ref && ImGui::BeginAnimatedCollapsingHeader("Osculating elements (ecliptic frame)", ImGuiTreeNodeFlags_DefaultOpen)) {
         //Reference, semi major axis, excentricity, inclination, longitude of AN, longitude of periapsis, mean longitude
         if (ImGui::BeginTable("table Osculating Elements", 2, flags))
         {
@@ -200,31 +209,31 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Semi-major Axis (a)");
+                ImGui::TextUnformatted("Semi-major axis (a)");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%s m", SciStr (el->a, 5));
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Excentricity (e)");
+                ImGui::TextUnformatted("Eccentricity (e)");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%g", el->e);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Inclination (igg)");
+                ImGui::TextUnformatted("Inclination (i)");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->i*DEG);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Longitude of Ascending Node");
+                ImGui::TextUnformatted("Longitude of ascending node");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->theta*DEG);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Longitude of Periapsis");
+                ImGui::TextUnformatted("Longitude of periapsis");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->omegab*DEG);
 
@@ -239,7 +248,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
     }
 
     const SurfParam *sp = vessel->GetSurfParam();
-    if(sp && ImGui::BeginAnimatedCollapsingHeader("Surface-relative Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(sp && ImGui::BeginAnimatedCollapsingHeader("Surface-relative parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         //reference, position, altitude, ground speed, vertical speed, heading, pitch, bank
         if (ImGui::BeginTable("table Surface-relative Parameters", 2, flags))
         {
@@ -253,26 +262,26 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Position");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%07.3f°%c %06.3f°%c", fabs(sp->lng)*DEG, sp->lng >= 0.0 ? 'E':'W', fabs(sp->lat)*DEG, sp->lat >= 0.0 ? 'N':'S');
+                ImGui::Text("%07.3f° %c  %06.3f° %c", fabs(sp->lng)*DEG, sp->lng >= 0.0 ? 'E':'W', fabs(sp->lat)*DEG, sp->lat >= 0.0 ? 'N':'S');
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Altitude");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%sm", DistStr (sp->alt)+1);
+                ImGui::TextUnformatted(Si (DistStr (sp->alt)+1, "m").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Ground Speed");
+                ImGui::TextUnformatted("Ground speed");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%sm/s", FloatStr (sp->groundspd)+1);
+                ImGui::TextUnformatted(Si (FloatStr (sp->groundspd)+1, "m/s").c_str());
 
             Vector V (mul (sp->L2H, tmul (vessel->ProxyBody()->GRot(), sp->groundvel_glob)));
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Vertical Speed");
+                ImGui::TextUnformatted("Vertical speed");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%sm/s", FloatStr (V.y)+1);
+                ImGui::TextUnformatted(Si (V.y < 0.0 ? FloatStr (V.y) : FloatStr (V.y)+1, "m/s").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -298,7 +307,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
     }
 
    	if (vessel->isInAtmosphere()) {
-        if(ImGui::BeginAnimatedCollapsingHeader("Atmospheric Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ImGui::BeginAnimatedCollapsingHeader("Atmospheric parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
             // Temperature, density, pressure
             if (ImGui::BeginTable("table Atmospheric Parameters", 2, flags))
             {
@@ -315,19 +324,19 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Density");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%0.4g kg/m^3", rho);
+                    ImGui::Text("%0.4g kg/m³", rho);
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Pressure");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%sPa", FloatStr(p)+1);
+                    ImGui::TextUnformatted(Si (FloatStr(p)+1, "Pa").c_str());
 
                 ImGui::EndTable();
             }
             ImGui::EndAnimatedCollapsingHeader();
         }
-        if(ImGui::BeginAnimatedCollapsingHeader("Aerodynamic Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ImGui::BeginAnimatedCollapsingHeader("Aerodynamic parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
             // Dynamic pressure, true airspeed, mach number, lift, drag, weight, lift/drag ratio, angle of attack
             if (ImGui::BeginTable("table Aerodynamic Parameters", 2, flags))
             {
@@ -339,19 +348,19 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("Dynamic Pressure");
+                    ImGui::TextUnformatted("Dynamic pressure");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%sPa", FloatStr(dynp)+1);
+                    ImGui::TextUnformatted(Si (FloatStr(dynp)+1, "Pa").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("True Airspeed");
+                    ImGui::TextUnformatted("True airspeed");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text( "%sm/s", FloatStr(sp->airspd)+1);
+                    ImGui::TextUnformatted(Si (FloatStr(sp->airspd)+1, "m/s").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("Mach Number");
+                    ImGui::TextUnformatted("Mach number");
                     ImGui::TableSetColumnIndex(1);
                     ImGui::Text("%g", M);
 
@@ -359,23 +368,23 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Lift");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%sN", FloatStr(L)+(L >= 0 ? 1:0));
+                    ImGui::TextUnformatted(Si (FloatStr(L)+(L >= 0 ? 1:0), "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Drag");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%sN", FloatStr(D)+1);
+                    ImGui::TextUnformatted(Si (FloatStr(D)+1, "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Weight");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("%sN", FloatStr(vessel->GetWeight())+1);
+                    ImGui::TextUnformatted(Si (FloatStr(vessel->GetWeight())+1, "N").c_str());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("Lift/Drag Ratio");
+                    ImGui::TextUnformatted("Lift-to-drag ratio");
                     ImGui::TableSetColumnIndex(1);
                     if (D)
                         ImGui::Text("%g", L/D);
@@ -384,7 +393,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("Angle of Attack");
+                    ImGui::TextUnformatted("Angle of attack");
                     ImGui::TableSetColumnIndex(1);
                     if(sp)
                         ImGui::Text("%+0.1f°", -atan2 (sp->groundvel_ship.y, sp->groundvel_ship.z)*DEG);
@@ -398,7 +407,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
     }
 
     if (vessel->nDock()) {
-        if(ImGui::BeginAnimatedCollapsingHeader("Docking Ports", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ImGui::BeginAnimatedCollapsingHeader("Docking ports", ImGuiTreeNodeFlags_DefaultOpen)) {
             // port 1,2,3...
             if (ImGui::BeginTable("table Docking Ports", 2, flags))
             {
@@ -409,8 +418,8 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     else
                         buf[0]='\0';
                     Vessel *mate = vessel->DockMate (i);
-                    if (mate) sprintf (buf+strlen(buf), "[Docked to %s]", mate->Name());
-                    else strcat (buf, "[free]");
+                    if (mate) sprintf (buf+strlen(buf), "Docked to %s", mate->Name());
+                    else strcat (buf, "Free");
 
                     ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
@@ -425,7 +434,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
         }
     }
 
-    if(ImGui::BeginAnimatedCollapsingHeader("State Propagation", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(ImGui::BeginAnimatedCollapsingHeader("State propagation", ImGuiTreeNodeFlags_DefaultOpen)) {
         // update mode, state propagator, subsamples, gravity sources
         if (ImGui::BeginTable("table State Propagation", 2, flags))
         {
@@ -434,25 +443,25 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Update mode");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted("IDLE (landed)");
+                    ImGui::TextUnformatted("Idle (landed)");
             } else if (vessel->isAttached()) {
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Update mode");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted("PASSIVE (attached)");
+                    ImGui::TextUnformatted("Passive (attached)");
             } else {
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Update mode");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted("ACTIVE (dynamic)");
+                    ImGui::TextUnformatted("Active (dynamic)");
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("State Propagator");
+                    ImGui::TextUnformatted("State propagator");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(vessel->isOrbitStabilised() ? "stabilised" : vessel->CurPropagatorStr());
+                    ImGui::TextUnformatted(vessel->isOrbitStabilised() ? "Stabilised" : vessel->CurPropagatorStr());
 
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
@@ -469,7 +478,7 @@ void DlgInfo::DrawInfoVessel(Vessel *vessel) {
                 }
                 ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted("Gravity Sources");
+                    ImGui::TextUnformatted("Gravity sources");
                     ImGui::TableSetColumnIndex(1);
                     ImGui::TextUnformatted(cbuf);
 
@@ -511,7 +520,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Solar System");
+                ImGui::TextUnformatted("Planetary system");
                 ImGui::TableSetColumnIndex(1);
                 const char *psys_name = g_psys->Name().c_str();
                 ImGui::TextUnformatted(psys_name ? psys_name : "N/A");
@@ -520,7 +529,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
         }
         ImGui::EndAnimatedCollapsingHeader();
     }
-    if(ImGui::BeginAnimatedCollapsingHeader("Physical Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(ImGui::BeginAnimatedCollapsingHeader("Physical parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::BeginTable("table celbody designation", 2, flags))
         {
             ImGui::TableNextRow();
@@ -531,7 +540,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Mean Radius");
+                ImGui::TextUnformatted("Mean radius");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%s m", SciStr (cbody->Size(), 4));
 
@@ -546,7 +555,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
             } else strcpy (cbuf, "N/A");
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Gravitational Moments");
+                ImGui::TextUnformatted("Gravitational moments");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(cbuf);
 
@@ -562,7 +571,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Orbit Period");
+                ImGui::TextUnformatted("Orbital period");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(cbuf);
 
@@ -571,7 +580,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Obliquity of Ecliptic");
+                ImGui::TextUnformatted("Obliquity");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(cbuf);
 
@@ -604,31 +613,31 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Atmosphere Model");
+                ImGui::TextUnformatted("Atmosphere model");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(cbuf);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Surface Pressure");
+                ImGui::TextUnformatted("Surface pressure");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%sPa", FloatStr (ap->p0)+1);
+                ImGui::TextUnformatted(Si (FloatStr (ap->p0)+1, "Pa").c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Surface density");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%skg/m^3", SciStr (ap->rho0));
+                ImGui::Text("%s kg/m³", SciStr (ap->rho0));
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Specific Gas Constant");
+                ImGui::TextUnformatted("Specific gas constant");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%0.2fJ/(K kg)", ap->R);
+                ImGui::Text("%0.2f J/(K kg)", ap->R);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Specific Heat Ratio");
+                ImGui::TextUnformatted("Specific heat ratio");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f", ap->gamma);
 
@@ -637,12 +646,12 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
         ImGui::EndAnimatedCollapsingHeader();
     }
 
-    if(el && ImGui::BeginAnimatedCollapsingHeader("Osculating Elements (Ecliptic Frame)", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(el && ImGui::BeginAnimatedCollapsingHeader("Osculating elements (ecliptic frame)", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::BeginTable("table celbody Osculating elements (ecliptic frame)", 2, flags))
         {
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Semi-major Axis (a)");
+                ImGui::TextUnformatted("Semi-major axis (a)");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%s m", SciStr (el->a, 5));
 
@@ -660,19 +669,19 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Longitude of Ascending Node");
+                ImGui::TextUnformatted("Longitude of ascending node");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->theta*DEG);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Longitude of Periapsis");
+                ImGui::TextUnformatted("Longitude of periapsis");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->omegab*DEG);
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Mean Longitude");
+                ImGui::TextUnformatted("Mean longitude");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%0.2f°", el->MeanLng()*DEG);
 
@@ -680,7 +689,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
         }
         ImGui::EndAnimatedCollapsingHeader();
     }
-    if(strcmp(cbody->Name(), "Earth") && ImGui::BeginAnimatedCollapsingHeader("Geocentric Celestial Position", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(strcmp(cbody->Name(), "Earth") && ImGui::BeginAnimatedCollapsingHeader("Geocentric celestial position", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::BeginTable("table celbody Geocentric Celestial Position", 2, flags))
         {
             char cbuf[128];
@@ -700,7 +709,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Right Ascension (RA)");
+                ImGui::TextUnformatted("Right ascension (RA)");
                 ImGui::TableSetColumnIndex(1);
     			sprintf (cbuf, "%02.0fh %02.0fm %02.2fs", rah, ram, ras);
                 ImGui::TextUnformatted(cbuf);
@@ -739,7 +748,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted("Radial Distance");
+                ImGui::TextUnformatted("Radial distance");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("%s m", SciStr (r));
 
@@ -747,7 +756,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
         }
         ImGui::EndAnimatedCollapsingHeader();
     }
-    if(ImGui::BeginAnimatedCollapsingHeader("State Propagation", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if(ImGui::BeginAnimatedCollapsingHeader("State propagation", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::BeginTable("table celbody State propagation", 2, flags))
         {
             if (cbody->canDynamicPosVel()) {
@@ -767,7 +776,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
                     }
                     ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
-                        ImGui::TextUnformatted("Gravity Sources");
+                        ImGui::TextUnformatted("Gravity sources");
                         ImGui::TableSetColumnIndex(1);
                         ImGui::TextUnformatted(cbuf);
 
@@ -777,7 +786,7 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
                     ImGui::TableSetColumnIndex(0);
                     ImGui::TextUnformatted("Mode");
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::Text("Analytic (%s)", cb ? "from module" : "2-body");
+                    ImGui::Text("Analytic (%s)", cb ? "module" : "2-body");
             }
 
             ImGui::EndTable();
@@ -809,7 +818,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Position");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%07.3f°%c  %06.3f°%c",fabs(lng)*DEG, lng >= 0.0 ? 'E':'W',fabs(lat)*DEG, lat >= 0.0 ? 'N':'S');
+                ImGui::Text("%07.3f° %c  %06.3f° %c",fabs(lng)*DEG, lng >= 0.0 ? 'E':'W',fabs(lat)*DEG, lat >= 0.0 ? 'N':'S');
 
             ImGui::EndTable();
         }
@@ -820,10 +829,10 @@ void DlgInfo::DrawInfoBase(Base *base) {
     //     pad 1
     //     pad xxx
     if(base->nPad()) {
-        if(ImGui::BeginAnimatedCollapsingHeader("Landing Pads", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ImGui::BeginAnimatedCollapsingHeader("Landing pads", ImGuiTreeNodeFlags_DefaultOpen)) {
             if (ImGui::BeginTable("table Landing Pads", 2, flags))
             {
-                const char *c, *statusstr[3] = {"free", "", "reserved"};
+                const char *c, *statusstr[3] = {"Free", "", "Reserved"};
                 for(int i=0;i<base->nPad();i++) {
                     char cbuf[256];
                     cbuf[0] = '\0';
@@ -832,7 +841,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
                     else c = statusstr[status];
                     if (base->PadStatus(i)->nav)
                         sprintf (cbuf, "ILS %06.2f ", base->PadStatus(i)->nav->GetFreq());
-    				sprintf (cbuf+strlen (cbuf), "[%s]", c);
+                    sprintf (cbuf+strlen (cbuf), "%s", c);
 
                     ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
@@ -860,7 +869,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
                     else strcpy (ils1, "--");
                     if (rwy->ils2) sprintf (ils2, "%06.2f", rwy->ils2->GetFreq());
                     else strcpy (ils2, "--");
-                    sprintf (cbuf, "ILS %s/%s, length %0.0fm", ils1, ils2, rwy->length);
+                    sprintf (cbuf, "ILS %s/%s, length %0.0f m", ils1, ils2, rwy->length);
 
                     ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
@@ -876,7 +885,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
 
     // VOR
     if(base->nVOR()) {
-        if(ImGui::BeginAnimatedCollapsingHeader("VOR Transmitters", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ImGui::BeginAnimatedCollapsingHeader("VOR transmitters", ImGuiTreeNodeFlags_DefaultOpen)) {
             if (ImGui::BeginTable("table VOR", 2, flags))
             {
                 for(int i=0;i<base->nVOR();i++) {
@@ -886,7 +895,7 @@ void DlgInfo::DrawInfoBase(Base *base) {
                             ImGui::TableSetColumnIndex(0);
                             ImGui::TextUnformatted(nav->GetId());
                             ImGui::TableSetColumnIndex(1);
-                            ImGui::Text("%06.2f, range %sm", nav->GetFreq(), DistStr (nav->GetRange()));
+                            ImGui::Text("%06.2f MHz, range %s", nav->GetFreq(), Si (DistStr (nav->GetRange())+1, "m").c_str());
                     }
                 }
                 ImGui::EndTable();
@@ -902,16 +911,16 @@ void DlgInfo::OnDraw() {
         {
             ImVec2 button_sz(ImVec2(ImGui::GetContentRegionAvail().x/2, 20));
 
-            ImGui::Button("Focus Vessel");
+            ImGui::Button("Current ship");
             ImGui::SameLine();
-            ImGui::Button("Camera Target");
+            ImGui::Button("Camera target");
             DrawTree();
         }
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("ChildR", ImVec2(0, 0), 0);
             ImVec2 button_sz(ImVec2(ImGui::GetContentRegionAvail().x, 20));
-            ImGui::Text("Object: %s", m_SelectedTarget.c_str());
+            ImGui::TextUnformatted(m_SelectedTarget.c_str());
 
             DrawInfo();
 

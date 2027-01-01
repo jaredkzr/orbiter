@@ -143,7 +143,7 @@ void DlgFlightMenu::Display ()
 	ImGui::SetCursorPosX (ImGui::GetCursorPosX () + ui::Px (12));
 	ui::PushFont (f.medium, ui::SIZE_SMALL);
 	ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (over ? ui::WARNING : ui::CAUTION));
-	ImGui::TextUnformatted (over ? ICON_LC_TRIANGLE_ALERT "  F L I G H T   O V E R" : ICON_LC_PAUSE "  P A U S E D");
+	ImGui::TextUnformatted (over ? ICON_LC_TRIANGLE_ALERT "  FLIGHT OVER" : ICON_LC_PAUSE "  PAUSED");
 	ImGui::PopStyleColor ();
 	ui::PopFont ();
 	const char *scn = ScenarioName;
@@ -176,7 +176,7 @@ void DlgFlightMenu::Display ()
 	std::string quick = g_pOrbiter->LatestQuicksave ();
 	auto loadSave = [&]() { // (a world: its list of saves; F9 is the quick load)
 #ifndef _WIN32
-		if (Entry (ICON_LC_HISTORY, "Load a save\xE2\x80\xA6")) close = true, map->OpenSaves ();
+		if (Entry (ICON_LC_HISTORY, "Load save\xE2\x80\xA6")) close = true, map->OpenSaves ();
 #endif
 	};
 	bool other = false;
@@ -187,16 +187,16 @@ void DlgFlightMenu::Display ()
 	if (over) {
 		if (map) loadSave ();
 		else {
-			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
+			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from loaded save" : "Restart mission")) {
 				close = true;
 				g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 			}
-			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load quicksave", QuickLabel (quick).c_str())) {
 				close = true;
 				g_pOrbiter->RequestRelaunch (quick, true);
 			}
 		}
-		if (other && Entry (ICON_LC_ARROW_LEFT_RIGHT, "Switch vessel", Key ("ships"))) {
+		if (other && Entry (ICON_LC_ARROW_LEFT_RIGHT, "Switch ship", Key ("ships"))) {
 			close = true;
 			g_pOrbiter->DlgMgr ()->EnsureEntry<DlgFocus> ();
 		}
@@ -207,18 +207,18 @@ void DlgFlightMenu::Display ()
 		close = true;
 		map->Open ();
 	}
-	if (map && !over && g_focusobj && Entry (ICON_LC_PENCIL, "Change this ship")) { // [edit]
+	if (map && !over && g_focusobj && Entry (ICON_LC_PENCIL, "Edit ship")) { // [edit]
 		close = true;
 		map->OpenShip (g_focusobj->Name ());
 	}
 #endif
-	if (!map && Entry (ICON_LC_ROCKET, "Launch a ship")) { // [basebuilder] M6 (DlgLaunch)
+	if (!map && Entry (ICON_LC_ROCKET, "Launch ship")) { // [basebuilder] M6 (DlgLaunch)
 		close = true;
 		g_pOrbiter->OpenLaunch ();
 	}
 	if (map) saving = false;
 	else if (!saving) {
-		if (Entry (ICON_LC_SAVE, "Save scenario\xE2\x80\xA6")) {
+		if (Entry (ICON_LC_SAVE, "Save flight as\xE2\x80\xA6")) {
 			saving = true;
 			snprintf (saveName, sizeof(saveName), "%s", scn);
 		}
@@ -228,24 +228,24 @@ void DlgFlightMenu::Display ()
 		ImGui::SetCursorPosX (ImGui::GetCursorPosX () + ui::Px (12));
 		ImGui::SetNextItemWidth (ImGui::GetContentRegionAvail().x - ui::Px (90));
 		if (ImGui::IsWindowAppearing () || ImGui::GetFrameCount () <= openFrame + 2) ImGui::SetKeyboardFocusHere ();
-		bool enter = ImGui::InputTextWithHint ("##savename", "Scenario name", saveName, sizeof(saveName), ImGuiInputTextFlags_EnterReturnsTrue);
+		bool enter = ImGui::InputTextWithHint ("##savename", "Name", saveName, sizeof(saveName), ImGuiInputTextFlags_EnterReturnsTrue);
 		ImGui::SameLine ();
 		if ((ui::PrimaryButton ("Save", ImVec2(-FLT_MIN, 0)) || enter) && saveName[0]) {
 			char desc[256];
 			snprintf (desc, sizeof(desc), "Orbiter saved state at T = %0.0f", td.SimT0);
 			if (g_pOrbiter->SaveScenario (saveName, desc, 0))
-				oapiAddNotification (OAPINOTIF_SUCCESS, "Scenario saved", saveName);
+				oapiAddNotification (OAPINOTIF_SUCCESS, "Flight saved", saveName);
 			else
-				oapiAddNotification (OAPINOTIF_ERROR, "Could not save the scenario", saveName);
+				oapiAddNotification (OAPINOTIF_ERROR, "Couldn't save flight", saveName);
 			saving = false;
 		}
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
 	}
-	if (!over && g_pOrbiter->Builder () && Entry (ICON_LC_HAMMER, "Build a base", Key ("builder"))) { // [basebuilder]
+	if (!over && g_pOrbiter->Builder () && Entry (ICON_LC_HAMMER, "Build base", Key ("builder"))) { // [basebuilder]
 		close = true;
 		g_pOrbiter->Builder ()->SetOn (true);
 	}
-	if (Entry (map ? ICON_LC_SAVE : ICON_LC_DOWNLOAD, map ? "Save" : "Quick save", Key ("save"))) {
+	if (Entry (map ? ICON_LC_SAVE : ICON_LC_DOWNLOAD, "Quicksave", Key ("save"))) {
 		g_pOrbiter->Quicksave ();
 		close = true;
 	}
@@ -253,7 +253,7 @@ void DlgFlightMenu::Display ()
 		g_pOrbiter->DlgMgr ()->EnsureEntry<DlgOptions> ();
 		close = true;
 	}
-	if (Entry (ICON_LC_KEYBOARD, "Keys", Key ("keys"))) {
+	if (Entry (ICON_LC_KEYBOARD, "Keyboard shortcuts", Key ("keys"))) {
 		g_pOrbiter->OpenKeyHelp ();
 		close = true;
 	}
@@ -267,11 +267,11 @@ void DlgFlightMenu::Display ()
 	if (!over) {
 		if (map) loadSave ();
 		else {
-			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from the loaded save" : "Restart scenario")) {
+			if (!g_pOrbiter->RootScenario ().empty () && Entry (ICON_LC_ROTATE_CCW, g_pOrbiter->World ().Active () ? "Restart from loaded save" : "Restart mission")) {
 				close = true;
 				g_pOrbiter->RequestRelaunch (g_pOrbiter->RootScenario ()); // (the one chosen, not a quicksave loaded since)
 			}
-			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load latest quicksave", QuickLabel (quick).c_str())) {
+			if (!quick.empty () && Entry (ICON_LC_HISTORY, "Load quicksave", QuickLabel (quick).c_str())) {
 				close = true;
 				g_pOrbiter->RequestRelaunch (quick, true);
 			}
@@ -288,7 +288,7 @@ void DlgFlightMenu::Display ()
 		PostMessage (g_pOrbiter->GetRenderWnd (), WM_CLOSE, 0, 0);
 	}
 #else
-	if (player && !map && Entry (ICON_LC_LOG_OUT, "Back to your world", Key ("quit"))) { // [start]
+	if (player && !map && Entry (ICON_LC_LOG_OUT, "Return to world", Key ("quit"))) { // [start]
 		close = true;
 		g_pOrbiter->RequestWorld ();
 	}
@@ -296,7 +296,7 @@ void DlgFlightMenu::Display ()
 		close = true;
 		g_pOrbiter->PlatformCloseRequest ();
 	}
-	if (Entry (ICON_LC_POWER, map ? "Save and quit" : "Exit Orbiter", nullptr, true)) {
+	if (Entry (ICON_LC_POWER, map ? "Save and quit" : "Quit", nullptr, true)) {
 		close = true;
 		g_pOrbiter->RequestExit ();
 	}

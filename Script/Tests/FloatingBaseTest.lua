@@ -120,11 +120,11 @@ T.run(function()
 
 	-- the first aerostat (the pad on its deck) may not go; nor a base's last one
 	local okr, rerr = oapi.base_remove_object(V, "Cloud Test", 0)
-	T.check("remove_refused", not okr and rerr ~= nil and rerr:find("off a deck") ~= nil, tostring(rerr))
+	T.check("remove_refused", not okr and rerr ~= nil and rerr:find("off the deck") ~= nil, tostring(rerr))
 	oapi.base_create(V, "Lone Cloud", lng + 0.01, lat, 50000)
 	B.settle()
 	local okl, lerr2 = oapi.base_remove_object(V, "Lone Cloud", 0)
-	T.check("last_aerostat", not okl and lerr2 ~= nil and lerr2:find("keeps one aerostat") ~= nil, tostring(lerr2))
+	T.check("last_aerostat", not okl and lerr2 ~= nil and lerr2:find("needs one aerostat") ~= nil, tostring(lerr2))
 
 	-- a deck made 10 km over F1 (on Aphrodite's deck, 55 km up): F1 stays where
 	-- it is (a deck is ground for what is on or over it), the new pad is free

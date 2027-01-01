@@ -6,7 +6,7 @@
 // 2026-12-08-base-builder-design.md, section 5): a new ship, of any
 // class, on a base's free pad or at a runway's start, or on an orbit
 // about any planet or moon, in focus (LaunchSpawn.h). From the flight
-// menu ("Launch a ship"), the map dialog (a base's rocket button), and
+// menu ("Launch ship"), the map dialog (a base's rocket button), and
 // by itself when the world's last ship is lost.
 // =======================================================================
 

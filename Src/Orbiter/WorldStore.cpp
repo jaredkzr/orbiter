@@ -87,16 +87,16 @@ std::string Root ()
 bool ValidName (const std::string &name0, const std::string &root, std::string &err, const std::string &except)
 {
 	std::string name = Trim (name0);
-	if (name.empty ()) { err = "A world needs a name."; return false; }
-	if (name.size () > 64) { err = "The name is too long (64 characters at most)."; return false; }
-	if (name == "." || name == "..") { err = "That name cannot be used."; return false; }
-	if (name.find_first_of ("/\\:*?\"<>|") != std::string::npos) { err = "A name cannot contain / \\ : * ? \" < > |"; return false; }
-	for (char c : name) if ((unsigned char)c < 32) { err = "The name contains a control character."; return false; }
+	if (name.empty ()) { err = "Enter a name"; return false; }
+	if (name.size () > 64) { err = "Name too long (64 characters max)"; return false; }
+	if (name == "." || name == "..") { err = "This name can't be used"; return false; }
+	if (name.find_first_of ("/\\:*?\"<>|") != std::string::npos) { err = "Names can't contain / \\ : * ? \" < > |"; return false; }
+	for (char c : name) if ((unsigned char)c < 32) { err = "Names can't contain control characters"; return false; }
 	std::string low = Lower (name);
 	if (!except.empty () && Lower (except) == low) return true;
 	std::error_code ec;
 	for (const auto &e : fs::directory_iterator (root, ec)) {
-		if (Lower (e.path ().filename ().string ()) == low) { err = "There is already a world called " + e.path ().filename ().string () + "."; return false; }
+		if (Lower (e.path ().filename ().string ()) == low) { err = "A world named " + e.path ().filename ().string () + " already exists"; return false; }
 	}
 	return true;
 }
@@ -109,7 +109,7 @@ bool Create (const std::string &root, const std::string &name0, const std::strin
 	fs::path dir = fs::path (root) / name;
 	std::error_code ec;
 	fs::create_directories (dir / "Saves", ec);
-	if (ec) { err = "Cannot make the world's folder: " + ec.message (); return false; }
+	if (ec) { err = "Couldn't create world: " + ec.message (); return false; }
 	WorldInfo w;
 	w.name = name;
 	w.dir = dir.string ();
@@ -117,7 +117,7 @@ bool Create (const std::string &root, const std::string &name0, const std::strin
 	w.start = start;
 	if (!WriteWhole ((dir / "Saves" / "start.scn").string (), startText, err) || !WriteCfg (dir, w)) {
 		fs::remove_all (dir, ec);
-		err = "Cannot write the world's files.";
+		err = "Couldn't create world";
 		return false;
 	}
 	out = w;
@@ -196,7 +196,7 @@ bool Rename (const std::string &root, const std::string &from, const std::string
 {
 	fs::path src = fs::path (root) / from;
 	WorldInfo w;
-	if (!Read (src.string (), w)) { err = "There is no world called " + from + "."; return false; }
+	if (!Read (src.string (), w)) { err = "World " + from + " not found"; return false; }
 	if (!ValidName (to0, root, err, from)) return false;
 	std::string to = Trim (to0);
 	fs::path dst = fs::path (root) / to;
@@ -207,11 +207,11 @@ bool Rename (const std::string &root, const std::string &from, const std::string
 			fs::rename (src, tmp, ec);
 			if (!ec) fs::rename (tmp, dst, ec);
 		} else fs::rename (src, dst, ec);
-		if (ec) { err = "Cannot rename the world's folder: " + ec.message (); return false; }
+		if (ec) { err = "Couldn't rename world: " + ec.message (); return false; }
 	}
 	w.name = to;
 	w.dir = dst.string ();
-	if (!WriteCfg (dst, w)) { err = "Cannot write world.cfg."; return false; }
+	if (!WriteCfg (dst, w)) { err = "Couldn't rename world"; return false; }
 	return true;
 }
 
@@ -219,10 +219,10 @@ bool Remove (const std::string &root, const std::string &name, std::string &err)
 {
 	fs::path dir = fs::path (root) / name;
 	WorldInfo w;
-	if (name.empty () || !Read (dir.string (), w)) { err = "There is no world called " + name + "."; return false; }
+	if (name.empty () || !Read (dir.string (), w)) { err = "World " + name + " not found"; return false; }
 	std::error_code ec;
 	fs::remove_all (dir, ec);
-	if (ec) { err = "Cannot delete the world: " + ec.message (); return false; }
+	if (ec) { err = "Couldn't delete world: " + ec.message (); return false; }
 	return true;
 }
 
@@ -235,14 +235,14 @@ bool Commit (const std::string &tmp, const std::string &path, std::string &err)
 	if (fd < 0 || ::fsync (fd) != 0) {
 		if (fd >= 0) ::close (fd);
 		fs::remove (tmp, ec);
-		err = "Cannot write " + path + ".";
+		err = "the file can't be written";
 		return false;
 	}
 	::close (fd);
 #endif
 	fs::rename (tmp, path, ec);
 	if (ec) {
-		err = "Cannot write " + path + ": " + ec.message ();
+		err = ec.message ();
 		fs::remove (tmp, ec);
 		return false;
 	}
@@ -258,7 +258,7 @@ bool WriteWhole (const std::string &path, const std::string &text, std::string &
 	if (!f) {
 		std::error_code ec;
 		fs::remove (tmp, ec);
-		err = "Cannot write " + path + ".";
+		err = "the file can't be written";
 		return false;
 	}
 	return Commit (tmp, path, err);
@@ -268,7 +268,7 @@ bool Duplicate (const std::string &root, const std::string &from, const std::str
 {
 	WorldInfo w;
 	const fs::path src = fs::path (root) / from;
-	if (from.empty () || !Read (src.string (), w)) { err = "There is no world called " + from + "."; return false; }
+	if (from.empty () || !Read (src.string (), w)) { err = "World " + from + " not found"; return false; }
 	if (!ValidName (to0, root, err)) return false;
 	const std::string to = Trim (to0);
 	const fs::path dst = fs::path (root) / to;
@@ -284,7 +284,7 @@ bool Duplicate (const std::string &root, const std::string &from, const std::str
 	w.dir = dst.string ();
 	w.created = w.lastPlayed = NowText ();
 	if (ec || !WriteCfg (dst, w)) {
-		err = "Cannot copy the world" + (ec ? ": " + ec.message () : std::string ("."));
+		err = "Couldn't copy world" + (ec ? ": " + ec.message () : std::string ());
 		fs::remove_all (dst, ec);
 		return false;
 	}
@@ -306,7 +306,7 @@ bool Branch (const std::string &root, const std::string &fromDir, const std::str
 	fs::create_directories (dst / "Saves", ec);
 	if (!ec && fs::is_directory (fs::path (fromDir) / "ShipDefs")) fs::copy (fs::path (fromDir) / "ShipDefs", dst / "ShipDefs", fs::copy_options::recursive, ec);
 	if (ec || !WriteCfg (dst, w)) {
-		err = "Cannot make the world's folder" + (ec ? ": " + ec.message () : std::string ("."));
+		err = "Couldn't create world" + (ec ? ": " + ec.message () : std::string ());
 		fs::remove_all (dst, ec);
 		return false;
 	}
@@ -328,21 +328,21 @@ std::string FreeName (const std::string &root, const std::string &base)
 bool CheckSave (const std::string &path, std::string &err)
 {
 	std::error_code ec;
-	if (!fs::is_regular_file (path, ec)) { err = "The save is missing."; return false; }
+	if (!fs::is_regular_file (path, ec)) { err = "Save missing"; return false; }
 	std::ifstream f (path, std::ios::binary);
-	if (!f) { err = "The save cannot be read."; return false; }
+	if (!f) { err = "Save can't be read"; return false; }
 	std::string line;
 	bool env = false, ships = false, shipsEnd = false, envEnd = false;
 	while (std::getline (f, line)) {
-		if (line.find ('\0') != std::string::npos) { err = "The save is damaged."; return false; }
+		if (line.find ('\0') != std::string::npos) { err = "Save damaged"; return false; }
 		const std::string t = Trim (line);
 		if (t == "BEGIN_ENVIRONMENT") env = true;
 		else if (t == "END_ENVIRONMENT") envEnd = env;
 		else if (t == "BEGIN_SHIPS") ships = true;
 		else if (t == "END_SHIPS") shipsEnd = ships;
 	}
-	if (f.bad ()) { err = "The save cannot be read."; return false; }
-	if (!envEnd || !shipsEnd) { err = ships || env ? "The save is incomplete." : "The save is empty or damaged."; return false; }
+	if (f.bad ()) { err = "Save can't be read"; return false; }
+	if (!envEnd || !shipsEnd) { err = ships || env ? "Save incomplete" : "Save empty or damaged"; return false; }
 	return true;
 }
 

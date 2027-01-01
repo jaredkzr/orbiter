@@ -15,7 +15,7 @@
 
 extern Orbiter *g_pOrbiter;
 
-DlgFunction::DlgFunction() : ImGuiDialog(ICON_LC_PUZZLE "  Custom functions", {360, 320}) {
+DlgFunction::DlgFunction() : ImGuiDialog(ICON_LC_PUZZLE "  Functions", {360, 320}) {
 	SetHelp("html/orbiter.chm", "/customcmd.htm");
 }
 
@@ -46,18 +46,19 @@ void DlgFunction::OnDraw() {
 		ImGui::PopStyleColor ();
 		ui::PopFont ();
 		ImGui::Dummy (ImVec2(0, ui::Px (4)));
-		const char *t = "No custom functions";
+		const char *t = "No functions";
 		ImGui::SetCursorPosX (ImGui::GetCursorPosX () + (w - ImGui::CalcTextSize (t).x) * 0.5f);
 		ImGui::TextUnformatted (t);
 		ImGui::PushTextWrapPos (ImGui::GetCursorPosX () + w);
-		ui::TextDim ("Plugins add their functions here (a scenario editor, a flight data monitor, ...) "
-			"when they are installed.");
+		t = "Installed plugins add functions here";
+		ImGui::SetCursorPosX (ImGui::GetCursorPosX () + std::max (0.0f, (w - ImGui::CalcTextSize (t).x) * 0.5f));
+		ui::TextDim (t);
 		ImGui::PopTextWrapPos ();
 		return;
 	}
 
 	if (n > 6) {
-		ui::SearchField ("##filter", "Search functions", m_Filter, sizeof(m_Filter));
+		ui::SearchField ("##filter", "Search", m_Filter, sizeof(m_Filter));
 		ImGui::Dummy (ImVec2(0, ui::Px (2)));
 	}
 	std::string flt (n > 6 ? m_Filter : "");
@@ -106,5 +107,5 @@ void DlgFunction::OnDraw() {
 		}
 		ImGui::PopID ();
 	}
-	if (!any) ui::TextDim ("No function matches the search.");
+	if (!any) ui::TextDim ("No results");
 }

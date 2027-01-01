@@ -22,8 +22,8 @@ extern TimeData td;
 
 extern PlanetarySystem *g_psys;
 
-DlgMap::DlgMap() : ImGuiDialog(ICON_LC_MAP "  Map", {640, 420}) {
-    planet = "Select...";
+DlgMap::DlgMap() : ImGuiDialog(ICON_LC_MAP "  Classic map", {640, 420}) {
+    planet = "Select\xE2\x80\xA6";
 	enableInfo = false;
 	searchbuf[0] = '\0';
 	selectionfilter = DISP_MOON | DISP_VESSEL | DISP_BASE;
@@ -39,7 +39,7 @@ void DlgMap::Display() {
 	bool visible = ImGui::Begin(name.c_str(), &active);
 	ImGui::PopStyleVar();
 	HandleHelpButton();
-	if(ImGui::MenuButton(ICON_LC_ROTATE_CCW, "Reset the map", ImGui::GetFontSize()*1.5f)) {
+	if(ImGui::MenuButton(ICON_LC_ROTATE_CCW, "Reset map", ImGui::GetFontSize()*1.5f)) {
 		Reset();
 	}
 	
@@ -323,7 +323,7 @@ void DlgMap::DrawMenu() {
         DrawTree();
 		ImGui::EndAnimatedCombo();
 	}
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("The body mapped");
+	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("Body");
 
     ImGui::SameLine(0, gap);
 
@@ -333,10 +333,10 @@ void DlgMap::DrawMenu() {
 		int olddf = df;
 		ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2(ui::Px (14), ui::Px (12)));
 
-        ui::SectionHeader ("Vessels");
+        ui::SectionHeader ("Ships");
         int vesselmode = (df & DISP_VESSEL ? df & DISP_FOCUSONLY ? 1:0:2);
         ImGui::RadioButton("All", &vesselmode, 0); ImGui::SameLine();
-        ImGui::RadioButton("Focus only", &vesselmode, 1); ImGui::SameLine();
+        ImGui::RadioButton("Current ship", &vesselmode, 1); ImGui::SameLine();
         ImGui::RadioButton("None", &vesselmode, 2);
         int vmode = (vesselmode==1 ? DISP_VESSEL | DISP_FOCUSONLY : vesselmode==2 ? 0 : DISP_VESSEL);
         df &= ~(DISP_VESSEL | DISP_FOCUSONLY);
@@ -347,7 +347,7 @@ void DlgMap::DrawMenu() {
         if (ImGui::BeginTable("table orbit display", 2, ImGuiTableFlags_SizingStretchSame)) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::CheckboxFlags("Focus vessel", &df, DISP_ORBITFOCUS);
+            ImGui::CheckboxFlags("Current ship", &df, DISP_ORBITFOCUS);
             ImGui::TableSetColumnIndex(1);
             ImGui::CheckboxFlags("Target", &df, DISP_ORBITSEL);
             ImGui::TableNextRow();
@@ -384,7 +384,7 @@ void DlgMap::DrawMenu() {
             ImGui::TableSetColumnIndex(0);
             ImGui::CheckboxFlags("Grid lines", &df, DISP_GRIDLINE);
             ImGui::TableSetColumnIndex(1);
-            ImGui::CheckboxFlags("Surface bases", &df, DISP_BASE);
+            ImGui::CheckboxFlags("Bases", &df, DISP_BASE);
 
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
@@ -416,12 +416,11 @@ void DlgMap::DrawMenu() {
 			prm->DispFlag = df;
 		}
     }
-	if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip ("What the map shows");
 
 	// search: the selection follows the text (an exact name)
 	ImGui::SameLine(0, gap);
 	float sw = ImGui::GetContentRegionAvail().x - 3 * (bw + gap); // (the filter, info and launch buttons beside it)
-	if (ui::SearchField ("##search", "Find on the map", searchbuf, sizeof(searchbuf), sw, true))
+	if (ui::SearchField ("##search", "Search", searchbuf, sizeof(searchbuf), sw, true))
 		SetSelection(searchbuf);
 	uianchor::SetItem ("map.search");
 
@@ -429,15 +428,15 @@ void DlgMap::DrawMenu() {
 	if(ImGui::Button(ICON_LC_FUNNEL "##filter", ImVec2(bw, bw))) {
         ImGui::OpenPopup("dlgmap_search_filter");
 	}
-	ImGui::SetItemTooltip("What the search finds");
+	ImGui::SetItemTooltip("Search filter");
     ImVec2 btn_pos = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + ui::Px (4));
     ImGui::SetNextWindowPos(btn_pos, ImGuiCond_Always, ImVec2(0.5f, 0.0f));
 
     if (ImGui::BeginAnimatedPopup("dlgmap_search_filter"))
     {
-        ui::SectionHeader ("Search for");
+        ui::SectionHeader ("Search filter");
 		ImGui::CheckboxFlags("Moons", &selectionfilter, DISP_MOON);
-		ImGui::CheckboxFlags("Vessels", &selectionfilter, DISP_VESSEL);
+		ImGui::CheckboxFlags("Ships", &selectionfilter, DISP_VESSEL);
 		ImGui::CheckboxFlags("VOR transmitters", &selectionfilter, DISP_NAVAID);
 		ImGui::CheckboxFlags("Landmarks", &selectionfilter, DISP_CUSTOMMARKER);
 		ImGui::CheckboxFlags("Bases", &selectionfilter, DISP_BASE);
@@ -454,7 +453,7 @@ void DlgMap::DrawMenu() {
 			pInfo->SetBody ((Body*)obj.obj);
 		}
 	}
-	ImGui::SetItemTooltip(enableInfo ? "Object information" : "Object information (select a base, vessel or moon)");
+	ImGui::SetItemTooltip(enableInfo ? "Object information" : "Object information (select a base, ship or moon)");
 	ImGui::EndDisabled();
 	// [basebuilder] M6 a ship launched from the selected base (DlgLaunch)
 	VectorMap::OBJTYPE lsel = {};
@@ -465,7 +464,7 @@ void DlgMap::DrawMenu() {
 	if (ImGui::Button (ICON_LC_ROCKET "##launch", ImVec2(bw, bw)) && isBase)
 		g_pOrbiter->OpenLaunch ((const Base*)lsel.obj);
 	uianchor::SetItem ("map.launch");
-	ImGui::SetItemTooltip (isBase ? "Launch from this base" : "Launch from this base (select a base)");
+	ImGui::SetItemTooltip (isBase ? "Launch ship" : "Launch ship (select a base)");
 	ImGui::EndDisabled ();
 	ImGui::Dummy (ImVec2(0, ui::Px (2)));
 }

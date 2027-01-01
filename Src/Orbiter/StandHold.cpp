@@ -131,7 +131,7 @@ void StandHold::PostStep (double simt, double simdt)
 		// (the thrust holds the weight, and the stand still holds it: said once)
 		if (F >= W && !waiting && oapiGetFocusObject () == v->GetHandle ()) {
 			waiting = true;
-			flightevent::Post (flightevent::INFO, "Held by the launch stand", nullptr, "Space", "Release from the stand", 5.0);
+			flightevent::Post (flightevent::INFO, "Held by launch stand", nullptr, "Space", "Release", 5.0);
 		}
 		return;
 	}
@@ -149,7 +149,7 @@ bool StandHold::ConsumeKey (DWORD key, bool down, char *kstate)
 	if (VesselStack *stk = s->StackRt ()) if (stk->Steps () > 0) return false;
 	spaced = true;
 	LOGOUT ("Vessel %s: Space releases it from the launch stand %s", s->Name (), stand.c_str());
-	flightevent::Post (flightevent::INFO, "Released from the stand", "it lifts off once the thrust passes its weight", nullptr, nullptr, 3.0);
+	flightevent::Post (flightevent::INFO, "Launch stand released", "Lifts off when thrust exceeds weight", nullptr, nullptr, 3.0);
 	return true;
 }
 

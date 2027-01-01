@@ -27,7 +27,7 @@ extern Vessel *g_focusobj;
 extern PlanetarySystem *g_psys;
 
 namespace {
-const float LABEL = 140; // (where the fields begin [px])
+const float LABEL = 162; // (where the fields begin [px])
 double Tidy (double x) { return std::fabs (x) < 5e-7 ? 0.0 : x; } // (no "-0.0")
 }
 
@@ -85,7 +85,7 @@ void WorldShell::EndEdit ()
 bool WorldShell::BeforeEdit (const Vessel *v, shipedit::Before::What what, const Vessel *mate)
 {
 	if (!editSaved && orbiter->SaveWorld ("change").empty ()) {
-		error = "Nothing changed, the world could not be saved: " + orbiter->World ().SaveError ();
+		error = "Couldn't save world: " + orbiter->World ().SaveError ();
 		return false;
 	}
 	editSaved = true;
@@ -96,7 +96,7 @@ bool WorldShell::BeforeEdit (const Vessel *v, shipedit::Before::What what, const
 void WorldShell::Edited (const std::string &err)
 {
 	if (!err.empty ()) {
-		error = Capital (err) + ".";
+		error = Capital (err);
 		if (!undo.empty ()) undo.pop_back ();
 		return;
 	}
@@ -116,7 +116,7 @@ void WorldShell::MoveHere ()
 	std::string err;
 	if (edit.to == edit.SHIP) {
 		static const shipedit::Side air[] = { shipedit::AHEAD, shipedit::BEHIND, shipedit::ABOVE, shipedit::BELOW }, land[] = { shipedit::AHEAD, shipedit::BEHIND, shipedit::LEFT, shipedit::RIGHT };
-		if (!mate) err = "no ship chosen";
+		if (!mate) err = "no ship selected";
 		else if (edit.how) err = shipedit::ToDock (v, mate, edit.port, edit.theirs);
 		else err = shipedit::Beside (v, mate, (mate->GetStatus () == FLIGHTSTATUS_LANDED ? land : air)[edit.side], edit.gap);
 	} else if (edit.to == edit.ORBIT) err = shipedit::ToOrbit (v, pl, edit.orbit);
@@ -125,7 +125,7 @@ void WorldShell::MoveHere ()
 	case Site::PAD: err = shipedit::ToPad (v, pl, base, site.index); break;
 	case Site::RUNWAY: err = shipedit::ToRunway (v, pl, base, site.index, site.end); break;
 	case Site::GROUND: err = shipedit::ToGround (v, pl, site.lng, site.lat, az + Pi); break;
-	default: err = "no place chosen"; break;
+	default: err = "no location selected"; break;
 	}
 	Edited (err);
 	if (!err.empty ()) return;
@@ -143,7 +143,7 @@ void WorldShell::Undo ()
 	if (undo.empty ()) return;
 	const shipedit::Before b = undo.back ();
 	const std::string err = shipedit::Restore (b);
-	if (!err.empty ()) { error = Capital (err) + "."; return; }
+	if (!err.empty ()) { error = Capital (err); return; }
 	undo.pop_back ();
 	error.clear ();
 	edit.fresh = true;
@@ -162,7 +162,7 @@ void WorldShell::Remove ()
 {
 	Vessel *v = g_psys->GetVessel (edit.ship.c_str ());
 	if (!v) return;
-	if (const std::string no = shipedit::Held (v); !no.empty ()) { error = Capital (no) + "."; return; }
+	if (const std::string no = shipedit::Held (v); !no.empty ()) { error = Capital (no); return; }
 	// what it carries goes with it
 	std::vector<Vessel*> gone { v };
 	for (size_t i = 0; i < gone.size (); i++)
@@ -175,7 +175,7 @@ void WorldShell::Remove ()
 		const double d = o == g_focusobj ? -1.0 : o->GPos ().dist (v->GPos ());
 		if (d < best) best = d, next = o;
 	}
-	if (!next) { error = "It is the only ship."; return; }
+	if (!next) { error = "The last ship can't be removed"; return; }
 	if (!BeforeEdit (v, shipedit::Before::MOVE)) return;
 	v->Undock (ALLDOCKS, nullptr, 0.0);
 	if (next != g_focusobj) orbiter->SetFocusObject (next, false), camShip.clear ();
@@ -186,7 +186,7 @@ void WorldShell::Remove ()
 	}
 	orbiter->World ().SetChanged ();
 	settle = std::max (settle, 5);
-	Tell (edit.ship + " removed.");
+	Tell (edit.ship + " removed");
 	edit.ship.clear (), ship.clear (), error.clear ();
 	card = CONTINUE;
 }
@@ -229,7 +229,7 @@ void WorldShell::DrawEdit ()
 		edit.spin = shipedit::SpinOf (v) * DEG;
 		for (double &x : edit.spin.data) x = Tidy (x);
 	}
-	static const char *const tabs[] = { "Move", "Turn", "Fuel" }, *const anchors[] = { "shell.edit.move", "shell.edit.turn", "shell.edit.fuel" };
+	static const char *const tabs[] = { "Position", "Attitude", "Fuel" }, *const anchors[] = { "shell.edit.move", "shell.edit.turn", "shell.edit.fuel" };
 	ImVec2 p = ImGui::GetCursorScreenPos ();
 	const float w = ImGui::GetContentRegionAvail ().x, h = ImGui::GetFrameHeight ();
 	if (ui::Segmented ("##edittab", tabs, 3, &edit.tab)) error.clear (), edit.fresh = true;
@@ -243,8 +243,8 @@ void WorldShell::DrawEdit ()
 	ImGui::Dummy (ImVec2 (0, ui::Px (10)));
 	const float gap = ui::Px (8), bw = (w - 2 * gap) / 3, bh = ImGui::GetFrameHeight () * 1.35f;
 	if (edit.asked) {
-		Wrapped ("Remove " + edit.ship + (v->nAttachChild () && [&] { for (DWORD j = 0; j < v->nAttachChild (); j++) if (v->AttachChild (j)) return true; return false; } () ? " and what it carries?" : "?"), ui::TEXT);
-		if (ui::PrimaryButton ("Keep it", ImVec2 ((w - gap) / 2, bh))) edit.asked = false;
+		Wrapped ("Remove " + edit.ship + (v->nAttachChild () && [&] { for (DWORD j = 0; j < v->nAttachChild (); j++) if (v->AttachChild (j)) return true; return false; } () ? " and its payload?" : "?"), ui::TEXT);
+		if (ui::PrimaryButton ("Cancel", ImVec2 ((w - gap) / 2, bh))) edit.asked = false;
 		uianchor::SetItem ("shell.edit.keep");
 		ImGui::SameLine (0, gap);
 		if (ui::SecondaryButton (ICON_LC_TRASH_2 "  Remove", ImVec2 ((w - gap) / 2, bh))) edit.asked = false, Remove ();
@@ -273,7 +273,7 @@ void WorldShell::ReadState (const Vessel *v, const Planet *pl)
 
 void WorldShell::DrawMove (Vessel *v)
 {
-	static const char *const to[] = { "Place", "Orbit", "Ship", "Exact" }, *const anchors[] = { "shell.edit.place", "shell.edit.orbit", "shell.edit.ship", "shell.edit.exact" };
+	static const char *const to[] = { "Surface", "Orbit", "Ship", "State vector" }, *const anchors[] = { "shell.edit.place", "shell.edit.orbit", "shell.edit.ship", "shell.edit.exact" };
 	const ImVec2 p = ImGui::GetCursorScreenPos ();
 	const float w = ImGui::GetContentRegionAvail ().x, h = ImGui::GetFrameHeight ();
 	if (ui::Segmented ("##editto", to, 4, &edit.to)) error.clear (), edit.fresh = true;
@@ -284,15 +284,15 @@ void WorldShell::DrawMove (Vessel *v)
 	if (edit.to == 0) {
 		ok = false;
 		if (site.kind == Site::NONE) {
-			ui::TextDim ("Click a place on the map");
+			ui::TextDim ("Select a location on the map");
 			if (!ground) ImGui::Dummy (ImVec2 (0, ui::Px (4))), DrawBases (ui::Px (230));
 		} else {
 			const shiplist::Ship *k = v->ClassName () ? shiplist::Find (ships, v->ClassName ()) : nullptr;
 			const int need = site.kind == Site::PAD ? shiplist::PAD : site.kind == Site::RUNWAY ? shiplist::RUNWAY : shiplist::GROUND;
-			const std::string no = !k || !(k->where & need) ? "it cannot stand there" : SiteRefusal (site, v->ClassName (), v);
+			const std::string no = !k || !(k->where & need) ? "not suitable for this ship" : SiteRefusal (site, v->ClassName (), v);
 			ImGui::TextUnformatted (SiteName (site).c_str ());
 			ui::TextDim ("%s", site.kind == Site::GROUND ? playerui::Coord (site.lng, site.lat).c_str () : base.c_str ());
-			if (!no.empty ()) Wrapped (Capital (no) + ".", ui::WARNING);
+			if (!no.empty ()) Wrapped (Capital (no), ui::WARNING);
 			ok = no.empty ();
 		}
 	} else if (edit.to == edit.SHIP) {
@@ -300,20 +300,20 @@ void WorldShell::DrawMove (Vessel *v)
 	} else if (edit.to == edit.ORBIT) {
 		launch::OrbitRequest &q = edit.orbit;
 		ui::SectionHeader ((body + " orbit").c_str ());
-		EditField ("Highest point", "##eap", "shell.edit.ap", &q.apKm, "%.3f km", 0.0, 1e12);
-		EditField ("Lowest point", "##epe", "shell.edit.pe", &q.peKm, "%.3f km", 0.0, 1e12);
+		EditField ("Apoapsis", "##eap", "shell.edit.ap", &q.apKm, "%.3f km", 0.0, 1e12);
+		EditField ("Periapsis", "##epe", "shell.edit.pe", &q.peKm, "%.3f km", 0.0, 1e12);
 		EditField ("Inclination", "##einc", "shell.edit.inc", &q.incDeg, "%.3f\xC2\xB0", 0.0, 180.0);
 		if (edit.more) {
-			EditField ("Node", "##elan", "shell.edit.lan", &q.lanDeg, "%.3f\xC2\xB0", -360.0, 360.0);
-			EditField ("Node to lowest", "##earg", "shell.edit.argp", &q.argpDeg, "%.3f\xC2\xB0", -360.0, 360.0);
-			EditField ("Lowest to ship", "##eta", "shell.edit.anom", &q.anomDeg, "%.3f\xC2\xB0", -360.0, 360.0);
+			EditField ("Ascending node", "##elan", "shell.edit.lan", &q.lanDeg, "%.3f\xC2\xB0", -360.0, 360.0);
+			EditField ("Argument of periapsis", "##earg", "shell.edit.argp", &q.argpDeg, "%.3f\xC2\xB0", -360.0, 360.0);
+			EditField ("True anomaly", "##eta", "shell.edit.anom", &q.anomDeg, "%.3f\xC2\xB0", -360.0, 360.0);
 		} else {
 			if (ui::SecondaryButton ("More", ImVec2 (ui::Px (90), 0))) edit.more = true;
 			uianchor::SetItem ("shell.edit.more");
 		}
 	} else {
-		static const char *const frames[] = { "Ecliptic", "Equator", "Ground" }, *const fa[] = { "shell.edit.ecliptic", "shell.edit.equator", "shell.edit.ground" };
-		ui::SectionHeader (("From " + body + "'s middle").c_str ());
+		static const char *const frames[] = { "Ecliptic", "Equatorial", "Surface" }, *const fa[] = { "shell.edit.ecliptic", "shell.edit.equator", "shell.edit.ground" };
+		ui::SectionHeader (("Relative to " + body).c_str ());
 		const ImVec2 o = ImGui::GetCursorScreenPos ();
 		if (ui::Segmented ("##editframe", frames, 3, &edit.frame) && pl) ReadState (v, pl), error.clear ();
 		for (int i = 0; i < 3; i++) uianchor::Set (fa[i], o.x + w * (i + 0.5f) / 3, o.y + h * 0.5f);
@@ -327,7 +327,7 @@ void WorldShell::DrawMove (Vessel *v)
 	}
 	ImGui::Dummy (ImVec2 (0, ui::Px (6)));
 	ImGui::BeginDisabled (!ok);
-	const bool go = Big (edit.to == edit.SHIP && edit.how ? ICON_LC_LINK "   Dock it" : ICON_LC_MOVE "   Move it here") || (primary && ok);
+	const bool go = Big (edit.to == edit.SHIP && edit.how ? ICON_LC_LINK "   Dock" : ICON_LC_MOVE "   Move ship") || (primary && ok);
 	ImGui::EndDisabled ();
 	uianchor::SetItem ("shell.edit.go");
 	if (!go) return;
@@ -350,7 +350,7 @@ bool WorldShell::DrawByShip (Vessel *v)
 		Vessel *s = g_psys->GetVessel (i);
 		if (s != v && !s->Destroyed () && !s->KillPending () && !s->isAttached () && (s->GetEnableFocus () || s->nDock ())) all.push_back (s);
 	}
-	if (all.empty ()) { ui::TextDim ("No other ship"); return false; }
+	if (all.empty ()) { ui::TextDim ("No other ships"); return false; }
 	Vessel *o = g_psys->GetVessel (edit.mate.c_str ());
 	if (std::find (all.begin (), all.end (), o) == all.end ()) o = nullptr, edit.mate.clear ();
 	if (!o && all.size () == 1) o = all[0], edit.mate = o->Name ();
@@ -382,8 +382,8 @@ bool WorldShell::DrawByShip (Vessel *v)
 		return true;
 	}
 	const std::vector<int> mine (shipedit::Ports (v, v)), theirs (shipedit::Ports (o, v));
-	const std::string no = landed ? std::string (o->Name ()) + " stands on the ground." : mine.empty () ? std::string (v->Name ()) + " has no docking port."
-		: theirs.empty () ? std::string (o->Name ()) + " has no free docking port." : "";
+	const std::string no = landed ? std::string (o->Name ()) + " is landed" : mine.empty () ? std::string (v->Name ()) + " has no docking port"
+		: theirs.empty () ? std::string (o->Name ()) + " has no free docking port" : "";
 	if (!no.empty ()) { Wrapped (no, ui::WARNING); uianchor::SetItem ("shell.edit.nodock"); return false; }
 	auto port = [&](const char *label, const char *id, const char *anchor, const std::vector<int> &free, int &p) {
 		if (std::find (free.begin (), free.end (), p) == free.end ()) p = free[0];
@@ -424,7 +424,7 @@ void WorldShell::DrawTurn (Vessel *v)
 	if (landed) return;
 	static const struct { const char *label, *anchor; shipedit::Way way; } ways[] = {
 		{ "Prograde", "shell.edit.prograde", shipedit::PROGRADE }, { "Retrograde", "shell.edit.retrograde", shipedit::RETROGRADE },
-		{ "Normal", "shell.edit.normal", shipedit::NORMAL }, { "Anti-normal", "shell.edit.antinormal", shipedit::ANTINORMAL },
+		{ "Normal", "shell.edit.normal", shipedit::NORMAL }, { "Antinormal", "shell.edit.antinormal", shipedit::ANTINORMAL },
 		{ "Outward", "shell.edit.outward", shipedit::OUTWARD }, { "Inward", "shell.edit.inward", shipedit::INWARD } };
 	const float gap = ui::Px (8), bw = (ImGui::GetContentRegionAvail ().x - gap) / 2;
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
@@ -434,11 +434,11 @@ void WorldShell::DrawTurn (Vessel *v)
 		uianchor::SetItem (ways[i].anchor);
 	}
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
-	ui::SectionHeader ("Spin");
-	bool spin = EditField ("Nose up", "##esx", "shell.edit.spin.x", &edit.spin.x, "%.3f\xC2\xB0/s", -720.0, 720.0);
-	spin |= EditField ("Nose right", "##esy", "shell.edit.spin.y", &edit.spin.y, "%.3f\xC2\xB0/s", -720.0, 720.0);
+	ui::SectionHeader ("Rotation rate");
+	bool spin = EditField ("Pitch up", "##esx", "shell.edit.spin.x", &edit.spin.x, "%.3f\xC2\xB0/s", -720.0, 720.0);
+	spin |= EditField ("Yaw right", "##esy", "shell.edit.spin.y", &edit.spin.y, "%.3f\xC2\xB0/s", -720.0, 720.0);
 	spin |= EditField ("Roll right", "##esz", "shell.edit.spin.z", &edit.spin.z, "%.3f\xC2\xB0/s", -720.0, 720.0);
-	if (ui::SecondaryButton ("Stop", ImVec2 (bw, 0))) spin = true, edit.spin = Vector (0, 0, 0);
+	if (ui::SecondaryButton ("Stop rotation", ImVec2 (bw, 0))) spin = true, edit.spin = Vector (0, 0, 0);
 	uianchor::SetItem ("shell.edit.spin.stop");
 	if (spin && BeforeEdit (v, shipedit::Before::TURN)) Edited (shipedit::Spin (v, edit.spin * RAD));
 }
@@ -447,7 +447,7 @@ void WorldShell::DrawFuel (Vessel *v)
 {
 	VESSEL *i = oapiGetVesselInterface ((OBJHANDLE)v);
 	const DWORD n = i->GetPropellantCount ();
-	if (!n) { ui::TextDim ("No tanks"); return; }
+	if (!n) { ui::TextDim ("No fuel tanks"); return; }
 	if (!ImGui::IsMouseDown (ImGuiMouseButton_Left)) edit.sliding = -1;
 	double mass = 0, most = 0;
 	auto slider = [&](const char *label, int id, double level) { // (the level asked for, < 0: none)
@@ -457,7 +457,7 @@ void WorldShell::DrawFuel (Vessel *v)
 		int pc = (int)std::lround (100.0 * level);
 		const std::string s = id == 1000 ? "all" : std::to_string (id + 1);
 		const ImVec2 p = ImGui::GetCursorScreenPos ();
-		const bool moved = ui::Slider (("##tank" + s).c_str (), &pc, 0, 100, "%d %%");
+		const bool moved = ui::Slider (("##tank" + s).c_str (), &pc, 0, 100, "%d%%");
 		uianchor::Set (("shell.edit.tank." + s).c_str (), p.x, p.y + ImGui::GetFrameHeight () * 0.5f);
 		if (!moved) return -1.0;
 		if (edit.sliding != id) { // (one Undo for all of a slider's way)

@@ -91,7 +91,7 @@ static const char *BuiltinGlyph(const char *label)
 {
 	static const struct { const char *label, *glyph; } g[] = {
 		{"Ship", ICON_LC_ROCKET}, {"Camera", ICON_LC_CAMERA}, {"Time", ICON_LC_FAST_FORWARD},
-		{"Function", ICON_LC_SQUARE_FUNCTION}, {"Info", ICON_LC_INFO},
+		{"Functions", ICON_LC_SQUARE_FUNCTION}, {"Info", ICON_LC_INFO},
 		{"Map", ICON_LC_MAP}, {"MFD", ICON_LC_MONITOR},
 		{"Record", ICON_LC_CIRCLE_DOT},
 	};
@@ -253,7 +253,7 @@ public:
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0,0));
 			bool first = true;
 			for(const MenuItem &item: items) {
-				if(item.label == "Function" && !g_pOrbiter->ncustomcmd) continue; // (no plugin has added one)
+				if(item.label == "Functions" && !g_pOrbiter->ncustomcmd) continue; // (no plugin has added one)
 				if(!first) ImGui::SameLine(0.0f, BAR_SPACING * ui::Scale());
 				first = false;
 				if(Button(item)) func = item.func, context = item.context;
@@ -415,8 +415,8 @@ void KeyLabels()
 		ui::PopFont();
 	};
 	const std::string k = g_pOrbiter->Controls().Key("overlay");
-	if (!k.empty()) key(k.c_str(), "keys"), ImGui::SameLine(0, ui::Px(14));
-	key("Esc", "menu");
+	if (!k.empty()) key(k.c_str(), "Keys"), ImGui::SameLine(0, ui::Px(14));
+	key("Esc", "Menu");
 }
 
 class InfoTime: public ImGuiDialog {
@@ -591,7 +591,7 @@ public:
 			for (ExtCamMode m : Camera::Cycle()) if (g_camera->TrackModeAvailable(m)) row.push_back(m);
 			if (std::find(row.begin(), row.end(), now) == row.end()) row.push_back(now); // (chosen in the camera window)
 			key("view");
-			dim("Inside");
+			dim("Cockpit");
 			ImGui::SameLine(0, ui::Px(18));
 			if (row.size() > 1) key("camera_next");
 			const ui::Fonts &f = ui::GetFonts();
@@ -607,7 +607,7 @@ public:
 			if (now == CAMERA_FLYBY) { // (it stands where it is once the ship has passed)
 				ImGui::SameLine(0, ui::Px(18));
 				key("view_reset");
-				dim("Ahead again");
+				dim("Reset view");
 			}
 			g_labelBottom = ImGui::GetWindowPos().y + ImGui::GetWindowHeight();
 		}

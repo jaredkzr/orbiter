@@ -55,7 +55,7 @@ namespace {
 
 }
 
-DlgLaunch::DlgLaunch (): ImGuiDialog (ICON_LC_ROCKET "  Launch a ship", {820, 760})
+DlgLaunch::DlgLaunch (): ImGuiDialog (ICON_LC_ROCKET "  Launch ship", {820, 760})
 {
 }
 
@@ -112,10 +112,10 @@ void DlgLaunch::OnDraw ()
 		+ ImGui::GetTextLineHeightWithSpacing () * 2; // (room for a refusal kept: the button does not jump)
 	ImGui::BeginChild ("##lbody", ImVec2 (0, -footer));
 	// the mode: on a base, into orbit
-	if (ui::NavTab ("On a base", mode == 0)) mode = 0, err.clear ();
+	if (ui::NavTab ("Base", mode == 0)) mode = 0, err.clear ();
 	uianchor::SetItem ("launch.mode.base");
 	ImGui::SameLine (0, ui::Px (16));
-	if (ui::NavTab ("Into orbit", mode == 1)) mode = 1, err.clear ();
+	if (ui::NavTab ("Orbit", mode == 1)) mode = 1, err.clear ();
 	uianchor::SetItem ("launch.mode.orbit");
 	ImGui::Dummy (ImVec2 (0, ui::Px (4)));
 
@@ -144,7 +144,7 @@ void DlgLaunch::OnDraw ()
 	ImGui::EndDisabled ();
 	if (ImGui::IsItemVisible ()) uianchor::SetItem ("launch.go"); // (scrolled away: none)
 	if (!ready && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip (cls.empty () ? "Choose a vessel class" : "Choose a base and a pad or runway");
+		ImGui::SetTooltip (cls.empty () ? "Select a ship" : "Select a base and a pad or runway");
 	if (!err.empty ()) {
 		ImGui::PushStyleColor (ImGuiCol_Text, ui::Col (ui::WARNING));
 		ImGui::PushTextWrapPos (0.0f);
@@ -174,7 +174,7 @@ void DlgLaunch::DrawBase ()
 		base.clear (), site = -1;
 	}
 	ImGui::SetNextItemWidth (-FLT_MIN);
-	if (ImGui::BeginCombo ("##lbody", pl ? pl->Name () : "(no bases)")) {
+	if (ImGui::BeginCombo ("##lbody", pl ? pl->Name () : "No bases")) {
 		for (size_t i = 0; i < g_psys->nPlanet (); i++) {
 			Planet *p = g_psys->GetPlanet ((int)i);
 			if (!p->HasGround () || !p->nBase ()) continue;
@@ -221,7 +221,7 @@ void DlgLaunch::DrawBase ()
 	if (!b) { base.clear (), site = -1; return; }
 
 	// its pads and runway starts, as they are for the class
-	ui::SectionHeader ("Pad or runway");
+	ui::SectionHeader ("Pads and runways");
 	int n = (int)b->nPad () + 2 * (int)b->nRwy ();
 	if (site >= n) site = -1;
 	if (ui::BeginPanel ("##lsites", ImVec2 (0, std::max (ui::Px (90), ImGui::GetContentRegionAvail ().y)), 0.6f, 0, true)) {
@@ -294,7 +294,7 @@ void DlgLaunch::DrawOrbit ()
 void DlgLaunch::DrawShip ()
 {
 	ui::SectionHeader ("Ship");
-	ui::SearchField ("##lfilter", "Search classes", filter, sizeof (filter));
+	ui::SearchField ("##lfilter", "Search", filter, sizeof (filter));
 	uianchor::SetItem ("launch.filter");
 	std::string flt (filter);
 	for (auto &c : flt) c = (char)tolower ((unsigned char)c);
@@ -312,14 +312,14 @@ void DlgLaunch::DrawShip ()
 			if (ImGui::IsItemVisible ()) uianchor::SetItem (("launch.class" + std::to_string (k)).c_str ());
 			k++;
 		}
-		if (!k) ui::TextDim (classes.empty () ? "No vessel classes were found" : "No classes match the search");
+		if (!k) ui::TextDim (classes.empty () ? "No ships installed" : "No results");
 	}
 	ui::EndPanel ();
 	ImGui::AlignTextToFramePadding ();
 	ImGui::TextUnformatted ("Name");
 	ImGui::SameLine (0, ui::Px (10));
 	ImGui::SetNextItemWidth (-FLT_MIN);
-	ImGui::InputTextWithHint ("##lname", "automatic", name, sizeof (name));
+	ImGui::InputTextWithHint ("##lname", "Automatic", name, sizeof (name));
 	uianchor::SetItem ("launch.name");
 }
 
@@ -329,7 +329,7 @@ void DlgLaunch::Launch ()
 	if (mode == 0) {
 		Planet *pl = BodyOf (body);
 		const Base *b = pl && !base.empty () ? pl->GetBase (base.c_str ()) : nullptr;
-		if (!b || site < 0) { err = "choose a base and a pad or runway"; return; }
+		if (!b || site < 0) { err = "select a base and a pad or runway"; return; }
 		if (site < (int)b->nPad ()) r = launch::OnPad (pl, base, site, cls, name);
 		else r = launch::OnRunway (pl, base, (site - (int)b->nPad ()) / 2, (site - (int)b->nPad ()) % 2, cls, name);
 	} else {
@@ -340,7 +340,7 @@ void DlgLaunch::Launch ()
 		r = launch::ToOrbit (BodyOf (orbitBody), q, cls, name);
 	}
 	if (!r.v) {
-		err = r.err.empty () ? "the ship could not be made" : r.err;
+		err = r.err.empty () ? "couldn't launch ship" : r.err;
 		LOGOUT ("Launch: refused: %s", err.c_str ());
 		return;
 	}

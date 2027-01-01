@@ -100,7 +100,7 @@ Result Fail (const std::string &why)
 void Refused (const std::string &base, const std::string &why)
 {
 	LOGOUT_WARN ("Base edit: %s not changed: %s", base.c_str (), why.c_str ());
-	oapiAddNotification (OAPINOTIF_WARNING, "Base not changed", (base + ": " + why).c_str ());
+	oapiAddNotification (OAPINOTIF_WARNING, "Couldn't edit base", (base + ": " + why).c_str ());
 }
 
 } // namespace
@@ -128,10 +128,10 @@ bool Editor::Lookup (Planet *pl, const std::string &name, State &out) const
 
 bool Editor::Find (Planet *pl, const std::string &name, State &s, std::string *err) const
 {
-	if (!Lookup (pl, name, s)) { if (err) *err = "there is no base called " + name; return false; }
+	if (!Lookup (pl, name, s)) { if (err) *err = "no base named " + name; return false; }
 	basetext::Doc d;
 	std::string perr;
-	if (!basetext::Parse (s.text, d, &perr)) { if (err) *err = "its text cannot be edited (" + perr + ")"; return false; }
+	if (!basetext::Parse (s.text, d, &perr)) { if (err) *err = "this base can't be edited"; return false; }
 	return true;
 }
 
@@ -229,16 +229,16 @@ Result Editor::Commit (State &s, const basetext::Doc &d0)
 Result Editor::CreateBase (Planet *pl, const std::string &name, double lng, double lat, double altitude)
 {
 	if (!pl) return Fail ("no planet");
-	if (altitude < 0.0 && !pl->HasSurface ()) return Fail (std::string (pl->Name ()) + " has no surface: only a floating base");
+	if (altitude < 0.0 && !pl->HasSurface ()) return Fail (std::string (pl->Name ()) + " has no surface: floating bases only");
 	std::string n (name);
 	n.erase (0, n.find_first_not_of (" \t"));
 	n.erase (n.find_last_not_of (" \t") + 1);
-	if (n.empty ()) return Fail ("a base needs a name");
-	if (n.find_first_of ("\r\n:") != std::string::npos) return Fail ("a base's name cannot contain : or a line break");
-	if (Exists (pl, n)) return Fail ("there is already a base called " + n);
+	if (n.empty ()) return Fail ("enter a name");
+	if (n.find_first_of ("\r\n:") != std::string::npos) return Fail ("names can't contain : or line breaks");
+	if (Exists (pl, n)) return Fail ("a base named " + n + " already exists");
 	Key k (pl, n);
 	auto it = states.find (k);
-	if (it != states.end () && !it->second.deleted) return Fail ("there is already a base called " + n);
+	if (it != states.end () && !it->second.deleted) return Fail ("a base named " + n + " already exists");
 	State s;
 	s.pl = pl;
 	s.name = n;
@@ -283,14 +283,14 @@ Result Editor::RenameBase (Planet *pl, const std::string &name, const std::strin
 	std::string err;
 	State s;
 	if (!Find (pl, name, s, &err)) return Fail (err);
-	if (s.stock) return Fail ("a stock base keeps its name");
+	if (s.stock) return Fail ("stock bases can't be renamed");
 	std::string n (newName);
 	n.erase (0, n.find_first_not_of (" \t"));
 	n.erase (n.find_last_not_of (" \t") + 1);
-	if (n.empty ()) return Fail ("a base needs a name");
-	if (n.find_first_of ("\r\n:") != std::string::npos) return Fail ("a base's name cannot contain : or a line break");
+	if (n.empty ()) return Fail ("enter a name");
+	if (n.find_first_of ("\r\n:") != std::string::npos) return Fail ("names can't contain : or line breaks");
 	if (n == name) { Result r; r.ok = true; return r; }
-	if (Exists (pl, n)) return Fail ("there is already a base called " + n);
+	if (Exists (pl, n)) return Fail ("a base named " + n + " already exists");
 	basetext::Doc d;
 	basetext::Parse (s.text, d);
 	basetext::SetHeader (d, "Name", n);
@@ -328,7 +328,7 @@ Result Editor::MoveObject (Planet *pl, const std::string &base, int index, doubl
 	if (index < 0 || index >= (int)d.objects.size ()) return Fail ("there is no object " + std::to_string (index));
 	if (!basetext::WalkwayTag (d.objects[index]).empty ()) return Fail ("a walkway follows its aerostats"); // [basebuilder] M9
 	double ox, oz, orot;
-	if (!basetext::Place (d.objects[index], ox, oz, orot)) return Fail ("that object cannot be moved");
+	if (!basetext::Place (d.objects[index], ox, oz, orot)) return Fail ("this object can't be moved");
 	int lights = Lights (d, index);
 	basetext::SetPlace (d.objects[index], x, z, rotDeg);
 	if (lights >= 0) basetext::SetPlace (d.objects[lights], x, z, rotDeg); // (a runway's lights go with it)
@@ -410,7 +410,7 @@ Result Editor::ResetBase (Planet *pl, const std::string &name)
 	std::stringstream ss;
 	ss << f.rdbuf ();
 	basetext::Doc d;
-	if (!f || !basetext::Parse (ss.str (), d)) return Fail ("its stock file cannot be read");
+	if (!f || !basetext::Parse (ss.str (), d)) return Fail ("the stock base can't be read");
 	if (!PadsKept (s, d, err)) return Fail (err);
 	s.text = ss.str ();
 	s.vk.clear ();
@@ -487,7 +487,7 @@ void Editor::ApplyOne (State &s)
 	}
 	if (s.name != s.liveName) {
 		const Base *other = pl->GetBase (s.name.c_str (), true);
-		if (other && other != live) { Refused (shown, "there is already a base called " + s.name); return; }
+		if (other && other != live) { Refused (shown, "a base named " + s.name + " already exists"); return; }
 	}
 	std::istringstream text (s.text);
 	std::vector<char> fn (s.file.begin (), s.file.end ());
@@ -511,7 +511,7 @@ void Editor::ApplyOne (State &s)
 			moves.push_back ({ (int)k, m });
 		}
 	if (live) pl->ReplaceBase (live, nw);
-	else if (!pl->AddBase (nw)) { delete nw; Refused (shown, "there is already a base called " + s.name); return; }
+	else if (!pl->AddBase (nw)) { delete nw; Refused (shown, "a base named " + s.name + " already exists"); return; }
 	pl->BaseGround (live, nw);
 	if (pl->ElevMgr ()) pl->ElevMgr ()->BeginAreaEdit ();
 	nw->Setup ();

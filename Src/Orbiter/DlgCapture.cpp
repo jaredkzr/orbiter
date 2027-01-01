@@ -16,21 +16,21 @@ extern Orbiter *g_pOrbiter;
 #include "imgui.h"
 #include "imgui_extras.h"
 
-DlgCapture::DlgCapture() : ImGuiDialog(ICON_FA_VOICEMAIL "  Capture frames",{323,343}) {
+DlgCapture::DlgCapture() : ImGuiDialog(ICON_FA_VOICEMAIL "  Screen capture",{323,343}) {
 	SetHelp("html/orbiter.chm", "/capture.htm");
 }
 
 void DlgCapture::OnDraw() {
 	CFG_CAPTUREPRM &prm = g_pOrbiter->Cfg()->CfgCapturePrm;
 
-	ImGui::SeparatorText("Save snapshots");
-	ImGui::RadioButton("To the clipboard", &prm.ImageTgt, 0);
-	ImGui::RadioButton("To file", &prm.ImageTgt, 1);
+	ImGui::SeparatorText("Screenshot");
+	ImGui::RadioButton("Clipboard", &prm.ImageTgt, 0);
+	ImGui::RadioButton("File", &prm.ImageTgt, 1);
 	if(prm.ImageTgt == 1) {
 		ImGui::SameLine();
 		ImGui::InputText("##File", prm.ImageFile, 128);
 	}
-	if(ImGui::Button("Take snapshot")) {
+	if(ImGui::Button("Take screenshot")) {
 		oapi::GraphicsClient *gclient = g_pOrbiter->GetGraphicsClient();
 		if (prm.ImageTgt) {
 			oapi::ImageFileFormat fmt = (oapi::ImageFileFormat)prm.ImageFormat;
@@ -42,9 +42,9 @@ void DlgCapture::OnDraw() {
 		}
 	}
 
-	ImGui::SeparatorText("Save frame sequence");
-	ImGui::InputText("To directory", prm.SequenceDir, 128);
-	ImGui::InputInt("Counter start", &prm.SequenceStart);
+	ImGui::SeparatorText("Frame sequence");
+	ImGui::InputText("Folder", prm.SequenceDir, 128);
+	ImGui::InputInt("First number", &prm.SequenceStart);
 	ImGui::InputInt("Skip frames", &prm.SequenceSkip);
 
 	if (g_pOrbiter->IsCapturingFrames()) {
@@ -58,7 +58,7 @@ void DlgCapture::OnDraw() {
 	const char* const formats[] = { "BMP", "PNG", "JPG", "TIF" };
 	ImGui::Combo("File format", &prm.ImageFormat, formats, IM_ARRAYSIZE(formats));
 	ImGui::BeginDisabled(prm.ImageFormat != 2);
-	ImGui::SliderInt("Image quality", &prm.ImageQuality, 1, 10);
+	ImGui::SliderInt("Quality", &prm.ImageQuality, 1, 10);
 	ImGui::EndDisabled();
 
 	if(ImGui::Button("Reset"))

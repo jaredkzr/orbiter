@@ -176,9 +176,9 @@ std::string SetFree (Vessel *v, const Planet *pl, const Vector &r, const Vector 
 
 std::string Held (const Vessel *v)
 {
-	if (v->Destroyed () || v->KillPending ()) return std::string (v->Name ()) + " is lost";
-	if (v->isAttached ()) return "another ship carries it";
-	if (v->standHold) return "it is held on its launch stand";
+	if (v->Destroyed () || v->KillPending ()) return std::string (v->Name ()) + " was destroyed";
+	if (v->isAttached ()) return "carried by another ship";
+	if (v->standHold) return "held on its launch stand";
 	return "";
 }
 
@@ -223,7 +223,7 @@ std::string ToOrbit (Vessel *v, Planet *pl, const launch::OrbitRequest &q)
 {
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
-	if (!pl) return "no body";
+	if (!pl) return "no body selected";
 	Vector p, w;
 	if (!launch::OrbitState (Gm (pl), pl->Size (), q, p, w, err)) return err;
 	return SetFree (v, pl, mul (pl->RotObliq (), p), mul (pl->RotObliq (), w)); // (the body's equator, not turning, in the global frame)
@@ -233,23 +233,23 @@ std::string ToState (Vessel *v, Planet *pl, Frame f, const Vector &pos, const Ve
 {
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
-	if (!pl) return "no body";
-	for (double x : pos.data) if (!std::isfinite (x)) return "the position is not a number";
-	for (double x : vel.data) if (!std::isfinite (x)) return "the velocity is not a number";
+	if (!pl) return "no body selected";
+	for (double x : pos.data) if (!std::isfinite (x)) return "invalid position";
+	for (double x : vel.data) if (!std::isfinite (x)) return "invalid velocity";
 	Vector r (pos), w (vel);
 	if (f == GROUND) w += Turning (pl, pos);
 	if (f != ECLIPTIC) {
 		const Matrix &R = f == GROUND ? pl->GRot () : pl->RotObliq ();
 		r = mul (R, r), w = mul (R, w);
 	}
-	if (w.length () >= relativity::C) return "faster than light";
+	if (w.length () >= relativity::C) return "velocity exceeds the speed of light";
 	double ground = 0.0;
 	if (pl->HasGround ()) {
 		double lng, lat, rad;
 		pl->GlobalToEquatorial (pl->GPos () + r, lng, lat, rad);
 		ground = pl->GroundElevation (lng, lat);
 	}
-	if (r.length () < pl->Size () + ground + v->Size ()) return "that is under the ground";
+	if (r.length () < pl->Size () + ground + v->Size ()) return "position is below ground";
 	return SetFree (v, pl, r, w);
 }
 
@@ -257,11 +257,11 @@ std::string Beside (Vessel *v, const Vessel *o, Side s, double gap)
 {
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
-	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship to put it beside";
+	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship selected";
 	const std::vector<const Vessel*> theirs (Complex (o, v));
 	if (o->GetStatus () == FLIGHTSTATUS_LANDED) {
 		const SurfParam *sp = o->GetSurfParam ();
-		if (!sp || !sp->ref || sp->ref->Type () != OBJTP_PLANET || s == ABOVE || s == BELOW) return "not there";
+		if (!sp || !sp->ref || sp->ref->Type () != OBJTP_PLANET || s == ABOVE || s == BELOW) return "not possible here";
 		Planet *pl = (Planet*)sp->ref;
 		const double hdg = AttitudeOf (o, pl).heading;
 		const double az = hdg + (s == BEHIND ? PI : s == LEFT ? -0.5 * PI : s == RIGHT ? 0.5 * PI : 0.0);
@@ -273,9 +273,9 @@ std::string Beside (Vessel *v, const Vessel *o, Side s, double gap)
 		const double lng = sp->lng + atan2 (sin (az) * sin (d) * cos (sp->lat), cos (d) - sin (sp->lat) * sin (lat));
 		return ToGround (v, pl, remainder (lng, 2.0 * PI), lat, hdg);
 	}
-	if (s == LEFT || s == RIGHT) return "not there";
+	if (s == LEFT || s == RIGHT) return "not possible here";
 	const CelestialBody *b = o->ElRef ();
-	if (!b) return "no body";
+	if (!b) return "no body selected";
 	const Vector r0 (o->GPos () - b->GPos ()), w0 (o->GVel () - b->GVel ());
 	const Vector up (r0.unit ());
 	const double wr = dotp (w0, up);
@@ -301,14 +301,14 @@ std::string Beside (Vessel *v, const Vessel *o, Side s, double gap)
 		const Planet *pl = (const Planet*)b;
 		double ground = 0.0, lng, lat, rad;
 		if (pl->HasGround ()) pl->GlobalToEquatorial (g, lng, lat, rad), ground = pl->GroundElevation (lng, lat);
-		if (r.length () < pl->Size () + ground + Reach (v)) return "that is under the ground";
+		if (r.length () < pl->Size () + ground + Reach (v)) return "position is below ground";
 	}
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *x = g_psys->GetVessel (i);
 		if (x == v || x->Destroyed () || x->KillPending () || Carried (x, v) || std::find (theirs.begin (), theirs.end (), x) != theirs.end ()) continue;
 		bool on = false; // (carried by one of them: in their reach)
 		for (const Vessel *m : theirs) on = on || Carried (x, m);
-		if (!on && x->GPos ().dist (g) < x->Size () + Reach (v)) return std::string (x->Name ()) + " is in the way";
+		if (!on && x->GPos ().dist (g) < x->Size () + Reach (v)) return std::string ("blocked by ") + x->Name ();
 	}
 	return SetFree (v, b, r, w, Look (r0 - r, s == ABOVE || s == BELOW ? way : up));
 }
@@ -325,23 +325,23 @@ std::string ToDock (Vessel *v, Vessel *o, int port, int theirs)
 {
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
-	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship to dock to";
+	if (!o || o == v || o->Destroyed () || o->KillPending () || Carried (o, v)) return "no ship selected";
 	const std::string name (o->Name ());
-	if (o->isAttached ()) return "another ship carries " + name;
+	if (o->isAttached ()) return name + " is carried by another ship";
 	if (o->standHold) return name + " is held on its launch stand";
-	if (o->GetStatus () == FLIGHTSTATUS_LANDED) return name + " stands on the ground";
+	if (o->GetStatus () == FLIGHTSTATUS_LANDED) return name + " is landed";
 	const std::vector<int> a (Ports (v, v)), b (Ports (o, v));
-	if (a.empty ()) return "it has no docking port";
+	if (a.empty ()) return "no docking port";
 	if (b.empty ()) return name + " has no free docking port";
-	if (std::find (a.begin (), a.end (), port) == a.end ()) return "its docking port is broken";
-	if (std::find (b.begin (), b.end (), theirs) == b.end ()) return "that port is not free";
+	if (std::find (a.begin (), a.end (), port) == a.end ()) return "docking port damaged";
+	if (std::find (b.begin (), b.end (), theirs) == b.end ()) return "port already in use";
 	const CelestialBody *body = o->ElRef ();
-	if (!body) return "no body";
+	if (!body) return "no body selected";
 	// free and at its velocity first, then drawn to the port
 	SetFree (v, body, o->GPos () - body->GPos (), o->GVel () - body->GVel (), o->GRot ());
 	Cover (v, port, 1);
 	Cover (o, theirs, 1);
-	if (v->Dock (o, port, theirs, 2)) return "it did not dock";
+	if (v->Dock (o, port, theirs, 2)) return "docking failed";
 	LOGOUT ("Edit: %s docked at port %d to %s, port %d", v->Name (), port + 1, name.c_str (), theirs + 1);
 	return "";
 }
@@ -351,14 +351,14 @@ std::string DateRefusal ()
 	for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 		const Vessel *v = g_psys->GetVessel (i);
 		if (!v->GetEnableFocus () || v->Destroyed () || v->KillPending () || v->isAttached ()) continue;
-		if (v->RelTripIf () && v->RelTripIf ()->Engaged ()) return std::string (v->Name ()) + " is on a trip";
+		if (v->RelTripIf () && v->RelTripIf ()->Engaged ()) return std::string (v->Name ()) + " is in relativistic flight";
 		if (v->GetStatus () == FLIGHTSTATUS_LANDED || Interface (v)->GroundContact ()) continue; // (or rests there, afloat)
 		const CelestialBody *b = v->ElRef ();
 		if (!b) continue;
 		Elements el;
 		el.Setup (v->Mass (), b->Mass (), 0.0);
 		el.Calculate (v->GPos () - b->GPos (), v->GVel () - b->GVel (), td.SimT0);
-		if (el.PeDist () < b->Size ()) return std::string (v->Name ()) + " is in flight: land it or put it on an orbit first";
+		if (el.PeDist () < b->Size ()) return std::string (v->Name ()) + " is in flight: land or enter orbit first";
 		if (el.e >= 1.0 && b->Type () == OBJTP_PLANET) return std::string (v->Name ()) + " is leaving " + b->Name ();
 	}
 	return "";
@@ -414,7 +414,7 @@ std::string Turn (Vessel *v, const Planet *pl, const Attitude &a)
 		v->SetRotationMatrix (Make (pl, v->GPos () - pl->GPos (), a));
 		return "";
 	}
-	for (DWORD n = 0; n < v->nDock (); n++) if (v->DockMate (n)) return "it is docked";
+	for (DWORD n = 0; n < v->nDock (); n++) if (v->DockMate (n)) return "ship is docked";
 	VESSELSTATUS2 vs;
 	Clear (vs, nullptr);
 	v->GetState2 (&vs);
@@ -428,11 +428,11 @@ std::string Turn (Vessel *v, const Planet *pl, const Attitude &a)
 std::string Face (Vessel *v, const Planet *pl, Way way)
 {
 	std::string err = Held (v);
-	if (err.empty () && v->GetStatus () == FLIGHTSTATUS_LANDED) err = "it stands on the ground";
+	if (err.empty () && v->GetStatus () == FLIGHTSTATUS_LANDED) err = "ship is landed";
 	if (!err.empty ()) return err;
 	const Vector r (v->GPos () - pl->GPos ()), w (v->GVel () - pl->GVel ());
 	Vector n (crossp (w, r));
-	if (w.length () < 1e-3 || n.length () < 1e-9 * r.length () * w.length ()) return "it is not on an orbit";
+	if (w.length () < 1e-3 || n.length () < 1e-9 * r.length () * w.length ()) return "ship is not in orbit";
 	switch (way) {
 	case PROGRADE:   v->SetRotationMatrix (Look (w, r)); break;
 	case RETROGRADE: v->SetRotationMatrix (Look (-w, r)); break;
@@ -447,7 +447,7 @@ std::string Face (Vessel *v, const Planet *pl, Way way)
 std::string Spin (Vessel *v, const Vector &rate)
 {
 	std::string err = Held (v);
-	if (err.empty () && v->GetStatus () == FLIGHTSTATUS_LANDED) err = "it stands on the ground";
+	if (err.empty () && v->GetStatus () == FLIGHTSTATUS_LANDED) err = "ship is landed";
 	if (!err.empty ()) return err;
 	v->SetAngVel (Vector (rate.x, -rate.y, rate.z)); // (about y, the nose goes left)
 	return "";
@@ -486,7 +486,7 @@ Before Keep (const Vessel *v, Before::What what, const Vessel *mate)
 std::string Restore (const Before &b)
 {
 	Vessel *v = g_psys->GetVessel (b.ship.c_str ());
-	if (!v) return b.ship + " is gone";
+	if (!v) return b.ship + " no longer exists";
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
 	VESSELSTATUS2 vs = b.vs;
