@@ -47,21 +47,21 @@ On-Earth:DeltaGliderV
   STATUS Landed Earth
   POS -80.6758964 28.5227640
   HEADING 330.00
-  GEAR 1.0000 0
+  GEAR 1.0000 1
   SYS PRESET running
 END
 On-Mars:DeltaGliderV
   STATUS Landed Mars
   POS 20.0 5.0
   HEADING 0.00
-  GEAR 1.0000 0
+  GEAR 1.0000 1
   SYS PRESET running
 END
 On-Titan:DeltaGliderV
   STATUS Landed Titan
   POS 20.0 5.0
   HEADING 0.00
-  GEAR 1.0000 0
+  GEAR 1.0000 1
   SYS PRESET running
 END
 END_SHIPS
