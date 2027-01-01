@@ -389,19 +389,22 @@ void DgvPayloadWindow::OnDraw ()
 	ImGui::BeginChild ("##bay", ImVec2 (0, std::max (200 * u, all.y - foot)));
 	const float left = ImGui::GetContentRegionAvail ().x - side - gap;
 	ImGui::BeginGroup ();
+	const float x0 = ImGui::GetCursorPosX ();
+	float x = x0;                                             // (the plans go on in a second row where the first is full)
 	for (auto &p : PLAN) {
 		osys::PayloadBay b = draft;
 		std::string err;
 		if (!b.Load (p.load, err)) continue;                  // (its payload files are not there)
+		const float wide = ImGui::CalcTextSize (p.name).x + 2 * ImGui::GetStyle ().FramePadding.x;
+		if (x > x0) { if (x + wide <= x0 + left) ImGui::SameLine (0, 6 * u); else x = x0; }
+		x += wide + 6 * u;
 		const bool cur = b.Save () == draft.Save ();
 		ImGui::BeginDisabled (!open);
 		if (cur) { ImGui::PushStyleColor (ImGuiCol_Border, Colour (ACCENT)); ImGui::PushStyleVar (ImGuiStyleVar_FrameBorderSize, std::max (1.0f, u)); }
 		if (ImGui::Button (p.name)) { b.Keep (ship.Bay ()); draft = b; selected = -1; }
 		if (cur) { ImGui::PopStyleColor (); ImGui::PopStyleVar (); }
 		ImGui::EndDisabled ();
-		ImGui::SameLine (0, 6 * u);
 	}
-	ImGui::NewLine ();
 	ImGui::Dummy (ImVec2 (0, 2 * u));
 	const auto ground = ship.Nearby ();                       // (payloads set down here: a line under the drawings)
 	const float rows = 2 * ImGui::GetTextLineHeightWithSpacing () + ImGui::GetFrameHeight () + 26 * u + (ground.empty () ? 0 : ImGui::GetFrameHeightWithSpacing ());
