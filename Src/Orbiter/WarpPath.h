@@ -103,7 +103,7 @@ namespace warppath {
 	};
 	Burn Brake (Vector x, Vector v, double t, const std::vector<Source> &src, size_t by, double tMid, const Vector &dv, const Engine &e);
 
-	/// What brings a ship to rest beside the body, or into a circular orbit about it
+	/// What brings a ship to rest beside the body, or into a circular orbit about it: aimed for the burn's own length
 	struct Arrival {
 		Pass pass;                   ///< the coast's lowest point
 		Vector dv;                   ///< the burn there

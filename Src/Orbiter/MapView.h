@@ -75,6 +75,7 @@ private:
 	// the bodies at departure and arrival, the ejection burn and asymptote
 	void DrawTransferPlan (ImDrawList *dl);
 	void DrawPanels (const trajectory::Prediction *pred);
+	float cueBottom = 0.0f; // the burn cue's lower edge on the screen
 	void DrawBurnCue (const trajectory::Prediction *pred);
 	void UpdateWarp ();
 

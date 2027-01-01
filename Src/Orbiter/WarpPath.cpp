@@ -288,12 +288,13 @@ namespace warppath {
 		a.match = rp > hold, a.mid = a.pass.t;
 		a.dv = a.pass.vel * ((a.match ? 0.0 : std::sqrt (mu / rp)) / vp - 1.0);
 		a.burn = Brake (x, v, t, src, by, a.pass.t, a.dv, e);
-		if (!a.match) {
-			// (against the motion at the lowest point: what it leaves of a long burn is an ellipse, good while it holds)
-			const double en = 0.5 * a.burn.vel.length2 () - mu / a.burn.at.length ();
-			if (en < 0.0 && -mu / en - a.burn.after < hold && -mu / en < 6.0 * rp) return a;
-		}
-		// (else aimed so that the burn ends in what is wanted, its planet's pull and its own length counted in)
+		// (against the motion at the lowest point: a long burn goes on in that direction while the ship goes round, and
+		// leaves an ellipse, good while it holds: kept if the aim below finds nothing better)
+		const Arrival plain (a);
+		const double en = 0.5 * a.burn.vel.length2 () - mu / a.burn.at.length ();
+		const bool holds = !a.match && en < 0.0 && -mu / en - a.burn.after < hold && -mu / en < 6.0 * rp;
+		// (aimed so that the burn ends in what is wanted, its planet's pull and its own length counted in)
+		bool aimed = false;
 		for (int i = 0; i < 12; i++) {
 			Vector want;
 			if (!a.match) {
@@ -304,10 +305,11 @@ namespace warppath {
 			}
 			const Vector off (want - a.burn.vel);
 			const double past = a.match ? dotp (a.burn.at - a.pass.at, a.pass.vel) / (vp * vp) : 0.0; // [s]
-			if (off.length () < 0.2 && std::fabs (past) < 0.02) break;
+			if ((aimed = off.length () < 0.2 && std::fabs (past) < 0.02)) break;
 			a.dv += off, a.mid -= past;
 			a.burn = Brake (x, v, t, src, by, a.mid, a.dv, e);
 		}
+		if (holds && !aimed) return plain;
 		if (a.match) a.burn.after = a.burn.at.length ();
 		return a;
 	}

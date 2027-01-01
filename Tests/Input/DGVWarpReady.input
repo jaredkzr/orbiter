@@ -1,0 +1,28 @@
+# The warp drive of a ship with nothing ready for it (Tests/Input/DGVWarpReady.scn): the payload window says what is missing
+# before its ring can unfold, one thing after the other, and puts it right.
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua is = function (name, a, b) check (name, a == b, string.format ("%s, expected %s", tostring (a), tostring (b))) end
+wait 10
+lua v:do_action ("window:payload")
+wait 10
+lua is ("not_ready", ch ("dgv:warp:can_ring"), 0)
+click "@ui:Turn on"
+wait 10
+lua is ("power", ch ("sys:ctrl:bay_power"), 1)
+click "@ui:Open"
+lua oapi.set_tacc (10)
+wait 200
+click "@ui:Extend"
+wait 400
+lua is ("ready", ch ("dgv:warp:can_ring"), 1)
+click "@ui:Unfold"
+wait 30
+lua is ("unfolding", ch ("dgv:warp:state"), 1)
+# on its way the bay loses its power: the ring stops, and the same button gives it back
+lua v:set_channel ("sys:ctrl:bay_power", 0)
+wait 10
+click "@ui:Turn on"
+wait 10
+lua is ("power_again", ch ("sys:ctrl:bay_power"), 1)
+exit

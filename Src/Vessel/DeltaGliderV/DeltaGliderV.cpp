@@ -1219,6 +1219,38 @@ bool DeltaGliderV::WarpOrder (DgvWarpDrive::Order what, bool on)
 	return host.SetControl ("wd_unfold", (what == Order::Unfold) == on) && host.SetControl ("wd_hold", 0);
 }
 
+DeltaGliderV::WarpLack DeltaGliderV::WarpLacks ()
+{
+	using Order = DgvWarpDrive::Order;
+	const DgvWarpDrive::Ship s = WarpShip ();
+	if (!s.aboard || s.moving) return {};
+	const osys::ShipSystems &sys = host.Sys ();
+	const bool stowed = !warp.Out ();
+	if (stowed && !s.space) return {"In space only"};
+	const char *why = warp.Refusal (stowed ? Order::Unfold : warp.Way () < 1 ? Order::Fold : Order::Charge, s);
+	if (!why || (!stowed && warp.Way () >= 1 && s.energy >= DgvWarpDrive::FULL && s.power)) return {};
+	auto off = [&](const char *load, const char *name) {     // (switched on without effect: its bus is dead)
+		return sys.Control (load) != 0 ? WarpLack {name} : WarpLack {name, "Turn on", load};
+	};
+	auto shut = [&](DoorId d, const char *in, const char *moves, const char *fix) {
+		if (!Powered ("hydraulics")) return off ("hydraulics", "No hydraulic power");
+		return door[d].target > 0.5 ? WarpLack {moves} : WarpLack {in, fix, nullptr, d};
+	};
+	if (!s.power) return off ("bay_power", "No bay power");
+	if (s.doors < 1) return shut (BAY, "Bay doors closed", "Bay doors opening", "Open");
+	if (s.radiator < 1 && !s.docked) return shut (RADIATOR, "Radiator stowed", "Radiator extending", "Extend");
+	if (!stowed && !s.reactors) return {"Reactors off"};
+	std::string t (why);
+	t[0] = (char)std::toupper ((unsigned char)t[0]);
+	return {t};
+}
+
+void DeltaGliderV::WarpMend (const WarpLack &l)
+{
+	if (l.control) host.SetControl (l.control, 1);
+	else if (l.door >= 0) Command ((DoorId)l.door, true);
+}
+
 bool DeltaGliderV::WarpHold (bool on) { return HasWarpDrive () && host.SetControl ("wd_hold", on); }
 
 bool DeltaGliderV::WarpRing ()

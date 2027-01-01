@@ -99,6 +99,10 @@ public:
 	double WarpEnergy () const;                         // 0..1 in its flywheels
 	const char *WarpRefusal (DgvWarpDrive::Order what) { return warp.Refusal (what, WarpShip ()); }   // nullptr: it can now
 	bool WarpOrder (DgvWarpDrive::Order what, bool on = true);
+	// what keeps the drive's next order from being given, and what puts it right here and now (nullptr: nothing)
+	struct WarpLack { std::string why; const char *fix = nullptr; const char *control = nullptr; int door = -1; };
+	WarpLack WarpLacks ();
+	void WarpMend (const WarpLack &l);
 	bool WarpHold (bool on);                            // the ring stops where it is, or goes on
 	bool WarpRing ();                                   // one key: unfolds or folds it, stops it on its way, and sends it back
 	// ... and its trips (DgvWarpTrip.cpp): one target, where it would take the ship and what it costs there

@@ -310,6 +310,15 @@ void DgvPayloadWindow::WarpDrive ()
 			if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), b)) ship.WarpOrder (Order::Field, !field);
 		}
 	}
+	// what is missing for the next of them, and the way to it
+	if (const DeltaGliderV::WarpLack lack = ship.WarpLacks (); !lack.why.empty ()) {
+		ImGui::AlignTextToFramePadding ();
+		ImGui::TextColored (Colour (CAUTION), "%s", lack.why.c_str ());
+		if (lack.fix) {
+			ImGui::SameLine (all - 110 * u);
+			if (button ((std::string (lack.fix) + "##warplack").c_str (), nullptr, 110 * u)) ship.WarpMend (lack);
+		}
+	}
 	WarpTrip ();
 }
 
@@ -389,7 +398,10 @@ void DgvPayloadWindow::WarpTrip ()
 		value ("Delta-v left", ship.WarpText ("dv"));
 		value ("Least burn", ship.WarpText ("best"));
 	}
-	if (ship.Warp ().Way () >= 1 && action ("Engage##warp", ship.WarpGoRefusal ())) ship.WarpGo (true);
+	if (ship.Warp ().Way () < 1) return;
+	const char *why = ship.WarpGoRefusal ();
+	if (action ("Engage##warp", why)) ship.WarpGo (true);
+	if (why && !p.why) ImGui::TextColored (Colour (DIM), "%c%s", std::toupper ((unsigned char)why[0]), why + 1);
 }
 
 void DgvPayloadWindow::Sums ()

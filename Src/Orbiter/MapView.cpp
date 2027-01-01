@@ -13,6 +13,7 @@
 #include "Transfer.h"
 #include "RelTravel.h"
 #include "WarpFlight.h"
+#include "MenuInfoBar.h"
 #include "Relativity.h"
 #include "Pane.h"
 #include "Astro.h"
@@ -321,6 +322,7 @@ void MapView::Display ()
 	UpdateWarp ();
 	labels.clear();
 	marked.clear();
+	screentop::Cue (0.0f);
 	if (on) DrawMap (pred.get());
 	else {
 		DrawBurnCue (pred.get());
@@ -759,7 +761,7 @@ void MapView::DrawTripCue ()
 	ImGuiIO &io = ImGui::GetIO ();
 	ImVec2 sz = ImGui::CalcTextSize (line.c_str ());
 	// (below a manoeuvre's cue)
-	ImVec2 p (0.5f * (io.DisplaySize.x - sz.x), g_focusobj->ManeuverNodes ().empty () ? 40.0f : 90.0f);
+	ImVec2 p (0.5f * (io.DisplaySize.x - sz.x), g_focusobj->ManeuverNodes ().empty () ? 40.0f : std::max (90.0f, cueBottom + 8.0f));
 	dl->AddText (ImVec2 (p.x + 1.0f, p.y + 1.0f), IM_COL32 (0, 0, 0, 200), line.c_str ());
 	dl->AddText (p, COL, line.c_str ());
 	uianchor::Set ("reltrip.cue", p.x, p.y);
@@ -776,7 +778,7 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 	for (size_t i = 0; i < nodes.size() && i < pred->nodes.size(); i++) {
 		const trajectory::NodeState &ns = pred->nodes[i];
 		if (!ns.ref) continue;
-		Vector gp (NodeAnchor (pred, i) + ns.r);
+		Vector gp (NodeAnchor (pred, i) + ns.at);
 		ImVec2 s;
 		if (!Project (gp, s) || Occluded (gp)) continue;
 		bool sel = ((int)i == selNode);
@@ -1078,7 +1080,10 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 	}
 
 	ImGuiIO &io = ImGui::GetIO();
-	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, 8.0f), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
+	// (clear of the menu bar, a trip's strip and the messages; its size: the last frame's)
+	static ImVec2 size (360.0f, 60.0f);
+	const float above = screentop::ForCue (size.x, size.y);
+	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, above + 8.0f), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
 	ImGui::SetNextWindowBgAlpha (0.6f);
 	if (ImGui::Begin ("##burncue", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
 		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs)) {
@@ -1093,6 +1098,11 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 			float f = (float)(1.0 - dv / std::max (1e-6, n.dv.length()));
 			ImGui::ProgressBar (std::clamp (f, 0.0f, 1.0f), ImVec2 (ImGui::GetFontSize() * 16.0f, 0));
 		} else if (n.autoburn) ImGui::TextDisabled ("Autopilot armed");
+		size = ImGui::GetWindowSize ();
+		const ImVec2 at (ImGui::GetWindowPos ());
+		cueBottom = at.y + size.y;
+		screentop::Cue (cueBottom);
+		uianchor::Set ("burncue", at.x + 0.5f * size.x, at.y);
 	}
 	ImGui::End ();
 }

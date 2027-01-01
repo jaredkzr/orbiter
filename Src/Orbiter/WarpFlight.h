@@ -64,6 +64,7 @@ namespace warpflight {
 		Phase Now () const { return phase; }
 		bool Carried () const { return phase == CARRY; }
 		const CelestialBody *Target () const { return target; }
+		const Needs &Brakes () const { return needs; } ///< what the last trip was planned for
 		bool Arrived () const { return arrived; }   ///< the last trip ended at its drop-out point
 		int Arrivals () const { return arrivals; }  ///< trips that have arrived in this session
 		double Speed () const { return Carried () ? state.speed : 0.0; }

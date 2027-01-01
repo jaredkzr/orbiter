@@ -1,0 +1,107 @@
+# The arrival at the Moon after a warp trip (Tests/Input/WarpArrival.scn): the orbit the map shows for the planned burn is the
+# one it ends in, near a circle (1 m/s at the cut-off, a step at 10x, moves the far side by 5 km); while it burns no impact is told that the rest of the burn takes away; a real one is.
+lua v = vessel.get_focusinterface ()
+lua ch = function (c) return v:get_channel (c) end
+lua moon = oapi.get_objhandle ("Moon")
+lua function ahead (node) local r = {}; for _, e in ipairs (oapi.get_trajectoryevents (v:get_handle ()) or {}) do if e.ref == moon and e.node >= node and not r[e.type] then r[e.type] = e.value / 1000 end end return r end
+lua function orbit () local mu, R = 6.67259e-11 * oapi.get_mass (moon), oapi.get_size (moon); local p, u = v:get_relativepos (moon), v:get_relativevel (moon); local c = vec.crossp (p, u); local e, h2 = 0.5 * vec.dotp (u, u) - mu / vec.length (p), vec.dotp (c, c); local a, x = -0.5 * mu / e, math.sqrt (math.max (0, 1 + 2 * e * h2 / (mu * mu))); return (a * (1 - x) - R) / 1000, (a * (1 + x) - R) / 1000 end
+lua v:do_action ("warp_target:Moon")
+lua oapi.set_tacc (10)
+wait 100
+lua oapi.set_tacc (1)
+wait 40
+lua height = ch ("dgv:warp:height") / 1000
+lua check ("engage", v:do_action ("toggle:wd_go"), string.format ("lowest point %.0f km", height))
+lua oapi.set_tacc (10)
+wait 700
+lua check ("there", ch ("dgv:warp:arrived") == 1 and ch ("dgv:warp:phase") == 0, "let go by the Moon")
+lua v:do_action ("warp_burn"); v:do_action ("toggle:wd_unfold")
+lua n = v:get_maneuvernode (0); n.autoburn = true; v:set_maneuvernode (0, n); oapi.set_tacc (1)
+wait 60
+waitfor @burncue
+lua plan = ahead (0)
+lua check ("planned", plan.periapsis and plan.apoapsis and not plan.impact and plan.apoapsis - plan.periapsis < 15, string.format ("%.1f x %.1f km", plan.periapsis or -1, plan.apoapsis or -1))
+lua burnt, told, seen = 0, 0, 0
+lua function look () if v:get_thrustergrouplevel (THGROUP.MAIN) > 0.5 then burnt = burnt + 1; local a = ahead (-1); if a.impact then told = told + 1 end; if a.periapsis then seen = seen + 1 end end end
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua oapi.set_tacc (10)
+wait 220
+lua look ()
+lua check ("no_impact", burnt > 8 and told == 0 and seen > 6, string.format ("looked %d times, told %d times, an orbit %d times", burnt, told, seen))
+lua pe, ap = orbit ()
+lua check ("flown", v:get_maneuvernodecount () == 0 and math.abs (pe - plan.periapsis) < 20 and math.abs (ap - plan.apoapsis) < 20, string.format ("%.1f x %.1f km", pe, ap))
+# braked too far: this burn ends on the ground, and the map says so before it, and while it burns
+lua oapi.set_tacc (1)
+lua v:add_maneuvernode ({mjd = oapi.get_simmjd () + 120 / 86400, dv = {x = -400, y = 0, z = 0}, autoburn = true})
+wait 60
+lua check ("impact_planned", ahead (0).impact ~= nil, "in the plan")
+lua oapi.set_tacc (10)
+wait 120
+lua oapi.set_tacc (10)
+wait 480
+lua oapi.set_tacc (1)
+wait 30
+lua check ("impact_burning", v:get_thrustergrouplevel (THGROUP.MAIN) > 0.5 and ahead (-1).impact ~= nil, "while it burns")
+exit

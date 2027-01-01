@@ -22,11 +22,14 @@
 #include "Pane.h" // [panels]
 #include "Panel2D.h" // [panels]
 #include "VCockpit.h"
+#include "Vessel.h"
+#include "WarpFlight.h"
 
 // =======================================================================
 // Externs
 
 extern Orbiter *g_pOrbiter;
+extern Vessel *g_focusobj;
 extern Camera *g_camera;
 extern Pane *g_pane; // [panels]
 
@@ -52,6 +55,18 @@ static bool OverTopControls (bool corners = false)
 namespace {
 	float g_menuBottom = 0.0f;  // the menu bar's lower edge this frame (screen; 0: none)
 	float g_labelBottom = 0.0f; // the camera mode label's lower edge this frame (0: none)
+	float g_cueBottom = 0.0f;   // the burn cue's (0: none)
+	std::vector<ImVec4> g_noteBoxes; // the annotation panels (x0, y0, x1, y1)
+
+	// a warp trip's strip, as the ship draws it (DgvHint::Trip): its upper and lower edge
+	bool TripStrip (float &top, float &bottom)
+	{
+		const warpflight::Drive *d = g_focusobj ? g_focusobj->WarpIf () : nullptr;
+		if (!d || d->Now () == warpflight::IDLE) return false;
+		const float u = ImGui::GetMainViewport ()->Size.y / 1080.0f;
+		top = 92.0f * u, bottom = 154.0f * u;
+		return true;
+	}
 }
 extern TimeData td;
 
@@ -570,7 +585,8 @@ public:
 		float a = (float)(t < FADEIN ? t / FADEIN : t > SHOW - FADEOUT ? (SHOW - t) / FADEOUT : 1.0);
 		ImGuiViewport *viewport = ImGui::GetMainViewport();
 		ImGui::SetNextWindowViewport(viewport->ID);
-		float y = std::max(viewport->Pos.y + ui::Px(10), g_menuBottom + ui::Px(8));
+		float y = std::max(viewport->Pos.y + ui::Px(10), g_menuBottom + ui::Px(8)), top, bottom;
+		if (TripStrip(top, bottom)) y = std::max(y, viewport->Pos.y + bottom + ui::Px(8));
 		ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
 		CFG_UIPRM &prm = g_pOrbiter->Cfg()->CfgUIPrm;
 		InfoBegin(a, prm);
@@ -618,6 +634,22 @@ public:
 
 // =======================================================================
 // Flight events: banners under the menu bar
+
+float screentop::ForCue (float width, float height)
+{
+	const ImGuiViewport *vp = ImGui::GetMainViewport();
+	const float x = vp->Pos.x + 0.5f * vp->Size.x, gap = ui::Px(8);
+	float low = std::max(g_menuBottom, g_labelBottom), top, bottom;
+	// (each only if it is in the way: the next one lower down)
+	auto y = [&]() { return low > 0.0f ? low + gap : vp->Pos.y + gap; };
+	if (TripStrip(top, bottom) && y() + height > vp->Pos.y + top) low = std::max(low, vp->Pos.y + bottom);
+	for (size_t pass = 0; pass < g_noteBoxes.size(); pass++)
+		for (const ImVec4 &b : g_noteBoxes)
+			if (b.z > x - 0.5f * width && b.x < x + 0.5f * width && b.w > y() && b.y < y() + height) low = b.w;
+	return low;
+}
+
+void screentop::Cue (float bottom) { g_cueBottom = bottom; }
 
 namespace {
 	struct FlightEvent {
@@ -679,7 +711,8 @@ public:
 		static const ui::Colour colour[4] = { ui::ACCENT, ui::SUCCESS, ui::CAUTION, ui::WARNING };
 		static const char *icon[4] = { ICON_LC_INFO, ICON_LC_CIRCLE_CHECK, ICON_LC_TRIANGLE_ALERT, ICON_LC_OCTAGON_ALERT };
 		ImGuiViewport *viewport = ImGui::GetMainViewport();
-		float y = std::max({viewport->Pos.y + ui::Px(12), g_menuBottom + ui::Px(10), g_labelBottom + ui::Px(8)});
+		float y = std::max({viewport->Pos.y + ui::Px(12), g_menuBottom + ui::Px(10), g_labelBottom + ui::Px(8), g_cueBottom + ui::Px(8)}), top, bottom;
+		if (TripStrip(top, bottom)) y = std::max(y, viewport->Pos.y + bottom + ui::Px(8));
 		// (in the cockpit the HUD's own lines are at the top: below them)
 		if (oapiCameraInternal() && oapiGetHUDMode() != HUD_NONE) y = std::max(y, viewport->Pos.y + viewport->Size.y * 0.11f);
 		const ui::Fonts &f = ui::GetFonts();
@@ -753,6 +786,7 @@ public:
 	void OnDraw() {}
 	void Display() {
 		int n = 0;
+		g_noteBoxes.clear();
 		for (DWORD i = 0; i < g_pOrbiter->nAnnotation(); i++)
 			Panel(g_pOrbiter->Annotation(i), n++);
 		if (g_pOrbiter->Cfg()->CfgRecPlayPrm.bShowNotes)
@@ -794,6 +828,7 @@ private:
 			ImGui::PopStyleColor();
 			ImGui::PopTextWrapPos();
 			ui::PopFont();
+			g_noteBoxes.push_back(ImVec4(w->Pos.x, w->Pos.y, w->Pos.x + w->Size.x, w->Pos.y + w->Size.y));
 		}
 		ImGui::End();
 		ImGui::PopStyleColor(2);
