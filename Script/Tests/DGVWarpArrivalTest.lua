@@ -7,6 +7,19 @@ local check, near, ch, w, log = L.check, L.near, L.ch, L.w, L.log
 L.run("DGVWarpArrivalTest", function ()
 	local S = {vessel.get_interface("AM"), vessel.get_interface("AP"), vessel.get_interface("AS")}
 	for _, v in ipairs(S) do oapi.set_focusobject(v:get_handle()); proc.wait_simdt(0.5) end
+	-- (arrived, by its scenario, at a body there is none of: nowhere then)
+	local X = vessel.get_interface("AX")
+	oapi.set_focusobject(X:get_handle()); proc.wait_simdt(0.5)
+	check("nowhere", w(X, "phase") == 0 and w(X, "arrived") == 0 and w(X, "pass_ahead") == 0, "its target is not there")
+	oapi.set_focusobject(S[1]:get_handle())
+	-- engaged by a script in fast time: it turns as the eye can follow, not in one step
+	proc.wait_simdt(21)
+	S[1]:do_action("warp_target:Moon"); oapi.set_tacc(1000); proc.wait_frames(3)
+	check("fast", S[1]:do_action("toggle:wd_go"), "engaged at 1000x")
+	proc.wait_frames(2)
+	check("capped", w(S[1], "phase") == 1 and oapi.get_tacc() <= 10, string.format("still turning, at %.0fx", oapi.get_tacc()))
+	S[1]:do_action("toggle:wd_go"); oapi.set_tacc(1)
+	check("let go", w(S[1], "phase") == 0, "by the pilot")
 	-- the plans: never none, never under the ground, clear of Saturn's and Uranus' rings (2.35 and 2.0 radii)
 	local A = S[1]
 	for _, t in ipairs({"Mercury", "Io", "Europa", "Phobos", "Deimos", "Mimas", "Miranda", "Vesta", "Jupiter", "Saturn", "Uranus", "Titan"}) do

@@ -134,12 +134,12 @@ void WarpFieldRenderer::CreateImages ()
 void WarpFieldRenderer::SetPrepass (VkImageView prepass)
 {
 	if (!pipe) return;
-	if (!level) { if (source.image) FreeImages (); wanted = outside = false; return; } // (turned off: its memory back)
+	if (!level) { FreeImages (); wanted = outside = false; return; } // (turned off: its memory back)
 	if (!wanted) return;
-	const bool anew = outside && (gen != ctx->SwapchainGeneration () || !source.image);
-	if (!anew && prepass == prepassView && ready) return;
+	const bool resized = gen != ctx->SwapchainGeneration (), anew = outside && (resized || !source.image);
+	if (!resized && !anew && prepass == prepassView && ready) return; // (resized: a new view, though it may have the old one's handle)
 	if (anew) CreateImages ();
-	else ctx->WaitIdle (); // (the set may be in use)
+	else ctx->WaitIdle (), gen = ctx->SwapchainGeneration (); // (the set may be in use)
 	prepassView = prepass;
 	if (!prepassView) { ready = false; return; }
 	const VkImageLayout R = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

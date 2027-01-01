@@ -265,7 +265,7 @@ double ThermalSubsystem::SolarRadiation(VECTOR3 *sdir)
 double ThermalSubsystem::PlanetRadiation(VECTOR3 *pdir)
 {
 	OBJHANDLE hObj = DG()->GetSurfaceRef();
-	if (!hObj) return 0.0;	
+	if (!hObj || oapiGetObjectType(hObj) != OBJTP_PLANET) return 0.0; // (by a star or a black hole: none)
 	
 	VECTOR3 Ppos, Vpos;
 	double prad = oapiGetSize(hObj);
@@ -295,6 +295,7 @@ void ThermalSubsystem::AddAlbedoReflection (double rPower, const VECTOR3 &dir, d
 
 	VECTOR3 Ppos, Vpos;
 	OBJHANDLE hObj = DG()->GetSurfaceRef();
+	if (!hObj || oapiGetObjectType(hObj) != OBJTP_PLANET) return;
 	oapiGetGlobalPos(hObj, &Ppos);
 	DG()->GetGlobalPos(Vpos);
 	VECTOR3 Spos;

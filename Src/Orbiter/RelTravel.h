@@ -232,6 +232,7 @@ namespace reltravel {
 		double tStop = 0.0;            // [s] time to rest, as of the last step
 		double uRel = 0.0, aBrake = 0.0; // braking: proper speed relative to the arrival, the deceleration
 		double tFinal = 0.0;           // the final braking's arrival time (fixed; 0: not in it)
+		double tStopBy = 0.0;          // ... as first planned (past it, speed left is braked away: tFinal moves on)
 		relativity::TargetFunc arrival; // the arrival state (fixed when guided)
 		Vector lastAlpha;
 		int fails = 0;

@@ -1161,7 +1161,7 @@ namespace reltravel {
 				// black hole's strong field.) Over the last steps, the
 				// velocity matched (the gains grow as 1/t^2; the drive is cut
 				// off at the arrival within the step)
-				if (tFinal <= 0.0) tFinal = now + tStop;
+				if (tFinal <= 0.0) tFinal = tStopBy = now + tStop;
 				if (tFinal <= now) tFinal = now + std::max (us / settings.accel, 1e-6), more = true; // (not at rest yet, below)
 				double t = tFinal - now;
 				Vector xT, vT;
@@ -1209,7 +1209,7 @@ namespace reltravel {
 			// speed left when it should have stopped is braked away first)
 			const bool last = !fly && tEnd <= td.SimT1;
 			const double left = last && tFinal > 0.0 ? uRel - Level () * alpha.length () * std::max (0.0, tEnd - now) : 0.0;
-			const bool rest = last && (left < STOP_SPEED || now - tArrive > STOP_MORE);
+			const bool rest = last && (left < STOP_SPEED || (tFinal > 0.0 && now - tStopBy > STOP_MORE));
 			if (holdNext && rest) {
 				double f = std::clamp ((tEnd - now) / std::max (td.SimDT, 1e-9), 0.0, 1.0);
 				Vector hover (-g);

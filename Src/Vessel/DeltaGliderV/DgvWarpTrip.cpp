@@ -115,7 +115,7 @@ void DeltaGliderV::WarpTripStep (DgvWarpDrive::Orders &o, double simdt)
 	}
 	if (underWay && !trip.phase && trip.arrived) Message ("Warp drive: arrived at " + WarpText ("target"));
 	underWay = trip.phase != 0;
-	if (!trip.phase && trip.arrived && !Playback ()) {        // (past the lowest point: the arrival is over)
+	if (!trip.phase && trip.arrived && trip.target && !Playback ()) {        // (past the lowest point: the arrival is over)
 		VECTOR3 r, v;
 		GetRelativePos (trip.target, r), GetRelativeVel (trip.target, v);
 		if (dotp (r, v) >= 0) oapiWarpDrop (GetHandle ());

@@ -541,6 +541,13 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 
 	int nst = in.targetVessel ? 2 : 1;
 	PState y[2] = { {in.r0, in.v0}, {in.tr0, in.tv0} };
+	// the frame of a node's velocity change: that of its own body, if it has one
+	auto NodeFrame = [&](const maneuver::Node &node, NodeState &ns) {
+		ns.fr = ns.r, ns.fv = ns.v;
+		if (node.ref)
+			for (size_t i = 0; i < in.bodies.size(); i++)
+				if (in.bodies[i].body == node.ref && c.active[i]) ns.fr = y[0].r - c.G[i], ns.fv = y[0].v - c.GV[i];
+	};
 	double t = in.t0;
 	size_t nextNode = 0;
 	while (nextNode < in.nodeT.size() && in.nodeT[nextNode] < t && (int)nextNode != in.burningNode) nextNode++;
@@ -550,6 +557,7 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 		c.Bodies (t, y[0].r);
 		int ref = c.Ref (y[0].r);
 		NodeState ns{t, in.bodies[ref].body, y[0].r - c.G[ref], y[0].v - c.GV[ref], in.burnDvg};
+		NodeFrame (in.nodes[0], ns);
 		pred->nodes.push_back (ns);
 		y[0].v += in.burnDvg;
 		nextNode = 1;
@@ -744,13 +752,10 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			const auto &node = in.nodes[nextNode];
 			Vector rr2, rv2;
 			RefState (ref[0], y[0], rr2, rv2);
-			// (the frame of its velocity change: that of its own body, if it has one)
-			Vector fr (rr2), fv (rv2);
-			if (node.ref)
-				for (size_t i = 0; i < in.bodies.size(); i++)
-					if (in.bodies[i].body == node.ref && c.active[i]) RefState ((int)i, y[0], fr, fv);
-			Vector dvg = maneuver::ToGlobal (node.dv, fr, fv);
-			pred->nodes.push_back (NodeState{t, in.bodies[ref[0]].body, rr2, rv2, dvg, fr, fv});
+			NodeState ns{t, in.bodies[ref[0]].body, rr2, rv2, Vector()};
+			NodeFrame (node, ns);
+			const Vector dvg = ns.dvg = maneuver::ToGlobal (node.dv, ns.fr, ns.fv);
+			pred->nodes.push_back (ns);
 			y[0].v += dvg;
 			nextNode++;
 			NewSeg (pred->segs, ref[0], (int)nextNode - 1);

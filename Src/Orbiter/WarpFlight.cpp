@@ -155,7 +155,8 @@ namespace warpflight {
 			Vector tx, tv;
 			reltravel::Controller::BodyState (tgt, t0 + time, tx, tv);
 			const std::vector<Source> src (Pulls (tgt, t0 + time)), alone { { mu, [tx, tv](double t) { return tx + tv * t; } } }; // (alone: as DropPoint has it)
-			const Vector rel (v0 - tv), u (rel.unit ()), a1 ((spin - u * dotp (spin, u)).unit ()), a2 (crossp (u, a1));
+			const Vector rel (v0 - tv), u (rel.unit ()), axis (std::fabs (dotp (spin, u)) < 0.9999 ? spin : std::fabs (u.x) < 0.7 ? Vector (1, 0, 0) : Vector (0, 1, 0)), // (along its axis: any side is as good)
+				a1 ((axis - u * dotp (axis, u)).unit ()), a2 (crossp (u, a1));
 			// one way past it: on that side, its lowest point `lead` after the drop-out or as much as the fold and half the burn take
 			auto past = [&](double side, double lead) {
 				const Vector normal (a1 * std::cos (side) + a2 * std::sin (side));
@@ -241,7 +242,7 @@ namespace warpflight {
 			reltravel::Controller::BodyState (vessel, t, x, v);
 			reltravel::Controller::BodyState (tgt, t + p.time, tx, tv);
 			// (the speed at the lowest point, also of an ellipse: the drop-out within a giant's pull)
-			const double b = std::sqrt (std::max (0.0, (v - tv).length2 () + 2.0 * mt * (1.0 / rp - 1.0 / rd))) - (p.match ? 0.0 : std::sqrt (mt / rp));
+			const double b = std::fabs (std::sqrt (std::max (0.0, (v - tv).length2 () + 2.0 * mt * (1.0 / rp - 1.0 / rd))) - (p.match ? 0.0 : std::sqrt (mt / rp))); // (slower than a circular orbit there: a burn forward)
 			if (!i) now = b;
 			if (b < best) best = b, p.bestIn = period * i / N;
 		}
@@ -303,7 +304,7 @@ namespace warpflight {
 	{
 		if (target) return true;
 		target = dynamic_cast<const CelestialBody*> (g_psys->GetObj (name.c_str (), true));
-		if (!target) { phase = IDLE; LOGOUT_WARN ("Warp drive: %s: no target %s", vessel->Name (), name.c_str ()); return false; }
+		if (!target) { LOGOUT_WARN ("Warp drive: %s: no target %s", vessel->Name (), name.c_str ()); phase = IDLE, arrived = false, name.clear (); return false; }
 		if (phase == IDLE) return true;
 		if (phase == TURN) {
 			Plan p;
@@ -347,8 +348,9 @@ namespace warpflight {
 	void Drive::Turn (StateVectors &s1)
 	{
 		if (!Resolve ()) return;
-		turned += td.SimDT;
-		Rotate (s1, td.SimDT);
+		const double dt = std::min (td.SimDT, TIME_ACC * td.UiDT ()); // (engaged within a step of fast time: the cap holds from the next)
+		turned += dt;
+		Rotate (s1, dt);
 		if (std::acos (std::clamp (dotp (mul (s1.R, Vector (0, 0, 1)), state.dir), -1.0, 1.0)) < ALIGNED && turned > 2.0) Go (s1);
 	}
 
