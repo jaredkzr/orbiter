@@ -106,7 +106,7 @@ void Cabin::Flow(Vol* a, Vol* b, double area, double dt, const Environment& env)
 	};
 	if (fromA) mix(a->nO2, a->nCO2, a->nInert, a->T, pa);
 	else if (b) mix(b->nO2, b->nCO2, b->nInert, b->T, pb);
-	else { fracO2 = 0.21; fracCO2 = 0.0004; molar = 0.21 * kMolarO2 + 0.0004 * kMolarCO2 + 0.7896 * kMolarInert; rho = pb * molar / (kR * outT); }
+	else { fracO2 = env.atmO2; fracCO2 = env.atmCO2; molar = fracO2 * kMolarO2 + fracCO2 * kMolarCO2 + (1 - fracO2 - fracCO2) * kMolarInert; rho = pb * molar / (kR * outT); }
 	if (rho <= 0) return;
 	double ndot = kCd * area * std::sqrt(2 * rho * std::fabs(dp)) / molar; // mol/s
 	double tau = std::fabs(neq) / ndot;

@@ -376,7 +376,7 @@ namespace warpflight {
 		Rotate (s1, dt);
 		if (state.there) {
 			s1.pos = state.pos + vel * (dt - used);
-			phase = IDLE, arrived = true;
+			phase = IDLE, arrived = true, arrivals++;
 			path.clear ();
 			vessel->WarpReleased ();
 			LOGOUT ("Warp drive: %s at %s, %.0f km from it", vessel->Name (), target->Name (), ofs.length () * 1e-3);
@@ -431,6 +431,7 @@ namespace warpflight {
 		target = dynamic_cast<const CelestialBody*> (g_psys->GetObj (n.c_str (), true));
 		phase = target ? (Phase)std::clamp (ph, 0, 2) : IDLE;
 		state = warppath::State ();
+		if (arr && !arrived) arrivals++;
 		state.t = turned = t, total = all, arrived = arr != 0;
 		path.clear ();
 	}

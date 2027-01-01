@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>Proxima b: in orbit</h1>
-A delta-glider in a 500 km orbit about Proxima b, the nearest exoplanet,
+A DeltaGlider V in a 500 km orbit about Proxima b, the nearest exoplanet,
 4.2 light years from the Sun. Below, an eyeball world (assumed): open sea
 about the point beneath the star, a deck of cloud over it, ice beyond. Alpha
 Centauri A and B shine as a bright double star.
@@ -12,7 +12,7 @@ BEGIN_ENVIRONMENT
 END_ENVIRONMENT
 
 BEGIN_FOCUS
-  Ship PRX-1
+  Ship DV-01
 END_FOCUS
 
 BEGIN_CAMERA
@@ -24,10 +24,12 @@ BEGIN_CAMERA
 END_CAMERA
 
 BEGIN_SHIPS
-PRX-1:DeltaGlider
+DV-01:DeltaGliderV
   STATUS Orbiting Proxima b
   ELEMENTS 7.22e6 0.00000 30.0 0.0 0.0 0.0 61000.0
   AROT 0 0 0
   PRPLEVEL 0:1.000 1:1.000
+  GEAR 0.0000 0
+  SYS PRESET running
 END
 END_SHIPS

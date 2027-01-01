@@ -1,0 +1,35 @@
+BEGIN_DESC
+A DeltaGlider V about Proxima b, its trip MFD open: Tests/Input/RelTravelHome.input
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61000.0
+END_ENVIRONMENT
+BEGIN_FOCUS
+  Ship DV-01
+END_FOCUS
+BEGIN_CAMERA
+  TARGET DV-01
+  MODE Cockpit
+  FOV 50.00
+END_CAMERA
+BEGIN_MFD Left
+  TYPE RelTravel
+  PAGE 0
+END_MFD
+BEGIN_MFD Right
+  TYPE Orbit
+  PROJ Ship
+  REF Earth
+END_MFD
+BEGIN_SHIPS
+DV-01:DeltaGliderV
+  STATUS Orbiting Proxima b
+  ELEMENTS 7.72e6 0.00000 30.0 0.0 0.0 0.0 61000.0
+  AROT 0 0 0
+  PRPLEVEL 0:0.700 1:1.000
+  GEAR 0.0000 0
+  SYS PRESET running
+END
+END_SHIPS

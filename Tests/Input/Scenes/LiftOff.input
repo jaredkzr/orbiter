@@ -1,0 +1,19 @@
+# The scenes that start on a surface (Scenarios/Exoplanets, Scenarios/Sky), with
+# the fuel they come with: the ship lifts off on its hover engines, held
+# level, as its world card says it can.
+
+lua v = vessel.get_focusinterface ()
+lua w = v:get_surfaceref ()
+# (the ship settles on its gear first)
+wait 250
+lua check ("landed", v:get_groundcontact () and v:get_classname () == "DeltaGliderV", v:get_classname ())
+lua h = v:get_altitude (ALTMODE.GROUND)
+lua check ("on its wheels", h > 1.5, string.format ("%.2f m", h))
+lua c = oapi.get_worldcard (w, v:get_handle ())["Hover margin"].value
+lua check ("margin", c:sub (1, 1) == "+", oapi.get_objname (w))
+lua a0 = v:get_altitude ()
+lua v:set_navmode (NAVMODE.HLEVEL, true)
+lua v:set_thrustergrouplevel (THGROUP.HOVER, 1)
+wait 1000
+lua check ("climbs", v:get_altitude () > a0 + 50 and not v:get_groundcontact (), string.format ("%.0f m up after 20 s, %.1f t", v:get_altitude () - a0, v:get_mass () / 1e3))
+exit

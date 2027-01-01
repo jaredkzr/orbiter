@@ -2,6 +2,8 @@
 // Licensed under the MIT License
 
 #include "MfdRelTravel.h"
+#include "WorldCard.h"
+#include "Planet.h"
 #include "RelTravel.h"
 #include "BlackHole.h"
 #include "MFDUI.h"
@@ -78,6 +80,16 @@ namespace {
 		else snprintf (buf, n, "%.0f km", d * 1e-3);
 	}
 
+	/// a time warp, all of it whatever its size: 250, 2.5 M
+	const char *FmtWarp (char *buf, size_t n, double w)
+	{
+		const char *pre[] = { "", " M", " G", " T" };
+		int i = w < 999999.5 ? 0 : w < 999.5e6 ? 1 : w < 999.5e9 ? 2 : 3; // (as rounded: 999.6 M is 1 G)
+		const double v = w / std::pow (1000.0, i ? i + 1 : 0);
+		snprintf (buf, n, i ? "%.3g%s\xC3\x97" : v < 9.95 ? "%.3g%s\xC3\x97" : "%.0f%s\xC3\x97", v, pre[i]);
+		return buf;
+	}
+
 	void FmtMass (char *buf, size_t n, double kg)
 	{
 		if (!std::isfinite (kg) || kg > 1e300) snprintf (buf, n, "---");
@@ -124,17 +136,7 @@ namespace {
 	}
 
 	/// what a star or black hole is
-	starclass::Class ClassOf (const Star *b)
-	{
-		starclass::Class c;
-		if (b->Type () == OBJTP_BLACKHOLE) { c.kind = starclass::BLACK_HOLE; return c; }
-		if (b->CatalogueIndex () >= 0) c = startargets::Get ().ClassOf (b->CatalogueIndex ());
-		else if (b == g_psys->GetStar (0)) c = starclass::Classify ("G2V", 5772.0, 1.0); // (the Sun)
-		else c = starclass::Classify ("", b->Teff (), b->Luminosity ());
-		starclass::Kind k = starclass::Compact (b->Mass (), b->Size ());
-		if (k != starclass::UNKNOWN && k != c.kind) c.kind = k, c.type.clear ();
-		return c;
-	}
+	using worldcard::ClassOf;
 
 	/// a star's symbol in the list: its colour, its size by its kind
 	mfdui::ListMark MarkOf (const starclass::Class &c, double teff)
@@ -304,6 +306,24 @@ void Instrument_RelTravel::ListTargets (int kind)
 		}
 		return;
 	}
+	// what goes about a star of the world
+	std::function<void (const CelestialBody*, int, bool)> about = [&](const CelestialBody *p, int depth, bool all) {
+		for (const CelestialBody *c : Satellites (p)) {
+			if (dynamic_cast<const Star*> (c)) continue; // (listed as a star)
+			if (all || fits (c->Name ())) entries.push_back ({ std::string (find.empty () ? depth * 2 : 0, ' ') + c->Name () + "\t\t" + worldcard::Short (c), c, -1, MarkOf (c, dim) });
+			about (c, depth + 1, all);
+		}
+	};
+	// the Solar System first, from any other
+	if (const Star *sun = g_psys->nStar () ? g_psys->GetStar (0) : nullptr; sun && sun != home) {
+		const std::string type = ClassOf (sun).Label ();
+		const bool all = fits ("Solar System") || fits (sun->Name ());
+		if (all || fits (type)) {
+			snprintf (b2, sizeof (b2), "%.4g ly", (sun->GPos () - here).length () / LY);
+			entries.push_back ({ std::string ("Solar System\t") + b2 + '\t' + type, sun, -1, MarkOf (sun, dim) });
+		}
+		about (sun, 1, all);
+	}
 	// the named stars; under one of the world, its planets
 	const startargets::Catalogue &cat = startargets::Get ();
 	std::vector<std::pair<double, int>> d;
@@ -328,22 +348,15 @@ void Instrument_RelTravel::ListTargets (int kind)
 			entries.push_back ({ st.name + '\t' + b2 + '\t' + type, body, e.second, MarkOf (cls[e.second], st.teff) });
 		}
 		if (!body || body->System () == home) continue; // (the own system's: on the other tab)
-		std::function<void (const CelestialBody*, int)> add = [&](const CelestialBody *p, int depth) {
-			for (const CelestialBody *c : Satellites (p)) {
-				if (dynamic_cast<const Star*> (c)) continue; // (listed as a star)
-				if (own || fits (c->Name ())) entries.push_back ({ std::string (depth * 2, ' ') + c->Name () + "\t\tplanet", c, -1, MarkOf (c, dim) });
-				add (c, depth + 1);
-			}
-		};
-		add (body, 1);
+		about (body, 1, own);
 	}
 }
 
 void Instrument_RelTravel::Pick (const Entry &e)
 {
 	reltravel::Controller *c = Trip ();
-	if (e.star >= 0) c->SetStar (e.star);
-	else if (e.body) c->SetTarget (e.body);
+	if (e.star >= 0) c->ChooseStar (e.star);
+	else if (e.body) c->ChooseTarget (e.body);
 	shownTarget = c->settings.target, shownStar = c->settings.star; // (picked here: the tab stays)
 }
 
@@ -375,6 +388,8 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		dist = (x - vessel->GPos ()).length ();
 		FmtDist (b2, sizeof (b2), dist);
 		info = b2; // (its name: in the title)
+		if (const Planet *p = s.target && s.target->Type () == OBJTP_PLANET ? (const Planet*)s.target : nullptr)
+			info += "   " + worldcard::Short (p) + "   " + worldcard::Air (p);
 		// (a star: what it is, its designation; a black hole: its mass)
 		const startargets::Catalogue &cat = startargets::Get ();
 		const Star *sb = dynamic_cast<const Star*> (s.target);
@@ -412,10 +427,13 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		const CelestialBody *cb = dynamic_cast<const CelestialBody*> (s.target);
 		targetKind = s.star >= 0 || (cb && home && cb->System () != home) ? 1 : 0;
 	}
-	std::string sysName = !home || home == g_psys->GetStar (0) ? std::string ("Solar System") :
-		dynamic_cast<const Star*> (home) && !((const Star*)home)->SystemName ().empty () ? ((const Star*)home)->SystemName () : std::string (home->Name ()) + " system";
+	std::string sysName = reltravel::Controller::SystemName (home);
 	const char *kinds[2] = { sysName.c_str (), "Stars" };
-	ui.Tabs ("kind", Rect (a.x0, a.y0, a.x1, a.y0 + rh - gap), kinds, 2, &targetKind);
+	ui.Tabs ("kind", Rect (a.x0, a.y0, a.x1 - a.W() * 0.18f, a.y0 + rh - gap), kinds, 2, &targetKind);
+	const Body *homeBody = reltravel::Controller::Home ();
+	if (ui.Button ("home", Rect (a.x1 - a.W() * 0.16f, a.y0, a.x1, a.y0 + rh - gap), "Home", homeBody && s.target == homeBody, homeBody != nullptr))
+		c->ChooseTarget (homeBody), find.clear (), listT = -1e10, Refresh ();
+	ui.Tooltip ("Trip to Earth");
 
 	Rect fr (a.x0, a.y0 + rh, a.x1, a.y0 + 2.0f * rh - gap);
 	snprintf (buf, sizeof (buf), find.empty () ? "Find" : "Find: %s", find.c_str ());
@@ -683,13 +701,14 @@ void Instrument_RelTravel::DrawFlight (const RLayout &L)
 		ui.Tooltip ("Warp by the ship's clock");
 		if (ship) {
 			double w = g_pOrbiter->ShipWarp ();
-			if (ui.Number ("shipwarpv", wv.CutLeft (wv.W() * 0.28f).Left (wv.W() * 0.26f), &w, mfdui::NumberSpec (9.0, Orbiter::MinWarpLimit, Orbiter::ShipWarpLimit, "%.3g", "x", 1.0, true)))
+			const bool mega = w >= 999999.5;
+			if (ui.Number ("shipwarpv", wv.CutLeft (wv.W() * 0.28f).Left (wv.W() * 0.3f), &w, mfdui::NumberSpec (9.0, Orbiter::MinWarpLimit, Orbiter::ShipWarpLimit, mega ? "%.4g" : w < 9.95 ? "%.2g" : "%.0f", mega ? "M\xC3\x97" : "\xC3\x97", mega ? 1e-6 : 1.0, true)))
 				g_pOrbiter->SetShipWarp (w);
-			snprintf (buf, sizeof (buf), "Sol.Sys. %.2gx", td.Warp());
-			ui.TextIn (wv.CutLeft (wv.W() * 0.55f), buf, txt, mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
+			snprintf (buf, sizeof (buf), "Solar System %s", FmtWarp (b2, sizeof (b2), td.Warp ()));
+			Rect sr (wv.CutLeft (wv.W() * 0.6f));
+			ui.TextIn (sr, ui.TextWidth (buf, mfdui::FONT_SMALL) <= sr.W() ? buf : (snprintf (buf, sizeof (buf), "Solar %s", b2), buf), txt, mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 		} else {
-			snprintf (buf, sizeof (buf), "%.3gx", td.Warp());
-			ui.TextIn (wv.CutLeft (wv.W() * 0.3f), buf, txt, mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
+			ui.TextIn (wv.CutLeft (wv.W() * 0.3f), FmtWarp (buf, sizeof (buf), td.Warp ()), txt, mfdui::ALIGN_LEFT | mfdui::ALIGN_MIDDLE, mfdui::FONT_SMALL);
 		}
 		// (what holds it down)
 		const char *why = c->WarpLimited () ? "limited: arrival near" :

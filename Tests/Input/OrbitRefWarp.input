@@ -1,0 +1,31 @@
+# The Orbit MFD's reference at the end of a trip on the warp drive
+# (Tests/Input/OrbitRefWarp.scn): it follows to the target, also to one by
+# which its planet pulls harder (Phobos); one chosen by hand stays.
+
+lua v = vessel.get_focusinterface ()
+lua function refs () oapi.savescenario ("Tests/OrbitRefWarp", "Saved by OrbitRefWarp.input"); local t, n = {}; for l in io.lines ("Scenarios/Tests/OrbitRefWarp.scn") do n = l:match ("^BEGIN_MFD (%w+)") or n; if l:match ("^END_MFD") then n = nil end; if n then local r = l:match ("^%s+REF (.*)$"); if r then t[n] = r .. (t[n] or "") end; if l:match ("REFSET") then t[n] = (t[n] or "") .. ", chosen" end; if l:match ("REFAUTO") then t[n] = (t[n] or "") .. ", follows" end end end return t.Left or "none", t.Right or "none" end
+
+# the left one by hand (REF, the first of the list)
+click @mfd0.btn0
+wait 5
+click "@ui:Sun"
+wait 5
+lua l, r = refs ()
+lua check ("before", l == "Sun, chosen" and r == "Earth, follows", l .. "; " .. r)
+
+lua v:do_action ("warp_target:Phobos")
+wait 1100
+lua check ("engage", v:do_action ("toggle:wd_go"), "to Phobos")
+lua oapi.set_tacc (10)
+wait 300
+lua l, r = refs ()
+lua check ("under way", v:get_channel ("dgv:warp:phase") == 2 and l == "Sun, chosen" and r == "Earth, follows", l .. "; " .. r)
+lua oapi.reltrip_set (v:get_handle (), {target = "Mars", arrival = "suited", accel = 9806.65})
+lua check ("one drive", not oapi.reltrip_engage (v:get_handle (), true) and v:get_channel ("dgv:warp:phase") == 2, oapi.reltrip_info (v:get_handle ()).message or "refused")
+lua check ("nor to rest", not oapi.reltrip_stop (v:get_handle ()) and oapi.reltrip_info (v:get_handle ()).phase ~= "Decelerating", oapi.reltrip_info (v:get_handle ()).phase)
+wait 1100
+lua check ("there", v:get_channel ("dgv:warp:arrived") == 1, "let go by Phobos")
+lua l, r = refs ()
+lua check ("follows", r == "Phobos, follows", r)
+lua check ("kept", l == "Sun, chosen", l)
+exit

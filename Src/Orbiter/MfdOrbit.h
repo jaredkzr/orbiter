@@ -54,6 +54,8 @@ private:
 	void SetRef (const CelestialBody *ref);
 	bool SelectRef (char *str);
 	void SelectAutoRef ();
+	int Arrivals () const;        // at the end of a relativistic trip or a warp drive's
+	void FollowRef ();
 	bool SelectTarget (char *str);
 	void UnselectTarget ();
 	void CopyToHUD () const;
@@ -68,7 +70,8 @@ private:
 	Elements *tgtel;              // target elements
 	const CelestialBody *elref;   // element reference body
 	const Body *tgt;              // current target object
-
+	bool autoref = true;          // the reference follows to another system and at a trip's arrival (not one chosen by hand)
+	int arrivals = 0;             // the trips that had arrived when last looked at (kept while another display is in its place)
 
 	ProjectionMode projmode; // plane into which to project orbit displays
 	FrameMode frmmode;       // frame of reference for elements
@@ -88,6 +91,8 @@ private:
 	static struct SavePrm {
 		Vessel *usr;
 		const CelestialBody *elref;
+		bool autoref;
+		int arrivals;
 		const Body *tgt;
 		ProjectionMode projmode;
 		FrameMode frmmode;

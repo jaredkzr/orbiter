@@ -1,0 +1,51 @@
+# The Relativistic Travel MFD by another star (Tests/Input/RelTravelHome.scn: a
+# DG-V about Proxima b): the Solar System at the head of the stars, its planets
+# under it and found by name, Home; a planet's arrival in orbit after a star's.
+
+lua v = vessel.get_focusinterface ()
+lua hv = v:get_handle ()
+wait 10
+waitfor @mfd0.kind.1
+click @mfd0.kind.1
+waitfor @mfd0.stars
+click @mfd0.stars.tl->@mfd0.stars.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("solar system", ri.target == oapi.get_objhandle ("Sun") and ri.arrival == "rest" and ri.alt > 1e11, string.format ("%s, %s, %.3g m", tostring (ri.target == oapi.get_objhandle ("Sun")), ri.arrival, ri.alt))
+
+# a planet of it by its name: in orbit, the star's distance gone
+click @mfd0.find
+wait 20
+text Mars
+key Return
+wait 10
+waitfor @mfd0.findall
+click @mfd0.stars.tl->@mfd0.stars.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("mars", ri.target == oapi.get_objhandle ("Mars") and ri.arrival == "orbit" and ri.alt < 2e6 and ri.ok, string.format ("%s, %.0f km", ri.arrival, ri.alt / 1e3))
+
+# home, by its button, from either tab
+click @mfd0.home
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("home", ri.target == oapi.get_objhandle ("Earth") and ri.arrival == "orbit" and ri.ok, string.format ("%s, %.0f km", ri.arrival, ri.alt / 1e3))
+click @mfd0.kind.0
+waitfor @mfd0.targets
+click @mfd0.targets.tl->@mfd0.targets.br*0.03
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("local", ri.target ~= oapi.get_objhandle ("Earth"), "the system's own bodies on the other tab")
+click @mfd0.home
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("home again", ri.target == oapi.get_objhandle ("Earth"), "from the local tab")
+
+# the arrival set by hand stays when the same target is picked again
+lua oapi.reltrip_set (hv, {target = "Earth", arrival = "flyby", alt = 900e3})
+wait 5
+click @mfd0.home
+wait 5
+lua ri = oapi.reltrip_info (hv)
+lua check ("edits stay", ri.arrival == "flyby" and math.abs (ri.alt - 900e3) < 1, string.format ("%s, %.0f km", ri.arrival, ri.alt / 1e3))
+exit

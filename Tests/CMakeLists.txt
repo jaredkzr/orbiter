@@ -708,6 +708,16 @@ if (ORBITER_TEST_EXE)
 	# relativistic flight: the ideal drive, clocks, impacts at speed, prediction
 	set_tests_properties(Scenario.RelFlightTest PROPERTIES TIMEOUT 120)
 	set_tests_properties(Scenario.RelTripTest PROPERTIES TIMEOUT 400)
+	# ... at rest by planets and moons, big and small: held there, under time warp, disengaged
+	set_tests_properties(Scenario.RelHoldTest PROPERTIES TIMEOUT 200)
+	# ... one ship to Proxima b and home, saved and loaded on the way
+	set_tests_properties(Scenario.RelRoundTripTest PROPERTIES TIMEOUT 200 FIXTURES_SETUP RelRoundTrip)
+	add_test(
+		NAME Scenario.RelRoundTripBackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/RelRoundTrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.RelRoundTripBackTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED RelRoundTrip)
 	# interstellar flight: deep space, ship-time warp, a trip to a star
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
@@ -1681,7 +1691,7 @@ if (ORBITER_TEST_EXE)
 
 		# [edit] a ship changed on the map, put by another one; the map's clock (Src/Platform/posix/WorldShellEdit.cpp, WorldShellTime.cpp)
 		set(_editWorlds 4)
-		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission)
+		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission StarSystems)
 			add_test(
 				NAME "Launchpad.${_edit}"
 				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}" "-DSCRIPT=${_edit}" "-DWORLDS=TestWorlds${_editWorlds}"
@@ -1951,6 +1961,19 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Input.LaunchLost PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED WorldFixture
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
+
+		# The scenes that start on a surface: their ship can leave it with the fuel it has
+		foreach(_scene "Exoplanets/TRAPPIST-1 e - On the shore" "Sky/Lunar night")
+			string(REGEX REPLACE "^[^/]*/|[^A-Za-z0-9/]" "" _sceneName "${_scene}")
+			string(REPLACE "/" "" _sceneName "${_sceneName}")
+			add_test(
+				NAME "Input.LiftOff.${_sceneName}"
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/${_scene}.scn" "--fixedstep=0.02"
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties("Input.LiftOff.${_sceneName}" PROPERTIES TIMEOUT 120
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=Orbiter;ORBITER_NO_SAVE=1;ORBITER_LOG=${ORBITER_BINARY_ROOT_DIR}/Testing/logs/Input.LiftOff.${_sceneName}.log;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/Scenes/LiftOff.input")
+		endforeach()
 
 		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
 		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake

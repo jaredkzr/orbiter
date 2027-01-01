@@ -583,6 +583,7 @@ typedef struct {
 	double radlimit;   ///<     radius limit (altlimit + mean radius)
 	double horizonalt; ///<     horizon rendering altitude
 	VECTOR3 color0;    ///<     sky colour at sea level during daytime
+	double CO2pp;      ///<     partial pressure of carbon dioxide
 } ATMCONST;
 
 /** \brief Atmospheric parameters structure */
@@ -3292,6 +3293,40 @@ OAPIFUNC OBJHANDLE oapiGetGbodyByName (char *name);
 OAPIFUNC OBJHANDLE oapiGetGbodyByIndex (int index);
 
 /**
+ * \brief Returns the star that gives the most light at a place: the Sun in the
+ *   Solar System, its own star in another system.
+ * \param [in] gpos global position [m]
+ * \param [out] flux if not NULL, receives the light of the stars there
+ *   (1: the Sun's at 1 AU; next to nothing between the stars). A planet's
+ *   shadow is not looked for.
+ * \return Object handle, or NULL if there is no star.
+ * \note A star that does not give its luminosity counts as the Sun.
+ * \sa oapiGetGbodyByIndex
+ */
+OAPIFUNC OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux = 0);
+
+/**
+ * \brief What a world is like, as its card on the map shows it: one line for
+ *   each value, "label <tab> value <tab> source" (source: "Estimated",
+ *   "Assumed" or, for a measured value, nothing).
+ * \param [in] hBody a planet, moon or star
+ * \param [in] hVessel if not NULL: a last line with the margin this vessel's
+ *   hover engines have at the world's surface
+ * \param [out] str receives the text
+ * \param [in] n size of str
+ * \return length of the whole text (longer than n-1: it was cut off)
+ */
+OAPIFUNC int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, int n);
+
+/**
+ * \brief A world in a few characters, for lists: "0.38 g, 210 K" (~ before
+ *   what was not measured); empty for a star.
+ * \return length of the whole text
+ * \sa oapiGetWorldCard
+ */
+OAPIFUNC int oapiGetWorldBrief (OBJHANDLE hBody, char *str, int n);
+
+/**
  * \brief Returns the parent object of a celestial body.
  *
  * The parent is the body being orbited by hBody, e.g. the central star if
@@ -4041,7 +4076,7 @@ OAPIFUNC bool oapiGetNamedStar (int i, NAMEDSTAR *star);
  */
 typedef struct {
 	OBJHANDLE hTarget; ///< celestial body or vessel
-	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude
+	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude; -1: as when the pilot picks the target, arrival and altitude by what suits it ('altitude' ignored; the target it has already: as set)
 	double altitude;   ///< above the target's surface [m] (a star: the distance from it; 0: its default, where its light is the Sun's at 1 AU; a black hole: above its horizon, 0: its default, where the drive holds the vessel with a quarter of its acceleration, at least 20 GM/c^2 out)
 	double accel;      ///< proper acceleration [m/s^2] (at most 10^6 g)
 	int fastest;       ///< nonzero: as soon as possible; else arriving after tripTime
@@ -4054,7 +4089,7 @@ typedef struct {
  *   autopilot's, else a preview from the current state).
  */
 typedef struct {
-	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a black hole, on the drive)
+	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a celestial body, on the drive)
 	int planOk;        ///< nonzero: the plan is valid
 	double arriveMJD;  ///< arrival (Solar System time)
 	double tripTime;   ///< time to the arrival from now (Solar System) [s]
@@ -5403,6 +5438,7 @@ OAPIFUNC void oapiAudioLightning (OBJHANDLE hPlanet, const VECTOR3 &start, const
 	*   double radlimit;   // radius limit (altlimit + mean radius)
 	*   double horizonalt; // horizon rendering altitude
 	*   VECTOR3 color0;    // sky colour at sea level during daytime
+	*   double CO2pp;      // partial pressure of carbon dioxide
 	* } ATMCONST; \endcode
 	* \note If the specified planet does not have an atmosphere, return value is NULL.
 	* \sa oapiPlanetHasAtmosphere, oapiGetPlanetAtmParams

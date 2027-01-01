@@ -65,6 +65,7 @@ namespace warpflight {
 		bool Carried () const { return phase == CARRY; }
 		const CelestialBody *Target () const { return target; }
 		bool Arrived () const { return arrived; }   ///< the last trip ended at its drop-out point
+		int Arrivals () const { return arrivals; }  ///< trips that have arrived in this session
 		double Speed () const { return Carried () ? state.speed : 0.0; }
 		const Vector &Course () const { return state.dir; }
 		double TimeLeft () const;
@@ -118,6 +119,7 @@ namespace warpflight {
 		double total = 0.0;                         // [s] the trip
 		double turned = 0.0;                        // [s] into the turn
 		bool arrived = false;
+		int arrivals = 0;
 		mutable const CelestialBody *lastFor = nullptr; // (the trip worked out last, where the next working out starts)
 		mutable double lastTime = 150.0;
 		std::vector<Vector> path;

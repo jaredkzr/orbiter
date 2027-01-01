@@ -139,6 +139,18 @@ TEST_CASE("hatch to atmosphere", "[systems][cabin]")
 	CHECK(r.cab.PO2("cabin") == Approx(0.21 * 101325).epsilon(0.03));
 }
 
+TEST_CASE("hatch to another world's air", "[systems][cabin]")
+{
+	Rig r(Ship("", 0));
+	r.cab.SetGas("cabin", 0, 0, 0);
+	r.env.atmPressure = 50000; r.env.atmTemp = 250; r.env.atmO2 = 0; r.env.atmCO2 = 0.95;
+	r.ctl["hatch"] = 1;
+	r.Run(600, 1);
+	CHECK(r.cab.Pressure("cabin") == Approx(50000).epsilon(0.02));
+	CHECK(r.cab.PO2("cabin") == Approx(0).margin(1));
+	CHECK(r.cab.PCO2("cabin") == Approx(0.95 * 50000).epsilon(0.03));
+}
+
 TEST_CASE("a slow leak loses air", "[systems][cabin]")
 {
 	Rig r(Ship(R"(,"leaks":[{"volume":"cabin","area":4e-9}])", 0));

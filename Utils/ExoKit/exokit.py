@@ -72,6 +72,13 @@ LOOKS = {
 	'eps Eri b':     ('Gas',  (0.62, 0.58, 0.52), (0.86, 0.84, 0.79), 0, 0, 0.0, 0.0, 0, 0),
 }
 
+# The air where there are observations (else assumed): JWST found none on
+# TRAPPIST-1 b and c, none like the Earth's on d.
+AIR = { 'TRAPPIST-1 b': '', 'TRAPPIST-1 c': '', 'TRAPPIST-1 d': 'estimated' }
+
+# The ground in words, for the world card
+GROUND = { 'Rock': 'Rock', 'Ocean': 'Sea and land', 'Ice': 'Ice' }
+
 def fetch ():
 	hosts = ','.join ("'" + h.replace ("'", "''") + "'" for h in HOSTS)
 	q = 'select %s from pscomppars where hostname in (%s)' % (COLUMNS, hosts)
@@ -116,6 +123,7 @@ def write_planet (pl, outdir):
 	w = num (pl['pl_orblper'], 90.0)
 	incl = num (pl['pl_orbincl'])
 	notes = []
+	estimated, assumed = [], ['surface', 'rotation']
 	rv = pl['discoverymethod'] != 'Transit'
 	if incl is None:
 		incl = 60.0
@@ -125,12 +133,15 @@ def write_planet (pl, outdir):
 	m = num (pl['pl_bmasse'])
 	if pl['pl_bmassprov'] == 'Msini':
 		m /= math.sin (math.radians (incl))
+		estimated.append ('mass')
 		notes.append ('mass M sin i / sin i (i assumed)')
 	r = num (pl['pl_rade'])
 	if rv and cls != 'Gas':
 		r = m ** 0.27
+		estimated.append ('size')
 		notes.append ('radius assumed (rocky: M^0.27)')
 	elif rv:
+		estimated.append ('size')
 		notes.append ('radius from the archive (a mass-radius relation)')
 	# epoch: a transit (or inferior conjunction), else a periastron passage
 	if num (pl['pl_tranmid']) is not None:
@@ -139,6 +150,11 @@ def write_planet (pl, outdir):
 		T, epoch = num (pl['pl_orbtper']), 'Periapsis'
 	locked = P < 60.0
 	gas = cls == 'Gas'
+	# (the temperature: of the assumed air, else of the archive's light on bare rock)
+	(assumed if atm > 0.0 or gas else estimated).append ('temperature')
+	air = AIR.get (pl['pl_name'], 'assumed')
+	if air: (assumed if air == 'assumed' else estimated).append ('air')
+	if gas: assumed.remove ('surface')
 	lines = []
 	add = lines.append
 	add ('; === %s ===' % name)
@@ -146,6 +162,9 @@ def write_planet (pl, outdir):
 	add (';   orbit: %s; mass: %s' % (ref (pl['pl_orbper_reflink']), ref (pl['pl_bmasse_reflink'])))
 	add (';   %s' % '; '.join (notes))
 	add ('; Equilibrium temperature %s K, insolation %s x Earth\'s' % (pl['pl_eqt'] or '?', pl['pl_insol'] or '?'))
+	# what the world card marks (Src/Orbiter/WorldCard.h)
+	if estimated: add ('Estimated = %s' % ', '.join (estimated))
+	if assumed: add ('Assumed = %s' % ', '.join (assumed))
 	add ('Name = %s' % name)
 	add ('Primary = %s' % HOSTS[pl['hostname']][1])
 	add ('Mass = %.6g            ; %.4g Earth masses' % (m * ME, m))
@@ -160,6 +179,7 @@ def write_planet (pl, outdir):
 	else:
 		add ('SidRotPeriod = 36000    ; assumed')
 		add ('Obliquity = 0.05        ; assumed')
+	if num (pl['pl_eqt']) is not None: add ('SurfaceTemp = %.4g' % num (pl['pl_eqt']))
 	if atm > 0.0:
 		p0 = atm * 101325.0
 		T0 = max (num (pl['pl_eqt'], 250.0), 200.0) + 20.0
@@ -175,6 +195,8 @@ def write_planet (pl, outdir):
 		add ('AtmDensity0 = %.4g' % (p0 / (Rgas * T0)))
 		add ('AtmGasConstant = %.4g' % Rgas)
 		add ('AtmGamma = %.3g' % gamma)
+		add ('AtmTemperature = %.4g' % T0)
+		if co2 > 0.0: add ('AtmCO2pp = %.6g' % (co2 * p0))
 		add ('AtmAltLimit = 200e3')
 		add ('AtmColor0 = 0.42 0.63 0.92')
 		add ('AtmHazeColor = 0.57 0.74 1.0')
@@ -207,6 +229,7 @@ def write_planet (pl, outdir):
 		add ('MinElevation = %d' % -int (2.5 * relief * (1.5 if sea > 0 else 1.0) + 6000.0))
 		add ('MaxElevation = %d' % int (emax))
 	add ('; surface: procedural (assumed)')
+	if not gas: add ('Surface = ' + GROUND[cls] + (', open water' if openw and cls != 'Ocean' else ''))
 	add ('SurfaceClass = %s' % cls)
 	add ('SurfaceSeed = %d' % seed_of (name))
 	add ('SurfaceColours = %.3f %.3f %.3f  %.3f %.3f %.3f' % (clow + chigh))

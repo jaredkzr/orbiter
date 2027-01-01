@@ -1112,8 +1112,10 @@ void DgvCockpit::Step (double dt)
 	}
 	// (with the lamps out, what daylight comes in at the windows and is thrown about: enough to find the switches by.
 	// None where the Sun is behind the planet)
-	double day = 0;
-	if (const OBJHANDLE sun = oapiGetGbodyByIndex (0), body = ship.GetSurfaceRef (); sun && body && body != sun) {
+	double day = 0, sunlight = 0;
+	VECTOR3 here;
+	ship.GetGlobalPos (here);
+	if (const OBJHANDLE sun = oapiGetLightSource (here, &sunlight), body = ship.GetSurfaceRef (); sun && sunlight > 1e-6 && body && body != sun) {   // (none between the stars)
 		VECTOR3 up, s;
 		ship.GetRelativePos (body, up), ship.GetRelativePos (sun, s);
 		const double r = length (up), dip = std::sqrt (std::max (0.0, 1 - std::pow (std::min (1.0, oapiGetSize (body) / r), 2)));

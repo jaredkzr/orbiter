@@ -362,6 +362,11 @@ void DgvPayloadWindow::WarpTrip ()
 				const std::string n = name (f.second);
 				if (deep) ImGui::Indent (16 * u);
 				if (ImGui::Selectable (n.c_str (), f.second == now)) ship.SetWarpTarget (n);
+				char brief[48];
+				if (oapiGetWorldBrief (f.second, brief, sizeof brief)) {       // (what it is like there, at the right)
+					ImGui::SameLine (ImGui::GetContentRegionMax ().x - ImGui::CalcTextSize (brief).x);
+					ImGui::TextColored (Colour (DIM), "%s", brief);
+				}
 				if (deep) ImGui::Unindent (16 * u);
 				if (!deep) self (self, f.second, 1);
 			}
