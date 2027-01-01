@@ -1,0 +1,37 @@
+# The Orbit MFD's reference (Tests/Input/OrbitRef.scn: a DG-V about Proxima b,
+# the display still about the Earth): it follows to the system the ship is in
+# and to where a trip arrives; one chosen by hand stays.
+
+lua v = vessel.get_focusinterface ()
+lua hv = v:get_handle ()
+lua function ref () oapi.savescenario ("Tests/OrbitRef", "Saved by OrbitRef.input"); local set, r = false; for l in io.lines ("Scenarios/Tests/OrbitRef.scn") do r = l:match ("^%s+REF (.*)$") or r; set = set or l:match ("REFSET") ~= nil end return (r or "none") .. (set and ", chosen" or "") end
+wait 10
+lua r = ref ()
+lua check ("another system", r == "Proxima b", r)
+
+# at a trip's arrival
+lua oapi.reltrip_set (hv, {target = "Proxima d", arrival = "suited", accel = 9806.65})
+lua oapi.reltrip_engage (hv, true)
+lua oapi.set_tacc (100)
+wait 1500
+lua check ("arrived", oapi.reltrip_info (hv).phase == "Arrived", oapi.reltrip_info (hv).phase)
+wait 5
+lua r = ref ()
+lua check ("arrival", r == "Proxima d", r)
+
+# by hand (REF, the first of the list): kept at the next arrival
+click @mfd1.btn0
+wait 5
+click "@ui:Sun"
+wait 5
+lua r = ref ()
+lua check ("by hand", r == "Sun, chosen", r)
+lua oapi.reltrip_set (hv, {target = "Proxima b", arrival = "suited", accel = 9806.65})
+lua oapi.reltrip_engage (hv, true)
+lua oapi.set_tacc (100)
+wait 1500
+lua check ("arrived", oapi.reltrip_info (hv).phase == "Arrived", oapi.reltrip_info (hv).phase)
+wait 5
+lua r = ref ()
+lua check ("kept", r == "Sun, chosen", r)
+exit

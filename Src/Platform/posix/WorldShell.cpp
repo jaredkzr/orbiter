@@ -403,7 +403,8 @@ void WorldShell::ShowBody (const Planet *pl, bool jump)
 {
 	body = pl->Name ();
 	base.clear (), ground = false, site = Site ();
-	Vector sun (g_psys->nStar () ? g_psys->GetStar (0)->GPos () - pl->GPos () : Vector (1, 0, 0));
+	const Star *star = g_psys->BrightestStar (pl->GPos ());
+	Vector sun (star ? star->GPos () - pl->GPos () : Vector (1, 0, 0));
 	sun = sun.unit ();
 	Vector u (sun);
 	// over the player's ship if it is by day there, else turned to the day
@@ -459,7 +460,8 @@ void WorldShell::ShowBase (const Base *b)
 	tgdist = std::clamp (0.9 * b->FootprintRadius (), 320.0, 1400.0), gdist = 2.2 * tgdist;
 	elev = 38.0 * RAD;
 	// (the sun behind the camera's shoulder)
-	Vector s (tmul (Horizon (pivLng, pivLat), pl->GlobalToLocal (g_psys->nStar () ? g_psys->GetStar (0)->GPos () : Vector (1e12, 0, 0)).unit ()));
+	const Star *star = g_psys->BrightestStar (pl->GPos ());
+	Vector s (tmul (Horizon (pivLng, pivLat), pl->GlobalToLocal (star ? star->GPos () : Vector (1e12, 0, 0)).unit ()));
 	az = atan2 (s.z, -s.x) + 35.0 * RAD;
 	card = BASE;
 	error.clear (), ship.clear ();

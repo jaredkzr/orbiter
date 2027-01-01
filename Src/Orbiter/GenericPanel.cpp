@@ -1430,12 +1430,12 @@ namespace {
 			out[0] = (float)(loc.x / n), out[1] = (float)(loc.y / n), out[2] = (float)(-loc.z / n);
 		};
 		// the sun: its direction, its irradiance (1 at 1 AU), hidden behind the planet
-		OBJHANDLE hSun = oapiGetGbodyByIndex(0), hRef = v->GetSurfaceRef();
+		double E = 0.0;
+		OBJHANDLE hSun = oapiGetLightSource(pv, &E), hRef = v->GetSurfaceRef();
 		VECTOR3 ps{0, 0, 0}, pp{0, 0, 0};
 		if (hSun) oapiGetGlobalPos(hSun, &ps);
 		VECTOR3 ds = ps - pv;
 		double dsun = length(ds);
-		double E = dsun > 0 ? std::pow(1.495978707e11 / dsun, 2.0) : 0.0;
 		double R0 = 0, rv = 0, sunElev = 1, rho = 0;
 		VECTOR3 up{0, 1, 0};
 		if (hRef) {

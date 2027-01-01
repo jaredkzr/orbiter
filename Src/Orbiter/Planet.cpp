@@ -278,6 +278,7 @@ Planet::Planet (char *fname)
 		// fires). Absent: none (a gas constant like air's does not say there
 		// is oxygen: Titan's nitrogen has it)
 		if (!GetItemReal (ifs, "AtmO2pp", atm.O2pp)) atm.O2pp = 0.0;
+		if (!GetItemReal (ifs, "AtmCO2pp", atm.CO2pp)) atm.CO2pp = 0.0;
 		if (!GetItemReal (ifs, "AtmHazeExtent", hazerange)) hazerange = 0.1;
 		hazerange = max (0.0, min (0.9, hazerange));
 		if (!GetItemReal (ifs, "AtmHazeShift", hazeshift)) hazeshift = 0.0;

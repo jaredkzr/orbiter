@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+class CelestialBody;
 class Vessel;
 class Body;
 class Star;
@@ -151,6 +152,7 @@ namespace reltravel {
 		std::string TargetName () const;    ///< (a body: its identifier)
 		std::string DisplayName () const;   ///< (a star of the world: its common name)
 		static std::string DisplayName (const Body *b);
+		static std::string SystemName (const CelestialBody *b); ///< the star system a body is in ("Solar System", "Alpha Centauri")
 		/// The target's state at simulation time t (global frame)
 		void TargetState (double t, Vector &x, Vector &v) const;
 		void SetTarget (const Body *b);

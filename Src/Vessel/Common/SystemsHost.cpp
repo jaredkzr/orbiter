@@ -47,20 +47,22 @@ void SystemsHost::FillEnvironment (osys::Environment &env, double simdt) const
 	VECTOR3 vpos, vvel, spos, ppos, pvel;
 	v->GetGlobalPos(vpos);
 	v->GetGlobalVel(vvel);
-	OBJHANDLE hSun = oapiGetGbodyByIndex(0);
-	oapiGetGlobalPos(hSun, &spos);
+	// (the star whose light matters here: the Sun, or another system's own)
+	double light = 0;
+	OBJHANDLE hSun = oapiGetLightSource(vpos, &light);
+	if (hSun) oapiGetGlobalPos(hSun, &spos);
+	else spos = vpos;
 	MATRIX3 R;
 	v->GetRotationMatrix(R);
 	auto local = [&](const VECTOR3 &g) { VECTOR3 l = tmul(R, g); double n = length(l); return n > 0 ? osys::Vec3{l.x / n, l.y / n, l.z / n} : osys::Vec3{}; };
 
 	VECTOR3 toSun = spos - vpos;
-	double dSun = length(toSun);
-	double flux = dSun > 0 ? kSolar1AU * (kAU / dSun) * (kAU / dSun) : 0;
+	double flux = kSolar1AU * light;
 	env.sunDir = local(toSun);
 	env.sunFlux = flux;
 
 	OBJHANDLE hP = v->GetGravityRef();
-	if (hP && hP != hSun) {
+	if (hP && hSun && hP != hSun) {
 		oapiGetGlobalPos(hP, &ppos);
 		oapiGetGlobalVel(hP, &pvel);
 		double Rp = oapiGetSize(hP), mu = kG * oapiGetMass(hP);
@@ -68,8 +70,9 @@ void SystemsHost::FillEnvironment (osys::Environment &env, double simdt) const
 		auto st = sysenv::StepSun(S(vpos - ppos), S(vvel - pvel), mu, Rp, S(sunFromP / length(sunFromP)), simdt);
 		env.sunFlux = flux * st.sunlit;
 		env.planetDir = local(O(st.toPlanet));
-		double dP = length(sunFromP);
-		double fluxAtP = dP > 0 ? kSolar1AU * (kAU / dP) * (kAU / dP) : 0;
+		double lightAtP = 0;
+		oapiGetLightSource(ppos, &lightAtP);
+		double fluxAtP = kSolar1AU * lightAtP;
 		env.planetIR = kPlanetIR1AU * (fluxAtP / kSolar1AU) * st.irScale;
 		env.albedoFlux = kAlbedo * fluxAtP * st.irScale * st.sunlit;
 	}
@@ -77,6 +80,12 @@ void SystemsHost::FillEnvironment (osys::Environment &env, double simdt) const
 	env.atmTemp = v->GetAtmTemperature();
 	env.atmDensity = v->GetAtmDensity();
 	env.airspeed = v->GetAirspeed();
+	// what the air outside is made of (in space: none, and no use)
+	if (env.atmPressure > 0)
+		if (const ATMCONST *atm = oapiGetPlanetAtmConstants(v->GetSurfaceRef()); atm && atm->p0 > 0) {
+			env.atmO2 = std::min(1.0, atm->O2pp / atm->p0);
+			env.atmCO2 = std::min(1.0 - env.atmO2, atm->CO2pp / atm->p0);
+		}
 	if (wall > 0) env.sunFlux = env.planetIR = env.albedoFlux = 0, env.wallTemp = wall;
 	for (auto &[id, d] : demand_) env.thrustDemand[id] = d;
 }
@@ -92,6 +101,7 @@ bool SystemsHost::PreStep (double simt, double simdt, double dryMass, bool run)
 		osys::Environment env;
 		FillEnvironment(env, simdt);
 		sys.Step(simt, simdt, env);
+		sunFlux = env.sunFlux, airO2 = env.atmO2;
 		stepped = true;
 	}
 	v->SetEmptyMass(dryMass + sys.TotalStoreMass());
@@ -206,6 +216,8 @@ bool SystemsHost::Channel (const std::string &name, double &value) const
 	if (Starts(name, "sys:node:", id)) { value = sys.Therm().Temp(id); return value > 0; }
 	if (Starts(name, "sys:store:", id)) { int i = sys.Store().Find(id); if (i < 0) return false; value = sys.Store().Mass(i); return true; }
 	const std::string vol = sys.Desc().crew.volume;
+	if (name == "sys:env:sun") { value = sunFlux; return true; }
+	if (name == "sys:env:o2") { value = airO2; return true; }
 	if (name == "sys:pO2") { value = sys.Air().PO2(vol); return true; }
 	if (name == "sys:pCO2") { value = sys.Air().PCO2(vol); return true; }
 	if (Starts(name, "sys:press:", id)) {

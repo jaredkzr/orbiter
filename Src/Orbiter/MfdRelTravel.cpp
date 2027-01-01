@@ -433,8 +433,7 @@ void Instrument_RelTravel::DrawTarget (const RLayout &L)
 		const CelestialBody *cb = dynamic_cast<const CelestialBody*> (s.target);
 		targetKind = s.star >= 0 || (cb && home && cb->System () != home) ? 1 : 0;
 	}
-	std::string sysName = !home || home == g_psys->GetStar (0) ? std::string ("Solar System") :
-		dynamic_cast<const Star*> (home) && !((const Star*)home)->SystemName ().empty () ? ((const Star*)home)->SystemName () : std::string (home->Name ()) + " system";
+	std::string sysName = reltravel::Controller::SystemName (home);
 	const char *kinds[2] = { sysName.c_str (), "Stars" };
 	ui.Tabs ("kind", Rect (a.x0, a.y0, a.x1 - a.W() * 0.18f, a.y0 + rh - gap), kinds, 2, &targetKind);
 	const Body *homeBody = reltravel::Controller::Home ();

@@ -388,6 +388,12 @@ DLLEXPORT OBJHANDLE oapiGetGbodyByIndex (int index)
 	return (g_psys ? g_psys->GetGravObj (index) : 0);
 }
 
+DLLEXPORT OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux)
+{
+	if (flux) *flux = 0.0;
+	return g_psys ? (OBJHANDLE)g_psys->BrightestStar (MakeVector (gpos), flux) : 0;
+}
+
 DLLEXPORT OBJHANDLE oapiGetGbodyParent (OBJHANDLE hBody)
 {
 	return (OBJHANDLE)((CelestialBody*)hBody)->Primary();

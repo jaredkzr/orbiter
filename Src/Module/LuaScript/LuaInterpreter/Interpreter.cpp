@@ -6277,6 +6277,7 @@ Return atmospheric constants for a planet.
 - gamma: number (ratio of specific heats, c_p/c_v)
 - C: number (exponent for pressure equation (temporary))
 - O2pp: number (partial pressure of oxygen)
+- CO2pp: number (partial pressure of carbon dioxide)
 - altlimit: number (atmosphere altitude limit [m])
 - radlimit: number (radius limit (altlimit + mean radius))
 - horizonalt: number (horizon rendering altitude)
@@ -6303,6 +6304,8 @@ int Interpreter::oapi_get_planetatmconstants(lua_State* L)
 		lua_setfield (L, -2, "C");
 		lua_pushnumber (L, c->O2pp);
 		lua_setfield (L, -2, "O2pp");
+		lua_pushnumber (L, c->CO2pp);
+		lua_setfield (L, -2, "CO2pp");
 		lua_pushnumber (L, c->altlimit);
 		lua_setfield (L, -2, "altlimit");
 		lua_pushnumber (L, c->radlimit);

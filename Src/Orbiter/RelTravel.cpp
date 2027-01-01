@@ -181,6 +181,14 @@ namespace reltravel {
 		return b->Name ();
 	}
 
+	std::string Controller::SystemName (const CelestialBody *b)
+	{
+		const CelestialBody *s = b ? b->System () : nullptr;
+		if (!s || s == g_psys->GetStar (0)) return "Solar System";
+		const Star *st = dynamic_cast<const Star*> (s);
+		return st && !st->SystemName ().empty () ? st->SystemName () : DisplayName (s) + " system";
+	}
+
 	std::string Controller::DisplayName () const
 	{
 		return settings.star < 0 && settings.target ? DisplayName (settings.target) : TargetName ();

@@ -219,7 +219,7 @@ public:
 	// if defined, dominant returns true if the body is the major contributor
 
 	Vector GetMomentumFlux (const Vector &gpos) const;
-	Star *BrightestStar (const Vector &gpos) const;
+	Star *BrightestStar (const Vector &gpos, double *flux = nullptr) const;
 	// the star whose light is the brightest at gpos (none: null)
 	// returns the momentum flux [N/m^2] due to solar radiation at position gpos.
 	// - assumes single radiation source at origin

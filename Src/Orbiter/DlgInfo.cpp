@@ -11,6 +11,7 @@
 #include "Vessel.h"
 #include "UiTheme.h"
 #include "Astro.h"
+#include "RelTravel.h"
 #include "Element.h"
 #include "imgui.h"
 #include "imgui_extras.h"
@@ -32,16 +33,19 @@ static std::string Si(const char *number, const char *unit) {
 
 DlgInfo::DlgInfo() : ImGuiDialog(ICON_FA_CIRCLE_INFO "  Object information", {753,423}) {
 	SetHelp("html/orbiter.chm", "/objinfo.htm");
-	SetBody(g_psys->GetStar(0));
+	// (where the ship is, not always the Sun)
+	const Body *here = g_focusobj ? g_focusobj->ElRef() : nullptr;
+	SetBody(here ? here : g_psys->GetStar(0));
 }
 
 void DlgInfo::AddCbodyNode(const CelestialBody *cbody) {
     ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    const std::string name = reltravel::Controller::DisplayName(cbody);
     const bool is_selected = m_Kind == CBODY && m_SelectedTarget == cbody->Name();
     if (is_selected)
         node_flags |= ImGuiTreeNodeFlags_Selected;
     if(cbody->nSecondary()) {
-        bool node_open = ImGui::TreeNodeEx(cbody->Name(), node_flags);
+        bool node_open = ImGui::TreeNodeEx(cbody->Name(), node_flags, "%s", name.c_str());
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             SetBody(cbody);
         if(node_open) {
@@ -51,7 +55,7 @@ void DlgInfo::AddCbodyNode(const CelestialBody *cbody) {
             ImGui::TreePop();
         }
     } else {
-        ImGui::TreeNodeEx(cbody->Name(), node_flags | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+        ImGui::TreeNodeEx(cbody->Name(), node_flags | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", name.c_str());
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             SetBody(cbody);
     }
@@ -518,20 +522,19 @@ void DlgInfo::DrawInfoCelestialBody(CelestialBody *cbody) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Name");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(cbody->Name());
+                ImGui::TextUnformatted(reltravel::Controller::DisplayName(cbody).c_str());
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Primary");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(cbody->ElRef() ? cbody->ElRef()->Name() : "N/A");
+                ImGui::TextUnformatted(cbody->ElRef() && cbody->ElRef() != cbody ? reltravel::Controller::DisplayName(cbody->ElRef()).c_str() : "N/A");
 
             ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted("Planetary system");
                 ImGui::TableSetColumnIndex(1);
-                const char *psys_name = g_psys->Name().c_str();
-                ImGui::TextUnformatted(psys_name ? psys_name : "N/A");
+                ImGui::TextUnformatted(reltravel::Controller::SystemName(cbody).c_str());
 
             ImGui::EndTable();
         }
@@ -935,7 +938,8 @@ void DlgInfo::OnDraw() {
         ImGui::SameLine();
         ImGui::BeginChild("ChildR", ImVec2(0, 0), 0);
             ImVec2 button_sz(ImVec2(ImGui::GetContentRegionAvail().x, 20));
-            ImGui::TextUnformatted(m_SelectedTarget.c_str());
+            const CelestialBody *shown = m_Kind != CBODY ? nullptr : g_psys->GetGravObj(m_SelectedTarget.c_str(), true);
+            ImGui::TextUnformatted(shown ? reltravel::Controller::DisplayName(shown).c_str() : m_SelectedTarget.c_str());
 
             DrawInfo();
 

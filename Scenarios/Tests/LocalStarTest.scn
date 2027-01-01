@@ -1,0 +1,67 @@
+BEGIN_DESC
+The light on a ship's radiators and the air outside: by the star and the planet it is at
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61000.0
+  Script Tests/LocalStarTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship Earth-high
+END_FOCUS
+
+BEGIN_SHIPS
+Earth-high:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 2e8 0.00000 51.6 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+Proxima-high:DeltaGliderV
+  STATUS Orbiting Proxima b
+  ELEMENTS 5e7 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+Trappist-high:DeltaGliderV
+  STATUS Orbiting TRAPPIST-1 f
+  ELEMENTS 5e7 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+Nyx-far:DeltaGliderV
+  STATUS Orbiting Nyx
+  ELEMENTS 3e11 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+Deep:DeltaGliderV
+  STATUS Orbiting Sun
+  ELEMENTS 2e16 0.00000 60.0 30.0 0.0 100.0 61000.0
+  AROT 0 0 0
+  SYS PRESET running
+END
+On-Earth:DeltaGliderV
+  STATUS Landed Earth
+  POS -80.6758964 28.5227640
+  HEADING 330.00
+  GEAR 1.0000 0
+  SYS PRESET running
+END
+On-Mars:DeltaGliderV
+  STATUS Landed Mars
+  POS 20.0 5.0
+  HEADING 0.00
+  GEAR 1.0000 0
+  SYS PRESET running
+END
+On-Titan:DeltaGliderV
+  STATUS Landed Titan
+  POS 20.0 5.0
+  HEADING 0.00
+  GEAR 1.0000 0
+  SYS PRESET running
+END
+END_SHIPS

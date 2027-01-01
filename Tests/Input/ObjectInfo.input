@@ -1,6 +1,6 @@
 # The Object information window (Tests/Input/Orbit.scn): "Current ship" and
-# "Camera target" show that object. Only a ship has a maximum thrust, and of
-# the bodies the Sun, shown first, has no position from a primary.
+# "Camera target" show that object. Only a ship has a maximum thrust. It opens
+# on the body the ship is by.
 
 wait 10
 keydown Left Ctrl
@@ -9,6 +9,10 @@ key I
 wait 2
 keyup Left Ctrl
 waitfor "@ui:Current ship"
+move "@ui:Physical parameters"
+wheel -6
+waitfor "@ui:Ecliptic position from primary"
+wheel 30
 
 click "@ui:Current ship"
 waitfor "@ui:Maximum thrust (vacuum)"

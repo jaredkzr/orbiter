@@ -54,6 +54,7 @@ private:
 	void SetRef (const CelestialBody *ref);
 	bool SelectRef (char *str);
 	void SelectAutoRef ();
+	void FollowRef ();
 	bool SelectTarget (char *str);
 	void UnselectTarget ();
 	void CopyToHUD () const;
@@ -68,6 +69,8 @@ private:
 	Elements *tgtel;              // target elements
 	const CelestialBody *elref;   // element reference body
 	const Body *tgt;              // current target object
+	bool autoref = true;          // the reference follows to another system and at a trip's arrival (not one chosen by hand)
+	int tripPhase = -1;           // the trip's phase when last looked at
 
 
 	ProjectionMode projmode; // plane into which to project orbit displays
@@ -88,6 +91,7 @@ private:
 	static struct SavePrm {
 		Vessel *usr;
 		const CelestialBody *elref;
+		bool autoref;
 		const Body *tgt;
 		ProjectionMode projmode;
 		FrameMode frmmode;

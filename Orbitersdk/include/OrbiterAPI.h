@@ -583,6 +583,7 @@ typedef struct {
 	double radlimit;   ///<     radius limit (altlimit + mean radius)
 	double horizonalt; ///<     horizon rendering altitude
 	VECTOR3 color0;    ///<     sky colour at sea level during daytime
+	double CO2pp;      ///<     partial pressure of carbon dioxide
 } ATMCONST;
 
 /** \brief Atmospheric parameters structure */
@@ -3292,6 +3293,19 @@ OAPIFUNC OBJHANDLE oapiGetGbodyByName (char *name);
 OAPIFUNC OBJHANDLE oapiGetGbodyByIndex (int index);
 
 /**
+ * \brief Returns the star that gives the most light at a place: the Sun in the
+ *   Solar System, its own star in another system.
+ * \param [in] gpos global position [m]
+ * \param [out] flux if not NULL, receives the light of the stars there
+ *   (1: the Sun's at 1 AU; next to nothing between the stars). A planet's
+ *   shadow is not looked for.
+ * \return Object handle, or NULL if there is no star.
+ * \note A star that does not give its luminosity counts as the Sun.
+ * \sa oapiGetGbodyByIndex
+ */
+OAPIFUNC OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux = 0);
+
+/**
  * \brief Returns the parent object of a celestial body.
  *
  * The parent is the body being orbited by hBody, e.g. the central star if
@@ -5347,6 +5361,7 @@ OAPIFUNC void oapiAudioLightning (OBJHANDLE hPlanet, const VECTOR3 &start, const
 	*   double radlimit;   // radius limit (altlimit + mean radius)
 	*   double horizonalt; // horizon rendering altitude
 	*   VECTOR3 color0;    // sky colour at sea level during daytime
+	*   double CO2pp;      // partial pressure of carbon dioxide
 	* } ATMCONST; \endcode
 	* \note If the specified planet does not have an atmosphere, return value is NULL.
 	* \sa oapiPlanetHasAtmosphere, oapiGetPlanetAtmParams

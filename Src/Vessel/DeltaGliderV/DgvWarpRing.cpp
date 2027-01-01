@@ -166,11 +166,13 @@ void DgvWarpRing::Shape ()
 // 0..1: how much sun falls on the ship (1: as at the Earth)
 static double Sunlight (const VESSEL4 &v)
 {
-	const OBJHANDLE sun = oapiGetGbodyByIndex (0), planet = v.GetSurfaceRef ();
-	if (!sun) return 0;
 	VECTOR3 r, p;
+	double light = 0;
+	v.GetGlobalPos (r);
+	const OBJHANDLE sun = oapiGetLightSource (r, &light), planet = v.GetSurfaceRef ();
+	if (!sun) return 0;
 	v.GetRelativePos (sun, r);
-	const double d = length (r), flux = std::min (1.0, AU * AU / (d * d));
+	const double d = length (r), flux = std::min (1.0, light);
 	if (!planet || planet == sun) return flux;
 	v.GetRelativePos (planet, p);
 	const VECTOR3 to = r / -d;

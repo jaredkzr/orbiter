@@ -89,7 +89,8 @@ void DgvSatellite::Wings (double simdt, bool aboard)
 		else out = std::max (0.0, out - simdt / UNFOLD_TIME);
 		if (want && out >= 1) {                                   // the cells look up (+y) with the drives at 0
 			VECTOR3 sun, here, s;
-			oapiGetGlobalPos (oapiGetGbodyByIndex (0), &sun), v.GetGlobalPos (here);
+			v.GetGlobalPos (here), sun = here;
+			if (const OBJHANDLE star = oapiGetLightSource (here)) oapiGetGlobalPos (star, &sun);
 			MATRIX3 R;
 			v.GetRotationMatrix (R);
 			s = unit (tmul (R, sun - here));

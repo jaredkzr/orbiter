@@ -227,8 +227,10 @@ void VectorMap::Update ()
 		drawdata.focusel.Set (*g_focusobj->Els());
 		//if (focuscenter) SetCenter (drawdata.focuslng, drawdata.focuslat);
 	}
-	if (drawdata.sun_disp = true) {
-		cbody->GlobalToEquatorial (Vector(0,0,0), lng, lat, rad);
+	// (the sun of its own system)
+	const Star *sun = g_psys->BrightestStar (cbody->GPos());
+	if (drawdata.sun_disp = (sun && sun != cbody)) {
+		cbody->GlobalToEquatorial (sun->GPos(), lng, lat, rad);
 		drawdata.sunlng = lng;
 		drawdata.sunlat = lat;
 	}
