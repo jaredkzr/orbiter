@@ -50,6 +50,7 @@ const char *KindLabel (const std::string &kind)
 {
 	if (kind == "autosave") return "Autosave";
 	if (kind == "quick") return "Quicksave";
+	if (kind == "change") return "Before a change";
 	if (kind == "start") return "Start";
 	return "Save";
 }

@@ -362,6 +362,7 @@ public:
 	void clbkSetStateEx (const void *status);
 	void clbkLoadStateEx (FILEHANDLE scn, void *vs);
 	void clbkSaveState (FILEHANDLE scn);
+	int clbkGeneric (int msgid, int prm, void *context);
 	void clbkPostCreation ();
 	void clbkFocusChanged (bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel);
 	void clbkDockEvent (int dock, OBJHANDLE mate);

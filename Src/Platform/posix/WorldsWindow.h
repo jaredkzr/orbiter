@@ -54,6 +54,8 @@ public:
 	void Release () { pics.Release (); }
 	/// One step back (Esc): a question, the form; false: nothing was open
 	bool Back ();
+	/// a mission was made of the world since the last time this was asked
+	bool MissionMade () { const bool m = missionMade; missionMade = false; return m; }
 
 private:
 	void Scan ();
@@ -74,10 +76,12 @@ private:
 	std::vector<shiplist::Ship> ships;
 	PictureCache pics;
 	bool making = false, deleting = false;
-	enum Ask { NO, RENAME, DUPLICATE, SAVEAS } ask = NO;
+	enum Ask { NO, RENAME, DUPLICATE, SAVEAS, MISSION } ask = NO;
 	char name[64] = "", askName[64] = "";
 	int place = 0, ship = 0;
 	bool focusName = false;
+	char about[2000] = ""; // (what a mission is about)
+	bool missionMade = false;
 };
 
 namespace playerui {
@@ -98,6 +102,12 @@ inline std::string Anchor (std::string s) { for (char &c : s) if (c == ' ') c = 
 	float Spaced (const char *text, float spacing, ImU32 col, float size, ImVec2 p);
 	/// wrapped text in a palette colour (ui::Colour)
 	void Wrapped (const std::string &s, int colour);
+	/// a card's title; its big buttons (main: the one Enter presses); a sentence's capital (WorldShell.cpp)
+	void Title (const std::string &s);
+	bool Big (const char *label, bool main = true);
+	std::string Capital (std::string s);
+	/// "28.52° N, 80.67° W" [rad]
+	std::string Coord (double lng, double lat);
 }
 
 #endif // !__WORLDSWINDOW_H

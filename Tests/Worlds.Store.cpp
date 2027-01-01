@@ -429,3 +429,27 @@ TEST_CASE ("PrebuiltShipsOnly", "[start]")
 	CHECK (shiplist::Find (s, "DELTAGLIDER") == &s[0]);
 	CHECK (shiplist::Find (s, "Gone") == nullptr);
 }
+
+// [edit] a mission opened as a world
+TEST_CASE ("A mission's text as a world's first save")
+{
+	const std::string scn = "BEGIN_DESC\r\nScript of the day\r\nEND_DESC\r\nBEGIN_ENVIRONMENT\r\n  System Sol\r\n  Date MJD 51982.5\r\n  Help tut,/a.htm\r\n  Script Tut/one\r\n  Playback Some flight\r\nEND_ENVIRONMENT\r\n"
+		"BEGIN_SHIPS\r\nGL-01:DeltaGlider\r\n  Script kept\r\nEND\r\nEND_SHIPS\r\n";
+	const std::string t = StartText (scn);
+	REQUIRE (t.find ("Script of the day") != std::string::npos);
+	REQUIRE (t.find ("Script kept") != std::string::npos);
+	REQUIRE (t.find ("Date MJD 51982.5") != std::string::npos);
+	REQUIRE (t.find ("Tut/one") == std::string::npos);
+	REQUIRE (t.find ("Playback") == std::string::npos);
+	REQUIRE (t.find ("Help") == std::string::npos);
+	TempRoot r;
+	WorldInfo w;
+	std::string err;
+	REQUIRE (NameFrom (r.str (), "# Welcome: to Orbiter?") == "Welcome to Orbiter");
+	REQUIRE (NameFrom (r.str (), "///") == "My world");
+	const std::string lng = NameFrom (r.str (), std::string (55, 'a') + "\xC3\xA9\xC3\xA9 and more of it");
+	REQUIRE (lng == std::string (55, 'a')); // (not half a letter)
+	REQUIRE (Create (r.str (), "Landing", "mission", t, w, err));
+	REQUIRE (NameFrom (r.str (), "Landing") == "Landing 2");
+	REQUIRE (CheckSave ((fs::path (w.dir) / "Saves" / "start.scn").string (), err));
+}

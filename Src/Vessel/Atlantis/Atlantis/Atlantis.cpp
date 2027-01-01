@@ -1465,6 +1465,25 @@ void Atlantis::clbkSetClassCaps (FILEHANDLE cfg)
 }
 
 // --------------------------------------------------------------
+// The gear set at once (VMSG_GEAR)
+// --------------------------------------------------------------
+int Atlantis::clbkGeneric (int msgid, int prm, void *context)
+{
+	if (msgid == VMSG_DOCKCOVER) { // (its port is in the payload bay)
+		if (*(const int*)context != 0) return 0;
+		if (prm >= 0) plop->SetDoorAction (prm ? AnimState::OPEN : AnimState::CLOSED, true);
+		return plop->BayDoorStatus.action == AnimState::OPEN ? 2 : 1;
+	}
+	if (msgid != VMSG_GEAR || status < 3) return 0; // (not before the orbiter is free from the tank)
+	if (prm >= 0) {
+		gear_status = prm ? AnimState::OPEN : AnimState::CLOSED, gear_proc = prm ? 1.0 : 0.0;
+		SetAnimation (anim_gear, gear_proc);
+		SetGearParameters (gear_proc);
+	}
+	return gear_proc < 1.0 ? 1 : 2;
+}
+
+// --------------------------------------------------------------
 // Set status from a VESSELSTATUS2 structure
 // --------------------------------------------------------------
 void Atlantis::clbkSetStateEx (const void *status)

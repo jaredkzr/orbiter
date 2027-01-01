@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #ifndef _WIN32
@@ -70,7 +71,7 @@ bool ParseStem (const std::string &stem, std::string &kind, int &number)
 	if (d == std::string::npos || d + 1 >= stem.size ()) return false;
 	for (size_t i = d + 1; i < stem.size (); i++) if (!std::isdigit ((unsigned char)stem[i])) return false;
 	kind = stem.substr (0, d);
-	if (kind != "autosave" && kind != "quick") return false;
+	if (kind != "autosave" && kind != "quick" && kind != "change") return false;
 	number = std::atoi (stem.c_str () + d + 1);
 	return true;
 }
@@ -121,6 +122,35 @@ bool Create (const std::string &root, const std::string &name0, const std::strin
 	}
 	out = w;
 	return true;
+}
+
+std::string StartText (const std::string &scenario)
+{
+	std::istringstream is (scenario);
+	std::string out, line;
+	bool env = false;
+	while (std::getline (is, line)) {
+		const std::string t = Trim (line), key = t.substr (0, t.find_first_of (" \t"));
+		if (t == "BEGIN_ENVIRONMENT") env = true;
+		else if (t == "END_ENVIRONMENT") env = false;
+		if (env && (key == "Script" || key == "Playback" || key == "Help")) continue;
+		out += line + "\n";
+	}
+	return out;
+}
+
+std::string NameFrom (const std::string &root, const std::string &title)
+{
+	std::string n;
+	for (char c : title) if ((unsigned char)c >= 32 && !std::strchr ("/\\:*?\"<>|#", c)) n += c;
+	n = Trim (n);
+	if (n.size () > 56) { // (room for a number; not in the middle of a letter)
+		size_t e = 56;
+		while (e && ((unsigned char)n[e] & 0xC0) == 0x80) e--;
+		n = Trim (n.substr (0, e));
+	}
+	if (n.empty () || n == "." || n == "..") n = "My world";
+	return FreeName (root, n);
 }
 
 bool Read (const std::string &worldDir, WorldInfo &out)
@@ -357,14 +387,14 @@ std::string NextSavePath (const std::string &worldDir, const std::string &kind)
 	return (fs::path (worldDir) / "Saves" / name).string ();
 }
 
-int RotateAutosaves (const std::string &worldDir, int keep, const std::string &protect)
+int RotateAutosaves (const std::string &worldDir, int keep, const std::string &protect, const std::string &kind)
 {
 	std::error_code ec;
 	auto same = [&](const std::string &a) {
 		return !protect.empty () && fs::weakly_canonical (fs::absolute (a, ec), ec) == fs::weakly_canonical (fs::absolute (protect, ec), ec);
 	};
 	std::vector<SaveInfo> autos;
-	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == "autosave" && !same (s.path)) autos.push_back (s);
+	for (const SaveInfo &s : Saves (worldDir)) if (s.kind == kind && !same (s.path)) autos.push_back (s);
 	// (by number: the newest are the highest, whatever the files' times)
 	std::sort (autos.begin (), autos.end (), [](const SaveInfo &a, const SaveInfo &b) { return a.number > b.number; });
 	int removed = 0;

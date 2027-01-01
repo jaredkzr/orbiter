@@ -1,0 +1,155 @@
+# [edit] The clock of the world's map (Src/Platform/posix/WorldShellTime.cpp):
+# the time runs, is held, goes faster; another date, later and earlier, with a
+# ship on an orbit, one on the ground and a station; refused with one in the
+# air. Stations on the map. Worlds go to TestWorlds6 (ShipEditTest.cmake).
+
+timeout 30
+waitfor @shell.stepin
+wait 20
+
+# it stands; it runs; it goes faster; held again
+lua t0 = oapi.get_simtime ()
+wait 30
+lua check ("stands", oapi.get_simtime () == t0, oapi.get_simtime () - t0)
+click @shell.time.run
+wait 50
+lua t1 = oapi.get_simtime (); check ("runs", t1 - t0 > 0.8 and t1 - t0 < 1.3, t1 - t0)
+click @shell.time.faster
+click @shell.time.faster
+wait 50
+lua t2 = oapi.get_simtime (); check ("at 100x", oapi.get_tacc () == 100 and t2 - t1 > 90 and t2 - t1 < 130, oapi.get_tacc () .. "x " .. t2 - t1)
+click @shell.time.slower
+wait 3
+lua check ("at 10x", oapi.get_tacc () == 10, oapi.get_tacc ())
+key P
+wait 3
+lua t3 = oapi.get_simtime ()
+wait 30
+lua check ("held by the key", oapi.get_simtime () == t3, oapi.get_simtime () - t3)
+key P
+wait 20
+lua t4 = oapi.get_simtime (); check ("runs on at 10x", t4 - t3 > 3 and t4 - t3 < 5, t4 - t3)
+click @shell.time.slower
+wait 3
+
+# a ship changed: the time is held for it
+lua E = oapi.get_objhandle ("Earth"); oapi.launch_orbit (E, {alt=700, inc=40, lan=40}, "DeltaGliderV", "A1"); oapi.launch_orbit (E, {alt=500, inc=51, lan=10}, "ISS", "S1")
+click @shell.back
+wait 20
+waitfor @shell.ship.S1
+click @shell.ship.S1
+waitfor @shell.ship.change
+wait 3
+lua t5 = oapi.get_simtime ()
+click @shell.ship.change
+waitfor @shell.edit.orbit
+wait 5
+lua t6 = oapi.get_simtime ()
+wait 20
+lua check ("ran until the change", t6 > t5, t6 - t5); check ("held for the change", oapi.get_simtime () == t6, oapi.get_simtime () - t6)
+
+# the station: put higher
+click @shell.edit.orbit
+wait 3
+click @shell.edit.ap
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 800
+key Tab
+wait 3
+click @shell.edit.go
+wait 15
+lua el, prm = vessel.get_interface ("S1"):get_elementsex (E); local a = (prm.ApD - oapi.get_size (E)) / 1e3; check ("the station moved", math.abs (a - 800) < 1, a)
+
+# another date, in the air: refused
+lua v = vessel.get_interface ("A1"); st = v:get_status (2); st.rvel = {x=0,y=0,z=0}; v:defset_status (st)
+wait 5
+click @shell.date
+waitfor @shell.date.go
+wait 3
+lua m0 = oapi.get_simmjd ()
+click @shell.date.go
+waitfor @shell.date.error
+lua check ("refused in the air", oapi.get_simmjd () == m0, "jumped")
+lua oapi.del_vessel ("A1")
+wait 10
+lua oapi.launch_orbit (E, {alt=700, inc=40, lan=40}, "DeltaGliderV", "A2")
+wait 10
+
+# 31 February: refused; then 29 February 2028, 06:30
+click @shell.date.day
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 30
+key Tab
+click @shell.date.month
+waitfor @shell.date.month.2
+wait 3
+click @shell.date.month.2
+wait 3
+click @shell.date.year
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 2028
+key Tab
+text 6
+key Tab
+text 30
+key Tab
+wait 3
+click @shell.date.go
+waitfor @shell.date.error
+lua check ("no 30 February", oapi.get_simmjd () < 61800, oapi.get_simmjd ())
+click @shell.date.day
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 29
+key Tab
+wait 3
+# (where the ship will be: from its elements, for the check in the session that follows)
+lua function rel (n) return vec.sub (oapi.get_globalpos (vessel.get_interface (n):get_handle ()), oapi.get_globalpos (oapi.get_objhandle ("Earth"))) end
+lua h = io.open ("TestWorlds6/was.lua", "w"); p = vessel.get_interface ("A2"):get_equpos (); q = vessel.get_interface ("DV-01"):get_equpos (); el, prm = vessel.get_interface ("A2"):get_elementsex (oapi.get_objhandle ("Earth")); h:write (string.format ("mjd = %.10f; lng = %.12f; lat = %.12f; L = %.12f; T = %.9f; a = %.6f", oapi.get_simmjd (), q.lng, q.lat, el.L, prm.T, el.a)); h:close ()
+click @shell.date.go
+wait 20
+waitfor @shell.date
+wait 20
+lua dofile ("TestWorlds6/was.lua"); E = oapi.get_objhandle ("Earth"); m = oapi.get_simmjd (); check ("29 February 2028, 06:30", math.abs (m - (61830 + 6.5 / 24)) < 2e-4, string.format ("%.5f", m))
+lua q = vessel.get_interface ("DV-01"):get_equpos (); check ("DV-01 where it stood", math.abs (q.lng - lng) < 1e-8 and math.abs (q.lat - lat) < 1e-8 and vessel.get_interface ("DV-01"):get_flightstatus () % 2 == 1, q.lng - lng)
+lua el, prm = vessel.get_interface ("A2"):get_elementsex (E); turn = 2 * math.pi; d = (el.L - L - turn * (m - mjd) * 86400 / T) % turn; if d > math.pi then d = d - turn end; check ("on along its orbit", math.abs (d) < 0.02 and math.abs (el.a - a) < 50, d .. " rad, a " .. el.a - a)
+lua check ("the station too", vessel.get_interface ("S1") ~= nil and not (vessel.get_interface ("S1"):get_flightstatus () % 2 == 1), "gone")
+lua check ("it stands", oapi.get_simtime () < 1, oapi.get_simtime ())
+
+# and back: a date before
+click @shell.date
+waitfor @shell.date.year
+wait 3
+click @shell.date.year
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 1969
+key Tab
+wait 3
+click @shell.date.day
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text 20
+key Tab
+wait 3
+click @shell.date.go
+wait 20
+waitfor @shell.date
+wait 20
+lua m = oapi.get_simmjd (); check ("20 February 1969", math.abs (m - (40272 + 6.5 / 24)) < 2e-4, string.format ("%.5f", m))
+waitfor @shell.stepin
+click @shell.stepin
+wait 60
+lua check ("the flight goes on", oapi.get_simtime () > 0.5 and oapi.get_tacc () == 1, oapi.get_simtime ())
+lua oapi.write_log ("WorldTime.input: at its end")
+wait 5
+exit

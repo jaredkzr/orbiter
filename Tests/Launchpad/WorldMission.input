@@ -1,0 +1,95 @@
+# [edit] A world saved as a mission and a mission opened as a world
+# (Src/Platform/posix/WorldsWindow.cpp, MissionsWindow.cpp, PlayerRun.cpp):
+# the mission "Zz test mission" is made, listed under Yours, opened as a
+# world, flown, and deleted. Worlds go to TestWorlds7 (ShipEditTest.cmake).
+
+timeout 30
+waitfor @shell.stepin
+wait 20
+lua function text (f) local h = io.open (f, "r"); if not h then return nil end; local t = h:read ("*a"); h:close (); return t end
+lua M = "Scenarios/My missions/Zz test mission.scn"; check ("not there yet", text (M) == nil, "left from before")
+lua oapi.launch_orbit (oapi.get_objhandle ("Earth"), {alt=500, inc=51, lan=10}, "DeltaGliderV", "A1")
+wait 10
+click @shell.dock.saves
+waitfor @worlds.mission
+click @worlds.mission
+waitfor @worlds.ask.about
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text Zz test mission
+click @worlds.ask.about
+wait 3
+text Meet A1 in orbit.
+wait 3
+click @worlds.ask.ok
+waitfor @worlds.note
+lua t = text (M); check ("written", t ~= nil and t:find ("Meet A1 in orbit.", 1, true) and t:find ("A1:DeltaGliderV", 1, true) and t:find ("DV-01", 1, true), "not as it should be"); check ("no world's", t ~= nil and not t:find ("BEGIN_WORLD", 1, true), "BEGIN_WORLD in it")
+# the same name again: refused
+click @worlds.mission
+waitfor @worlds.ask.about
+wait 5
+keydown Left Ctrl
+key A
+keyup Left Ctrl
+text zz test mission
+wait 3
+click @worlds.ask.ok
+waitfor @worlds.ask.error
+click @worlds.ask.cancel
+wait 3
+click @worlds.close
+wait 3
+
+# opened as a world
+click @shell.dock.missions
+waitfor @missions.item.My_missions/Zz_test_mission
+click @missions.item.My_missions/Zz_test_mission
+waitfor @missions.world
+wait 3
+click @missions.world
+wait 20
+waitfor @shell.stepin
+wait 20
+lua function text (f) local h = io.open (f, "r"); if not h then return nil end; local t = h:read ("*a"); h:close (); return t end
+lua check ("a world of it", text ("TestWorlds7/Zz test mission/Saves/start.scn") ~= nil and vessel.get_interface ("A1") ~= nil and vessel.get_interface ("DV-01") ~= nil, "no world"); check ("the first world is there", text ("TestWorlds7/My world/world.cfg") ~= nil, "gone")
+click @shell.stepin
+wait 40
+key F5
+wait 20
+lua check ("it can be saved", text ("TestWorlds7/Zz test mission/Saves/quick-0001.scn") ~= nil, "no save")
+key Escape
+waitfor "@ui:World map"
+click "@ui:World map"
+waitfor @shell.dock.missions
+wait 10
+
+# the mission flown as one, then back in the world: the mission deleted
+click @shell.dock.missions
+waitfor @missions.item.My_missions/Zz_test_mission
+click @missions.item.My_missions/Zz_test_mission
+waitfor @missions.fly
+wait 3
+click @missions.fly
+wait 60
+lua check ("flown", vessel.get_interface ("A1") ~= nil, "not open")
+key Escape
+waitfor "@ui:Back to your world"
+click "@ui:Back to your world"
+wait 20
+waitfor @shell.dock.missions
+wait 10
+click @shell.dock.missions
+waitfor @missions.item.My_missions/Zz_test_mission
+click @missions.item.My_missions/Zz_test_mission
+waitfor @missions.delete
+wait 3
+click @missions.delete
+waitfor @missions.delete.ok
+click @missions.delete.ok
+wait 10
+lua local h = io.open ("Scenarios/My missions/Zz test mission.scn", "r"); check ("deleted", h == nil, "still there"); if h then h:close () end
+lua oapi.write_log ("WorldMission.input: at its end")
+wait 5
+exit

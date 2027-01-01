@@ -468,6 +468,10 @@ public:
 	bool RenameWorld (const std::string &to, std::string &err);
 	/// The session goes on in a new world that starts from this moment
 	bool SaveWorldAs (const std::string &to, std::string &err);
+	/// [edit] The world as it is now as a mission of the player's (Scenarios/My missions), with what it is about
+	bool SaveMission (const std::string &name, const std::string &about, std::string &err);
+	/// A mission's start as a world of its own: its first save ("": err says why not)
+	std::string WorldFromMission (const std::string &scn, const std::string &title, std::string &err);
 	bool PlatformMouseCaptured () const { return bKeepFocus; }
 	bool IsBackdrop () const { return bBackdrop; }
 
@@ -550,6 +554,7 @@ protected:
 
 private:
 	std::unique_ptr<trajectory::Predictor> predictor; // (exists during a session)
+	bool savingMission = false; // [edit] (the save being written is no world's)
 	WorldBases worldBases; // [basebuilder] the bases the scenario carries (BEGIN_BASES)
 	baseedit::Editor baseEditor; // [basebuilder] live base edits
 	mutable basekit::Catalogue kit; // [basebuilder] Config/BaseKit/Catalogue.cfg

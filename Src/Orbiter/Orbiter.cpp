@@ -2014,7 +2014,7 @@ bool Orbiter::SaveScenario (const char *fname, const char *desc, int desc_type)
 	if (ofs) {
 		// save scenario state
 		pState->Write(ofs, desc, desc_type, 0);
-		if (world.Active ()) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
+		if (world.Active () && !savingMission) { // [basebuilder] (a save into the world: BEGIN_WORLD, BEGIN_SHIPDEFS)
 			std::vector<std::string> classes;
 			for (DWORD i = 0; i < g_psys->nVessel (); i++) {
 				const Vessel *v = g_psys->GetVessel (i);
@@ -2105,7 +2105,7 @@ std::string Orbiter::SaveWorld (const char *kind)
 	if (worldShell && worldShell->IsOn ()) worldShell->KeepPicture (path); // [start] (no flight to see: the last picture of one)
 #endif
 	// (the save the session was loaded from stays: Restart goes back to it)
-	if (!strcmp (kind, "autosave")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())));
+	if (!strcmp (kind, "autosave") || !strcmp (kind, "change")) worlds::RotateAutosaves (world.Dir (), 5, rootScenario.empty () ? std::string () : std::string (ScnPath (rootScenario.c_str ())), kind);
 	worlds::Touch (world.Dir ());
 	LOGOUT ("World %s: saved %s", world.Name ().c_str (), path.c_str ());
 	return path;

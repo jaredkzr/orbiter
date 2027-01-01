@@ -34,6 +34,8 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -350,4 +352,48 @@ bool Orbiter::SaveWorldAs (const std::string &to, std::string &err)
 	st.world = FolderOf (w.dir);
 	worldstart::WriteState (root, st);
 	return true;
+}
+
+bool Orbiter::SaveMission (const std::string &name0, const std::string &about, std::string &err)
+{
+	std::string dir (pConfig->CfgDirPrm.ScnDir), name (name0);
+	std::replace (dir.begin (), dir.end (), '\\', '/');
+	dir = (fs::path (dir) / "My missions").string ();
+	name.erase (0, name.find_first_not_of (" \t"));
+	name.erase (name.find_last_not_of (" \t") + 1);
+	if (name.empty ()) { err = "A mission needs a name."; return false; }
+	if (!worlds::ValidName (name, dir, err)) return false;
+	std::error_code ec;
+	auto low = [](std::string s) { for (char &c : s) c = (char)tolower ((unsigned char)c); return s; };
+	for (const auto &e : fs::directory_iterator (dir, ec))
+		if (low (e.path ().filename ().string ()) == low (name + ".scn")) { err = "There is already a mission called " + e.path ().stem ().string () + "."; return false; }
+	fs::create_directories (dir, ec);
+	if (ec) { err = "Cannot make the folder " + dir + ": " + ec.message (); return false; }
+	std::string text (about);
+	for (const char *w : { "BEGIN_", "END_" }) // (no section of the file begins or ends in it)
+		for (size_t p = 0; (p = text.find (w, p)) != std::string::npos;) text[p + strlen (w) - 1] = ' ';
+	const std::string path = Absolute ((fs::path (dir) / (name + ".scn")).string ());
+	savingMission = true;
+	const bool ok = SaveScenario (path.c_str (), text.c_str (), 0);
+	savingMission = false;
+	if (!ok) { err = "Cannot write " + path + "."; return false; }
+	if (worldShell) worldShell->KeepPicture (path);
+	LOGOUT ("Mission %s: saved %s", name.c_str (), path.c_str ());
+	return true;
+}
+
+std::string Orbiter::WorldFromMission (const std::string &scn, const std::string &title, std::string &err)
+{
+	if (!worlds::CheckSave (scn, err)) { err = "This mission cannot be opened as a world."; return ""; }
+	std::ifstream f (scn, std::ios::binary);
+	std::ostringstream text;
+	text << f.rdbuf ();
+	const std::string root = worlds::Root ();
+	worlds::WorldInfo w;
+	if (!worlds::Create (root, worlds::NameFrom (root, title), "mission", worlds::StartText (text.str ()), w, err)) return "";
+	const fs::path saves = fs::path (w.dir) / "Saves";
+	std::error_code ec;
+	fs::copy_file (playerui::SavePicture (scn), (saves / "start.jpg").string (), ec);
+	LOGOUT ("World %s: made of the mission %s", w.name.c_str (), scn.c_str ());
+	return Absolute ((saves / "start.scn").string ());
 }

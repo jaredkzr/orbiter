@@ -1718,6 +1718,13 @@ int DeltaGlider::clbkGeneric (int msgid, int prm, void *context)
 	case VMSG_PARTLOST: // (a part broke off: the core has applied the loss)
 		ssys_failure->MWSActivate();
 		return 1;
+	case VMSG_GEAR:
+		if (prm >= 0) ssys_gear->SetGear (prm != 0);
+		return ssys_gear->GearState().IsOpen() ? 2 : 1;
+	case VMSG_DOCKCOVER:
+		if (*(const int*)context != 0) return 0;
+		if (prm >= 0) ssys_docking->SetNcone (prm != 0);
+		return ssys_docking->NconeState().IsOpen() ? 2 : 1;
 	}
 	return 0;
 }

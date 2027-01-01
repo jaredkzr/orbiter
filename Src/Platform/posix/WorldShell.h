@@ -9,6 +9,10 @@
 //   or a place on the ground;
 // - a base (or a place) from nearby: its pads and runways, clicked in the
 //   scene or in the list, and the prebuilt ships to put there.
+// - a ship chosen can be changed ("Change", also in the flight menu): put
+//   elsewhere by the same clicks, on an orbit or at a state, turned, its
+//   tanks filled, removed (ShipEdit.h). The world is saved before the first
+//   change of a visit, and the changes but the removal can be undone.
 // Ships are put, boarded and left without loading anything; only another
 // world, another save or a mission is a new session.
 //
@@ -20,6 +24,7 @@
 #define __WORLDSHELL_H
 
 #include "OrbiterAPI.h"
+#include "ShipEdit.h"
 #include "ShipList.h"
 #include "WorldsWindow.h"
 #include "Vecmat.h"
@@ -46,6 +51,8 @@ public:
 	void Open (bool atStart = false);
 	/// The same, at the world's saves
 	void OpenSaves () { Open (); openSaves = true; }
+	/// The same, at a ship, to change it
+	void OpenShip (const std::string &name) { Open (); openShip = name; }
 	/// Between frames (the session loop): opening, holding the time, leaving
 	void Step ();
 	void Display () override;
@@ -74,7 +81,7 @@ public:
 
 private:
 	enum Page { MAP, WORLDS, SETTINGS, MISSIONS };
-	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE };
+	enum Card { CONTINUE, BASE, PLACE, SHIP, ORBIT, WHERE, EDIT, DATE };
 
 	void TurnOn ();
 	void TurnOff (); ///< the camera given back is the caller's
@@ -112,12 +119,44 @@ private:
 	void DrawPut (); ///< the ships to put at the chosen place, and the buttons
 	void DrawOrbitForm ();
 	void DrawWhere ();
+	void DrawBases (float h);
 	void DrawToast ();
+
+	// a ship changed (WorldShellEdit.cpp)
+	void DrawEdit ();
+	void DrawMove (Vessel *v);
+	bool DrawByShip (Vessel *v);  ///< beside another ship, or docked to it; false: not possible as chosen
+	void DrawTurn (Vessel *v);
+	void DrawFuel (Vessel *v);
+	void ReadState (const Vessel *v, const Planet *pl); ///< (edit.pos, edit.vel in edit.frame)
+	void TurnTo (const Vessel *v);
+	void BeginEdit (const Vessel *v);
+	void EndEdit ();              ///< back to the ship's card
+	void SeeShip (const Vessel *v); ///< the map at it: from nearby on the ground, else the globe turned to it
+	bool EditField (const char *label, const char *id, const char *anchor, double *v, const char *fmt, double lo = -1e300, double hi = 1e300);
+	/// The world saved before the first change of this visit, the ship kept for Undo.
+	/// False: it could not be saved (error says so), nothing is to be changed
+	bool BeforeEdit (const Vessel *v, shipedit::Before::What what, const Vessel *mate = nullptr);
+	void Edited (const std::string &err); ///< a change made ("") or refused
+	void MoveHere ();
+	void Undo ();
+
+	// the time (WorldShellTime.cpp)
+	void RunTime (bool run);      ///< the world's time runs while the map is open, or stands
+	void Warp (double w);
+	void StepTime ();
+	void DrawClock (float y, float h);
+	void OpenDate ();
+	void ReadDate (double mjd);
+	void DrawDate ();
+	void ToDate (double mjd);
+
+	void Remove ();
 	void Back ();
 
 	// what is chosen
 	struct Site { enum Kind { NONE, PAD, RUNWAY, GROUND, ORBIT } kind = NONE; int index = 0, end = 0; double lng = 0, lat = 0; } site;
-	std::string SiteRefusal (const Site &s, const std::string &cls) const;
+	std::string SiteRefusal (const Site &s, const std::string &cls, const Vessel *self = nullptr) const;
 	std::string SiteName (const Site &s) const;
 	void ChooseFirstFree (const Base *b);
 	void Put (bool getIn);
@@ -125,8 +164,10 @@ private:
 	std::string Where (const Vessel *v) const; ///< "Cape Canaveral", "Moon", "Earth orbit"
 	const Base *BaseOf (const Vessel *v) const;
 	std::vector<Vessel*> Ships () const;
+	std::vector<Vessel*> Stations () const; ///< on orbits, to dock to: nobody flies them
 
 	Orbiter *orbiter;
+	std::string openShip;      // (OpenShip)
 	bool on = false, wantOn = false, openSaves = false, atStart = false, building = false;
 	int cover = 0, settle = 0, frames = 0;
 	std::string boarding;      // the ship to step into as soon as it is whole
@@ -164,6 +205,32 @@ private:
 	bool Covered (const ImVec2 &p) const;
 	void KeepPanel ();
 	bool first = false;        // a new world, nothing done in it yet
+
+	struct {
+		std::string ship;      // the one being changed ("" none)
+		int tab = 0;           // move, turn, fuel
+		enum To { PLACE, ORBIT, SHIP, EXACT };
+		int to = PLACE;
+		std::string mate;      // (SHIP) the other one
+		int how = 0, side = 0; // beside it (shipedit::Side, as drawn), docked
+		double gap = 100.0;    // [m]
+		int port = -1, theirs = -1;
+		bool more = false;     // all of the orbit's numbers
+		bool asked = false;    // remove it? asked
+		int sliding = -1;      // (the tank whose slider is held, 1000 all of them)
+		bool fresh = true;     // (the numbers are to be read from the ship)
+		std::string body;      // (the body they are about)
+		launch::OrbitRequest orbit;
+		int frame = shipedit::ECLIPTIC;
+		Vector pos, vel;       // [km], [m/s]
+		shipedit::Attitude att; // [deg]
+		Vector spin;           // [deg/s]
+	} edit;
+	bool running = false;      // (the time: at warp; stands: warp is what it will run at)
+	double warp = 1.0;
+	struct { double day = 1, year = 2000, hour = 0, minute = 0; int month = 0; } when; // (the date asked for)
+	std::vector<shipedit::Before> undo; // (this visit's)
+	bool editSaved = false;    // (the world saved before this visit's first change)
 
 	std::vector<shiplist::Ship> ships;
 	std::string picture;       // of the last flight ("" none)
