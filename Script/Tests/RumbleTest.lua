@@ -26,15 +26,16 @@ local function launch(v, alt, speed, dive, pitch)
 	st.rpos = p0
 	local vground = 2 * math.pi / 86164.1 * (R + alt) * math.cos(e.lat)
 	st.rvel = vec.add(vec.mul(east, vground), vec.mul(path, speed))
-	st.arot = {x=math.atan2(y.z, z.z), y=-math.asin(z.x), z=math.atan2(y.x, x.x)}
+	st.arot = {x=math.atan2(z.y, z.z), y=-math.asin(z.x), z=math.atan2(y.x, x.x)}
 	v:defset_status(st)
 end
 
-local function fly(v, secs, ctl)
+local function fly(v, secs, ctl, hold)
 	local r = {n=0, d=0, a=0, sum={x=0, y=0, z=0}, w=0, aoa=0}
 	local m0, t0 = v:get_mass(), oapi.get_simtime()
 	while oapi.get_simtime() - t0 < secs do
 		for c, l in pairs(ctl or {}) do v:set_adclevel(c, l) end
+		if hold then hold() end
 		proc.wait_frames(1)
 		local d, a = v:get_rumble()
 		r.n = r.n + 1
@@ -62,13 +63,21 @@ local function main()
 	local r = fly(v, 5)
 	check("glide", r.d < 1e-5, "attached flow: " .. say(r))
 
-	-- the stall: held at a large angle of attack
+	-- the stick held back: the flight computer stops short of the stall
 	launch(v, 9000, 100, 20, 10)
 	fly(v, 6, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
-	r = fly(v, 30, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
-	check("stall", r.a > math.rad(0.1) and r.a < math.rad(1) and r.d > 0.0005 and r.d < 0.02 and r.mean < 0.05 * r.a, say(r))
+	r = fly(v, 15, {[AIRCTRL.ELEVATORTRIM] = 1, [AIRCTRL.ELEVATOR] = 1})
+	check("stall held off", r.aoa > 15 and r.aoa < 25 and r.a < math.rad(0.1), say(r))
+
+	-- the stall: put there again in every step, with the jets off (the flight computer would leave it)
+	local jets = v:get_rcsmode()
+	v:set_rcsmode(0)
+	local function stalled() launch(v, 9000, 100, 20, 20) end
+	fly(v, 2, nil, stalled)
+	r = fly(v, 15, nil, stalled)
+	check("stall", r.aoa > 30 and r.a > math.rad(0.1) and r.a < math.rad(1) and r.d > 0.0005 and r.d < 0.02 and r.mean < 0.05 * r.a, say(r))
 	check("stall felt", r.shake < 0.5, string.format("the felt acceleration changes by up to %.2f m/s2 in a step: no tremble in it", r.shake))
-	check("stall fuel", r.fuel < 1e-6, "no propellant against it")
+	v:set_rcsmode(jets)
 	for _, c in ipairs({AIRCTRL.ELEVATOR, AIRCTRL.ELEVATORTRIM}) do v:set_adclevel(c, 0) end
 
 	-- the entry, the attitude jets stopping every rotation: they have nothing to do with the tremble (as real forces it
