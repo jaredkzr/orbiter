@@ -395,7 +395,11 @@ std::shared_ptr<Predictor::Input> Predictor::Snapshot (const Vessel *v, const Bo
 	}
 	double thrust, ve;
 	Vector dir;
-	if (v->MainEngines (thrust, ve, dir)) in->accel = thrust / v->Mass(), in->exhaust = ve;
+	if (v->MainEngines (thrust, ve, dir)) {
+		// (engines that take their time to run up: a burn just lit has what it was planned with, not what they give so far)
+		if (v->Burn().phase == Vessel::BurnState::BURN && sim < v->Burn().lit + 10.0) thrust = std::max (thrust, v->Burn().thrust);
+		in->accel = thrust / v->Mass(), in->exhaust = ve;
+	}
 	else if (const warpflight::Drive *wd = v->WarpIf(); wd && wd->Arrived()) // (locked until its ring is folded)
 		in->accel = wd->Brakes().accel, in->exhaust = wd->Brakes().exhaust;
 	in->target = target;
@@ -808,10 +812,12 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			Deriv (t, y, k[0]);
 		} else if (toNode && Long (nextNode)) {
 			// (its direction: that at the node, had the ship coasted there)
-			const PState s (Coast (y[0], t, in.nodeT[nextNode] - t));
-			c.Bodies (in.nodeT[nextNode], s.r);
+			// (its time may be past: a burn before it ran on till now)
+			const double tn = std::max (t, in.nodeT[nextNode]);
+			const PState s (Coast (y[0], t, tn - t));
+			c.Bodies (tn, s.r);
 			const int r = c.Ref (s.r);
-			NodeState ns{in.nodeT[nextNode], in.bodies[r].body, s.r - c.G[r], s.v - c.GV[r]};
+			NodeState ns{tn, in.bodies[r].body, s.r - c.G[r], s.v - c.GV[r]};
 			NodeFrame (in.nodes[nextNode], s, ns);
 			ns.dvg = maneuver::ToGlobal (in.nodes[nextNode].dv, ns.fr, ns.fv);
 			pred->nodes.push_back (ns);

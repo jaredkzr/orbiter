@@ -21,6 +21,27 @@ wait 60
 waitfor @burncue
 lua plan = ahead (0)
 lua check ("planned", plan.periapsis and plan.apoapsis and not plan.impact and plan.apoapsis - plan.periapsis < 15, string.format ("%.1f x %.1f km", plan.periapsis or -1, plan.apoapsis or -1))
+# on the map: pulled along, a burn flown over its length stays where it is (its time is set in the panel)
+lua m = v:get_maneuvernode (0).mjd
+key M
+waitfor @map.node0
+drag @map.node0 @map.node0->@map.node0.retrograde*2 20
+wait 5
+lua check ("not_dragged", math.abs (v:get_maneuvernode (0).mjd - m) * 86400 < 0.01, "its time as planned")
+# ... and with another node before it a click selects it, and it stays selected (its handles are there)
+lua now = oapi.get_simmjd (); v:add_maneuvernode ({mjd = now + 0.5 * (m - now), dv = {x = 0.001, y = 0, z = 0}})
+waitfor @map.node1
+click @map.node0
+waitfor @map.node0.prograde
+click @map.node1
+wait 5
+waitfor @map.node1.prograde
+drag @map.node1 @map.node1->@map.node1.retrograde*2 20
+wait 5
+waitfor @map.node1.prograde
+lua check ("second", v:get_maneuvernodecount () == 2 and math.abs (v:get_maneuvernode (1).mjd - m) * 86400 < 0.01, "selected, its time as planned")
+lua v:del_maneuvernode (0)
+key M
 lua burnt, told, seen = 0, 0, 0
 lua function look () if v:get_thrustergrouplevel (THGROUP.MAIN) > 0.5 then burnt = burnt + 1; local a = ahead (-1); if a.impact then told = told + 1 end; if a.periapsis then seen = seen + 1 end end end
 lua oapi.set_tacc (10)
@@ -89,7 +110,7 @@ lua look ()
 lua oapi.set_tacc (10)
 wait 220
 lua look ()
-lua check ("no_impact", burnt > 8 and told == 0 and seen > 6, string.format ("looked %d times, told %d times, an orbit %d times", burnt, told, seen))
+lua check ("no_impact", burnt > 8 and told == 0 and seen == burnt, string.format ("looked %d times, told %d times, an orbit %d times", burnt, told, seen))
 lua pe, ap = orbit ()
 lua check ("flown", v:get_maneuvernodecount () == 0 and math.abs (pe - plan.periapsis) < 20 and math.abs (ap - plan.apoapsis) < 20, string.format ("%.1f x %.1f km", pe, ap))
 # braked too far: this burn ends on the ground, and the map says so before it, and while it burns

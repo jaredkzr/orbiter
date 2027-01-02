@@ -109,9 +109,10 @@ public:
 	OBJHANDLE WarpTarget () const;                      // nullptr: none chosen
 	bool SetWarpTarget (const std::string &name);       // a planet or moon of the Solar System
 	double ArrivalThrust () const;
-	const WARPPLAN &WarpPlan ();                        // from here, at most a second old
+	const WARPPLAN &WarpPlan (bool fresh = false);      // from here, a second old or so; why = PLANNING: not there yet. fresh: as of now, at the price of a frame
+	static const char *const PLANNING;
 	double DeltaVLeft () const;                         // [m/s] the main engines', with the bay's hydrogen
-	const char *WarpGoRefusal ();                       // nullptr: it goes now
+	const char *WarpGoRefusal (bool fresh = false);     // nullptr: it goes now
 	bool WarpGo (bool on);                              // sets off, or lets go
 	const WARPSTATE &WarpTrip () const { return trip; }
 	std::string WarpText (const std::string &what);     // target, distance, left, speed, burn: as shown

@@ -725,7 +725,7 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
   How it works: `OVP/VulkanClient/WarpField.h`, `Src/Orbiter/WarpLens.h`; any ship can have it (`oapiSetWarpField`). In tests
   `ORBITER_VK_WARPFIELD=0` is off, `ORBITER_VK_WARP_SPEED=<c>` draws it for that speed, `ORBITER_VK_WARP_FACE=<pixels>` sets the size of the planets' pictures.
 - The motion is the core's, for any ship: `Src/Orbiter/WarpPath` (speed, course, drop-out point; no Orbiter in it), `WarpFlight` (a vessel's
-  trip), and `oapiWarpPlan`, `oapiWarpEngage`, `oapiWarpDrop`, `oapiGetWarpState`, `oapiWarpPlanBurn`.
+  trip), and `oapiWarpPlan`, `oapiWarpPlanAhead` (without holding up the frame), `oapiWarpEngage`, `oapiWarpDrop`, `oapiGetWarpState`, `oapiWarpPlanBurn`.
 - `DgvWarpDrive` is what the ring and its field do (no Orbiter in it), `DgvWarpTrip` the trip's target, readouts and orders, `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
   systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`,
   `DGVRingHitTest` (collisions); the trips: `Warp.Path`, the look: `Warp.Lens`, `Scenario.DGVWarpTripTest` → `DGVWarpTripLoadTest`, `DGVWarpTurnLoadTest`,

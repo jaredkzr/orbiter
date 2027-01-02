@@ -45,11 +45,11 @@ Instrument_Orbit::Instrument_Orbit (Pane *_pane, INT_PTR _id, const Spec &spec, 
 		elref = (saveprm.elref ? saveprm.elref : _vessel->ElRef());
 		tgt = saveprm.tgt;
 		autoref = saveprm.autoref;
-		arrivals = saveprm.arrivals;
+		arrivals = saveprm.arrivals, warpArrivals = saveprm.warpArrivals;
 	} else {
 		elref = _vessel->ElRef();
 		tgt = 0;
-		arrivals = Arrivals ();
+		arrivals = Arrivals (), warpArrivals = WarpArrivals ();
 	}
 	shpel = new Elements(); TRACENEW
 	tgtel = new Elements(); TRACENEW
@@ -87,7 +87,7 @@ Instrument_Orbit::~Instrument_Orbit ()
 	saveprm.usr      = vessel;
 	saveprm.elref    = elref;
 	saveprm.autoref  = autoref;
-	saveprm.arrivals = arrivals;
+	saveprm.arrivals = arrivals, saveprm.warpArrivals = warpArrivals;
 	saveprm.tgt      = tgt;
 	saveprm.projmode = projmode;
 	saveprm.frmmode  = frmmode;
@@ -215,18 +215,23 @@ void Instrument_Orbit::SelectAutoRef ()
 int Instrument_Orbit::Arrivals () const
 {
 	const reltravel::Controller *trip = vessel->RelTripIf ();
+	return trip ? trip->Arrivals () : 0;
+}
+
+int Instrument_Orbit::WarpArrivals () const
+{
 	const warpflight::Drive *warp = vessel->WarpIf ();
-	return (trip ? trip->Arrivals () : 0) + (warp ? warp->Arrivals () : 0);
+	return warp ? warp->Arrivals () : 0;
 }
 
 void Instrument_Orbit::FollowRef ()
 {
-	const int n = Arrivals ();
-	const bool arrived = n != arrivals;
-	arrivals = n;
+	const int n = Arrivals (), w = WarpArrivals ();
+	const bool letGo = w != warpArrivals, arrived = letGo || n != arrivals;
+	arrivals = n, warpArrivals = w;
 	// (let go by a warp drive: about its target, though its planet may still pull harder there)
 	const warpflight::Drive *warp = vessel->WarpIf ();
-	const CelestialBody *at = arrived && warp && warp->Arrived () && warp->Target () ? warp->Target () : vessel->ElRef ();
+	const CelestialBody *at = letGo && warp && warp->Arrived () && warp->Target () ? warp->Target () : vessel->ElRef ();
 	if (autoref && at && at != elref && (arrived || !elref || at->System () != elref->System ())) SetRef (at);
 }
 

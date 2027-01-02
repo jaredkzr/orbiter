@@ -1945,9 +1945,14 @@ if (ORBITER_TEST_EXE)
 			if (EXISTS "${CMAKE_SOURCE_DIR}/Tests/Input/${test_name}.scn")
 				set(InputScene "${CMAKE_SOURCE_DIR}/Tests/Input/${test_name}.scn")
 			endif()
+			# (in real time: what is worked out in the background, which fixed-step runs wait for)
+			set(InputStep "--fixedstep=0.02")
+			if (test_name STREQUAL "WarpPlanAhead")
+				set(InputStep)
+			endif()
 			add_test(
 				NAME "Input.${test_name}"
-				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${InputScene}" "--fixedstep=0.02"
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${InputScene}" ${InputStep}
 				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 			)
 			# (the others were written with the Orbiter layout)

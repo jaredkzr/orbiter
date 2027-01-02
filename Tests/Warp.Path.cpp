@@ -254,3 +254,25 @@ TEST_CASE ("Let go within a giant's pull, the burn counts the whole fall", "[war
 	CHECK (a.pass.vel.length () == Approx (vp).epsilon (0.002));
 	CHECK (a.dv.length () == Approx (std::fabs (vp - std::sqrt (mu / a.pass.at.length ()))).epsilon (0.01));
 }
+
+TEST_CASE ("A weak engine burns past a quarter of the way round, and still ends in a circle", "[warp]")
+{
+	// at Mars, 600 km up: more than an hour and a half, its end beyond 90 degrees from the lowest point
+	const double mu = 4.28e13, rp = 3.39e6 + 6e5;
+	const std::vector<Source> src { { mu, [](double) { return Vector (); } } };
+	for (const auto &c : { std::pair<double, double> (4000, 0.5), std::pair<double, double> (8000, 1.0) }) {
+		INFO (c.first << " m/s, " << c.second << " m/s^2");
+		const Engine e { c.second, 4e4 };
+		const Vector vel (0, 0, -c.first);
+		Vector at;
+		double t;
+		REQUIRE (DropPoint (vel, mu, rp, 1.1e7, 3000, Vector (0, -1, 0), at, t));
+		const Arrival a = Arrive (at, vel, 0, src, 0, 1e9, e, 3 * t);
+		const double r = a.burn.at.length ();
+		CHECK (dotp (a.burn.at, a.pass.at) < 0);
+		CHECK (std::fabs (dotp (a.burn.at, a.burn.vel)) < 1e-3 * r * a.burn.vel.length ());
+		CHECK (a.burn.vel.length () == Approx (std::sqrt (mu / r)).epsilon (0.001));
+		CHECK (dotp (crossp (a.burn.at, a.burn.vel), crossp (a.pass.at, a.pass.vel)) > 0); // (round the same way)
+		CHECK (a.burn.low > 3.39e6);
+	}
+}

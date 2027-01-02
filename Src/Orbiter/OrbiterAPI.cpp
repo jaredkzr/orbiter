@@ -690,15 +690,30 @@ DLLEXPORT bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on)
 	return v->SetRelDrive (accel, on);
 }
 
+// (false: it cannot go)
+static bool Write (const warpflight::Plan &p, WARPPLAN *plan)
+{
+	memset (plan, 0, sizeof (WARPPLAN));
+	if ((plan->why = p.why)) return false;
+	plan->time = p.time, plan->distance = p.length, plan->speed = p.top;
+	plan->height = p.height, plan->passHeight = p.passHeight, plan->match = p.match, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
+	return true;
+}
+
 DLLEXPORT bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan)
 {
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !plan || !g_psys->isVessel (v)) return false;
-	memset (plan, 0, sizeof (WARPPLAN));
-	const warpflight::Plan p (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }));
-	if ((plan->why = p.why)) return false;
-	plan->time = p.time, plan->distance = p.length, plan->speed = p.top;
-	plan->height = p.height, plan->passHeight = p.passHeight, plan->match = p.match, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
+	return Write (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }), plan);
+}
+
+DLLEXPORT bool oapiWarpPlanAhead (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !plan || !g_psys->isVessel (v)) return false;
+	warpflight::Plan p;
+	if (!v->Warp ().AskAhead (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }, p)) return false;
+	Write (p, plan);
 	return true;
 }
 
