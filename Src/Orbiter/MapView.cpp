@@ -715,13 +715,13 @@ void MapView::DrawWarpTrip (ImDrawList *dl)
 
 static void TargetBox (ImDrawList *dl, const ImVec2 &s, ImU32 col, const char *name)
 {
-	const float r = 12.0f, k = 5.0f;
+	const float r = ui::Px (12), k = ui::Px (5), w = ui::Px (2);
 	for (int i = 0; i < 4; i++) { // (a box's corners)
 		float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f;
-		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * (r - k), s.y + sy * r), col, 2.0f);
-		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * r, s.y + sy * (r - k)), col, 2.0f);
+		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * (r - k), s.y + sy * r), col, w);
+		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * r, s.y + sy * (r - k)), col, w);
 	}
-	dl->AddText (ImVec2 (s.x + r + 5.0f, s.y - 7.0f), col, name);
+	dl->AddText (ImVec2 (s.x + r + ui::Px (5), s.y - 0.5f * ImGui::GetFontSize ()), col, name);
 }
 
 // a warp trip's target, where it is seen through the field; in the dark aft of a ship faster than light: on its side

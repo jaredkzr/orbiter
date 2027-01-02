@@ -1960,6 +1960,17 @@ namespace {
 	const double WARP_FACE_WIDE = 48.0 * RAD; // a body wider than this (half its angle) takes a cube's faces, as wide
 }
 
+double Scene::WarpRadius (OBJHANDLE body) const
+{
+	VECTOR3 g;
+	oapiGetGlobalPos (body, &g);
+	const double R = oapiGetSize (body), d = length (camPos - g);
+	if (d - R > 30e3) return R;
+	double lng, lat, rad;
+	oapiGlobalToEqu (body, camPos, &lng, &lat, &rad);
+	return std::min (R + oapiSurfaceElevation (body, lng, lat), d - 0.5);
+}
+
 double Scene::WarpExtent (VPlanet *p) const
 {
 	return std::max ({ p->Extent (), 1.01 * p->Size (), p->Air () && p->Air ()->Present () ? p->Air ()->GlowRadius () : 0.0 });
@@ -2014,7 +2025,7 @@ void Scene::UpdateWarp ()
 
 	// the bodies there, the largest eight; nothing nearer than most of the way to the nearest ground is bent, nor the
 	// ship (by a landed one the ground about it is as it was)
-	struct Seen { VPlanet *p; VECTOR3 rel; double d, ang; };
+	struct Seen { VPlanet *p; VECTOR3 rel; double d, ang, R; };
 	std::vector<Seen> seen;
 	warpDepth = 1e30;
 	for (auto &it : Visuals ()) {
@@ -2025,7 +2036,7 @@ void Scene::UpdateWarp ()
 		const VECTOR3 r = g - camPos;
 		const double d = length (r), sz = p->Size ();
 		warpDepth = std::min (warpDepth, std::max (0.8 * (d - sz), 1.0));
-		if (sz / std::max (d, sz) * PixPerRad () >= 0.5) seen.push_back ({ p, r, d, sz / std::max (d, 1.0001 * sz) });
+		if (sz / std::max (d, sz) * PixPerRad () >= 0.5) { const double R0 = WarpRadius (it.first); seen.push_back ({ p, r, d, R0 / d, R0 }); }
 	}
 	warpDepth = std::max (warpDepth, length (camPos - sp) + 2.0 * R);
 	std::sort (seen.begin (), seen.end (), [](const Seen &x, const Seen &y) { return x.ang > y.ang; });
@@ -2110,7 +2121,7 @@ void Scene::UpdateWarp ()
 			PutWarpFace (nf++, k);
 		}
 		if (nf == first) continue; // (its picture comes with this frame)
-		const double sz = s_.p->Size (), air = s_.p->Air () && s_.p->Air ()->Present () ? s_.p->Air ()->AtmRadius () / sz - 1.0 : 0.0;
+		const double sz = s_.R, air = s_.p->Air () && s_.p->Air ()->Present () ? s_.p->Air ()->AtmRadius () / sz - 1.0 : 0.0;
 		Put (f.body[n], ViewDir (s_.rel / s_.d), s_.ang);
 		auto t = warpThen.find (s_.p->Handle ());
 		Put (f.bodyThen[n], ViewDir (t != warpThen.end () ? t->second : -s_.rel) / sz, air);
@@ -2132,7 +2143,13 @@ void Scene::PutWarpFace (int i, int layer)
 	WarpFieldRenderer::Frame &f = *(WarpFieldRenderer::Frame*)warpFrame;
 	const WarpFace &x = warpFace[layer];
 	Put (f.faceRow[3 * i], ViewDir (x.r), 1.0 / x.tan), Put (f.faceRow[3 * i + 1], ViewDir (x.u), x.P), Put (f.faceRow[3 * i + 2], ViewDir (x.f), layer);
-	Put (f.faceCam[i], ViewDir (x.cam) / oapiGetSize (x.body), 1.0 / x.tanY);
+	// (taken from as good as here, for how high it is: as it is, its sign says - by the ground single precision has no more to say)
+	VECTOR3 g;
+	oapiGetGlobalPos (x.body, &g);
+	const VECTOR3 now = camPos - g;
+	const double R = WarpRadius (x.body), h = length (now) - R;
+	const bool here = h < 30.0 || length (now - x.cam) < 1e-3 * h;
+	Put (f.faceCam[i], ViewDir (x.cam) / R, (here ? -1.0 : 1.0) / x.tanY);
 }
 
 void Scene::FillWarpSky (const void *display, float starGain)

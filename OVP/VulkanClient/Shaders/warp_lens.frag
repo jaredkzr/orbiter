@@ -77,20 +77,21 @@ vec3 BodyLight (int b, vec3 s, vec3 dx, vec3 dy)
 	float edge = 1.0;
 	vec3 at = vec3 (0.0);
 	for (int f = f0; f < f0 + n; f++) { // (the face it is most in the middle of)
-		vec3 q = Shown (s, up, P, im, wf.faceCam[f].xyz);
+		vec3 q = Shown (s, up || wf.faceCam[f].w < 0.0, P, im, wf.faceCam[f].xyz);
 		vec3 c = vec3 (dot (wf.faceRow[3 * f].xyz, q), dot (wf.faceRow[3 * f + 1].xyz, q), dot (wf.faceRow[3 * f + 2].xyz, q));
 		if (c.z <= 0.0) continue;
-		float m = max (abs (c.x) * wf.faceRow[3 * f].w, abs (c.y) * wf.faceCam[f].w) / c.z;
+		float m = max (abs (c.x) * wf.faceRow[3 * f].w, abs (c.y) * abs (wf.faceCam[f].w)) / c.z;
 		if (m < edge) edge = m, best = f, at = c;
 		if (wf.faceRow[3 * f + 2].w > WF_FACES - 1.5 && m < 0.99) break; // (the first of them, and the finest)
 	}
 	if (best < 0) return vec3 (0.0);
 	vec2 uv = at.xy / at.z;
+	up = up || wf.faceCam[best].w < 0.0;
 	vec3 q = Shown (sx, up, Px, Impact (b, sx), wf.faceCam[best].xyz);
 	vec2 ux = vec2 (dot (wf.faceRow[3 * best].xyz, q), dot (wf.faceRow[3 * best + 1].xyz, q)) / max (dot (wf.faceRow[3 * best + 2].xyz, q), 1e-3 * at.z) - uv;
 	q = Shown (sy, up, Py, Impact (b, sy), wf.faceCam[best].xyz);
 	vec2 uy = vec2 (dot (wf.faceRow[3 * best].xyz, q), dot (wf.faceRow[3 * best + 1].xyz, q)) / max (dot (wf.faceRow[3 * best + 2].xyz, q), 1e-3 * at.z) - uv;
-	vec2 k = vec2 (0.5, -0.5) * vec2 (wf.faceRow[3 * best].w, wf.faceCam[best].w);
+	vec2 k = vec2 (0.5, -0.5) * vec2 (wf.faceRow[3 * best].w, abs (wf.faceCam[best].w));
 	float layer = wf.faceRow[3 * best + 2].w;
 	vec3 c = layer > WF_FACES - 1.5 ? textureGrad (sharp, vec3 (uv * k + 0.5, 0.0), ux * k, uy * k).rgb : textureGrad (faces, vec3 (uv * k + 0.5, layer), ux * k, uy * k).rgb;
 	return c * wf.faceRow[3 * best + 1].w;

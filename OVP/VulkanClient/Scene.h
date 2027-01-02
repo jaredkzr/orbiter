@@ -946,6 +946,7 @@ private:
 	void PutWarpFace (int i, int layer);
 	void FillWarpSky (const void *display, float starGain); // (the frame's parameters, known as the sky is drawn; GalaxySky::Display)
 	bool RenderFar (bool fine);  // a picture of a planet for it, in the probe's turn (fine: the one as large as the scene); false: none due
+	double WarpRadius (OBJHANDLE body) const; // the sphere its ground is taken as: near it, as high as it is there
 	double WarpExtent (class VPlanet *p) const; // how far from its centre a body is seen, its light with it
 	struct WarpFace { OBJHANDLE body; int kind; double tan, tanY; VECTOR3 r, u, f, cam; float P; uint64_t taken; }; // (its camera: axes (global), place from the body's centre; taken: 0 never)
 	WarpFace warpFace[13] = {};  // (WarpFieldRenderer::FACES; the last: what the seat's view shows of the body that fills it, kind 6)

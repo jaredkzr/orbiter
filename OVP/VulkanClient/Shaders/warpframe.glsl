@@ -33,7 +33,7 @@ layout(std140, set = WF_SET, binding = 0) uniform WarpFrame {
 	vec4 bodyThen[WF_BODIES]; // the camera's place from its centre in the last frame [radii], the height of its air [radii]
 	vec4 bodyFace[WF_BODIES]; // its first face, their number, how far it gives light [radii]
 	vec4 faceRow[WF_FACES * 3]; // view now -> the face's camera; w: 1 / tan (half its width); its scale of light; its layer (the last: the picture of what the seat's view shows)
-	vec4 faceCam[WF_FACES];     // where it was taken from, from the body's centre [radii]; w: 1 / tan (half its height)
+	vec4 faceCam[WF_FACES];     // where it was taken from, from the body's centre [radii]; w: 1 / tan (half its height), negative: from as good as here
 	vec4 sun[WF_SUNS];       // direction, sine of the angular radius
 	vec4 sunColour[WF_SUNS];
 } wf;
