@@ -104,6 +104,9 @@ set(headless_src
 	Transfer.cpp
 	Conics.cpp
 	RelTravel.cpp
+	WarpFlight.cpp
+	WarpPath.cpp
+	WorldCard.cpp
 	RelFlight.cpp
 	StarClass.cpp
 	StarTargets.cpp

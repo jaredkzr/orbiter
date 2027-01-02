@@ -269,6 +269,16 @@ set_target_properties(Relativity.Kinematics PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_test(NAME Relativity.Kinematics COMMAND $<TARGET_FILE:Relativity.Kinematics>)
 set_tests_properties(Relativity.Kinematics PROPERTIES TIMEOUT 120)
 
+# The way of a warp drive between the bodies: speed, course, drop-out point, arrival burn
+add_executable(Warp.Path Warp.Path.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/WarpPath.cpp
+	${CMAKE_SOURCE_DIR}/Src/Orbiter/Vecmat.cpp)
+target_include_directories(Warp.Path PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Warp.Path Catch2::Catch2WithMain)
+set_target_properties(Warp.Path PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Warp.Path COMMAND $<TARGET_FILE:Warp.Path>)
+set_tests_properties(Warp.Path PROPERTIES TIMEOUT 60)
+
 # Kinds of stars (the Relativistic Travel MFD's list of targets)
 add_executable(Stars.Class Stars.Class.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/StarClass.cpp)
 target_include_directories(Stars.Class PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
@@ -698,6 +708,16 @@ if (ORBITER_TEST_EXE)
 	# relativistic flight: the ideal drive, clocks, impacts at speed, prediction
 	set_tests_properties(Scenario.RelFlightTest PROPERTIES TIMEOUT 120)
 	set_tests_properties(Scenario.RelTripTest PROPERTIES TIMEOUT 400)
+	# ... at rest by planets and moons, big and small: held there, under time warp, disengaged
+	set_tests_properties(Scenario.RelHoldTest PROPERTIES TIMEOUT 200)
+	# ... one ship to Proxima b and home, saved and loaded on the way
+	set_tests_properties(Scenario.RelRoundTripTest PROPERTIES TIMEOUT 200 FIXTURES_SETUP RelRoundTrip)
+	add_test(
+		NAME Scenario.RelRoundTripBackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/RelRoundTrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.RelRoundTripBackTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED RelRoundTrip)
 	# interstellar flight: deep space, ship-time warp, a trip to a star
 	set_tests_properties(Scenario.InterstellarTest PROPERTIES TIMEOUT 400)
 	# black holes: orbit, hover and fall in a Kerr spacetime
@@ -774,6 +794,28 @@ if (ORBITER_TEST_EXE)
 		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 	)
 	set_tests_properties(Scenario.DGVRingPlaybackTest PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED DGVRingRecording)
+	# ... and its trips: to the Moon and to Mars, saved under way
+	set_tests_properties(Scenario.DGVWarpTripTest PROPERTIES TIMEOUT 300 FIXTURES_SETUP DGVWarpTrip)
+	add_test(
+		NAME Scenario.DGVWarpTripLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVWarpTripRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTripLoadTest PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED DGVWarpTrip)
+	add_test(
+		NAME Scenario.DGVWarpTurnLoadTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Tests/DGVWarpTurnRoundtrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTurnLoadTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVWarpTrip)
+	set_tests_properties(Scenario.DGVWarpArrivalTest PROPERTIES TIMEOUT 300)
+	set_tests_properties(Scenario.DGVWarpTripRecordTest PROPERTIES TIMEOUT 120 FIXTURES_SETUP DGVWarpTripRecording)
+	add_test(
+		NAME Scenario.DGVWarpTripPlaybackTest
+		COMMAND ${ORBITER_TEST_EXE} "--scenariox=${ORBITER_BINARY_ROOT_DIR}/Scenarios/Playback/DGVWarpTrip.scn" "--fixedstep=0.02"
+		WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+	)
+	set_tests_properties(Scenario.DGVWarpTripPlaybackTest PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED DGVWarpTripRecording)
 	set_tests_properties(Scenario.DGVWarpTest PROPERTIES TIMEOUT 300)
 	set_tests_properties(Scenario.BlackHoleTidesTest PROPERTIES TIMEOUT 120 ENVIRONMENT "ORBITER_DAMAGE=1")
 	# the Solar System's neighbours: stars of the catalogue, a binary's orbit, the origin in another system
@@ -1649,7 +1691,7 @@ if (ORBITER_TEST_EXE)
 
 		# [edit] a ship changed on the map, put by another one; the map's clock (Src/Platform/posix/WorldShellEdit.cpp, WorldShellTime.cpp)
 		set(_editWorlds 4)
-		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission)
+		foreach(_edit ShipEdit ShipMeet WorldTime WorldMission StarSystems)
 			add_test(
 				NAME "Launchpad.${_edit}"
 				COMMAND ${CMAKE_COMMAND} "-DEXE=$<TARGET_FILE:${OrbiterTgt}>" "-DROOT=${ORBITER_BINARY_ROOT_DIR}" "-DSCRIPT=${_edit}" "-DWORLDS=TestWorlds${_editWorlds}"
@@ -1895,9 +1937,14 @@ if (ORBITER_TEST_EXE)
 			if (EXISTS "${CMAKE_SOURCE_DIR}/Tests/Input/${test_name}.scn")
 				set(InputScene "${CMAKE_SOURCE_DIR}/Tests/Input/${test_name}.scn")
 			endif()
+			# (in real time: what is worked out in the background, which fixed-step runs wait for)
+			set(InputStep "--fixedstep=0.02")
+			if (test_name STREQUAL "WarpPlanAhead")
+				set(InputStep)
+			endif()
 			add_test(
 				NAME "Input.${test_name}"
-				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${InputScene}" "--fixedstep=0.02"
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${InputScene}" ${InputStep}
 				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
 			)
 			# (the others were written with the Orbiter layout)
@@ -1919,6 +1966,19 @@ if (ORBITER_TEST_EXE)
 		)
 		set_tests_properties(Input.LaunchLost PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED WorldFixture
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_WORLDS_DIR=TestWorlds;ORBITER_WORLD_AUTOSAVE_MIN=0;ORBITER_KEYS=Orbiter;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/World/LaunchLost.input")
+
+		# The scenes that start on a surface: their ship can leave it with the fuel it has
+		foreach(_scene "Exoplanets/TRAPPIST-1 e - On the shore" "Sky/Lunar night")
+			string(REGEX REPLACE "^[^/]*/|[^A-Za-z0-9/]" "" _sceneName "${_scene}")
+			string(REPLACE "/" "" _sceneName "${_sceneName}")
+			add_test(
+				NAME "Input.LiftOff.${_sceneName}"
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${CMAKE_SOURCE_DIR}/Scenarios/${_scene}.scn" "--fixedstep=0.02"
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties("Input.LiftOff.${_sceneName}" PROPERTIES TIMEOUT 120
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_SKY=0;ORBITER_MFD_WINDOWS=0;ORBITER_KEYS=Orbiter;ORBITER_NO_SAVE=1;ORBITER_LOG=${ORBITER_BINARY_ROOT_DIR}/Testing/logs/Input.LiftOff.${_sceneName}.log;ORBITER_VK_TEST_INPUT=${CMAKE_SOURCE_DIR}/Tests/Input/Scenes/LiftOff.input")
+		endforeach()
 
 		# [creator] Creator mode (Src/Orbiter/Creator, Src/Platform/posix/CreatorPage.h),
 		# driven by scripted input (Tests/Creator/*.input; Tests/Creator/CreatorTest.cmake

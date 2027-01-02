@@ -246,7 +246,7 @@ void VesselBase::PostUpdate ()
 	}
 	// Check periodically for proxy-bodies
 	// (each step while relativistic: a fast vessel crosses spheres of influence within seconds)
-	if (fstatus == FLIGHTSTATUS_FREEFLIGHT && (td.SimT1 > proxyT || Relativistic())) {
+	if (fstatus == FLIGHTSTATUS_FREEFLIGHT && (td.SimT1 > proxyT || Relativistic() || Carried())) {
 		UpdateProxies ();
 		proxyT = td.SimT1 + 100.0;  // update every 100 seconds
 	}

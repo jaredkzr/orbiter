@@ -84,12 +84,12 @@ bool OrbitOf (const Vessel *v, const Planet *pl, launch::OrbitRequest &q);
 
 /// its heading (from north, to the east), pitch and bank (to the right) over the body's horizon [rad]
 struct Attitude { double heading = 0, pitch = 0, bank = 0; };
-Attitude AttitudeOf (const Vessel *v, const Planet *pl);
+Attitude AttitudeOf (const Vessel *v, const CelestialBody *pl);
 /// turned so (on the ground: only its heading)
-std::string Turn (Vessel *v, const Planet *pl, const Attitude &a);
+std::string Turn (Vessel *v, const CelestialBody *pl, const Attitude &a);
 enum Way { PROGRADE, RETROGRADE, NORMAL, ANTINORMAL, OUTWARD, INWARD };
 /// turned with its nose that way on its orbit about the body
-std::string Face (Vessel *v, const Planet *pl, Way w);
+std::string Face (Vessel *v, const CelestialBody *pl, Way w);
 /// its spin about its own axes: nose up, nose right, right wing down [rad/s]
 std::string Spin (Vessel *v, const Vector &rate);
 Vector SpinOf (const Vessel *v);

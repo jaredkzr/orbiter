@@ -1,0 +1,80 @@
+# The trip planned in the background (Tests/Input/WarpPlanAhead.scn, in real time: fixed-step runs wait for it): no frame is held
+# up, no plan is shown under another target, engaging works it out afresh, and a ship or the session may go while it is at it.
+lua v = vessel.get_focusinterface ()
+lua other = vessel.get_interface ("DGV-2")
+lua ch = function (c) return v:get_channel ("dgv:warp:" .. c) end
+lua function aim (t) return v:do_action ("warp_target:" .. t) end
+wait 30
+lua aim ("Moon"); check ("begun", ch ("burn") == 0 and ch ("can_go") == 0, "nothing to show yet")
+wait 60
+lua moon = ch ("burn"); check ("there", moon > 500 and moon < 8000 and ch ("can_go") == 1, string.format ("the Moon %.0f m/s", moon))
+lua aim ("Mars"); check ("another", ch ("burn") == 0 and ch ("can_go") == 0, "not the Moon's")
+wait 60
+lua mars = ch ("burn"); check ("its_own", math.abs (mars - moon) > 1000, string.format ("Mars %.0f m/s", mars))
+# there and back while it is at it: each time the one asked for last
+lua aim ("Saturn"); ch ("burn"); aim ("Moon"); ch ("burn"); aim ("Mars"); ch ("burn"); aim ("Moon"); check ("to_and_fro", ch ("burn") == 0, "none of them yet")
+wait 60
+lua b = ch ("burn"); check ("the_last", math.abs (b - moon) < 0.05 * moon, string.format ("the Moon %.0f m/s", b))
+# refreshed every second, it stays there to be read
+lua gaps, seen = 0, 0
+lua function look () if ch ("burn") == 0 then gaps = gaps + 1 end; seen = seen + 1 end
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua look ()
+wait 45
+lua check ("refreshed", gaps == 0 and seen == 24, string.format ("read %d times, %d times not there", seen, gaps))
+# a ship that goes while its trip is worked out
+lua other:do_action ("warp_target:Phobos"); other:get_channel ("dgv:warp:burn"); oapi.del_vessel ("DGV-2")
+wait 60
+lua check ("gone", vessel.get_interface ("DGV-2") == nil and ch ("burn") > 500, "the other ship, as it was planning")
+# engaged in the frame its target is chosen in: no plan yet, one is made for it
+lua aim ("Mars"); none = ch ("can_go") == 0; went = v:do_action ("toggle:wd_go"); check ("engaged", none and went and ch ("phase") == 1, "before the plan was there")
+wait 60
+lua v:do_action ("toggle:wd_go"); check ("let_go", ch ("phase") == 0, "here")
+# and the end of the session
+lua aim ("Saturn"); ch ("burn")
+exit

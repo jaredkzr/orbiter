@@ -1,0 +1,146 @@
+# The star systems on the world's map (Src/Platform/posix/WorldShell.cpp): one
+# chosen from the list, its star, its planet; a ship put about it, none on its
+# ground from so far; a ship in deep space found by its name, and flown. Worlds
+# go to TestWorlds8 (ShipEditTest.cmake).
+
+timeout 20
+waitfor @shell.stepin
+wait 10
+lua function target () local h = oapi.get_cameratarget (); return h and oapi.get_objname (h) or "none" end
+click @shell.back
+wait 20
+lua check ("earth", target () == "Earth", target ())
+waitfor @shell.body.Moon
+
+click @shell.systems
+waitfor @shell.system.Alpha_Centauri
+click @shell.system.Alpha_Centauri
+waitfor @shell.body.Proxima
+wait 20
+lua check ("its star", target () == "AlphaCentauriA", target ())
+click @shell.body.Proxima
+wait 20
+lua check ("another star", target () == "Proxima", target ())
+# (nothing can be put about a star)
+click @shell.dock.put
+wait 5
+click 960,540
+wait 30
+lua check ("nothing about a star", vessel.get_count () == 1 and target () == "Proxima", vessel.get_count () .. " ships, at " .. target ())
+waitfor "@shell.body.Proxima_b"
+click @shell.body.Proxima_b
+wait 20
+lua check ("its planet", target () == "Proxima b", target ())
+# (its card, the ship's hover margin on it)
+waitfor @shell.card.hover
+
+# a ship about it
+click @shell.dock.put
+waitfor @shell.where.orbit
+click @shell.where.orbit
+waitfor @shell.put.only
+wait 5
+click @shell.put.only
+wait 30
+lua n = vessel.get_count ()
+lua v = vessel.get_interface (n - 1)
+lua name = v:get_name ()
+lua check ("in orbit there", n == 2 and oapi.get_objname (v:get_gravityref ()) == "Proxima b", n .. " ships, " .. name)
+
+# (the one put there is the one weighed, not picked from the list)
+click "@shell.body.Proxima_b"
+waitfor "@shell.card.hover.DV-02"
+
+# none on its ground from here
+click @shell.dock.map
+wait 5
+click 960,540
+waitfor @shell.put.only
+wait 5
+click @shell.put.only
+wait 30
+lua check ("not on the ground", vessel.get_count () == 2, vessel.get_count () .. " ships")
+
+# the ship in deep space: seen, and flown
+lua st = v:get_status (2)
+lua st.rbody = oapi.get_objhandle ("Sun")
+lua st.rpos = {x = 1e16, y = 2e15, z = 0}
+lua st.rvel = {x = 0, y = 0, z = 0}
+lua st.status = 0
+lua v:defset_status (st)
+wait 10
+click @shell.dock.map
+wait 5
+click "@shell.ship.DV-02"
+wait 30
+lua check ("deep space", target () == name, target ())
+# (among the bodies of the nearest system)
+waitfor @shell.body.Earth
+waitfor @shell.getin
+click @shell.getin
+wait 60
+lua check ("flown", vessel.get_focusinterface ():get_name () == name and select (2, oapi.get_cameramode ()) == "cockpit", vessel.get_focusinterface ():get_name ())
+# the map at it again
+key Escape
+waitfor "@ui:World map"
+click "@ui:World map"
+waitfor @shell.systems
+wait 20
+lua check ("the map at it", target () == name, target ())
+# (the card weighs the ship flown now)
+click @shell.body.Earth
+waitfor "@shell.card.hover.DV-02"
+
+# changed in deep space: beside another ship there, its rotation
+lua function apart () return vec.length (vec.sub (vessel.get_interface ("DV-01"):get_globalpos (), vessel.get_interface ("DV-02"):get_globalpos ())) end
+# (from a system of few bodies: the list's end is in sight)
+click @shell.systems
+waitfor @shell.system.Alpha_Centauri
+click @shell.system.Alpha_Centauri
+waitfor @shell.body.Proxima
+wait 20
+click "@shell.ship.DV-01"
+waitfor @shell.ship.change
+click @shell.ship.change
+waitfor @shell.edit.ship
+click @shell.edit.ship
+waitfor @shell.edit.beside
+wait 5
+click @shell.edit.go
+wait 30
+lua check ("to deep space", apart () > 20 and apart () < 500, string.format ("%.1f m apart", apart ()))
+lua d0 = vec.sub (vessel.get_interface ("DV-01"):get_globalpos (), vessel.get_interface ("DV-02"):get_globalpos ())
+click @shell.edit.side.2
+wait 5
+click @shell.edit.go
+wait 30
+lua d1 = vec.sub (vessel.get_interface ("DV-01"):get_globalpos (), vessel.get_interface ("DV-02"):get_globalpos ())
+lua check ("moved there", vec.dotp (d0, d1) < 0 and math.abs (vec.length (d1) - vec.length (d0)) < 1, string.format ("%.2f m, then %.2f m the other way", vec.length (d0), vec.length (d1)))
+click @shell.edit.turn
+waitfor @shell.edit.spin.stop
+click @shell.edit.done
+wait 5
+
+# by a star: turned over it
+lua v = vessel.get_interface ("DV-01")
+lua st = v:get_status (2)
+lua st.rbody = oapi.get_objhandle ("Proxima")
+lua st.rpos = {x = 3e10, y = 0, z = 0}
+lua st.rvel = {x = 0, y = 0, z = 6e4}
+lua st.status = 0
+lua v:defset_status (st)
+wait 10
+click "@shell.ship.DV-01"
+waitfor @shell.ship.change
+click @shell.ship.change
+waitfor @shell.edit.turn
+click @shell.edit.turn
+waitfor @shell.edit.heading
+click @shell.edit.prograde
+wait 10
+lua w = vec.unit (vec.sub (oapi.get_globalvel (v:get_handle ()), oapi.get_globalvel (oapi.get_objhandle ("Proxima"))))
+lua m = v:get_rotationmatrix ()
+lua n = {x = m.m13, y = m.m23, z = m.m33}
+lua check ("prograde by a star", vec.dotp (w, n) > 0.999, string.format ("%.4f", vec.dotp (w, n)))
+lua oapi.write_log ("StarSystems.input: at its end")
+exit

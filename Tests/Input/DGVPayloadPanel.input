@@ -35,11 +35,23 @@ wait 2
 click @vc.516
 wait 30
 lua is ("folding", ch ("dgv:warp:state"), 8)
-# keys it gives nothing to do nothing; an empty slot can be chosen; the drive is fixed to the ship
+# nowhere to go yet; the target is chosen in the payload window; an empty slot can be chosen; the drive is fixed to the ship
+lua look (-0.6475, 0.4069, 6.1139)
+wait 2
+click @vc.519
+wait 5
+lua is ("not_engaged", ch ("dgv:warp:phase"), 0)
 lua look (-0.6328, 0.3930, 6.1094)
 wait 2
 click @vc.520
+wait 20
+lua is ("window", ch ("dgv:payload_window"), 1)
+lua v:do_action ("warp_target:Mars")
+wait 10
+lua check ("burn_shown", ch ("dgv:warp:burn") > 1000, string.format ("%.0f m/s", ch ("dgv:warp:burn")))
+lua v:do_action ("window:payload")
 wait 5
+lua is ("window_shut", ch ("dgv:payload_window"), 0)
 lua look (-0.6286, 0.4055, 6.1703)
 wait 2
 click @vc.521

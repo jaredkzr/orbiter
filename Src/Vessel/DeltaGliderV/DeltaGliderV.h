@@ -89,6 +89,7 @@ public:
 	int CargoSlot () const;                             // 1..4: the pilot's choice, before that the first one loaded
 	void ChooseCargo (int key) { cargoSlot = key; }
 	const osys::PayloadType *CargoType (int key) const; // nullptr: empty
+	std::string CargoText (const std::string &name);    // a line's text (PayloadLine::text)
 	bool CargoValue (int key, const std::string &channel, double &v) const;   // "ship:...": the ship's own
 	std::string CargoLegend (int key, const osys::PayloadKey &k) const;
 	bool CargoFunction (int key, int n);                // its n-th key, from 1
@@ -98,8 +99,24 @@ public:
 	double WarpEnergy () const;                         // 0..1 in its flywheels
 	const char *WarpRefusal (DgvWarpDrive::Order what) { return warp.Refusal (what, WarpShip ()); }   // nullptr: it can now
 	bool WarpOrder (DgvWarpDrive::Order what, bool on = true);
+	// what keeps the drive's next order from being given, and what puts it right here and now (nullptr: nothing)
+	struct WarpLack { std::string why; const char *fix = nullptr; const char *control = nullptr; int door = -1; };
+	WarpLack WarpLacks ();
+	void WarpMend (const WarpLack &l);
 	bool WarpHold (bool on);                            // the ring stops where it is, or goes on
 	bool WarpRing ();                                   // one key: unfolds or folds it, stops it on its way, and sends it back
+	// ... and its trips (DgvWarpTrip.cpp): one target, where it would take the ship and what it costs there
+	OBJHANDLE WarpTarget () const;                      // nullptr: none chosen
+	bool SetWarpTarget (const std::string &name);       // a planet or moon of the Solar System
+	double ArrivalThrust () const;
+	const WARPPLAN &WarpPlan (bool fresh = false);      // from here, a second old or so; why = PLANNING: not there yet. fresh: as of now, at the price of a frame
+	static const char *const PLANNING;
+	double DeltaVLeft () const;                         // [m/s] the main engines', with the bay's hydrogen
+	const char *WarpGoRefusal (bool fresh = false);     // nullptr: it goes now
+	bool WarpGo (bool on);                              // sets off, or lets go
+	const WARPSTATE &WarpTrip () const { return trip; }
+	std::string WarpText (const std::string &what);     // target, distance, left, speed, burn: as shown
+	bool WarpPassAhead () const;                        // arrived, and the burn at the lowest point still to come
 	OBJHANDLE Payload (int section) const { return slot[section] ? GetAttachmentStatus (slot[section]) : nullptr; }
 
 	// The main engines' gimbals [deg], left and right: pitch (+: pushes the nose up) and yaw (+: to the right), within
@@ -240,6 +257,15 @@ private:
 	int WarpItem () const;                                      // of the bay's items, -1: none
 	DgvWarpDrive::Ship WarpShip ();
 	void WarpStep (double simdt);
+	bool WarpStrip (const std::string &q, double &v);           // (the channels dgv:warp:... of the trip)
+	void WarpTripStep (DgvWarpDrive::Orders &o, double simdt);
+	std::string warpTarget;                                     // a body's name
+	WARPPLAN plan {};
+	WARPSTATE trip {};
+	double planAt = -1e9, planSimT = -1e30;                     // [s] real time, flight time
+	OBJHANDLE planFor = nullptr;
+	bool underWay = false;                                      // a step ago
+	bool sysRan = false;                                        // its systems have been stepped since it was loaded
 	void CheckBay ();                                           // what is no longer attached is no longer aboard
 
 	int modelidx;

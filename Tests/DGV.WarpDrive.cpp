@@ -228,6 +228,51 @@ TEST_CASE ("warp drive: trouble brings the field down; the ring can still be fol
 	}
 }
 
+TEST_CASE ("warp drive: under way, and let go", "[dgv][warp]")
+{
+	Rig r;
+	r.Open ();
+	r.s.energy = 1;
+	CHECK (std::string (r.d.Refusal (Order::Go, r.s)) == "bring the field up first");
+	r.o.field = true;
+	r.Run (DgvWarpDrive::RISE - 1);
+	CHECK (r.d.Refusal (Order::Go, r.s));                   // (not half up)
+	r.Run (2);
+	CHECK_FALSE (r.d.Refusal (Order::Go, r.s));
+	r.o.go = r.s.moving = true;
+	r.s.energy = 0.5;
+	r.Run (1);
+	CHECK (r.d.Now () == State::Warp);
+	CHECK (r.d.Field () == 1);
+	CHECK (std::string (r.d.Refusal (Order::Fold, r.s)) == "drop out first");
+	CHECK (std::string (r.d.Refusal (Order::Charge, r.s)) == "drop out first");
+	SECTION ("there: the field comes down by itself") {
+		r.s.moving = false;
+		r.Run (0.1);
+		CHECK_FALSE (r.o.go);
+		CHECK_FALSE (r.o.field);
+		CHECK (r.d.Now () == State::Collapsing);
+	}
+	SECTION ("let go by the pilot: it stays up, and can go on") {
+		r.o.go = r.s.moving = false;
+		r.Run (1);
+		CHECK (r.o.field);
+		CHECK (r.d.Now () == State::FieldUp);
+		CHECK_FALSE (r.d.Refusal (Order::Go, r.s));
+	}
+	SECTION ("the field switched off, the ring ordered in, trouble, no charge: let go") {
+		SECTION ("field") { r.o.field = false; }
+		SECTION ("ring") { r.o.unfold = false; }
+		SECTION ("trouble") { r.s.damaged = true; }
+		SECTION ("power") { r.s.power = false; }
+		SECTION ("charge") { r.s.energy = 0; }
+		r.Run (0.1);
+		CHECK_FALSE (r.o.go);
+		CHECK_FALSE (r.o.field);
+		CHECK (r.d.Now () != State::Warp);
+	}
+}
+
 TEST_CASE ("warp drive: kept as it was", "[dgv][warp]")
 {
 	Rig r;

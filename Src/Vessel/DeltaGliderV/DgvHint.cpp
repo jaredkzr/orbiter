@@ -8,10 +8,31 @@ using namespace dgvui;
 
 DgvHint::DgvHint (DeltaGliderV &s, DgvCockpit &c) : ImGuiDialog ((std::string ("Cabin: ") + s.GetName ()).c_str (), {8, 8}), ship (s), cockpit (c) {}
 
+void DgvHint::Trip (ImVec2 size)
+{
+	const WARPSTATE &t = ship.WarpTrip ();
+	if (size.x < 1 || size.y < 1) return;
+	ImDrawList *dl = ImGui::GetBackgroundDrawList ();
+	ImFont *f = ImGui::GetFont ();
+	const float u = size.y / 1080, big = 20 * u, small = 13 * u, col = 150 * u, w = 4 * col, h = 62 * u;
+	const ImVec2 o ((size.x - w) / 2, 92 * u);      // (under the menu bar)
+	dl->AddRectFilled (o, ImVec2 (o.x + w, o.y + h), Ink (PAPER, 0.85f), 6 * u);
+	const char *label[] = {"Target", "Distance", "Time left", "Speed"}, *what[] = {"target", "distance", "left", "speed"};
+	for (int i = 0; i < 4; i++) {
+		const std::string s = i == 3 && t.phase == 1 ? "Turning" : ship.WarpText (what[i]);
+		const float x = o.x + (i + 0.5f) * col;
+		dl->AddText (f, small, ImVec2 (x - f->CalcTextSizeA (small, 1e6f, 0, label[i]).x / 2, o.y + 8 * u), Ink (DIM), label[i]);
+		dl->AddText (f, big, ImVec2 (x - f->CalcTextSizeA (big, 1e6f, 0, s.c_str ()).x / 2, o.y + 26 * u), Ink (TEXT), s.c_str ());
+	}
+	dl->AddRectFilled (ImVec2 (o.x + 6 * u, o.y + h - 5 * u), ImVec2 (o.x + w - 6 * u, o.y + h - 3 * u), Ink (TEXT, 0.15f));
+	dl->AddRectFilled (ImVec2 (o.x + 6 * u, o.y + h - 5 * u), ImVec2 (o.x + 6 * u + (w - 12 * u) * (float)std::clamp (t.progress, 0.0, 1.0), o.y + h - 3 * u), Ink (ACCENT, 0.9f));
+}
+
 void DgvHint::Display ()
 {
 	const ImGuiIO &io = ImGui::GetIO ();
 	if (io.DisplaySize.x > 1 && io.DisplaySize.y > 1) cockpit.PointerAt (2 * io.MousePos.x / io.DisplaySize.x - 1, 1 - 2 * io.MousePos.y / io.DisplaySize.y);
+	if (oapiGetFocusObject () == ship.GetHandle () && ship.WarpTrip ().phase) Trip (io.DisplaySize);
 	if (oapiGetFocusObject () != ship.GetHandle () || !cockpit.Shown () || !oapiCameraInternal ()) return;
 	const ImVec2 size = io.DisplaySize;
 	if (size.x < 1 || size.y < 1) return;

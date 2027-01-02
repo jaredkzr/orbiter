@@ -66,6 +66,7 @@ private:
 	// the relativistic trip: the way to the arrival, where the drive
 	// reverses and brakes, where the target will be
 	void DrawRelTrip (ImDrawList *dl);
+	void DrawWarpTrip (ImDrawList *dl);
 	// outside the map, in the cockpit with the HUD on: the trip's target,
 	// the way to turn, the next event's countdown
 	void DrawTripCue ();
@@ -74,6 +75,7 @@ private:
 	// the bodies at departure and arrival, the ejection burn and asymptote
 	void DrawTransferPlan (ImDrawList *dl);
 	void DrawPanels (const trajectory::Prediction *pred);
+	float cueBottom = 0.0f; // the burn cue's lower edge on the screen
 	void DrawBurnCue (const trajectory::Prediction *pred);
 	void UpdateWarp ();
 

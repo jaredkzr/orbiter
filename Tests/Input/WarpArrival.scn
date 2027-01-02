@@ -1,0 +1,50 @@
+BEGIN_DESC
+The arrival burn at the Moon, planned and flown: Tests/Input/WarpArrival.input
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.6685767396
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship DGV-1
+END_FOCUS
+
+BEGIN_CAMERA
+  TARGET DGV-1
+  MODE Extern
+  FOV 50.00
+END_CAMERA
+
+BEGIN_MFD Left
+  TYPE Orbit
+  PROJ Ship
+  REF Earth
+END_MFD
+
+BEGIN_MFD Right
+  TYPE Orbit
+  PROJ Ship
+  REF Earth
+END_MFD
+
+BEGIN_SHIPS
+DGV-1:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 6771000.0 0.00000 51.6 30.0 0.0 280.0 51982.6685767396
+  AROT 180 0 0
+  PRPLEVEL 0:1.000 1:1.000
+  GEAR 0 0
+  BAY 1 1
+  RADIATOR 1 1
+  SYS PRESET running
+  SYS CTRL rad_switch 1
+  SYS CTRL bay_power 1
+  SYS CTRL wd_unfold 1
+  SYS CTRL wd_field 1
+  SYS ACC warp 1e8
+  WARPDRIVE 1 1 0
+  PAYLOAD warp_drive 0
+END
+END_SHIPS

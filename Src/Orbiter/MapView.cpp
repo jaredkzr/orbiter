@@ -3,6 +3,7 @@
 
 #include "MapView.h"
 #include "UiAnchor.h"
+#include "UiTheme.h"
 #include "Orbiter.h"
 #include "Camera.h"
 #include "Psys.h"
@@ -12,6 +13,8 @@
 #include "Maneuver.h"
 #include "Transfer.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
+#include "MenuInfoBar.h"
 #include "Relativity.h"
 #include "Pane.h"
 #include "Astro.h"
@@ -320,6 +323,7 @@ void MapView::Display ()
 	UpdateWarp ();
 	labels.clear();
 	marked.clear();
+	screentop::Cue (cueBottom = 0.0f);
 	if (on) DrawMap (pred.get());
 	else {
 		DrawBurnCue (pred.get());
@@ -370,7 +374,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 	// (on a relativistic trip: its own way drawn instead. The prediction
 	// keeps the drive as it is now, past where it will reverse)
 	const reltravel::Controller *trip = RelTripOf (g_focusobj);
-	if (pred && !(trip && trip->Engaged () && g_focusobj->Relativistic ())) {
+	if (pred && !g_focusobj->Carried () && !(trip && trip->Engaged () && g_focusobj->Relativistic ())) {
 		for (const auto &seg : pred->segs) {
 			std::vector<Vector> pts;
 			std::vector<double> ts;
@@ -466,6 +470,7 @@ void MapView::DrawMap (const trajectory::Prediction *pred)
 
 	DrawTransferPlan (dl);
 	DrawRelTrip (dl);
+	DrawWarpTrip (dl);
 	DrawNodes (dl, pred);
 
 	// add a node: click on the trajectory
@@ -692,6 +697,22 @@ void MapView::DrawRelTrip (ImDrawList *dl)
 	DrawMarker (dl, w.arrive, COL, label.c_str (), SHAPE_SQUARE);
 }
 
+void MapView::DrawWarpTrip (ImDrawList *dl)
+{
+	const warpflight::Drive *d = g_focusobj->WarpIf ();
+	if (!d || d->Now () == warpflight::IDLE || !d->Target ()) return;
+	const ImU32 COL = IM_COL32 (90, 200, 255, 230);
+	const std::vector<Vector> &path = d->Path ();
+	if (path.size () > 1) {
+		// (what is still ahead: one point of it each half second)
+		std::vector<Vector> ahead (1, g_focusobj->GPos ());
+		for (size_t i = d->PathNext (); i + 1 < path.size (); i++) ahead.push_back (path[i]);
+		ahead.push_back (d->DropOut ());
+		DrawPath (dl, ahead, COL, 2.0f, !d->Carried ());
+	}
+	DrawMarker (dl, d->DropOut (), COL, ("Drop-out, " + TripTimeStr (d->TimeLeft ())).c_str (), SHAPE_SQUARE);
+}
+
 void MapView::DrawTripCue ()
 {
 	reltravel::Controller *c = RelTripOf (g_focusobj);
@@ -741,7 +762,7 @@ void MapView::DrawTripCue ()
 	ImGuiIO &io = ImGui::GetIO ();
 	ImVec2 sz = ImGui::CalcTextSize (line.c_str ());
 	// (below a manoeuvre's cue)
-	ImVec2 p (0.5f * (io.DisplaySize.x - sz.x), g_focusobj->ManeuverNodes ().empty () ? 40.0f : 90.0f);
+	ImVec2 p (0.5f * (io.DisplaySize.x - sz.x), g_focusobj->ManeuverNodes ().empty () ? 40.0f : std::max (90.0f, cueBottom + 8.0f));
 	dl->AddText (ImVec2 (p.x + 1.0f, p.y + 1.0f), IM_COL32 (0, 0, 0, 200), line.c_str ());
 	dl->AddText (p, COL, line.c_str ());
 	uianchor::Set ("reltrip.cue", p.x, p.y);
@@ -758,7 +779,7 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 	for (size_t i = 0; i < nodes.size() && i < pred->nodes.size(); i++) {
 		const trajectory::NodeState &ns = pred->nodes[i];
 		if (!ns.ref) continue;
-		Vector gp (NodeAnchor (pred, i) + ns.r);
+		Vector gp (NodeAnchor (pred, i) + ns.at);
 		ImVec2 s;
 		if (!Project (gp, s) || Occluded (gp)) continue;
 		bool sel = ((int)i == selNode);
@@ -785,7 +806,7 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 
 		// handles: prograde/retrograde, normal/antinormal, radial out/in
 		Vector pro, nml, rad;
-		maneuver::Frame (ns.r, ns.v, pro, nml, rad);
+		maneuver::Frame (ns.fr, ns.fv, pro, nml, rad);
 		const Vector axes[3] = { pro, nml, rad };
 		const ImU32 cols[3] = { COL_PRO, COL_NML, COL_RAD };
 		double eps = 1e-3 * (gp - camPos).length();
@@ -843,7 +864,8 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 				*c += ddv;
 				g_focusobj->SetManeuverNode ((DWORD)selNode, n);
 			}
-		} else if (drag == Drag::NODE && Dist2 (mouse, dragOrigin) > 9.0f) {
+		} else if (drag == Drag::NODE && !n.ref && Dist2 (mouse, dragOrigin) > 9.0f) {
+			// (one flown over its length has no path through it to go along: its time is set in the panel)
 			// move the node along the trajectory: to the closest point to the mouse
 			double now = td.SimT1, bestT = -1.0;
 			float best = 1e9f;
@@ -895,7 +917,7 @@ void MapView::DrawPanels (const trajectory::Prediction *pred)
 			double energy = 0.5 * dotp (v, v) - mu / rl;
 			Vector h (crossp (r, v));
 			double p = dotp (h, h) / mu;
-			double e = energy < 0.0 ? sqrt (std::max (0.0, 1.0 + 2.0 * energy * p / mu)) : 1.0;
+			double e = sqrt (std::max (0.0, 1.0 + 2.0 * energy * p / mu));
 			if (energy < 0.0) {
 				double a = -mu / (2.0 * energy);
 				ImGui::Text ("Pe %s   Ap %s   T %s", MapDistStr (a * (1.0 - e) - ref->Size()).c_str(),
@@ -1060,7 +1082,10 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 	}
 
 	ImGuiIO &io = ImGui::GetIO();
-	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, 8.0f), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
+	// (clear of the menu bar, a trip's strip and the messages; its size: the last frame's)
+	static ImVec2 size (360.0f, 60.0f);
+	const float above = screentop::ForCue (size.x, size.y);
+	ImGui::SetNextWindowPos (ImVec2 (io.DisplaySize.x * 0.5f, (above > 0.0f ? above : ImGui::GetMainViewport ()->Pos.y) + ui::Px (8)), ImGuiCond_Always, ImVec2 (0.5f, 0.0f));
 	ImGui::SetNextWindowBgAlpha (0.6f);
 	if (ImGui::Begin ("##burncue", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
 		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs)) {
@@ -1075,6 +1100,11 @@ void MapView::DrawBurnCue (const trajectory::Prediction *pred)
 			float f = (float)(1.0 - dv / std::max (1e-6, n.dv.length()));
 			ImGui::ProgressBar (std::clamp (f, 0.0f, 1.0f), ImVec2 (ImGui::GetFontSize() * 16.0f, 0));
 		} else if (n.autoburn) ImGui::TextDisabled ("Autopilot armed");
+		size = ImGui::GetWindowSize ();
+		const ImVec2 at (ImGui::GetWindowPos ());
+		cueBottom = at.y + size.y;
+		screentop::Cue (cueBottom);
+		uianchor::Set ("burncue", at.x + 0.5f * size.x, at.y);
 	}
 	ImGui::End ();
 }

@@ -12,12 +12,15 @@
 
 #include "Vecmat.h"
 
+class CelestialBody;
+
 namespace maneuver {
 
 	struct Node {
 		double mjd;            ///< time of the (impulsive) velocity change
 		Vector dv;             ///< [m/s] x: prograde, y: orbit normal, z: radial outward
 		bool autoburn = false; ///< flown by the burn autopilot
+		const CelestialBody *ref = nullptr; ///< the body whose orbital frame dv is in (nullptr: the reference body at the node)
 	};
 
 	/// Unit vectors of the orbital frame for position r and velocity v

@@ -20,7 +20,7 @@ public:
 private:
 	void Pose ();
 	void Shape ();                                           // the hulls it collides with, as it stands
-	void Glow (double simdt, double field, double energy);
+	void Glow (double simdt, double field, double energy, double work);
 	MGROUP_TRANSFORM *Keep (MGROUP_TRANSFORM *t) { parts.emplace_back (t); return t; }
 	VESSEL4 &v;
 	UINT mesh;

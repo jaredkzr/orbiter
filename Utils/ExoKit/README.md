@@ -34,6 +34,12 @@ files are committed.
 
 ## Assumed
 
+`Estimated = ...` and `Assumed = ...` list which of mass, size, temperature,
+air, surface and rotation are not measured: the world card on the map, in Object
+information and in the trip's target list marks them (`Src/Orbiter/WorldCard.h`).
+`Surface` is the ground in words, `SurfaceTemp` the temperature without air,
+`AtmTemperature` that of the air [K].
+
 Everything the archive does not give is filled in and marked "assumed" in
 the files: the orbits' nodes (and the inclinations of the radial velocity
 planets: 60 deg, the median of random orientations), radii of the radial

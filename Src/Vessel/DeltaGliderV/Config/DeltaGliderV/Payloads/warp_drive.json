@@ -10,15 +10,23 @@
  "warp": true,
  "panel": {
   "status": [
-   {"label": "STATE", "channel": "ship:dgv:warp:state", "names": ["STOWED", "UNFOLDING", "UNFOLDED", "CHARGING", "READY", "FIELD UP", "COLLAPSING", "FAULT", "FOLDING", "STOPPED"]},
-   {"label": "RING", "channel": "ship:dgv:warp:way", "scale": 100, "unit": "%", "full": 100},
+   {"label": "TO", "text": "ship:warp:target", "when": "ship:dgv:warp:under_way"},
+   {"label": "DISTANCE", "text": "ship:warp:distance", "when": "ship:dgv:warp:under_way"},
+   {"label": "TIME LEFT", "text": "ship:warp:left", "when": "ship:dgv:warp:under_way"},
+   {"label": "SPEED", "text": "ship:warp:speed", "when": "ship:dgv:warp:under_way"},
+   {"label": "STATE", "channel": "ship:dgv:warp:state", "names": ["STOWED", "UNFOLDING", "UNFOLDED", "CHARGING", "READY", "FIELD UP", "COLLAPSING", "FAULT", "FOLDING", "STOPPED", "AT WARP"], "when": "ship:dgv:warp:idle"},
+   {"label": "RING", "channel": "ship:dgv:warp:way", "scale": 100, "unit": "%", "full": 100, "when": "ship:dgv:warp:ring_out"},
+   {"label": "TARGET", "text": "ship:warp:target", "when": "ship:dgv:warp:set"},
+   {"label": "BURN", "text": "ship:warp:burn", "when": "ship:dgv:warp:set", "caution": "ship:dgv:warp:short"},
    {"label": "FLYWHEELS", "channel": "ship:dgv:warp:energy", "scale": 100, "unit": "MJ", "full": 100},
-   {"label": "FIELD", "channel": "ship:dgv:warp:field", "scale": 100, "unit": "%", "full": 100}
+   {"label": "FIELD", "channel": "ship:dgv:warp:field", "scale": 100, "unit": "%", "full": 100, "when": "ship:dgv:warp:idle"}
   ],
   "keys": [
    {"label": ["UNFOLD", "STOP", "FOLD"], "by": "ship:dgv:warp:next", "action": "ship:toggle:wd_unfold", "lit": "ship:dgv:warp:moving", "ready": "ship:dgv:warp:can_ring"},
    {"label": "CHARGE", "action": "ship:toggle:wd_charge", "lit": "ship:sys:ctrl:wd_charge", "ready": "ship:dgv:warp:can_charge"},
-   {"label": "FIELD", "action": "ship:toggle:wd_field", "lit": "ship:sys:ctrl:wd_field", "ready": "ship:dgv:warp:can_field"}
+   {"label": "FIELD", "action": "ship:toggle:wd_field", "lit": "ship:sys:ctrl:wd_field", "ready": "ship:dgv:warp:can_field"},
+   {"label": ["ENGAGE", "DROP OUT"], "by": "ship:dgv:warp:under_way", "action": "ship:toggle:wd_go", "lit": "ship:dgv:warp:under_way", "ready": "ship:dgv:warp:can_go"},
+   {"label": "TARGET", "action": "ship:window:payload", "lit": "ship:dgv:payload_window", "ready": "ship:dgv:warp:can_target"}
   ]
  },
  "top": [

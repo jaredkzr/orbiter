@@ -8,6 +8,8 @@
 #include "Select.h"
 #include "Log.h"
 #include "Maneuver.h"
+#include "RelTravel.h"
+#include "WarpFlight.h"
 #include "MFDUI.h"
 #include <algorithm>
 #include <cmath>
@@ -25,7 +27,7 @@ extern char DBG_MSG[256];
 // class Instrument_Orbit
 
 struct Instrument_Orbit::SavePrm Instrument_Orbit::saveprm = {
-	0, 0, 0,
+	0, 0, true, 0, 0,
 	Instrument_Orbit::PRJ_FRM,
 	Instrument_Orbit::FRM_ECL,
 	Instrument_Orbit::DIST_RAD,
@@ -42,9 +44,12 @@ Instrument_Orbit::Instrument_Orbit (Pane *_pane, INT_PTR _id, const Spec &spec, 
 	if (_vessel == saveprm.usr) {
 		elref = (saveprm.elref ? saveprm.elref : _vessel->ElRef());
 		tgt = saveprm.tgt;
+		autoref = saveprm.autoref;
+		arrivals = saveprm.arrivals, warpArrivals = saveprm.warpArrivals;
 	} else {
 		elref = _vessel->ElRef();
 		tgt = 0;
+		arrivals = Arrivals (), warpArrivals = WarpArrivals ();
 	}
 	shpel = new Elements(); TRACENEW
 	tgtel = new Elements(); TRACENEW
@@ -81,6 +86,8 @@ Instrument_Orbit::~Instrument_Orbit ()
 	// save status
 	saveprm.usr      = vessel;
 	saveprm.elref    = elref;
+	saveprm.autoref  = autoref;
+	saveprm.arrivals = arrivals, saveprm.warpArrivals = warpArrivals;
 	saveprm.tgt      = tgt;
 	saveprm.projmode = projmode;
 	saveprm.frmmode  = frmmode;
@@ -175,7 +182,9 @@ bool Instrument_Orbit::ClbkEnter_Tgt (Select *menu, int item, char *str, void *d
 bool Instrument_Orbit::ClbkEnter_Ref (Select *menu, int item, char *str, void *data)
 {
 	Instrument_Orbit* instr = (Instrument_Orbit*)data;
-	return instr->SelectRef (str);
+	if (!instr->SelectRef (str)) return false;
+	instr->autoref = false;
+	return true;
 }
 
 void Instrument_Orbit::SetRef (const CelestialBody *ref)
@@ -200,6 +209,30 @@ bool Instrument_Orbit::SelectRef (char *str)
 void Instrument_Orbit::SelectAutoRef ()
 {
 	SetRef (vessel->ElRef());
+	autoref = true;
+}
+
+int Instrument_Orbit::Arrivals () const
+{
+	const reltravel::Controller *trip = vessel->RelTripIf ();
+	return trip ? trip->Arrivals () : 0;
+}
+
+int Instrument_Orbit::WarpArrivals () const
+{
+	const warpflight::Drive *warp = vessel->WarpIf ();
+	return warp ? warp->Arrivals () : 0;
+}
+
+void Instrument_Orbit::FollowRef ()
+{
+	const int n = Arrivals (), w = WarpArrivals ();
+	const bool letGo = w != warpArrivals, arrived = letGo || n != arrivals;
+	arrivals = n, warpArrivals = w;
+	// (let go by a warp drive: about its target, though its planet may still pull harder there)
+	const warpflight::Drive *warp = vessel->WarpIf ();
+	const CelestialBody *at = letGo && warp && warp->Arrived () && warp->Target () ? warp->Target () : vessel->ElRef ();
+	if (autoref && at && at != elref && (arrived || !elref || at->System () != elref->System ())) SetRef (at);
 }
 
 bool Instrument_Orbit::SelectTarget (char *str)
@@ -267,6 +300,7 @@ void Instrument_Orbit::UpdateDraw (oapi::Sketchpad *skp)
 	static const char *projstr[3] = {"Ecliptic", "Ship", "Target"};
 	Matrix rot1, rot2, irot;
 
+	FollowRef ();
 	bool bValidShpEl = (elref != 0);
 	bool bValidTgtEl = (elref && tgt);
 
@@ -529,6 +563,7 @@ bool Instrument_Orbit::ReadParams (ifstream &ifs)
 {
 	char cbuf[256], *pc;
 	char cref[128] = "", ctgt[128] = "", cprj[128] = "";
+	bool refset = false, refauto = false;
 	dstmode = DIST_RAD;
 	if (!FindScnHeader (ifs)) return false;
 	for (;;) {
@@ -539,6 +574,10 @@ bool Instrument_Orbit::ReadParams (ifstream &ifs)
 			strcpy (cprj, trim_string (pc+4));
 		} else if (!_strnicmp (pc, "ALT", 3)) {
 			dstmode = DIST_ALT;
+		} else if (!_strnicmp (pc, "REFSET", 6)) { // (before REF)
+			refset = true;
+		} else if (!_strnicmp (pc, "REFAUTO", 7)) {
+			refauto = true;
 		} else if (!_strnicmp (pc, "REF", 3)) {
 			strcpy (cref, trim_string (pc+3));
 		} else if (!_strnicmp (pc, "TARGET", 6)) {
@@ -552,6 +591,10 @@ bool Instrument_Orbit::ReadParams (ifstream &ifs)
 		}
 	}
 	if (cref[0]) SelectRef (cref);
+	// (older scenarios: one other than the body it is by was chosen; in
+	// another system it was left behind)
+	const CelestialBody *at = vessel->ElRef ();
+	autoref = refauto || (!refset && (!cref[0] || elref == at || (at && elref && at->System () != elref->System ())));
 	if (ctgt[0]) SelectTarget (ctgt);
 	if (cprj[0]) {
 		if (!_strnicmp (cprj, "Ship", 4))
@@ -575,6 +618,7 @@ void Instrument_Orbit::WriteParams (ostream &ofs) const
 	if (dstmode == DIST_ALT)
 		ofs << "  ALT" << endl;
 	if (elref) ofs << "  REF " << elref->Name() << endl;
+	ofs << (autoref ? "  REFAUTO" : "  REFSET") << endl; // (under way the body it is by is another: not told from a choice)
 	if (tgt) ofs << "  TARGET " << tgt->Name() << endl;
 }
 
@@ -750,6 +794,7 @@ void Instrument_Orbit::DrawInteractive (const Matrix &irot)
 		const maneuver::Node &nd = nodes[i];
 		double dt = (nd.mjd - t) * 86400.0;
 		if (nd.mjd < td.MJD0) continue; // past
+		if (nd.ref && nd.ref != elref) continue; // (about another body)
 		Vector rn, vn;
 		if (!maneuver::Kepler (r, v, mu, dt, rn, vn)) break;
 		Vector dvg = maneuver::ToGlobal (nd.dv, rn, vn);

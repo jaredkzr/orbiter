@@ -88,7 +88,7 @@ Vector Turning (const Planet *pl, const Vector &p)
 }
 
 /// the body's horizon at a place (from its middle, global frame)
-void Horizon (const Planet *pl, const Vector &r, Vector &north, Vector &up, Vector &east)
+void Horizon (const CelestialBody *pl, const Vector &r, Vector &north, Vector &up, Vector &east)
 {
 	up = r.unit ();
 	const Vector pole (mul (pl->GRot (), Vector (0, 1, 0)));
@@ -108,7 +108,7 @@ Matrix Look (const Vector &f, const Vector &u)
 	return Matrix (x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z);
 }
 
-Matrix Make (const Planet *pl, const Vector &r, const Attitude &a)
+Matrix Make (const CelestialBody *pl, const Vector &r, const Attitude &a)
 {
 	Vector n, u, e;
 	Horizon (pl, r, n, u, e);
@@ -310,7 +310,11 @@ std::string Beside (Vessel *v, const Vessel *o, Side s, double gap)
 		for (const Vessel *m : theirs) on = on || Carried (x, m);
 		if (!on && x->GPos ().dist (g) < x->Size () + Reach (v)) return std::string ("blocked by ") + x->Name ();
 	}
-	return SetFree (v, b, r, w, Look (r0 - r, s == ABOVE || s == BELOW ? way : up));
+	err = SetFree (v, b, r, w, Look (r0 - r, s == ABOVE || s == BELOW ? way : up));
+	// (light years from that body its place is known to some metres: there from the other ship's own)
+	if (Orbiter::DeepSpace (o->GPos ())) v->RPlace (o->GPos () + (s == AHEAD ? way : s == BEHIND ? -way : s == ABOVE ? up : -up)
+		* (Reach (theirs, s == AHEAD ? way : s == BEHIND ? -way : s == ABOVE ? up : -up) + gap + Reach (v)), o->GVel ());
+	return err;
 }
 
 std::vector<int> Ports (const Vessel *o, const Vessel *v)
@@ -393,7 +397,7 @@ bool OrbitOf (const Vessel *v, const Planet *pl, launch::OrbitRequest &q)
 	return launch::OrbitOf (Gm (pl), pl->Size (), p, w, q);
 }
 
-Attitude AttitudeOf (const Vessel *v, const Planet *pl)
+Attitude AttitudeOf (const Vessel *v, const CelestialBody *pl)
 {
 	Vector n, u, e;
 	Horizon (pl, v->GPos () - pl->GPos (), n, u, e);
@@ -406,7 +410,7 @@ Attitude AttitudeOf (const Vessel *v, const Planet *pl)
 	return a;
 }
 
-std::string Turn (Vessel *v, const Planet *pl, const Attitude &a)
+std::string Turn (Vessel *v, const CelestialBody *pl, const Attitude &a)
 {
 	std::string err = Held (v);
 	if (!err.empty ()) return err;
@@ -425,7 +429,7 @@ std::string Turn (Vessel *v, const Planet *pl, const Attitude &a)
 	return "";
 }
 
-std::string Face (Vessel *v, const Planet *pl, Way way)
+std::string Face (Vessel *v, const CelestialBody *pl, Way way)
 {
 	std::string err = Held (v);
 	if (err.empty () && v->GetStatus () == FLIGHTSTATUS_LANDED) err = "ship is landed";

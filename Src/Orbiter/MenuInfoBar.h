@@ -35,6 +35,16 @@ namespace flightevent {
 	void Clear ();
 }
 
+// What stands at the top of the screen, in the middle, from the edge down:
+// the menu bar, the camera modes, a warp trip's strip, the next burn (the
+// map's cue), messages. Each goes below those before it
+namespace screentop {
+	/// Lower edge [px] of what the burn's cue (this high and wide) must stay clear of; 0: nothing there
+	float ForCue (float width, float height);
+	/// Where the cue ends this frame (0: none)
+	void Cue (float bottom);
+}
+
 class MenuInfoBar {
 	std::unique_ptr<DynamicMenuBar> dynMenu;
 	std::unique_ptr<InfoFrameRate>  infoFps;

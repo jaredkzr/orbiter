@@ -1,6 +1,6 @@
 BEGIN_HYPERDESC
 <h1>Toward the galactic centre</h1>
-<p>A Delta-glider 1,000 parsecs (3,300 light-years) from the Sun, an eighth of the way to the centre of the Milky Way and headed for it. The Sun is too faint to see from here: the ship is lit only by the stars and the Milky Way (Vulkan client).</p>
+<p>A DeltaGlider V 1,000 parsecs (3,300 light-years) from the Sun, an eighth of the way to the centre of the Milky Way and headed for it. The Sun is too faint to see from here: the ship is lit only by the stars and the Milky Way (Vulkan client).</p>
 END_HYPERDESC
 
 BEGIN_ENVIRONMENT
@@ -9,13 +9,13 @@ BEGIN_ENVIRONMENT
 END_ENVIRONMENT
 
 BEGIN_FOCUS
-  Ship GL-04
+  Ship DV-01
 END_FOCUS
 
 BEGIN_CAMERA
-  TARGET GL-04
+  TARGET DV-01
   MODE Extern
-  POS 2.6 12.41 6.68
+  POS 3.4 25.00 -26.00
   TRACKMODE TargetRelative
   FOV 70
 END_CAMERA
@@ -25,11 +25,13 @@ BEGIN_HUD
 END_HUD
 
 BEGIN_SHIPS
-GL-04:DeltaGlider
+DV-01:DeltaGliderV
   STATUS Orbiting Sun
   RPOS -1.624948e+18 -3.016105e+18 -3.066600e+19
   RVEL 0.0 0.0 0.0
-  AROT 180.000 -1.940 180.000
+  AROT 149.888 12.731 -172.114
   PRPLEVEL 0:0.8 1:0.9
+  GEAR 0.0000 0
+  SYS PRESET running
 END
 END_SHIPS

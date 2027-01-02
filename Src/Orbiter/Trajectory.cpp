@@ -6,6 +6,7 @@
 #include "Psys.h"
 #include "Celbody.h"
 #include "Vessel.h"
+#include "WarpFlight.h"
 #include "Element.h"
 #include "Astro.h"
 #include "Log.h"
@@ -56,6 +57,7 @@ struct Predictor::Input {
 	std::vector<double> nodeT;            // node times (simulation time)
 	int burningNode = -1;                 // node 0 is being burnt: its remaining velocity change applies at t0
 	Vector burnDvg;
+	double accel = 0.0, exhaust = 0.0;    // the main engines at t0 [m/s^2], [m/s] (0: none)
 	bool targetVessel = false;
 	Vector tr0, tv0;                      // target vessel state (global)
 	const Body *target = nullptr;
@@ -379,7 +381,7 @@ void Predictor::Reset ()
 
 std::shared_ptr<Predictor::Input> Predictor::Snapshot (const Vessel *v, const Body *target, double days)
 {
-	if (!v || v->GetStatus() != FLIGHTSTATUS_FREEFLIGHT) return nullptr;
+	if (!v || v->GetStatus() != FLIGHTSTATUS_FREEFLIGHT || v->Carried ()) return nullptr;
 	double sim = td.SimT1;
 	auto in = std::make_shared<Input>();
 	in->t0 = sim;
@@ -391,6 +393,15 @@ std::shared_ptr<Predictor::Input> Predictor::Snapshot (const Vessel *v, const Bo
 		in->burningNode = 0;
 		in->burnDvg = v->Burn().dvg;
 	}
+	double thrust, ve;
+	Vector dir;
+	if (v->MainEngines (thrust, ve, dir)) {
+		// (engines that take their time to run up: a burn just lit has what it was planned with, not what they give so far)
+		if (v->Burn().phase == Vessel::BurnState::BURN && sim < v->Burn().lit + 10.0) thrust = std::max (thrust, v->Burn().thrust);
+		in->accel = thrust / v->Mass(), in->exhaust = ve;
+	}
+	else if (const warpflight::Drive *wd = v->WarpIf(); wd && wd->Arrived()) // (locked until its ring is folded)
+		in->accel = wd->Brakes().accel, in->exhaust = wd->Brakes().exhaust;
 	in->target = target;
 	in->tmax = sim + days * 86400.0;
 	if ((in->rel = v->Relativistic())) {
@@ -541,6 +552,27 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 
 	int nst = in.targetVessel ? 2 : 1;
 	PState y[2] = { {in.r0, in.v0}, {in.tr0, in.tv0} };
+	// the frame of a node's velocity change: that of its own body, if it has one
+	auto NodeFrame = [&](const maneuver::Node &node, const PState &s, NodeState &ns) {
+		ns.at = ns.fr = ns.r, ns.fv = ns.v;
+		if (node.ref)
+			for (size_t i = 0; i < in.bodies.size(); i++)
+				if (in.bodies[i].body == node.ref && c.active[i]) ns.fr = s.r - c.G[i], ns.fv = s.v - c.GV[i];
+	};
+	// Burns flown over their length, in one direction as the burn autopilot
+	// does: the one under way, and one about a body of its own (planned for
+	// its length: WarpFlight). Other nodes are planned as instant changes
+	const bool engine = in.accel > 0.0 && !in.rel;
+	bool burning = false;
+	double accel = in.accel, burn0 = 0.0, burn1 = 0.0;
+	Vector burnDir;
+	auto BurnTime = [&](double dv) { return in.exhaust > 0.0 ? maneuver::BurnTime (dv, accel, 1.0, in.exhaust) : dv / accel; };
+	auto StartBurn = [&](const Vector &dvg, double at) {
+		burn0 = at, burn1 = at + BurnTime (dvg.length());
+		burnDir = dvg.unit();
+		burning = true;
+	};
+	auto Push = [&](double tt) { return burnDir * (in.exhaust > 0.0 ? accel / std::max (1.0 - accel * (tt - burn0) / in.exhaust, 1e-3) : accel); };
 	double t = in.t0;
 	size_t nextNode = 0;
 	while (nextNode < in.nodeT.size() && in.nodeT[nextNode] < t && (int)nextNode != in.burningNode) nextNode++;
@@ -550,12 +582,14 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 		c.Bodies (t, y[0].r);
 		int ref = c.Ref (y[0].r);
 		NodeState ns{t, in.bodies[ref].body, y[0].r - c.G[ref], y[0].v - c.GV[ref], in.burnDvg};
+		NodeFrame (in.nodes[0], y[0], ns);
 		pred->nodes.push_back (ns);
-		y[0].v += in.burnDvg;
+		if (engine && in.burnDvg.length() > 0.0) StartBurn (in.burnDvg, t);
+		else y[0].v += in.burnDvg;
 		nextNode = 1;
 	}
 	while (pred->nodes.size() < nextNode) // (skipped nodes keep their places)
-		pred->nodes.push_back (NodeState{in.nodeT[pred->nodes.size()], nullptr, Vector(), Vector(), Vector()});
+		pred->nodes.push_back (NodeState{in.nodeT[pred->nodes.size()], nullptr});
 
 	auto RefState = [&](int ref, const PState &s, Vector &rr, Vector &rv) {
 		rr = s.r - c.G[ref], rv = s.v - c.GV[ref];
@@ -594,10 +628,30 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			out[i][0] = s[i].v;
 			if (i > 0) c.tEval = -1e100; // (the bodies' activity depends on the position)
 			out[i][1] = (i == 0 && in.rel) ? c.RelAccel (tt, s[i].r, s[i].v, in.relAlpha) : c.Accel (tt, s[i].r);
+			if (i == 0 && burning) out[i][1] += Push (tt);
 		}
 		if (nst > 1) c.tEval = -1e100;
 	};
 	Deriv (t, y, k[0]);
+
+	auto Long = [&](size_t i) { return engine && in.nodes[i].ref && in.nodes[i].dv.length() > 0.0; };
+	// a coast of dt from s (fixed steps: half a burn's time)
+	auto Coast = [&](PState s, double tt, double dt) {
+		c.Bodies (tt, s.r);
+		const int r = c.Ref (s.r);
+		for (const double end = tt + dt; tt < end - 1e-9; ) {
+			c.Bodies (tt, s.r);
+			const Vector p (s.r - c.G[r]), q (s.v - c.GV[r]);
+			const double d = std::max (p.length(), 1.0), h1 = std::min (std::max (0.02 * std::min (d / std::max (q.length(), 1.0), sqrt (d*d*d / in.bodies[r].mu)), 0.1), end - tt);
+			const Vector a1 (c.Accel (tt, s.r)), v2 (s.v + a1 * (0.5*h1)), a2 (c.Accel (tt + 0.5*h1, s.r + s.v * (0.5*h1)));
+			const Vector v3 (s.v + a2 * (0.5*h1)), a3 (c.Accel (tt + 0.5*h1, s.r + v2 * (0.5*h1))), v4 (s.v + a3 * h1), a4 (c.Accel (tt + h1, s.r + v3 * h1));
+			s.r += (s.v + v2 * 2.0 + v3 * 2.0 + v4) * (h1 / 6.0);
+			s.v += (a1 + a2 * 2.0 + a3 * 2.0 + a4) * (h1 / 6.0);
+			tt += h1;
+		}
+		c.tEval = -1e100;
+		return s;
+	};
 
 	size_t steps = 0;
 	bool impact = false;
@@ -609,9 +663,16 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 		double w = rv.length() / std::max (rr.length(), 1.0);
 		double hmax = MAX_ANGLE / std::max (w, 1e-12);
 		hmax = std::min (hmax, 5.0 * 86400.0);
+		// the next stop: the end of a burn, the start of one, an instant change
 		bool toNode = false;
-		if (nextNode < in.nodeT.size() && t + std::min (h, hmax) >= in.nodeT[nextNode]) {
-			hmax = in.nodeT[nextNode] - t;
+		double stop = 1e300;
+		if (burning) stop = burn1, hmax = std::min (hmax, std::max ((burn1 - burn0) / 40.0, 0.1)); // (drawn smooth)
+		else if (nextNode < in.nodeT.size()) {
+			stop = in.nodeT[nextNode];
+			if (Long (nextNode)) stop -= 0.5 * BurnTime (in.nodes[nextNode].dv.length());
+		}
+		if (t + std::min (h, hmax) >= stop) {
+			hmax = stop - t;
 			toNode = true;
 		}
 		if (in.toEnd && t + std::min (h, hmax) > in.tmax) hmax = std::max (in.tmax - t, 1e-3); // (end at tmax: Sandbox::Advance)
@@ -680,7 +741,10 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			double rdot0 = dotp (pr, pv);
 			sweep += acos (std::clamp (dotp (pr.unit(), r1.unit()), -1.0, 1.0));
 			const auto &rb = in.bodies[ref[0]];
-			if ((rdot0 < 0.0) != (rdot1 < 0.0)) {
+			if (burning) { // (where it is between two velocities: no apsis; its middle)
+				NodeState &ns = pred->nodes[nextNode - 1];
+				if (tp <= in.nodeT[nextNode - 1] && t > in.nodeT[nextNode - 1] && ns.ref == rb.body) ns.at = pr + (r1 - pr) * ((in.nodeT[nextNode - 1] - tp) / hs);
+			} else if ((rdot0 < 0.0) != (rdot1 < 0.0)) {
 				double f = rdot0 / (rdot0 - rdot1);
 				Vector re (pr + (r1 - pr) * f);
 				Event::Type type = (rdot0 < 0.0 ? Event::PERIAPSIS : Event::APOAPSIS);
@@ -739,13 +803,41 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 			c.Bodies (t, y[0].r);
 		}
 
-		// node: apply the velocity change
-		if (toNode) {
+		// a burn's end, its start, or an instant velocity change
+		if (toNode && burning) {
+			burning = false;
+			if (in.exhaust > 0.0) accel /= std::max (1.0 - accel * (burn1 - burn0) / in.exhaust, 1e-3);
+			sweep = 0.0;
+			c.tEval = -1e100;
+			Deriv (t, y, k[0]);
+		} else if (toNode && Long (nextNode)) {
+			// (its direction: that at the node, had the ship coasted there)
+			// (its time may be past: a burn before it ran on till now)
+			const double tn = std::max (t, in.nodeT[nextNode]);
+			const PState s (Coast (y[0], t, tn - t));
+			c.Bodies (tn, s.r);
+			const int r = c.Ref (s.r);
+			NodeState ns{tn, in.bodies[r].body, s.r - c.G[r], s.v - c.GV[r]};
+			NodeFrame (in.nodes[nextNode], s, ns);
+			ns.dvg = maneuver::ToGlobal (in.nodes[nextNode].dv, ns.fr, ns.fv);
+			pred->nodes.push_back (ns);
+			StartBurn (ns.dvg, t);
+			nextNode++;
+			c.tEval = -1e100;
+			c.Bodies (t, y[0].r);
+			NewSeg (pred->segs, ref[0], (int)nextNode - 1);
+			AddPoint (pred->segs, ref[0], y[0], t);
+			sweep = 0.0;
+			c.tEval = -1e100;
+			Deriv (t, y, k[0]);
+		} else if (toNode) {
 			const auto &node = in.nodes[nextNode];
 			Vector rr2, rv2;
 			RefState (ref[0], y[0], rr2, rv2);
-			Vector dvg = maneuver::ToGlobal (node.dv, rr2, rv2);
-			pred->nodes.push_back (NodeState{t, in.bodies[ref[0]].body, rr2, rv2, dvg});
+			NodeState ns{t, in.bodies[ref[0]].body, rr2, rv2, Vector()};
+			NodeFrame (node, y[0], ns);
+			const Vector dvg = ns.dvg = maneuver::ToGlobal (node.dv, ns.fr, ns.fv);
+			pred->nodes.push_back (ns);
 			y[0].v += dvg;
 			nextNode++;
 			NewSeg (pred->segs, ref[0], (int)nextNode - 1);
@@ -757,7 +849,7 @@ std::shared_ptr<Prediction> Predictor::Compute (const Input &in, Context &c, con
 
 		// end: impact, horizon, or a full revolution after the last node
 		if (impact || t >= in.tmax || soiChanges > MAX_SOI_CHANGES) break;
-		if (nextNode >= in.nodeT.size() && sweep >= 2.0 * Pi && !in.toEnd) {
+		if (!burning && nextNode >= in.nodeT.size() && sweep >= 2.0 * Pi && !in.toEnd) {
 			// (bound orbit completed; not if an SOI exit is still ahead)
 			Vector rr3, rv3;
 			RefState (ref[0], y[0], rr3, rv3);

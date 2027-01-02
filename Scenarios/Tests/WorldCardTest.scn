@@ -1,0 +1,30 @@
+BEGIN_DESC
+What the worlds are like (the world card), and a full and a light ship's hover margin there
+END_DESC
+
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 61000.0
+  Script Tests/WorldCardTest
+END_ENVIRONMENT
+
+BEGIN_FOCUS
+  Ship Full
+END_FOCUS
+
+BEGIN_SHIPS
+Full:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 7.0e6 0.00000 51.6 30.0 0.0 120 61000.0
+  AROT 0 0 0
+  PRPLEVEL 0:1.000 1:1.000
+  SYS PRESET running
+END
+Light:DeltaGliderV
+  STATUS Orbiting Earth
+  ELEMENTS 7.0e6 0.00000 51.6 30.0 0.0 105 61000.0
+  AROT 0 0 0
+  PRPLEVEL 0:0.250 1:1.000
+  SYS PRESET running
+END
+END_SHIPS

@@ -43,6 +43,8 @@ struct GfxSettings {
 	bool shimmer = true;        ///< heat shimmer behind exhausts
 	enum ShockWaves { SHOCK_OFF, SHOCK_SUBTLE, SHOCK_STRONG };
 	int shockWaves = SHOCK_SUBTLE; ///< the view bent by the shock waves of supersonic ships
+	enum WarpField { WARP_OFF, WARP_SUBTLE, WARP_MEDIUM, WARP_STRONG };
+	int warpField = WARP_MEDIUM; ///< the field about a ship on its warp drive
 	bool vapour = true;         ///< vapour cones near Mach 1, over the wings in hard turns
 	bool particles = true;      ///< particle streams (exhaust, smoke, dust)
 	float particleDensity = 4.0f;

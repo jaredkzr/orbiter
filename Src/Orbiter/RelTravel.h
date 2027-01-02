@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+class CelestialBody;
 class Vessel;
 class Body;
 class Star;
@@ -48,7 +49,7 @@ namespace reltravel {
 		PH_BURN2,    ///< decelerating
 		PH_ARRIVED,  ///< done (the drive off)
 		PH_FAILED,   ///< no trip found (the drive off)
-		PH_HOLD      ///< arrived at rest by a black hole: held there on the drive (until disengaged)
+		PH_HOLD      ///< arrived at rest by a celestial body: held there on the drive (until disengaged)
 	};
 	const char *PhaseName (int phase);
 
@@ -133,6 +134,7 @@ namespace reltravel {
 		void Update ();
 
 		int GetPhase () const { return phase; }
+		int Arrivals () const { return arrivals; } ///< trips that have arrived in this session
 		const Plan &Current () const { return cur; } ///< the autopilot's plan of this step
 		double AttitudeError () const { return attErr; }
 		double ArriveT () const { return tArrive; }  ///< fixed arrival time when engaged not fastest (0: fastest)
@@ -143,7 +145,7 @@ namespace reltravel {
 		/// Time to the arrival from now, Solar System and the vessel's clock
 		/// [s] (engaged: the autopilot's estimate; else the preview's)
 		bool Remaining (double &tSolar, double &tShip) const;
-		void SetPhase (int ph) { phase = ph; aligned = guided = stopped = holdSet = trimming = resting = false; }
+		void SetPhase (int ph) { phase = ph; aligned = guided = stopped = holdSet = trimming = resting = hovering = false; }
 		void Abort (const char *msg); ///< stop the trip (e.g. on an impact)
 
 		/// The target (resolved): a body, else a named star
@@ -151,10 +153,22 @@ namespace reltravel {
 		std::string TargetName () const;    ///< (a body: its identifier)
 		std::string DisplayName () const;   ///< (a star of the world: its common name)
 		static std::string DisplayName (const Body *b);
+		static std::string SystemName (const CelestialBody *b); ///< the star system a body is in ("Solar System", "Alpha Centauri")
 		/// The target's state at simulation time t (global frame)
 		void TargetState (double t, Vector &x, Vector &v) const;
 		void SetTarget (const Body *b);
 		void SetStar (int i);          ///< (the arrival distance: the star's default; a star of the world: its body)
+		/// The pilot's choice of a target: another one than now with the
+		/// arrival that suits it (Arrival defaults), whatever was set for the
+		/// last; the same again leaves what was set for it
+		void ChooseTarget (const Body *b);
+		void ChooseStar (int i);
+		/// The arrival that suits target b: a planet or moon in orbit above
+		/// its air and mountains (one without room for an orbit: at rest), a
+		/// vessel or star at rest. altitude: unchanged for a star (SetTarget's)
+		static void ArrivalDefaults (const Body *b, int &arrival, double &altitude);
+		/// Where trips home go: the Earth (none: nullptr)
+		static const Body *Home ();
 		/// the star body of named star i (a star of Config/Systems), or none
 		static const Star *StarBody (int i);
 
@@ -176,11 +190,15 @@ namespace reltravel {
 		void Stop (int ph, const char *msg);
 		double Point (const Vector &dir);              // the drive's axis towards dir: the attitude error
 		bool IdealTurns () const;                      // turned by the ideal drive (no attitude thrusters, or steps too long for them)
+		Vector FallOf (const Body *b) const; // a body's own acceleration, in free fall
+		double Level () const;         // the drive's throttle by the attitude error
 		void Drive (const Vector &alpha, double tEnd); // the drive at alpha (throttled by the attitude error), cut off at tEnd
 		void LimitWarp (double tEvent);
 		void Guide ();                                 // after the first burn: guided to the arrival
 		void NewApproach (double miss);                // a rendezvous stopped off the arrival point: a fresh trip from here
-		void Hold ();                                  // at rest by a black hole: hovering on the drive
+		void Hold (const Body *by = nullptr);          // at rest by a celestial body (none given: the target): hovering on the drive
+		bool FallsIn () const;                         // not in an orbit clear of the body it is by, nor on its ground
+		bool hovering = false;                         // (held while it waits for its departure)
 		void Trim ();                                  // in orbit by a black hole: trimmed to its circular orbit
 		void Rest ();                                  // braking to rest (BringToRest)
 		double ClearDeparture (const Vector &dir) const; // time until the way along dir is clear [s] (< 0: not known)
@@ -204,6 +222,7 @@ namespace reltravel {
 		double trimStart = 0.0;
 		Vector Gravity (const Vector &x, const Vector &v) const; // what the drive takes out (a black hole's strong field: exact)
 		Vector holdPos;                // where it holds (relative to the hole)
+		int arrivals = 0;
 		bool holdSet = false;          // (else: where it is)
 		Vessel *vessel;
 		int phase = PH_IDLE;
@@ -213,6 +232,7 @@ namespace reltravel {
 		double tStop = 0.0;            // [s] time to rest, as of the last step
 		double uRel = 0.0, aBrake = 0.0; // braking: proper speed relative to the arrival, the deceleration
 		double tFinal = 0.0;           // the final braking's arrival time (fixed; 0: not in it)
+		double tStopBy = 0.0;          // ... as first planned (past it, speed left is braked away: tFinal moves on)
 		relativity::TargetFunc arrival; // the arrival state (fixed when guided)
 		Vector lastAlpha;
 		int fails = 0;

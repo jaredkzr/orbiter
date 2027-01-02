@@ -12,6 +12,7 @@ add_library(DeltaGliderV SHARED
 	DgvCameras.cpp
 	DgvPayloadWindow.cpp
 	DgvWarpDrive.cpp
+	DgvWarpTrip.cpp
 	DgvGimbalPanel.cpp
 	DgvRoam.cpp
 	DgvLoose.cpp

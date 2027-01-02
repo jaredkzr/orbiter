@@ -1,0 +1,21 @@
+# The map during a burn (Tests/Input/Orbit.scn): the node being burnt still
+# has its handles, and they pull the right way.
+
+lua v = vessel.get_focusinterface ()
+lua v:add_maneuvernode ({mjd = oapi.get_simmjd () + 90 / 86400, dv = {x = 400, y = 0, z = 0}, autoburn = true})
+wait 10
+key M
+waitfor @map.node0
+click @map.node0
+waitfor @map.node0.prograde
+lua function burning () return v:get_thrustergrouplevel (THGROUP.MAIN) > 0.5 end
+lua oapi.set_tacc (10)
+wait 410
+lua oapi.set_tacc (1)
+wait 60
+lua n = v:get_maneuvernode (0); check ("burning", burning () and v:get_maneuvernodecount () == 1, string.format ("%.0f m/s planned", n.dv.x))
+waitfor @map.node0.normal
+drag @map.node0.normal @map.node0->@map.node0.normal*3 20
+lua m = v:get_maneuvernode (0)
+lua check ("handle", m ~= nil and m.dv.y > 1 and m.dv.y < 1e5 and math.abs (m.dv.x - n.dv.x) < 1e-6, string.format ("normal %.2f m/s", m and m.dv.y or 0))
+exit

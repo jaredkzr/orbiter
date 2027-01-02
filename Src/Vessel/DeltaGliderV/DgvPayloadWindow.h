@@ -19,6 +19,7 @@ private:
 	void AddList (bool open);
 	void Sums ();
 	void WarpDrive ();
+	void WarpTrip ();
 	DeltaGliderV &ship;
 	osys::PayloadBay draft;
 	int selected = -1;                                          // its section

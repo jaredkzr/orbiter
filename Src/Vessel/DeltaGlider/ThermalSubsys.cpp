@@ -230,11 +230,12 @@ double ThermalSubsystem::SolarRadiation(VECTOR3 *sdir)
 {
 	// Check if we are in the shadow of the closest celestial body
 	// (positions relative to the sun: the global frame's origin may be elsewhere)
-	const OBJHANDLE hSun = oapiGetGbodyByIndex(0);
 	VECTOR3 Ppos, Vpos, Spos;
-	double vdist, pdist, prad, srad;
-	oapiGetGlobalPos(hSun, &Spos);
+	double vdist, pdist, prad, light;
 	DG()->GetGlobalPos(Vpos);
+	const OBJHANDLE hSun = oapiGetLightSource(Vpos, &light); // (the star whose light matters here)
+	if (!hSun) return 0.0;
+	oapiGetGlobalPos(hSun, &Spos);
 	Vpos -= Spos;
 	vdist = length(Vpos); // distance from sun
 	if (vdist <= 0.0) return 0.0;
@@ -255,9 +256,8 @@ double ThermalSubsystem::SolarRadiation(VECTOR3 *sdir)
 		DG()->GetRotationMatrix(Vrot);
 		*sdir = tmul(Vrot, Vpos / -vdist);
 	}
-	srad = oapiGetSize(hSun);
-	const double Hsun = 62499432.6; // should be queried from hSun
-	return Hsun * (srad*srad)/(vdist*vdist);
+	const double Hsun = 62499432.6, srad = 6.96e8; // the Sun's emission and radius; the others by their light
+	return Hsun * (srad*srad)/(AU*AU) * light;
 }
 
 // --------------------------------------------------------------
@@ -265,7 +265,7 @@ double ThermalSubsystem::SolarRadiation(VECTOR3 *sdir)
 double ThermalSubsystem::PlanetRadiation(VECTOR3 *pdir)
 {
 	OBJHANDLE hObj = DG()->GetSurfaceRef();
-	if (!hObj) return 0.0;	
+	if (!hObj || oapiGetObjectType(hObj) != OBJTP_PLANET) return 0.0; // (by a star or a black hole: none)
 	
 	VECTOR3 Ppos, Vpos;
 	double prad = oapiGetSize(hObj);
@@ -295,9 +295,14 @@ void ThermalSubsystem::AddAlbedoReflection (double rPower, const VECTOR3 &dir, d
 
 	VECTOR3 Ppos, Vpos;
 	OBJHANDLE hObj = DG()->GetSurfaceRef();
+	if (!hObj || oapiGetObjectType(hObj) != OBJTP_PLANET) return;
 	oapiGetGlobalPos(hObj, &Ppos);
 	DG()->GetGlobalPos(Vpos);
-	double cosphi = dotp(unit(Vpos-Ppos), unit(-Ppos));
+	VECTOR3 Spos;
+	const OBJHANDLE hSun = oapiGetLightSource(Ppos);
+	if (!hSun) return;
+	oapiGetGlobalPos(hSun, &Spos);
+	double cosphi = max(0.0, dotp(unit(Vpos-Ppos), unit(Spos-Ppos))); // (over the night side: none)
 	double irelalt = oapiGetSize(hObj)/length(Vpos-Ppos);
 	rPower *= albedo * irelalt*irelalt * cosphi;
 	AddIrradiance (rPower, dir, compartmentQ);

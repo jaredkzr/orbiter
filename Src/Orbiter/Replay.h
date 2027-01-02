@@ -18,6 +18,8 @@
 #include "OrbiterAPI.h"
 #include "Vecmat.h"
 #include "Camera.h"
+#include "WarpFlight.h"
+#include <memory>
 #include <deque>
 #include <string>
 #include <vector>
@@ -79,6 +81,8 @@ private:
 		Vessel *v;
 		Vector pos, vel, omega; // global
 		Quaternion q;
+		bool carried = false;    // on a warp drive's trip (its velocity does not lead on to the next place)
+		std::shared_ptr<warpflight::Drive::View> warp; // (the trip, for its look)
 		std::vector<float> th;   // thruster levels
 		std::vector<float> anim; // animation states
 	};
@@ -104,6 +108,7 @@ private:
 		Vector cpos, cvel;
 		std::vector<double> th, thperm;
 		std::vector<double> anim;
+		warpflight::Drive::View warp;
 	};
 
 	void Show (double simt);     // set the scene to a recorded time

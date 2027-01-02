@@ -128,6 +128,9 @@ public:
 	virtual bool Relativistic () const { return false; }
 	// whether the body moves relativistically (driven by the ideal drive,
 	// or faster than any natural orbit)
+	virtual bool Carried () const { return false; }
+	// whether a warp drive carries the body (WarpFlight.h): its positions do
+	// not follow from its velocity, no forces act on it
 	virtual Vector ProperAccel (const StateVectors &s, double t) const { return Vector(); }
 	// acceleration felt on board in state s at simulation time t
 	// (non-gravitational; global frame)

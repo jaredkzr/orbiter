@@ -1127,6 +1127,7 @@ void Interpreter::LoadAPI ()
 		{"get_debris", oapi_get_debris},
 		{"get_debrisinfo", oapi_get_debrisinfo},
 		{"get_gbody", oapi_get_gbody},
+		{"get_worldcard", oapi_get_worldcard},
 		{"get_gbodycount", oapi_get_gbodycount},
 		{"get_gbodyparent", oapi_get_gbodyparent},
 		{"get_planetobliquity", oapi_get_planetobliquity},
@@ -5330,7 +5331,8 @@ Set the trip of a vessel's ideal-drive autopilot (relativistic travel).
 @tparam handle hVessel
 @tparam table spec fields target (handle or name; a name no object has: a
   named star), star (a named star, or "Galactic Centre": interstellar
-  travel), arrival ("rest", "orbit" or "flyby"), alt (above the target's
+  travel), arrival ("rest", "orbit", "flyby", or "suited": as when picked in
+  the MFD, arrival and altitude by the target, alt ignored), alt (above the target's
   surface [m], default 1000 km; a star: the distance from it, nil its
   default; a black hole: above its horizon, nil its default, where the drive
   holds the vessel), accel (proper
@@ -5360,7 +5362,7 @@ int Interpreter::oapi_reltrip_set (lua_State *L)
 	lua_getfield (L, 2, "arrival");
 	if (lua_isstring (L, -1)) {
 		const char *a = lua_tostring (L, -1);
-		rs.arrival = !strcmp (a, "orbit") ? 1 : !strcmp (a, "flyby") ? 2 : 0;
+		rs.arrival = !strcmp (a, "orbit") ? 1 : !strcmp (a, "flyby") ? 2 : !strcmp (a, "suited") ? -1 : 0;
 	}
 	lua_pop (L, 1);
 	lua_getfield (L, 2, "alt");
@@ -6276,6 +6278,7 @@ Return atmospheric constants for a planet.
 - gamma: number (ratio of specific heats, c_p/c_v)
 - C: number (exponent for pressure equation (temporary))
 - O2pp: number (partial pressure of oxygen)
+- CO2pp: number (partial pressure of carbon dioxide)
 - altlimit: number (atmosphere altitude limit [m])
 - radlimit: number (radius limit (altlimit + mean radius))
 - horizonalt: number (horizon rendering altitude)
@@ -6302,6 +6305,8 @@ int Interpreter::oapi_get_planetatmconstants(lua_State* L)
 		lua_setfield (L, -2, "C");
 		lua_pushnumber (L, c->O2pp);
 		lua_setfield (L, -2, "O2pp");
+		lua_pushnumber (L, c->CO2pp);
+		lua_setfield (L, -2, "CO2pp");
 		lua_pushnumber (L, c->altlimit);
 		lua_setfield (L, -2, "altlimit");
 		lua_pushnumber (L, c->radlimit);
@@ -6488,6 +6493,38 @@ int Interpreter::oapi_get_gbodyparent(lua_State* L)
 		lua_pushlightuserdata(L, hObj);
 	else
 		lua_pushnil(L);
+	return 1;
+}
+
+/***
+What a world is like, as its card on the map shows it.
+
+@function get_worldcard
+@tparam handle hBody a planet, moon or star
+@tparam[opt] handle hVessel vessel whose hover margin there is added ("Hover margin")
+@treturn table the values by their labels: {value=string, source=string} (source: "Estimated", "Assumed", or "" for a measured value)
+*/
+int Interpreter::oapi_get_worldcard(lua_State* L)
+{
+	OBJHANDLE hObj = lua_toObject(L, 1);
+	ASSERT_SYNTAX(hObj != NULL, "Argument 1: invalid object handle");
+	OBJHANDLE hV = lua_gettop(L) >= 2 ? lua_toObject(L, 2) : NULL;
+	char buf[2048];
+	oapiGetWorldCard(hObj, hV, buf, sizeof buf);
+	lua_newtable(L);
+	for (char *p = buf; *p;) {
+		char *v = strchr(p, '\t'), *s = v ? strchr(v + 1, '\t') : NULL, *e = s ? strchr(s + 1, '\n') : NULL;
+		if (!e) break;
+		*e = 0;
+		lua_pushlstring(L, p, v - p);
+		lua_newtable(L);
+		lua_pushlstring(L, v + 1, s - v - 1);
+		lua_setfield(L, -2, "value");
+		lua_pushstring(L, s + 1);
+		lua_setfield(L, -2, "source");
+		lua_rawset(L, -3);
+		p = e + 1;
+	}
 	return 1;
 }
 

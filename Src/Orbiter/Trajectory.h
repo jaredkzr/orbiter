@@ -51,6 +51,8 @@ namespace trajectory {
 		const CelestialBody *ref;
 		Vector r, v;              // state before the burn, relative to ref
 		Vector dvg;               // the velocity change (global frame)
+		Vector at;                // where the node is drawn, relative to ref: r, or the middle of a burn flown over its length
+		Vector fr, fv;            // the state whose orbital frame the node's velocity change is in (about its own body, if it has one)
 	};
 
 	struct Event {

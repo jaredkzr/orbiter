@@ -52,7 +52,8 @@ public:
 	// sys:rxflux:<id> (neutron power), sys:rxcore:<id> (integrity), sys:rxcool:<id> (kg/s), sys:rxlimit:<id> (s),
 	// sys:rxout:<id>, sys:thrust:<id>, sys:node:<id>, sys:store:<id>, sys:bat:<id>, sys:pO2, sys:pCO2,
 	// sys:press, sys:crew, sys:caution, sys:warning, sys:alerts, sys:alert:<code> (0 none, 1 caution,
-	// 2 warning), sys:failures, sys:active. Actions: quickstart, cold, toggle:<control>.
+	// 2 warning), sys:failures, sys:active, sys:env:sun (sunlight on the ship [W/m2]), sys:env:o2 (oxygen's share of the
+	// air outside). Actions: quickstart, cold, toggle:<control>.
 	bool Channel (const std::string &name, double &value) const;
 	bool SetChannel (const std::string &name, double value);
 	bool Action (const std::string &name);
@@ -72,4 +73,5 @@ private:
 	std::string loadError;
 	std::map<std::string, double> demand_;
 	double wall = 0;
+	double sunFlux = 0, airO2 = 0.21; // (at the last step: sys:env:sun [W/m2], sys:env:o2)
 };

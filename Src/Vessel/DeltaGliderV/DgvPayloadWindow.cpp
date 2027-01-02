@@ -280,6 +280,7 @@ void DgvPayloadWindow::WarpDrive ()
 	const State now = d.Now ();
 	char s[64];
 	std::snprintf (s, sizeof s, now == State::Deploying || now == State::Folding || now == State::Stopped ? "%s, %.0f%%" : "%s", now == State::Fault ? DgvWarpDrive::Name (d.Why ()) : DgvWarpDrive::Name (now), 100 * d.Way ());
+	s[0] = (char)std::toupper ((unsigned char)s[0]);
 	Value ("Warp drive", s);
 	std::snprintf (s, sizeof s, "%.0f MJ", ship.WarpEnergy () * sys.Elec ().AccumulatorCapacity ("warp") / 1e6);
 	Value ("Flywheels", s);
@@ -287,10 +288,11 @@ void DgvPayloadWindow::WarpDrive ()
 		ImGui::BeginDisabled (why != nullptr);
 		const bool hit = ImGui::Button (label, ImVec2 (wide, 0));
 		ImGui::EndDisabled ();
-		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper (why[0]), why + 1);
+		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper ((unsigned char)why[0]), why + 1);
 		return hit;
 	};
 	const bool moves = now == State::Deploying || now == State::Folding, unfold = sys.Control ("wd_unfold") != 0;
+	if (ship.WarpTrip ().phase) { WarpTrip (); return; }
 	const bool charge = sys.Control ("wd_charge") != 0, field = sys.Control ("wd_field") != 0;
 	if (now == State::Stopped || now == State::Fault) {           // (either way)
 		if (button ("Unfold##warp", d.Way () < 1 ? ship.WarpRefusal (Order::Unfold) : "unfolded", w)) ship.WarpOrder (Order::Unfold);
@@ -301,12 +303,105 @@ void DgvPayloadWindow::WarpDrive ()
 		const bool open = d.Way () >= 1;
 		const float b = open ? (all - 16 * u) / 3 : all;
 		if (button (unfold ? "Fold##warp" : "Unfold##warp", ship.WarpRefusal (unfold ? Order::Fold : Order::Unfold), b)) ship.WarpOrder (unfold ? Order::Fold : Order::Unfold);
-		if (!open) return;
-		ImGui::SameLine (0, 8 * u);
-		if (button (charge ? "Stop charging##warp" : "Charge##warp", charge ? nullptr : ship.WarpRefusal (Order::Charge), b)) ship.WarpOrder (Order::Charge, !charge);
-		ImGui::SameLine (0, 8 * u);
-		if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), b)) ship.WarpOrder (Order::Field, !field);
+		if (open) {
+			ImGui::SameLine (0, 8 * u);
+			if (button (charge ? "Stop charging##warp" : "Charge##warp", charge ? nullptr : ship.WarpRefusal (Order::Charge), b)) ship.WarpOrder (Order::Charge, !charge);
+			ImGui::SameLine (0, 8 * u);
+			if (button (field ? "Field down##warp" : "Field up##warp", field ? nullptr : ship.WarpRefusal (Order::Field), b)) ship.WarpOrder (Order::Field, !field);
+		}
 	}
+	// what is missing for the next of them, and the way to it
+	if (const DeltaGliderV::WarpLack lack = ship.WarpLacks (); !lack.why.empty ()) {
+		ImGui::AlignTextToFramePadding ();
+		ImGui::TextColored (Colour (CAUTION), "%s", lack.why.c_str ());
+		if (lack.fix) {
+			ImGui::SameLine (all - 110 * u);
+			if (button ((std::string (lack.fix) + "##warplack").c_str (), nullptr, 110 * u)) ship.WarpMend (lack);
+		}
+	}
+	WarpTrip ();
+}
+
+// where the drive takes the ship: the target, what it costs there against what the ship has left, and the trip itself
+void DgvPayloadWindow::WarpTrip ()
+{
+	const float u = Unit (), all = ImGui::GetContentRegionAvail ().x;
+	const WARPSTATE &t = ship.WarpTrip ();
+	auto value = [&](const char *label, const std::string &v, unsigned colour = TEXT) {
+		const float right = ImGui::GetCursorPosX () + ImGui::GetContentRegionAvail ().x;
+		ImGui::TextColored (Colour (DIM), "%s", label);
+		ImGui::SameLine (right - ImGui::CalcTextSize (v.c_str ()).x);
+		ImGui::TextColored (Colour (colour), "%s", v.c_str ());
+	};
+	auto action = [&](const char *label, const char *why) {
+		ImGui::BeginDisabled (why != nullptr);
+		ImGui::PushStyleColor (ImGuiCol_Button, Colour (ACCENT)); ImGui::PushStyleColor (ImGuiCol_ButtonHovered, Colour (0x7AD3FF)); ImGui::PushStyleColor (ImGuiCol_ButtonActive, Colour (0x2FA6E2)); ImGui::PushStyleColor (ImGuiCol_Text, Colour (0x04131F));
+		const bool hit = ImGui::Button (label, ImVec2 (all, 0));
+		ImGui::PopStyleColor (4);
+		ImGui::EndDisabled ();
+		if (why && ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip ("%c%s", std::toupper ((unsigned char)why[0]), why + 1);
+		return hit;
+	};
+	if (t.phase) {
+		value ("Target", ship.WarpText ("target"));
+		value ("Distance", ship.WarpText ("distance"));
+		value ("Time left", ship.WarpText ("left"));
+		value ("Speed", t.phase == 1 ? "Turning" : ship.WarpText ("speed"));
+		if (action ("Drop out##warp", nullptr)) ship.WarpGo (false);
+		return;
+	}
+	// the Sun's planets in their order, their moons under each
+	const OBJHANDLE now = ship.WarpTarget ();
+	auto name = [](OBJHANDLE h) { char s[64]; oapiGetObjectName (h, s, sizeof s); return std::string (s); };
+	ImGui::AlignTextToFramePadding ();
+	ImGui::TextColored (Colour (DIM), "Target");
+	ImGui::SameLine (110 * u);
+	ImGui::SetNextItemWidth (all - 110 * u);
+	if (ImGui::BeginCombo ("##warptarget", now ? name (now).c_str () : "Choose", ImGuiComboFlags_HeightLarge)) {
+		const OBJHANDLE sun = oapiGetGbodyByName ((char*)"Sun");
+		auto list = [&](auto &self, OBJHANDLE parent, int deep) -> void {
+			std::vector<std::pair<double, OBJHANDLE>> found;
+			VECTOR3 r;
+			for (DWORD i = 0; i < oapiGetGbodyCount (); i++) {
+				const OBJHANDLE h = oapiGetGbodyByIndex (i);
+				if (h && h != parent && oapiGetObjectType (h) == OBJTP_PLANET && oapiGetGbodyParent (h) == parent) { oapiGetRelativePos (h, parent, &r); found.push_back ({length (r), h}); }
+			}
+			std::sort (found.begin (), found.end ());
+			for (auto &f : found) {
+				const std::string n = name (f.second);
+				if (deep) ImGui::Indent (16 * u);
+				if (ImGui::Selectable (n.c_str (), f.second == now)) ship.SetWarpTarget (n);
+				char brief[48];
+				if (oapiGetWorldBrief (f.second, brief, sizeof brief)) {       // (what it is like there, at the right)
+					ImGui::SameLine (ImGui::GetContentRegionMax ().x - ImGui::CalcTextSize (brief).x);
+					ImGui::TextColored (Colour (DIM), "%s", brief);
+				}
+				if (deep) ImGui::Unindent (16 * u);
+				if (!deep) self (self, f.second, 1);
+			}
+		};
+		if (sun) list (list, sun, 0);
+		ImGui::EndCombo ();
+	}
+	if (!now) return;
+	if (ship.WarpPassAhead () && now == t.target) {                                // (arrived: what is left is the burn)
+		if (ship.GetManeuverNodeCount ()) value ("Arrival burn", "Planned");
+		else if (action ("Plan arrival burn##warp", nullptr)) oapiWarpPlanBurn (ship.GetHandle ());
+		return;
+	}
+	const WARPPLAN &p = ship.WarpPlan ();
+	if (p.why) value ("Trip", std::string (1, (char)std::toupper ((unsigned char)p.why[0])) + (p.why + 1), p.why == DeltaGliderV::PLANNING ? DIM : CAUTION);
+	else {
+		value ("Trip time", ship.WarpText ("time"));
+		value ("Lowest point", ship.WarpText ("height"));
+		value ("Arrival burn", ship.WarpText ("burn"), p.burn > ship.DeltaVLeft () ? CAUTION : TEXT);
+		value ("Delta-v left", ship.WarpText ("dv"));
+		value ("Least burn", ship.WarpText ("best"));
+	}
+	if (ship.Warp ().Way () < 1) return;
+	const char *why = ship.WarpGoRefusal ();
+	if (action ("Engage##warp", why)) ship.WarpGo (true);
+	if (why && !p.why) ImGui::TextColored (Colour (DIM), "%c%s", std::toupper ((unsigned char)why[0]), why + 1);
 }
 
 void DgvPayloadWindow::Sums ()
@@ -344,7 +439,6 @@ void DgvPayloadWindow::Sums ()
 			if (!std::strcmp (control, "mod_light")) ImGui::SameLine (w + 8 * u + ImGui::GetStyle ().WindowPadding.x);
 		}
 	}
-	if (ship.HasWarpDrive ()) WarpDrive ();
 	char s[32] = "No data";
 	if (ship.Host ().Active ()) {
 		const double d = draft.SupplyDays (people, kg ("food"), kg ("o2"));
@@ -423,26 +517,31 @@ void DgvPayloadWindow::OnDraw ()
 		Heading (t.empty () ? "Bay empty" : t.c_str ());
 	} else if (sel >= 0) {
 		const osys::BayItem item = draft.Items ()[sel];
-		ImGui::TextUnformatted ((draft.Type (item.type)->name + ", " + Thousands (draft.ItemMass (item)) + " kg").c_str ());
+		// (a narrow window: the name without its mass, which is in the list, and buttons no wider than their labels)
+		const std::string &name = draft.Type (item.type)->name, full = name + ", " + Thousands (draft.ItemMass (item)) + " kg";
+		const bool narrow = ImGui::CalcTextSize (full.c_str ()).x + 4 * (108 + 8) * u > left;
+		const std::string &shown = narrow ? name : full;
+		ImGui::TextUnformatted (shown.c_str ());
 		const int fore = draft.Step (sel, -1), aft = draft.Step (sel, 1);
-		const float bw = 108 * u, x = left - 4 * bw - 24 * u;
+		auto bw = [&](const char *label) { return narrow ? ImGui::CalcTextSize (label).x + 2 * ImGui::GetStyle ().FramePadding.x : 108 * u; };
+		const float x = left - bw ("Move forward") - bw ("Move back") - bw ("Unload") - bw ("Remove") - 24 * u;
 		ImGui::SameLine (std::max (x, 0.0f));
 		ImGui::BeginDisabled (fore < 0);
-		const bool f = ImGui::Button ("Move forward", ImVec2 (bw, 0));
+		const bool f = ImGui::Button ("Move forward", ImVec2 (bw ("Move forward"), 0));
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, 8 * u);
 		ImGui::BeginDisabled (aft < 0);
-		const bool a = ImGui::Button ("Move back", ImVec2 (bw, 0));
+		const bool a = ImGui::Button ("Move back", ImVec2 (bw ("Move back"), 0));
 		ImGui::EndDisabled ();
 		ImGui::SameLine (0, 8 * u);
 		const bool changed = draft.Changed (ship.Bay ()), loose = draft.Type (item.type)->releasable;
 		ImGui::BeginDisabled (changed || !loose);
-		const bool down = ImGui::Button ("Unload", ImVec2 (bw, 0));
+		const bool down = ImGui::Button ("Unload", ImVec2 (bw ("Unload"), 0));
 		ImGui::EndDisabled ();
 		if (ImGui::IsItemHovered (ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip (!loose ? "Fixed to the ship" : changed ? "Apply or undo changes first" : "Place on the ground beside the ship");
 		ImGui::SameLine (0, 8 * u);
-		const bool r = ImGui::Button ("Remove", ImVec2 (bw, 0));
+		const bool r = ImGui::Button ("Remove", ImVec2 (bw ("Remove"), 0));
 		if (f || a) { if (draft.Move (sel, f ? fore : aft)) selected = f ? fore : aft; }
 		else if (r) { draft.Remove (sel); selected = -1; }
 		else if (down && ship.SetDown (sel)) Reset ();
@@ -471,9 +570,12 @@ void DgvPayloadWindow::OnDraw ()
 	ImGui::SameLine (left + gap);
 	ImGui::BeginGroup ();
 	ImGui::BeginChild ("##side", ImVec2 (side, 0));
-	Heading ("Payloads");
-	AddList (open);
-	ImGui::Dummy (ImVec2 (0, 2 * u));
+	if (ship.HasWarpDrive ()) { WarpDrive (); ImGui::Dummy (ImVec2 (0, 2 * u)); }
+	if (open || !ship.HasWarpDrive ()) {                      // (it fills the bay: in flight there is nothing to add)
+		Heading ("Payloads");
+		AddList (open);
+		ImGui::Dummy (ImVec2 (0, 2 * u));
+	}
 	Heading ("Loadout");
 	Sums ();
 	ImGui::EndChild ();

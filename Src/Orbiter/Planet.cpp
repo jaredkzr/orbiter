@@ -278,6 +278,7 @@ Planet::Planet (char *fname)
 		// fires). Absent: none (a gas constant like air's does not say there
 		// is oxygen: Titan's nitrogen has it)
 		if (!GetItemReal (ifs, "AtmO2pp", atm.O2pp)) atm.O2pp = 0.0;
+		if (!GetItemReal (ifs, "AtmCO2pp", atm.CO2pp)) atm.CO2pp = 0.0;
 		if (!GetItemReal (ifs, "AtmHazeExtent", hazerange)) hazerange = 0.1;
 		hazerange = max (0.0, min (0.9, hazerange));
 		if (!GetItemReal (ifs, "AtmHazeShift", hazeshift)) hazeshift = 0.0;
@@ -311,6 +312,13 @@ Planet::Planet (char *fname)
 		}
 		ifs.clear (); ifs.seekg (0);
 	}
+
+	// how what the files say is known, and what the world card tells (WorldCard.h)
+	if (GetItemString (ifs, "Estimated", cbuf)) estimated = cbuf;
+	if (GetItemString (ifs, "Assumed", cbuf)) assumed = cbuf;
+	if (GetItemString (ifs, "Surface", cbuf)) surfaceText = cbuf;
+	GetItemReal (ifs, "SurfaceTemp", surfTemp);
+	if (GetItemReal (ifs, "AtmTemperature", atmTemp)) atmTempSet = true;
 
 	GetItemReal (ifs, "HorizonExcess", horizon_excess);
 	GetItemReal (ifs, "BBExcess", bb_excess);
@@ -1140,6 +1148,20 @@ const Base *Planet::GetBase (const char *_name, bool ignorecase) const
 	return 0;
 }
 
+worldcard::Source Planet::SourceOf (const char *what) const
+{
+	auto in = [&](const std::string &list) { // (words between commas)
+		for (size_t i = 0; i < list.size ();) {
+			size_t e = std::min (list.find (',', i), list.size ()), a = list.find_first_not_of (" \t", i), b = e;
+			while (b > i && isspace ((unsigned char)list[b - 1])) b--;
+			if (a < b && !_stricmp (list.substr (a, b - a).c_str (), what)) return true;
+			i = e + 1;
+		}
+		return false;
+	};
+	return in (assumed) ? worldcard::ASSUMED : in (estimated) ? worldcard::ESTIMATED : worldcard::MEASURED;
+}
+
 bool Planet::GetAtmParam (double alt, double lng, double lat, ATMPARAM *prm) const
 {
 	if (!AtmInterface || alt > atm.altlimit) {
@@ -1148,7 +1170,7 @@ bool Planet::GetAtmParam (double alt, double lng, double lat, ATMPARAM *prm) con
 	} else {
 		switch (AtmInterface) {
 		case 1:
-			prm->T = 288.16;
+			prm->T = atmTemp;
 			prm->p = atm.p0 * exp (-atm.C * alt);
 			prm->rho = prm->p * atm.rho0/atm.p0;
 			return true;

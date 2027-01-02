@@ -32,7 +32,9 @@
 #include "BuilderView.h" // [basebuilder]
 #include "MfdWindow.h"
 #include "Relativity.h"
+#include "WorldCard.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "StarTargets.h"
 #include "Star.h"
 #include "ProcTerrain.h"
@@ -388,6 +390,29 @@ DLLEXPORT OBJHANDLE oapiGetGbodyByIndex (int index)
 	return (g_psys ? g_psys->GetGravObj (index) : 0);
 }
 
+DLLEXPORT OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux)
+{
+	if (flux) *flux = 0.0;
+	return g_psys ? (OBJHANDLE)g_psys->BrightestStar (MakeVector (gpos), flux) : 0;
+}
+
+DLLEXPORT int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, int n)
+{
+	const CelestialBody *b = dynamic_cast<const CelestialBody*> ((const Body*)hBody);
+	std::string s;
+	for (const worldcard::Row &r : worldcard::Rows (b)) s += r.label + '\t' + r.value + '\t' + worldcard::Name (r.source) + '\n';
+	if (const worldcard::Hover h = worldcard::HoverMargin (dynamic_cast<const Vessel*> ((const Body*)hVessel), b); h.ok) s += "Hover margin\t" + worldcard::Text (h) + "\t\n";
+	if (str && n > 0) snprintf (str, n, "%s", s.c_str ());
+	return (int)s.size ();
+}
+
+DLLEXPORT int oapiGetWorldBrief (OBJHANDLE hBody, char *str, int n)
+{
+	const std::string s (worldcard::Short (dynamic_cast<const CelestialBody*> ((const Body*)hBody)));
+	if (str && n > 0) snprintf (str, n, "%s", s.c_str ());
+	return (int)s.size ();
+}
+
 DLLEXPORT OBJHANDLE oapiGetGbodyParent (OBJHANDLE hBody)
 {
 	return (OBJHANDLE)((CelestialBody*)hBody)->Primary();
@@ -664,6 +689,67 @@ DLLEXPORT bool oapiSetRelDrive (OBJHANDLE hVessel, double accel, bool on)
 	return v->SetRelDrive (accel, on);
 }
 
+// (false: it cannot go)
+static bool Write (const warpflight::Plan &p, WARPPLAN *plan)
+{
+	memset (plan, 0, sizeof (WARPPLAN));
+	if ((plan->why = p.why)) return false;
+	plan->time = p.time, plan->distance = p.length, plan->speed = p.top;
+	plan->height = p.height, plan->passHeight = p.passHeight, plan->match = p.match, plan->pass = p.toPass, plan->burn = p.burn, plan->bestIn = p.bestIn, plan->bestBurn = p.bestBurn;
+	return true;
+}
+
+DLLEXPORT bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !plan || !g_psys->isVessel (v)) return false;
+	return Write (v->Warp ().Ask (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }), plan);
+}
+
+DLLEXPORT bool oapiWarpPlanAhead (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !plan || !g_psys->isVessel (v)) return false;
+	warpflight::Plan p;
+	if (!v->Warp ().AskAhead (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust }, p)) return false;
+	Write (p, plan);
+	return true;
+}
+
+DLLEXPORT const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return "not a ship";
+	return v->Warp ().Engage (dynamic_cast<const CelestialBody*> ((Body*)hTarget), { prep, accel, exhaust });
+}
+
+DLLEXPORT void oapiWarpDrop (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (v && g_psys->isVessel (v) && v->WarpIf ()) v->Warp ().Drop ();
+}
+
+DLLEXPORT bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !state || !g_psys->isVessel (v)) return false;
+	memset (state, 0, sizeof (WARPSTATE));
+	const warpflight::Drive *d = v->WarpIf ();
+	if (!d) return true;
+	const CelestialBody *t = d->Target ();
+	state->phase = (int)d->Now (), state->target = (OBJHANDLE)t, state->arrived = d->Arrived ();
+	state->distance = t ? v->GPos ().dist (t->GPos ()) - t->Size () : 0.0;
+	state->timeLeft = d->TimeLeft (), state->speed = d->Speed (), state->progress = d->Progress (), state->strength = d->Strength ();
+	state->course = MakeVECTOR3 (d->Course ());
+	return true;
+}
+
+DLLEXPORT bool oapiWarpPlanBurn (OBJHANDLE hVessel)
+{
+	Vessel *v = (Vessel*)hVessel;
+	return v && g_psys->isVessel (v) && v->Warp ().PlanBurn ();
+}
+
 DLLEXPORT bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info)
 {
 	const Body *b = (const Body*)hBody;
@@ -786,8 +872,17 @@ DLLEXPORT bool oapiRelTripSet (OBJHANDLE hVessel, const RELTRIPSPEC *spec)
 	if (!v || !spec || !g_psys->isVessel (v)) return false;
 	reltravel::Controller *c = v->RelTrip ();
 	reltravel::Settings &rs = c->settings;
-	rs.arrival = std::clamp (spec->arrival, 0, 2);
+	if (spec->arrival >= 0) rs.arrival = std::min (spec->arrival, 2);
 	rs.accel = std::clamp (spec->accel, 0.0, reltravel::MAX_ACCEL); // (before the target: a black hole's default altitude by it)
+	if (spec->arrival < 0) { // (the target as the pilot chooses it, with the arrival that suits it)
+		const int i = spec->hTarget || !spec->star ? -1 : startargets::Get ().Find (spec->star);
+		if (!spec->hTarget && i < 0) return false;
+		if (spec->hTarget) c->ChooseTarget ((const Body*)spec->hTarget);
+		else c->ChooseStar (i);
+		rs.fastest = spec->fastest != 0;
+		rs.tripTime = std::max (spec->tripTime, 1.0);
+		return true;
+	}
 	if (spec->hTarget || !spec->star) {
 		c->SetTarget ((const Body*)spec->hTarget);
 		const Body *b = (const Body*)spec->hTarget;

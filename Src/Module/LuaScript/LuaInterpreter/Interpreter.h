@@ -578,6 +578,7 @@ protected:
 	static int oapi_get_debrisinfo (lua_State *L);
 	static int oapi_get_gbodyparent(lua_State* L);
 	static int oapi_get_gbody(lua_State* L);
+	static int oapi_get_worldcard(lua_State* L);
 	static int oapi_get_gbodycount(lua_State* L);
 	static int oapi_get_planetatmconstants(lua_State* L);
 	static int oapi_get_planetobliquity(lua_State* L);

@@ -7,6 +7,7 @@
 
 #include "Vessel.h"
 #include "Celbody.h"
+#include "WarpFlight.h"
 #include "Orbiter.h"
 #include "Log.h"
 #include "Astro.h"
@@ -183,9 +184,15 @@ void Vessel::UpdateBurn ()
 
 	if (burn.phase == BurnState::NONE) {
 		// velocity change in the orbital frame at the node (two-body estimate)
-		Vector r0 (GPos() - cbody->GPos()), v0 (GVel() - cbody->GVel()), r, v;
-		double mu = Ggrav * cbody->Mass();
-		if (!maneuver::Kepler (r0, v0, mu, tnode - td.SimT1, r, v)) return;
+		Vector r, v;
+		if (node.ref) { // (about a body of its own, which need not be the reference body yet)
+			if (tnode - td.SimT1 > 86400.0) return;
+			warpflight::CoastTo (this, node.ref, tnode, r, v);
+		} else {
+			Vector r0 (GPos() - cbody->GPos()), v0 (GVel() - cbody->GVel());
+			double mu = Ggrav * cbody->Mass();
+			if (!maneuver::Kepler (r0, v0, mu, tnode - td.SimT1, r, v)) return;
+		}
 		Vector dvg = maneuver::ToGlobal (node.dv, r, v);
 		double dv = dvg.length();
 		if (dv < DV_DONE) { // nothing to do
@@ -195,6 +202,7 @@ void Vessel::UpdateBurn ()
 		burn.dvg = dvg;
 		burn.tburn = maneuver::BurnTime (dv, thrust, mass, ve);
 		burn.tstart = tnode - 0.5 * burn.tburn;
+		burn.thrust = thrust;
 		if (td.SimT1 < burn.tstart - ALIGN_LEAD) return; // not yet
 		burn.phase = BurnState::ALIGN;
 		burn.aligned = false;
@@ -215,7 +223,7 @@ void Vessel::UpdateBurn ()
 	burn.aligned = (err < ALIGN_LIMIT && s0->omega.length() < 0.5*RAD);
 
 	if (burn.phase == BurnState::ALIGN) {
-		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN;
+		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN, burn.lit = td.SimT1;
 		else return;
 	}
 

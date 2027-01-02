@@ -383,6 +383,8 @@ bool PlanetarySystem::Read (char *fname, const Config* config, OutputLoadStatusC
 					else primary = st;
 					n++;
 				}
+			for (Star *st : stars)
+				if (st->SystemName () == sysname) st->LinkBinary (this);
 			// its planets (PlanetN), each about the star its file names
 			// (Primary), else the system's first
 			for (i = 0; primary; i++) {
@@ -1045,16 +1047,20 @@ Vector PlanetarySystem::GetMomentumFlux (const Vector &gpos) const
 	return flux;
 }
 
-Star *PlanetarySystem::BrightestStar (const Vector &gpos) const
+Star *PlanetarySystem::BrightestStar (const Vector &gpos, double *flux) const
 {
+	// (flux: of all of them, 1 as the Sun's at 1 AU)
 	Star *best = nullptr;
-	double bmax = 0.0;
+	double bmax = 0.0, sum = 0.0;
 	for (Star *s : stars) {
 		if (s->Type () != OBJTP_STAR) continue;
 		double L = s->Luminosity () > 0.0 ? s->Luminosity () : 1.0;
 		double b = L / std::max ((s->GPos () - gpos).length2 (), 1.0);
 		if (b > bmax) bmax = b, best = s;
+		sum += b;
 	}
+	// (the far stars' light is left out, not to be added up as noise)
+	if (flux) *flux = (sum - bmax > 1e-6 * bmax ? sum : bmax) * (AU * AU);
 	return best;
 }
 

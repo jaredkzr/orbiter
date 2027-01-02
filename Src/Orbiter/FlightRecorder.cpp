@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "Pane.h"
 #include "State.h"
+#include "WarpFlight.h"
 #include "MenuInfoBar.h"
 #include "DlgMgr.h"
 #include <fstream>
@@ -117,7 +118,8 @@ void Vessel::FRecorder_Save (bool force)
 	double dt, alim;
 	bool isfirst   = (frec_last.fstatus == FLIGHTSTATUS_UNDEFINED);
 	bool newstatus = (frec_last.fstatus != fstatus);
-	force = force || isfirst || newstatus;
+	force = force || isfirst || newstatus || frec_force;
+	frec_force = false;
 	bool attforce  = force;
 
 	const CelestialBody *ref = frec_last.ref;
@@ -138,7 +140,8 @@ void Vessel::FRecorder_Save (bool force)
 			}
 			double cddir = dotp (vel.unit(), frec_last.rvel.unit());
 
-			bool nextstep = (fstatus == FLIGHTSTATUS_FREEFLIGHT &&
+			const bool carried = Carried (); // (a warp drive's trip: positions alone, close together)
+			bool nextstep = carried ? td.SimT1 - frec_last.simt >= 0.25 : (fstatus == FLIGHTSTATUS_FREEFLIGHT &&
 				(g_pOrbiter->Cfg()->CfgRecPlayPrm.bSysInterval ? td.UiT1 - frec_last_syst : td.SimT1 - frec_last.simt) > max_step);
 
 			if (nextstep || (cddir < 0.995) || force) {
@@ -169,10 +172,10 @@ void Vessel::FRecorder_Save (bool force)
 					double vr   = stht*frec_last.rvel.y + ctht*arg;
 					double vphi = (cphi*frec_last.rvel.z - sphi*frec_last.rvel.x) / (r*ctht);
 					double vtht = (ctht*frec_last.rvel.y - stht*arg)/r;
-					ofs << setprecision(10) << vr << ' ' << vphi << ' ' << vtht << endl;
+					ofs << setprecision(10) << vr << ' ' << vphi << ' ' << vtht << (carried ? " W" : "") << endl;
 				} else {
 					ofs << setprecision(12) << frec_last.rpos.x << ' ' << frec_last.rpos.y << ' ' << frec_last.rpos.z << ' ';
-					ofs << setprecision(10) << frec_last.rvel.x << ' ' << frec_last.rvel.y << ' ' << frec_last.rvel.z << endl;
+					ofs << setprecision(10) << frec_last.rvel.x << ' ' << frec_last.rvel.y << ' ' << frec_last.rvel.z << (carried ? " W" : "") << endl;
 				}
 			}
 		}
@@ -313,6 +316,12 @@ void Vessel::FRecorder_SaveEvent (const char *event_type, const char *event)
 	ofs << setprecision(10) << (td.SimT1-Tofs) << ' ' << event_type << ' ' << event << endl;
 }
 
+void Vessel::RecordWarp (const std::string &event)
+{
+	FRecorder_SaveEvent ("WARP", event.c_str ());
+	frec_force = true;
+}
+
 void Vessel::FRecorder_SaveEventInt (const char *event_type, int event)
 {
 	FRecorder_SaveEvent(event_type, std::to_string(event).data());
@@ -412,6 +421,7 @@ bool Vessel::FRecorder_Read (const char *scname)
 				frec = tmp;
 			}
 			frec[nfrec].simt = simt;
+			frec[nfrec].carried = strstr (cbuf, " W") != nullptr;
 			frec[nfrec].frm  = frm;
 			frec[nfrec].ref  = ref;
 			frec[nfrec].rpos.Set (x, y, z);
@@ -533,6 +543,11 @@ void Vessel::FRecorder_Play ()
 			sv->pos.data[i] = r0 + v0*dt + 0.5*a0*dt*dt + b*dt*dt*dt/6.0;
 		}
 
+		if (frec[cfrec].carried && dT > 0.0) { // (a warp drive's trip: the velocity does not lead from one to the next)
+			sv->pos = P0 + (P1 - P0) * (dt / dT);
+			sv->vel = V0 + (V1 - V0) * (dt / dT);
+		}
+
 		sv->pos += frec[cfrec].ref->s1->pos;
 		sv->vel += frec[cfrec].ref->s1->vel;
 	
@@ -633,6 +648,8 @@ void Vessel::FRecorder_PlayEvent ()
 			} else if (!_strnicmp (s, "TAKEOFF", 7)) {
 				if (fstatus == FLIGHTSTATUS_LANDED)
 					bForceActive = true;
+			} else if (!_stricmp (s, "WARP")) {
+				if (const char *w = strtok (NULL, "\n")) Warp ().Play (w);
 			} else if (!_strnicmp (s, "NAVMODE", 7)) {
 				if (!strcmp (s+7, "CLR")) {
 					sscanf (s+11, "%d", &i);

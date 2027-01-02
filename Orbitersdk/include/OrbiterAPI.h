@@ -583,6 +583,7 @@ typedef struct {
 	double radlimit;   ///<     radius limit (altlimit + mean radius)
 	double horizonalt; ///<     horizon rendering altitude
 	VECTOR3 color0;    ///<     sky colour at sea level during daytime
+	double CO2pp;      ///<     partial pressure of carbon dioxide
 } ATMCONST;
 
 /** \brief Atmospheric parameters structure */
@@ -3292,6 +3293,40 @@ OAPIFUNC OBJHANDLE oapiGetGbodyByName (char *name);
 OAPIFUNC OBJHANDLE oapiGetGbodyByIndex (int index);
 
 /**
+ * \brief Returns the star that gives the most light at a place: the Sun in the
+ *   Solar System, its own star in another system.
+ * \param [in] gpos global position [m]
+ * \param [out] flux if not NULL, receives the light of the stars there
+ *   (1: the Sun's at 1 AU; next to nothing between the stars). A planet's
+ *   shadow is not looked for.
+ * \return Object handle, or NULL if there is no star.
+ * \note A star that does not give its luminosity counts as the Sun.
+ * \sa oapiGetGbodyByIndex
+ */
+OAPIFUNC OBJHANDLE oapiGetLightSource (const VECTOR3 &gpos, double *flux = 0);
+
+/**
+ * \brief What a world is like, as its card on the map shows it: one line for
+ *   each value, "label <tab> value <tab> source" (source: "Estimated",
+ *   "Assumed" or, for a measured value, nothing).
+ * \param [in] hBody a planet, moon or star
+ * \param [in] hVessel if not NULL: a last line with the margin this vessel's
+ *   hover engines have at the world's surface
+ * \param [out] str receives the text
+ * \param [in] n size of str
+ * \return length of the whole text (longer than n-1: it was cut off)
+ */
+OAPIFUNC int oapiGetWorldCard (OBJHANDLE hBody, OBJHANDLE hVessel, char *str, int n);
+
+/**
+ * \brief A world in a few characters, for lists: "0.38 g, 210 K" (~ before
+ *   what was not measured); empty for a star.
+ * \return length of the whole text
+ * \sa oapiGetWorldCard
+ */
+OAPIFUNC int oapiGetWorldBrief (OBJHANDLE hBody, char *str, int n);
+
+/**
  * \brief Returns the parent object of a celestial body.
  *
  * The parent is the body being orbited by hBody, e.g. the central star if
@@ -3911,6 +3946,70 @@ typedef struct {
  */
 OAPIFUNC bool oapiGetBlackHoleInfo (OBJHANDLE hBody, BLACKHOLEINFO *info);
 
+/**
+ * \brief A trip on a warp drive, as asked for by a vessel's module (see oapiWarpPlan).
+ *
+ * The drive's field moves the vessel; the vessel keeps its velocity (relative to the Sun) and
+ * has it again where the field lets go: a point from which it comes past the target at a low height,
+ * to burn there into an orbit. No acceleration is felt, and the vessel's clock runs on. Planets and moons of the
+ * Solar System. What makes the field, and what it costs, is the module's business.
+ */
+typedef struct {
+	const char *why; ///< what keeps the vessel from going, short (NULL: it can go)
+	double time;     ///< [s] the trip's, with the turn into its course
+	double distance; ///< [m] the way
+	double speed;    ///< [m/s] the highest
+	double height;   ///< [m] of the lowest point after the drop-out, the arrival burn flown by the burn autopilot
+	double passHeight; ///< [m] of the lowest point without a burn
+	double pass;     ///< [s] from the drop-out to that
+	double burn;     ///< [m/s] into orbit there
+	BOOL match;      ///< the burn brings the vessel to rest beside the target (too small to hold an orbit about it)
+	double bestIn;   ///< [s] until the moment in the present orbit at which the burn is least (0: now)
+	double bestBurn; ///< [m/s] the burn then, about
+} WARPPLAN;
+
+/// \brief State of a vessel's trip on a warp drive (oapiGetWarpState)
+typedef struct {
+	int phase;       ///< 0 none, 1 turning into the course, 2 under way
+	OBJHANDLE target;///< the target of the trip, or the last one
+	BOOL arrived;    ///< the last trip ended at its drop-out point
+	double distance; ///< [m] from the target's surface
+	double timeLeft; ///< [s]
+	double speed;    ///< [m/s] as carried
+	double progress; ///< 0..1
+	double strength; ///< 0..1: eased in and out, for the looks
+	VECTOR3 course;  ///< unit vector (global frame)
+} WARPSTATE;
+
+/**
+ * \brief A trip to a planet or moon from the vessel's present place and velocity.
+ * \param prep [s] the vessel needs after the drop-out until it can burn
+ * \param accel [m/s^2] its engines give then
+ * \param exhaust [m/s] their exhaust's velocity (how fast its mass falls; 0: not at all)
+ * \return false if it cannot go (plan->why); the plan's figures are then 0
+ */
+OAPIFUNC bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan);
+
+/**
+ * \brief The same without holding up the frame: it is worked out on a thread of its own, from where the vessel is now.
+ * Ask each frame until it is there; the next call begins another. (Asked for again only seconds later: made there and then.)
+ * \return true: the plan is written, also if it cannot go (plan->why). false: being worked out, the plan left as it was
+ * \note In fixed-step runs it is there at once (repeatable).
+ */
+OAPIFUNC bool oapiWarpPlanAhead (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan);
+
+/// \brief Sets off on a trip. \return NULL, or what keeps the vessel from going
+OAPIFUNC const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust);
+
+/// \brief Lets the vessel go here and now, with the velocity it kept. After an arrival: that is done with (no arrival burn to plan).
+OAPIFUNC void oapiWarpDrop (OBJHANDLE hVessel);
+
+/// \brief State of a vessel's trip. \return false: not a vessel
+OAPIFUNC bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state);
+
+/// \brief A manoeuvre node for the burn into a circular orbit at the lowest point ahead. \return false: none ahead
+OAPIFUNC bool oapiWarpPlanBurn (OBJHANDLE hVessel);
+
 #define RELSTATE_DRIVE        0x0001
 #define RELSTATE_RELATIVISTIC 0x0002
 #define RELSTATE_STRONGFIELD  0x0004
@@ -3985,7 +4084,7 @@ OAPIFUNC bool oapiGetNamedStar (int i, NAMEDSTAR *star);
  */
 typedef struct {
 	OBJHANDLE hTarget; ///< celestial body or vessel
-	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude
+	int arrival;       ///< 0: at rest at the altitude, 1: in a circular orbit at the altitude, 2: passing at the altitude; -1: as when the pilot picks the target, arrival and altitude by what suits it ('altitude' ignored; the target it has already: as set)
 	double altitude;   ///< above the target's surface [m] (a star: the distance from it; 0: its default, where its light is the Sun's at 1 AU; a black hole: above its horizon, 0: its default, where the drive holds the vessel with a quarter of its acceleration, at least 20 GM/c^2 out)
 	double accel;      ///< proper acceleration [m/s^2] (at most 10^6 g)
 	int fastest;       ///< nonzero: as soon as possible; else arriving after tripTime
@@ -3998,7 +4097,7 @@ typedef struct {
  *   autopilot's, else a preview from the current state).
  */
 typedef struct {
-	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a black hole, on the drive)
+	int phase;         ///< 0 idle, 1 aligning, 2 accelerating, 3 coasting, 4 decelerating, 5 arrived, 6 no trip, 7 holding (at rest by a celestial body, on the drive)
 	int planOk;        ///< nonzero: the plan is valid
 	double arriveMJD;  ///< arrival (Solar System time)
 	double tripTime;   ///< time to the arrival from now (Solar System) [s]
@@ -5347,6 +5446,7 @@ OAPIFUNC void oapiAudioLightning (OBJHANDLE hPlanet, const VECTOR3 &start, const
 	*   double radlimit;   // radius limit (altlimit + mean radius)
 	*   double horizonalt; // horizon rendering altitude
 	*   VECTOR3 color0;    // sky colour at sea level during daytime
+	*   double CO2pp;      // partial pressure of carbon dioxide
 	* } ATMCONST; \endcode
 	* \note If the specified planet does not have an atmosphere, return value is NULL.
 	* \sa oapiPlanetHasAtmosphere, oapiGetPlanetAtmParams

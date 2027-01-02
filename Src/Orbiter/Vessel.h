@@ -92,6 +92,7 @@ typedef struct {      // logical thruster definition
 	VECTOR3 ref;            // thruster reference pos
 	VECTOR3 dir;            // thruster direction
 	double maxth0;          // max vacuum thrust rating [N]
+	double rated;           // the most it was ever rated at [N] (a ship may turn an engine down, or off)
 	double isp0;            // Vacuum Isp setting (fuel-specific impulse) [m/s]
 	double pfac;            // Factor governing pressure-dependency of thrust and Isp:
 	                        // Isp(p) = Isp0 (1 - p pfac)
@@ -204,6 +205,7 @@ struct FRecord {	       // flight recorder status sample
 	const CelestialBody *ref; // status reference object
 	Vector rpos;	          // planet-relative position
 	Vector rvel;              // planet-relative velocity
+	bool carried = false;     // on a warp drive's trip: the position alone counts on to the next
 };
 
 struct FRecord_att {      // flight recorder attitude sample
@@ -223,6 +225,7 @@ typedef void (*VESSEL_Exit)(VESSEL *vessel);
 // =======================================================================
 // Class Vessel
 
+namespace warpflight { class Drive; }
 namespace reltravel { class Controller; }
 
 class Vessel: public VesselBase {
@@ -696,6 +699,9 @@ public:
 	 *    the group, because the thrusters may not be aligned.
 	 */
 	double GetThrusterGroupMaxth(THGROUP_TYPE thgt) const;
+	/// What the hover engines give upwards at ambient pressure p [N], all
+	/// of them that are there running as rated
+	double RatedHoverThrust (double p) const;
 
 	/**
 	 * \brief Return the linear force vector currently produced by all thrusters in a group
@@ -1538,6 +1544,14 @@ public:
 	reltravel::Controller *RelTrip (bool create = true);  // the trip autopilot (created on demand)
 	const reltravel::Controller *RelTripIf () const { return reltrip.get(); }
 
+	// A warp drive's trip (WarpFlight.h): the ship carried, its velocity kept
+	friend class warpflight::Drive;
+	warpflight::Drive &Warp ();                           // (created on demand)
+	const warpflight::Drive *WarpIf () const { return warpdrive.get(); }
+	bool Carried () const override;
+	void WarpReleased ();                                 // (let go: its own motion goes on from where it is)
+	void RecordWarp (const std::string &event);           // (to the flight recorder)
+
 	// manoeuvre nodes, in time order
 	const std::vector<maneuver::Node> &ManeuverNodes () const { return mnodes; }
 	DWORD AddManeuverNode (const maneuver::Node &node);  // returns its index
@@ -1550,6 +1564,7 @@ public:
 	struct BurnState {
 		enum Phase { NONE, ALIGN, BURN } phase = NONE;
 		double tstart = 0.0, tburn = 0.0; // start [simt] and estimated duration [s]
+		double thrust = 0.0, lit = 0.0;   // [N] planned with; when it was lit [simt]
 		Vector dvg;                       // remaining velocity change (global) [m/s]
 		bool aligned = false;
 	};
@@ -2073,6 +2088,7 @@ private:
 
 	RelDrive reldrive;                           // the ideal drive (relativistic travel)
 	std::unique_ptr<reltravel::Controller> reltrip; // its trip autopilot
+	std::unique_ptr<warpflight::Drive> warpdrive; // its trip on a warp drive
 	std::vector<maneuver::Node> mnodes;          // manoeuvre nodes (time order)
 	DWORD mnode_version = 0;
 	BurnState burn;
@@ -2220,6 +2236,7 @@ private:
 	bool bFRrecord;
 	// True if vessel is currently recording is flight data
 
+	bool frec_force = false; // (a sample in any case, at the step's end)
 	FRecord frec_last;
 	// Last saved flight status
 

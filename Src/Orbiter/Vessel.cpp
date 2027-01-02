@@ -28,6 +28,7 @@
 #include "Sea.h"
 #include "Relativity.h"
 #include "RelTravel.h"
+#include "WarpFlight.h"
 #include "SuperVessel.h"
 #include "Config.h"
 #include "Camera.h"
@@ -876,6 +877,7 @@ void Vessel::PostCreation ()
 	}
 	// if not customised at this point:
 	SetDefaultReentryStream ();
+	if (warpdrive) warpdrive->Loaded ();
 }
 
 void Vessel::ModulePostCreation ()
@@ -969,6 +971,7 @@ void Vessel::RPlace_individual (const Vector &rpos, const Vector &rvel)
 	if (bFRplayback) return; // ignore explicit state vector setting during playback
 	fstatus = FLIGHTSTATUS_FREEFLIGHT;
 	bSurfaceContact = false;
+	if (warpdrive && warpdrive->Target ()) warpdrive->Drop (); // (placed anew; not while it is being loaded)
 	swallowed = insideHorizon = false; // (placed anew: out of any black hole it was lost in)
 	RigidBody::RPlace (rpos, rvel);
 	// (the new state: s1, the step's end during the state update, else s0)
@@ -1371,7 +1374,8 @@ double Vessel::TouchdownCompression (DWORD i) const
 bool Vessel::GetWeightVector (Vector &G) const
 {
 	if (!weight_valid) {
-		Weight.Set (tmul (s0->R, g_psys->Gacc (s0->pos, this, &gfielddata)) * mass);
+		if (Carried ()) Weight.Set (0,0,0); // (a warp drive's field: no gravity acts in it)
+		else Weight.Set (tmul (s0->R, g_psys->Gacc (s0->pos, this, &gfielddata)) * mass);
 		weight_valid = true;
 	}
 	G.Set (Weight);
@@ -1452,6 +1456,8 @@ void Vessel::FeltAcceleration (Vector &a, Vector &aa) const
 	aa.Set (0,0,0);
 	if (fstatus == FLIGHTSTATUS_LANDED)
 		a.Set (-W / mass);
+	else if (Carried ())
+		a.Set (0,0,0);
 	else if (feltDt > 0.0 && (feltDt <= 0.1 || bSurfaceContact))
 		a.Set (tmul (s0->R, feltDv) / feltDt - W / mass), aa.Set (feltDw / feltDt);
 	else // (a long step at time acceleration: the orbit's bend within it is not felt)
@@ -1478,7 +1484,7 @@ ThrustSpec *Vessel::CreateThruster (const Vector &pos, const Vector &dir, double
 	ThrustSpec* thruster = new ThrustSpec;
 	thruster->ref = MakeVECTOR3(pos);
 	thruster->dir = MakeVECTOR3(dir.unit());
-	thruster->maxth0 = maxth0;
+	thruster->maxth0 = thruster->rated = maxth0;
 	thruster->tank = ts;
 	thruster->isp0 = (isp0 > 0.0 ? isp0 : m_defaultIsp);
 	thruster->pfac = (isp_ref > 0.0 ? (isp0 - isp_ref) / (p_ref * isp0) : 0.0);
@@ -1655,6 +1661,7 @@ void Vessel::SetThrusterMax0 (ThrustSpec *ts, double maxth0)
 	if (ts->maxth0 != maxth0) {
 		double dth = maxth0 - ts->maxth0;
 		ts->maxth0 = maxth0;
+		ts->rated = std::max (ts->rated, maxth0);
 
 		// re-calculate max group thrusts
 		for (auto it = m_thrusterGroupDef.begin(); it != m_thrusterGroupDef.end(); it++) {
@@ -1878,6 +1885,19 @@ double Vessel::GetThrusterGroupMaxth(THGROUP_TYPE thgt) const
 {
 	const ThrustGroupSpec* tgs = GetThrusterGroup(thgt);
 	return (tgs ? GetThrusterGroupMaxth(tgs) : 0.0);
+}
+
+// ==============================================================
+
+double Vessel::RatedHoverThrust (double p) const
+{
+	const ThrustGroupSpec *tgs = GetThrusterGroup (THGROUP_HOVER);
+	double th = 0.0;
+	if (tgs) for (const ThrustSpec *ts : tgs->ts) {
+		if (!part_lost.empty () && ElementLost (ts, MakeVector (ts->ref))) continue;
+		th += std::max (ts->rated, ts->maxth0) * ThrusterAtmScale (ts, p) * std::max (0.0, ts->dir.y);
+	}
+	return th;
 }
 
 // ==============================================================
@@ -2977,6 +2997,7 @@ int Vessel::Dock (Vessel *target, DWORD mydid, DWORD tgtdid, DWORD mode)
 	if (supervessel)
 		if (supervessel->isComponent (target)) return 3;
 		// error: we are already docked to the target (directly or indirectly)
+	for (Vessel *v : { this, target }) if (v->warpdrive) v->warpdrive->Drop ();
 
 	// (how they met, for the sound: the ports' closing speed, the stacks' reduced mass)
 	double dockSpeed, dockMass;
@@ -3331,6 +3352,7 @@ bool Vessel::AttachToParent (Vessel *parent, AttachmentSpec *asp, AttachmentSpec
 {
 	if (attach) DetachFromParent(); // already attached to a parent
 	if (!as) return false;
+	if (warpdrive) warpdrive->Drop ();
 	as->mate = parent;
 	as->mate_attach = asp;
 	InitAttachmentToParent (as, allow_loose);
@@ -6461,6 +6483,7 @@ void Vessel::ApplySavedDamage ()
 void Vessel::Destroy (const char *reason)
 {
 	if (destroyed || supervessel || attach) return;
+	if (warpdrive) warpdrive->Drop ();
 	StackBreak::ParentDestroyed (this, reason); // (its payloads let go: StackBreak.h)
 	const std::vector<structure::Part> &parts = Structure().Parts();
 	if (part_lost.size() != parts.size()) part_lost.assign (parts.size(), 0);
@@ -6759,8 +6782,18 @@ void Vessel::Update (bool force)
 		if (!supervessel) {
 			if (bFRplayback) {
 				FRecorder_Play();          // update from playback stream
+				if (warpdrive) warpdrive->Played (s1->pos - s0->pos - s1->vel * td.SimDT, td.SimDT);
+			} else if (Carried ()) {
+				s1->Set (*s0);
+				warpdrive->Carry (*s1);
+				rpos_base = s1->pos, rpos_add.Set (0,0,0);
+				rvel_base = s1->vel, rvel_add.Set (0,0,0);
+				acc.Set (0,0,0), arot.Set (0,0,0);
+				el_valid = bOrbitStabilised = false;
+				Body::Update (force);
 			} else {
 				RigidBody::Update (force); // standard dynamic update
+				if (warpdrive && warpdrive->Now () == warpflight::TURN) warpdrive->Turn (*s1), arot.Set (0,0,0);
 			}
 		}
 
@@ -6971,10 +7004,10 @@ void Vessel::PostUpdate ()
 		// check for vessel-vessel docking: all vessels close enough for their
 		// docking ports to meet
 
-		if (ndock) {
+		if (ndock && !Carried ()) {
 			for (DWORD iv = 0; iv < g_psys->nVessel(); iv++) {
 				Vessel *v = g_psys->GetVessel(iv);
-				if (v == this || !v->ndock || v->proxybody != proxybody) continue;
+				if (v == this || !v->ndock || v->proxybody != proxybody || v->Carried ()) continue;
 				double dst = s0->pos.dist (v->GPos());
 				if (dst > size + v->Size() + 1e3) continue; // not a candidate
 
@@ -8166,9 +8199,12 @@ void Vessel::WriteDefault (ostream &ofs) const
 	if (ctrlsurfmode)
 		ofs << "  AFCMODE " << ctrlsurfmode << endl;
 
-	for (const auto &n : mnodes)
+	for (const auto &n : mnodes) {
+		std::string ref (n.ref ? n.ref->Name () : "");
+		std::replace (ref.begin (), ref.end (), ' ', '_');
 		ofs << "  MNODE " << setprecision(10) << n.mjd << ' ' << setprecision(4)
-			<< n.dv.x << ' ' << n.dv.y << ' ' << n.dv.z << (n.autoburn ? " AUTO" : "") << endl;
+			<< n.dv.x << ' ' << n.dv.y << ' ' << n.dv.z << (n.autoburn ? " AUTO" : "") << (n.ref ? " REF " + ref : "") << endl;
+	}
 
 	// relativistic travel: the ideal drive, the clock carried along (less
 	// the simulation time; written from a second: every clock drifts by
@@ -8189,6 +8225,8 @@ void Vessel::WriteDefault (ostream &ofs) const
 			<< ' ' << (rs.fastest ? 1 : 0) << ' ' << rs.tripTime << ' ' << (reltrip->Resting () ? (int)reltravel::PH_IDLE : reltrip->GetPhase())
 			<< ' ' << setprecision(15) << (reltrip->ArriveT() > 0.0 ? td.MJD_ref + reltrip->ArriveT() / 86400.0 : 0.0) << endl;
 	}
+
+	if (warpdrive) warpdrive->Write (ofs);
 
 	// (the trip under way, as planned at its start: how long ago that was on
 	// both clocks, its length, the first burn's end, the braking's start, top
@@ -9799,7 +9837,9 @@ bool VESSEL::GetManeuverNode (DWORD idx, MANEUVERNODE &node) const
 
 bool VESSEL::SetManeuverNode (DWORD idx, const MANEUVERNODE &node) const
 {
-	return vessel->SetManeuverNode (idx, MakeNode (node));
+	maneuver::Node n (MakeNode (node));
+	if (idx < vessel->ManeuverNodes().size()) n.ref = vessel->ManeuverNodes()[idx].ref;
+	return vessel->SetManeuverNode (idx, n);
 }
 
 bool VESSEL::DelManeuverNode (DWORD idx) const
