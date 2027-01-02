@@ -39,6 +39,8 @@ namespace warplens {
 		inline float clamp (double a, double lo, double hi) { return (float)std::min (std::max (a, lo), hi); }
 		inline float max (double a, double b) { return (float)std::max (a, b); }
 		inline float pow (double a, double b) { return (float)std::pow (a, b); }
+		inline float min (double a, double b) { return (float)std::min (a, b); }
+		inline float atan (double a, double b) { return (float)std::atan2 (a, b); }
 		using std::sqrt; using std::abs; using std::sin; using std::cos;
 #include "../../OVP/VulkanClient/Shaders/warplens.glsl"
 	}
@@ -124,13 +126,14 @@ namespace warplens {
 		/// farther it is
 		bool Seen (double &x, double &y, double &z) const
 		{
-			const double q = std::hypot (x, y), a = std::atan2 (q, z), last = Angle (n - 1);
+			const double q = std::hypot (x, y), a = std::atan2 (q, z), last = Angle (std::max (n - 1, 0));
 			double m;
-			const bool in = a <= from[n-1];
-			if (in) {
-				const int i = std::clamp ((int)(std::lower_bound (from, from + n, a) - from), 1, n - 1);
+			const bool in = n && a <= from[n-1];
+			if (!n) m = a; // (nothing comes in at all: where it is)
+			else if (in) {
+				const int i = std::clamp ((int)(std::lower_bound (from, from + n, a) - from), 1, std::max (n - 1, 1));
 				m = Angle (i - 1) + (Angle (i) - Angle (i - 1)) * (from[i] > from[i-1] ? (a - from[i-1]) / (from[i] - from[i-1]) : 0.0);
-			} else m = last + (3.14159265358979 - last) * (a - from[n-1]) / (3.14159265358979 - from[n-1]);
+			} else m = last + (3.14159265358979 - last) * (a - from[n-1]) / std::max (3.14159265358979 - from[n-1], 1e-9);
 			const double k = q > 1e-12 ? std::sin (m) / q : 0.0;
 			x *= k, y *= k, z = std::cos (m);
 			return in;

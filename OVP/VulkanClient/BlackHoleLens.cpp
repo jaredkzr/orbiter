@@ -415,13 +415,13 @@ void BlackHoleLens::Trace (const Frame &f)
 		vkCmdDispatch (cmd, (imgW + 1 + 7) / 8, (imgH + 1 + 7) / 8, 1);
 	}
 	barrier (CS, SW, FS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-	stars = f.stars && bins.Ready ();
-	if (stars) bins.Bin (cmd);
+	stars = f.stars && bins.Made () && bins.Bin (cmd);
 	traced = true;
 }
 
 void BlackHoleLens::Check ()
 {
+	if (starField) bins.Check ();
 	// the map of the last frame (its commands done: this waits for them)
 	VkDeviceSize bytes = (VkDeviceSize)mapW * mapH * 16;
 	vkc::Buffer rb = ctx->CreateReadbackBuffer (bytes);

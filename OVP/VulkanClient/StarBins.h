@@ -23,11 +23,16 @@ public:
 	bool Init (vkc::Context *ctx, GalaxySky *sky, StarField *stars);
 	void Shutdown ();
 	bool Ready () const { return pipe != VK_NULL_HANDLE; }
-	/// the buffers (37 MB), made at the first use or with this; given back
-	void Ensure ();
+	/// the buffers (33 MB), made with this or at the first use; false: there is no memory for them. Given back
+	bool Ensure ();
+	VkDeviceSize Bytes () const { return Made () ? buf[0].size + buf[1].size + buf[2].size + buf[3].size : 0; }
+	bool Made () const { return buf[3].buffer != VK_NULL_HANDLE; }
 	void Free ();
 	/// Bin the stars (outside rendering scopes): only when there are others, or they have moved
-	void Bin (VkCommandBuffer cmd);
+	/// false: no bins
+	bool Bin (VkCommandBuffer cmd);
+	/// (tests) Binned three times over: each time as many stars, each in its cell's range once. Logs it
+	bool Check ();
 	VkBuffer Offsets () const { return buf[1].buffer; }    ///< the cells' (NCELL + 1)
 	VkBuffer Records () const { return buf[3].buffer; }
 

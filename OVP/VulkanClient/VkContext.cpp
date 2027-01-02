@@ -1646,6 +1646,42 @@ Buffer Context::CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool 
 	return buf;
 }
 
+// (large: its own memory, all of it given back with it)
+static VmaAllocationCreateInfo WithinBudget (bool large)
+{
+	VmaAllocationCreateInfo aci{};
+	aci.usage = VMA_MEMORY_USAGE_AUTO;
+	aci.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+	aci.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT | (large ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT : 0);
+	return aci;
+}
+
+bool Context::TryBuffer (VkDeviceSize size, VkBufferUsageFlags usage, Buffer &buf)
+{
+	VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	bci.size = size, bci.usage = usage;
+	const VmaAllocationCreateInfo aci = WithinBudget (size >= (4u << 20));
+	Buffer b;
+	b.size = size;
+	if (vmaCreateBuffer (allocator, &bci, &aci, &b.buffer, &b.alloc, nullptr) != VK_SUCCESS) return false;
+	memlog::Add (b.buffer, size);
+	Stats ().bufNew++;
+	buf = b;
+	return true;
+}
+
+bool Context::TryImage (const VkImageCreateInfo &ici, VkImageViewType view, VkImageAspectFlags aspect, Image &img)
+{
+	const VmaAllocationCreateInfo aci = WithinBudget ((uint64_t)ici.extent.width * ici.extent.height * ici.arrayLayers >= 1u << 20);
+	Image im;
+	if (vmaCreateImage (allocator, &ici, &aci, &im.image, &im.alloc, nullptr) != VK_SUCCESS) return false;
+	VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+	vci.image = im.image, vci.viewType = view, vci.format = ici.format, vci.subresourceRange = { aspect, 0, ici.mipLevels, 0, ici.arrayLayers };
+	if (vkCreateImageView (device, &vci, nullptr, &im.view) != VK_SUCCESS) { vmaDestroyImage (allocator, im.image, im.alloc); return false; }
+	img = im;
+	return true;
+}
+
 Buffer Context::CreateReadbackBuffer (VkDeviceSize size)
 {
 	// host-cached memory: read by the CPU (write-combined memory, as for

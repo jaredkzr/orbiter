@@ -50,12 +50,14 @@ vec3 BodyPoint (int b, vec3 s)
 }
 
 // where the picture taken from C shows what a ray with point P (impact im) shows: the ground there; a ray
-// through the air, or along the horizon, the one that passes as high - C is another's height, some frames ago
-vec3 Shown (vec3 P, float im, vec3 C)
+// through the air, or along the horizon, the one that passes as high - C is another's height, some frames ago;
+// one that leads up and out from within the light about the body: the same way
+vec3 Shown (vec3 s, bool out_, vec3 P, float im, vec3 C)
 {
 	vec3 q = P - C;
 	float w = smoothstep (0.92, 1.0, im), d = length (C);
-	if (w <= 0.0 || im >= d) return q;
+	if (out_ || (w > 0.0 && im >= d)) return s;
+	if (w <= 0.0) return q;
 	vec3 a = C / -d, e = P - a * dot (P, a);
 	float l = length (e), k = im / d;
 	if (l < 1e-4) return q;
@@ -70,11 +72,12 @@ vec3 BodyLight (int b, vec3 s, vec3 dx, vec3 dy)
 	vec3 sx = normalize (s + dx), sy = normalize (s + dy);
 	vec3 P = BodyPoint (b, s), Px = BodyPoint (b, sx), Py = BodyPoint (b, sy);
 	float im = Impact (b, s);
+	bool up = dot (s, wf.body[b].xyz) <= 0.0;
 	int f0 = int (wf.bodyFace[b].x), n = int (wf.bodyFace[b].y), best = -1;
 	float edge = 1.0;
 	vec3 at = vec3 (0.0);
 	for (int f = f0; f < f0 + n; f++) { // (the face it is most in the middle of)
-		vec3 q = Shown (P, im, wf.faceCam[f].xyz);
+		vec3 q = Shown (s, up, P, im, wf.faceCam[f].xyz);
 		vec3 c = vec3 (dot (wf.faceRow[3 * f].xyz, q), dot (wf.faceRow[3 * f + 1].xyz, q), dot (wf.faceRow[3 * f + 2].xyz, q));
 		if (c.z <= 0.0) continue;
 		float m = max (abs (c.x) * wf.faceRow[3 * f].w, abs (c.y) * wf.faceCam[f].w) / c.z;
@@ -83,9 +86,9 @@ vec3 BodyLight (int b, vec3 s, vec3 dx, vec3 dy)
 	}
 	if (best < 0) return vec3 (0.0);
 	vec2 uv = at.xy / at.z;
-	vec3 q = Shown (Px, Impact (b, sx), wf.faceCam[best].xyz);
+	vec3 q = Shown (sx, up, Px, Impact (b, sx), wf.faceCam[best].xyz);
 	vec2 ux = vec2 (dot (wf.faceRow[3 * best].xyz, q), dot (wf.faceRow[3 * best + 1].xyz, q)) / max (dot (wf.faceRow[3 * best + 2].xyz, q), 1e-3 * at.z) - uv;
-	q = Shown (Py, Impact (b, sy), wf.faceCam[best].xyz);
+	q = Shown (sy, up, Py, Impact (b, sy), wf.faceCam[best].xyz);
 	vec2 uy = vec2 (dot (wf.faceRow[3 * best].xyz, q), dot (wf.faceRow[3 * best + 1].xyz, q)) / max (dot (wf.faceRow[3 * best + 2].xyz, q), 1e-3 * at.z) - uv;
 	vec2 k = vec2 (0.5, -0.5) * vec2 (wf.faceRow[3 * best].w, wf.faceCam[best].w);
 	float layer = wf.faceRow[3 * best + 2].w;
@@ -150,11 +153,11 @@ void main ()
 	for (int b = int (wf.count.x) - 1; b >= 0; b--) { // (the farthest first)
 		vec4 B = wf.body[b];
 		float d = dot (s, B.xyz);
-		if (d <= 0.0) continue;
+		if (d <= 0.0 && B.w * wf.bodyFace[b].z < 1.0) continue; // (from within its light: all round)
 		float im = length (s * d - B.xyz) / B.w;
 		if (im > wf.bodyFace[b].z) continue;
 		c = c * (1.0 - WfCover (b, s)) + BodyLight (b, s, dx, dy) * tone;
-		if (im < 1.0) seen = b;
+		if (im < 1.0 && d > 0.0) seen = b;
 	}
 	outColor = vec4 (min (c, vec3 (wf.count.w)), 1.0);
 	vec2 m = wf.jitter.w > 0.5 ? Motion (ndc, s, seen) : vec2 (0.0);

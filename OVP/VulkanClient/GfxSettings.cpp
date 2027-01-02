@@ -220,6 +220,8 @@ void GfxSettings::Load ()
 		else if (it.i) this->*it.i = std::clamp ((int)std::lround (v), 0, it.nchoice - 1);
 	};
 	auto parse = [](const Item &it, const std::string &s) -> float {
+		if (!strcmp (it.key, "WarpField")) // (its strengths before it was on or off)
+			for (const char *w : { "subtle", "medium", "strong" }) if (Same (s, w)) return 1.0f;
 		if (it.type == GraphicsSetting::TOGGLE)
 			return (Same (s, "true") || Same (s, "on") || atoi (s.c_str ()) != 0) ? 1.0f : 0.0f;
 		if (it.type == GraphicsSetting::CHOICE) {
@@ -282,8 +284,9 @@ void GfxSettings::Load ()
 		setValue (it, parse (it, e), false);
 	}
 	inEffect = Values ();
-	oapiWriteLogV ("VulkanClient: graphics settings: anti-aliasing %s, render scale %.2f, ray tracing %s",
-		AA_CHOICES[antiAliasing], renderScale, rayTracing ? "on" : "off");
+	oapiWriteLogV ("VulkanClient: graphics settings: anti-aliasing %s, render scale %.2f, ray tracing %s, warp field %s",
+		AA_CHOICES[antiAliasing], renderScale, rayTracing ? "on" : "off", warpField ? "on" : "off");
+	if (getenv ("ORBITER_VK_GRAPHICS_CFG")) printf ("graphics settings: warp field %s\n", warpField ? "on" : "off"); // (Graphics.WarpField*)
 }
 
 void GfxSettings::Save () const

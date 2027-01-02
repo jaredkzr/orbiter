@@ -216,6 +216,10 @@ namespace vkc {
 		/// CITYFAR's are made on worker threads)
 		enum Pool { GENERAL, TERRAIN, STRUCTURES, CITYFAR, NPOOL };
 		Buffer CreateBuffer (VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool shared = false, Pool pool = GENERAL);
+		/// A buffer or image in the device's own memory if there is room for it within the budget.
+		/// false: there is not (nothing made): for what can be done without
+		bool TryBuffer (VkDeviceSize size, VkBufferUsageFlags usage, Buffer &buf);
+		bool TryImage (const VkImageCreateInfo &ici, VkImageViewType view, VkImageAspectFlags aspect, Image &img);
 		/// host-visible, cached buffer for reading back GPU results (transfer destination)
 		Buffer CreateReadbackBuffer (VkDeviceSize size);
 		/// Memory to upload from that is written and read by the CPU at any place (cached), kept by the caller

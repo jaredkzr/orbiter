@@ -3979,8 +3979,6 @@ typedef struct {
 	double progress; ///< 0..1
 	double strength; ///< 0..1: eased in and out, for the looks
 	VECTOR3 course;  ///< unit vector (global frame); not under way: along the nose
-	double field;    ///< 0..1: how far the field is up, at rest too (oapiSetWarpField)
-	double radius;   ///< [m] the flat space about the vessel the field keeps
 } WARPSTATE;
 
 /**
@@ -4007,6 +4005,9 @@ OAPIFUNC bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state);
  * \param radius [m] of the flat space within it, about the vessel's centre; the field's wall is half as thick
  */
 OAPIFUNC void oapiSetWarpField (OBJHANDLE hVessel, double field, double radius);
+
+/// \brief The same as it is now, at rest too. \return false: not a vessel
+OAPIFUNC bool oapiGetWarpField (OBJHANDLE hVessel, double *field, double *radius);
 
 /**
  * \brief The lens a graphics client draws for a vessel's warp field (the rays: Src/Orbiter/WarpLens.h).

@@ -67,14 +67,22 @@ void Triangle ()
 		int ax = f >> 1;
 		float sg = (f & 1) == 0 ? 1.0 : -1.0;
 		vec2 lo = vec2 (1e9), hi = vec2 (-1e9);
-		bool on = true;
+		// (the part of the triangle before the face: a wide one reaches beyond it, and behind)
+		const float NEAR = 0.05;
 		for (int i = 0; i < 3; i++) {
-			float m = g[i][ax] * sg;
-			if (m < 0.2) { on = false; break; }
-			vec2 uv = (ax == 0 ? g[i].yz : ax == 1 ? g[i].xz : g[i].xy) / m;
-			lo = min (lo, uv), hi = max (hi, uv);
+			vec3 p = g[i], q = g[(i + 1) % 3];
+			float m = p[ax] * sg, k = q[ax] * sg;
+			if (m >= NEAR) {
+				vec2 uv = (ax == 0 ? p.yz : ax == 1 ? p.xz : p.xy) / m;
+				lo = min (lo, uv), hi = max (hi, uv);
+			}
+			if ((m >= NEAR) != (k >= NEAR)) {
+				p = mix (p, q, (NEAR - m) / (k - m));
+				vec2 uv = (ax == 0 ? p.yz : ax == 1 ? p.xz : p.xy) / NEAR;
+				lo = min (lo, uv), hi = max (hi, uv);
+			}
 		}
-		if (!on || any (greaterThan (lo, vec2 (1.0))) || any (lessThan (hi, vec2 (-1.0)))) continue;
+		if (lo.x > hi.x || any (greaterThan (lo, vec2 (1.0))) || any (lessThan (hi, vec2 (-1.0)))) continue;
 		ivec2 c0 = LensCellXY (lo), c1 = LensCellXY (hi);
 		for (int y = c0.y; y <= c1.y; y++)
 			for (int x = c0.x; x <= c1.x; x++) Take (uint (LensCellIndex (f, ivec2 (x, y))), mu, fold);

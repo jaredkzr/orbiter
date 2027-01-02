@@ -17,6 +17,7 @@
 namespace {
 	constexpr uint32_t TABLE_T = 256, TABLE_PSI = 128; // (warpframe.glsl WF_T, WF_PSI)
 	constexpr int REST_FRAMES = 1800;                  // without a field until the memory is given back
+	constexpr int WAIT_FRAMES = 600;                   // without memory until it is asked for again
 	constexpr uint32_t CELLS = 2 * (TABLE_T - 1) * (TABLE_PSI - 1);
 
 	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, FS = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -41,13 +42,14 @@ bool WarpFieldRenderer::Init (vkc::Context *c, GalaxySky *s, StarField *stars)
 	ctx = c, sky = s;
 	if (!sky || !sky->Ready () || ctx->sceneSamples != VK_SAMPLE_COUNT_1_BIT) return false;
 	if (const char *e = getenv ("ORBITER_VK_WARP_FACE")) faceSize = (uint32_t)std::clamp (atoi (e), 128, 4096); // (tests: the pictures' size)
+	if (const char *e = getenv ("ORBITER_VK_WARP_MEMORY")) most = (VkDeviceSize)std::max (atof (e), 0.0) * 1048576 + 1; // (tests: as if there were no more [MB])
 
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
 	VK_CHECK(vkCreateSampler (ctx->device, &sci, nullptr, &nearest));
 	sci.magFilter = sci.minFilter = VK_FILTER_LINEAR, sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR, sci.maxLod = VK_LOD_CLAMP_NONE;
-	sci.anisotropyEnable = VK_TRUE, sci.maxAnisotropy = 8.0f;
+	if (ctx->deviceFeatures.samplerAnisotropy) sci.anisotropyEnable = VK_TRUE, sci.maxAnisotropy = std::min (8.0f, ctx->deviceProps.limits.maxSamplerAnisotropy);
 	VK_CHECK(vkCreateSampler (ctx->device, &sci, nullptr, &aniso));
 
 	const VkDescriptorType CI = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SB = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -118,7 +120,7 @@ void WarpFieldRenderer::CreatePipelines ()
 	ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 	// (where the scene is no nearer than the depth drawn at: the sky and the bodies in it)
 	VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-	ds.depthTestEnable = VK_TRUE, ds.depthCompareOp = VK_COMPARE_OP_GREATER;
+	ds.depthTestEnable = ds.depthWriteEnable = VK_TRUE, ds.depthCompareOp = VK_COMPARE_OP_GREATER; // (written: what stood there unbent is not there, for the upscaler)
 	const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
 	VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
 	dy.dynamicStateCount = 2, dy.pDynamicStates = dyn;
@@ -140,7 +142,8 @@ void WarpFieldRenderer::CreatePipelines ()
 	g.pViewportState = &vps, g.pRasterizationState = &rs, g.pMultisampleState = &ms, g.pDepthStencilState = &ds;
 	g.pColorBlendState = &cb, g.pDynamicState = &dy, g.layout = drawLayout;
 	VK_CHECK(vkCreateGraphicsPipelines (ctx->device, VK_NULL_HANDLE, 1, &g, nullptr, &lensPipe));
-	// (the stars: added; the motion stays the sky's there)
+	// (the stars: added, where the sky was drawn; the motion stays the sky's there)
+	ds.depthWriteEnable = VK_FALSE, ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 	st[0].module = m[2], st[1].module = m[3], ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
 	att[0].blendEnable = VK_TRUE, att[0].colorBlendOp = att[0].alphaBlendOp = VK_BLEND_OP_ADD, att[1].colorWriteMask = 0;
 	att[0].srcColorBlendFactor = att[0].dstColorBlendFactor = att[0].srcAlphaBlendFactor = att[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -148,104 +151,162 @@ void WarpFieldRenderer::CreatePipelines ()
 	for (VkShaderModule x : m) vkDestroyShaderModule (ctx->device, x, nullptr);
 }
 
-void WarpFieldRenderer::CreateImages ()
+static VkImageCreateInfo ImageInfo (VkExtent2D e, VkFormat f, VkImageUsageFlags use, uint32_t mips = 1, uint32_t layers = 1)
 {
-	auto image = [&](uint32_t w, uint32_t h, VkFormat f, VkImageUsageFlags use, VkImageAspectFlags aspect) {
-		vkc::Image im;
-		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-		ici.imageType = VK_IMAGE_TYPE_2D, ici.format = f, ici.extent = { w, h, 1 };
-		ici.mipLevels = ici.arrayLayers = 1, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL, ici.usage = use;
-		VmaAllocationCreateInfo aci{};
-		aci.usage = VMA_MEMORY_USAGE_AUTO;
-		VK_CHECK(vmaCreateImage (ctx->allocator, &ici, &aci, &im.image, &im.alloc, nullptr));
-		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-		vci.image = im.image, vci.viewType = VK_IMAGE_VIEW_TYPE_2D, vci.format = f, vci.subresourceRange = { aspect, 0, 1, 0, 1 };
-		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &im.view));
-		return im;
+	VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+	ici.imageType = VK_IMAGE_TYPE_2D, ici.format = f, ici.extent = { e.width, e.height, 1 };
+	ici.mipLevels = mips, ici.arrayLayers = layers, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL, ici.usage = use;
+	return ici;
+}
+
+void WarpFieldRenderer::LogMemory () const
+{
+	VkDeviceSize all = bins.Bytes () + sprites.size + drawArgs.size, sharp = 0;
+	auto add = [&](const vkc::Image &i, VkDeviceSize &to) {
+		if (!i.image) return;
+		VmaAllocationInfo info{};
+		vmaGetAllocationInfo (ctx->allocator, i.alloc, &info);
+		to += info.size;
 	};
+	for (const vkc::Image *i : { &table[0], &table[1], &face[0], &depth[0], &faces[0] }) add (*i, all);
+	for (const vkc::Image *i : { &face[1], &depth[1], &faces[1] }) add (*i, sharp);
+	oapiWriteLogV ("VulkanClient: the warp field's lens: %.0f MB, the picture as large as the scene (%u x %u) %.0f MB", all / 1048576.0, sharpSize.width, sharpSize.height, sharp / 1048576.0);
+}
+
+bool WarpFieldRenderer::Room (VkDeviceSize bytes) { taken += bytes; return !most || taken < most; }
+
+// the pictures of planets (k: 0: the layers, 1: the one as large as the scene) and what they are drawn into
+bool WarpFieldRenderer::CreatePictures (int k)
+{
 	const VkImageAspectFlags C = VK_IMAGE_ASPECT_COLOR_BIT;
-	for (auto &t : table) t = image (TABLE_T, TABLE_PSI, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, C);
-	sharpSize = ctx->RenderExtent ();
-	for (int k = 0; k < 2; k++) {
-		const VkExtent2D e = FaceExtent (k ? LAYERS : 0);
-		face[k] = image (e.width, e.height, ctx->sceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, C);
-		depth[k] = image (e.width, e.height, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-		VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-		ici.imageType = VK_IMAGE_TYPE_2D, ici.format = ctx->sceneFormat, ici.extent = { e.width, e.height, 1 };
-		ici.mipLevels = faceMips, ici.arrayLayers = k ? 1 : LAYERS, ici.samples = VK_SAMPLE_COUNT_1_BIT, ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-		ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-		VmaAllocationCreateInfo aci{};
-		aci.usage = VMA_MEMORY_USAGE_AUTO;
-		VK_CHECK(vmaCreateImage (ctx->allocator, &ici, &aci, &faces[k].image, &faces[k].alloc, nullptr));
-		VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-		vci.image = faces[k].image, vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY, vci.format = ctx->sceneFormat, vci.subresourceRange = { C, 0, faceMips, 0, ici.arrayLayers };
-		VK_CHECK(vkCreateImageView (ctx->device, &vci, nullptr, &faces[k].view));
+	if (k) sharpSize = ctx->RenderExtent ();
+	const VkExtent2D e = FaceExtent (k ? LAYERS : 0);
+	const uint32_t layers = k ? 1 : LAYERS;
+	faceMips[k] = 1;
+	while (faceMips[k] < 6 && std::max (e.width, e.height) >> faceMips[k]) faceMips[k]++;
+	const VkDeviceSize px = (VkDeviceSize)e.width * e.height;
+	if (!Room (px * 12 + px * 8 * layers * 4 / 3) ||
+		!ctx->TryImage (ImageInfo (e, ctx->sceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT), VK_IMAGE_VIEW_TYPE_2D, C, face[k]) ||
+		!ctx->TryImage (ImageInfo (e, ctx->depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT), VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, depth[k]) ||
+		!ctx->TryImage (ImageInfo (e, ctx->sceneFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, faceMips[k], layers), VK_IMAGE_VIEW_TYPE_2D_ARRAY, C, faces[k])) {
+		FreePictures (k);
+		return false;
 	}
-	bins.Ensure ();
-	sprites = ctx->CreateBuffer ((VkDeviceSize)STAR_CAP * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
-	drawArgs = ctx->CreateBuffer (16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+	Clear (faces[k], faceMips[k], layers);
+	generation[k]++;
+	return true;
+}
+
+void WarpFieldRenderer::FreePictures (int k)
+{
+	for (vkc::Image *im : { &face[k], &depth[k], &faces[k] }) {
+		if (im->image) ctx->DeferDestroy ([c = ctx, i = *im] () mutable { c->DestroyImage (i); });
+		*im = vkc::Image ();
+	}
+	if (k) for (bool &r : rebind) r = true;
+}
+
+bool WarpFieldRenderer::CreateImages ()
+{
+	taken = 0;
+	bool ok = Room ((VkDeviceSize)TABLE_T * TABLE_PSI * 32);
+	for (auto &t : table) ok = ok && ctx->TryImage (ImageInfo ({ TABLE_T, TABLE_PSI }, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT), VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, t);
+	ok = ok && Room ((VkDeviceSize)STAR_CAP * 16) && ctx->TryBuffer ((VkDeviceSize)STAR_CAP * 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, sprites);
+	ok = ok && ctx->TryBuffer (16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, drawArgs);
+	ok = ok && (!bins.Ready () || (Room (34 << 20) && bins.Ensure ()));
+	ok = ok && CreatePictures (0);
+	if (!ok) { FreeImages (); return false; }
 
 	for (int k = 0; k < 2; k++) {
 		const VkDescriptorBufferInfo ub{ frameBuf[k].buffer, 0, VK_WHOLE_SIZE }, sb[4] = { { bins.Ready () ? bins.Offsets () : sprites.buffer, 0, VK_WHOLE_SIZE },
 			{ bins.Ready () ? bins.Records () : sprites.buffer, 0, VK_WHOLE_SIZE }, { sprites.buffer, 0, VK_WHOLE_SIZE }, { drawArgs.buffer, 0, VK_WHOLE_SIZE } };
-		const VkDescriptorImageInfo ii[5] = { { nearest, table[k].view, GEN }, { nearest, table[1 - k].view, GEN }, { aniso, faces[0].view, RO }, { VK_NULL_HANDLE, table[k].view, GEN }, { aniso, faces[1].view, RO } };
-		VkWriteDescriptorSet w[10]{};
-		for (uint32_t i = 0; i < 10; i++) {
+		const VkDescriptorImageInfo ii[4] = { { nearest, table[k].view, GEN }, { nearest, table[1 - k].view, GEN }, { aniso, faces[0].view, RO }, { VK_NULL_HANDLE, table[k].view, GEN } };
+		VkWriteDescriptorSet w[9]{};
+		for (uint32_t i = 0; i < 9; i++) {
 			w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, w[i].dstSet = set[k], w[i].dstBinding = i, w[i].descriptorCount = 1;
-			w[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : i < 4 || i == 9 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : i == 4 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			w[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : i < 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : i == 4 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			if (i == 0) w[i].pBufferInfo = &ub;
-			else if (i == 9) w[i].pImageInfo = &ii[4];
 			else if (i < 5) w[i].pImageInfo = &ii[i - 1];
 			else w[i].pBufferInfo = &sb[i - 5];
 		}
-		vkUpdateDescriptorSets (ctx->device, 10, w, 0, nullptr);
+		vkUpdateDescriptorSets (ctx->device, 9, w, 0, nullptr);
+		rebind[k] = true;
 	}
-	fresh = true, generation++;
+	ctx->EndTarget ();
+	for (auto &t : table) vkc::ImageBarrier (ctx->Cmd (), t.image, VK_IMAGE_ASPECT_COLOR_BIT, UNDEF, GEN, ALL, 0, CS | FS, RD | WR);
+	LogMemory ();
+	return true;
 }
 
-void WarpFieldRenderer::FreeImages () // (the GPU done with them)
+void WarpFieldRenderer::FreeImages () // (the sets are written anew only after the frames that read them)
 {
-	if (!faces[0].image) return;
-	for (vkc::Image *im : { &table[0], &table[1], &face[0], &face[1], &depth[0], &depth[1], &faces[0], &faces[1] }) ctx->DestroyImage (*im), *im = vkc::Image ();
-	ctx->DestroyBuffer (sprites), ctx->DestroyBuffer (drawArgs);
+	for (int k = 0; k < 2; k++) FreePictures (k);
+	for (auto &t : table) {
+		if (t.image) ctx->DeferDestroy ([c = ctx, i = t] () mutable { c->DestroyImage (i); });
+		t = vkc::Image ();
+	}
+	for (vkc::Buffer *b : { &sprites, &drawArgs }) {
+		if (b->buffer) ctx->DeferDestroy ([c = ctx, i = *b] () mutable { c->DestroyBuffer (i); });
+		*b = vkc::Buffer ();
+	}
 	bins.Free ();
+}
+
+void WarpFieldRenderer::Clear (const vkc::Image &im, uint32_t mips, uint32_t layers)
+{
+	ctx->EndTarget ();
+	VkCommandBuffer cmd = ctx->Cmd ();
+	VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+	b.srcStageMask = ALL, b.dstStageMask = TR, b.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	b.oldLayout = UNDEF, b.newLayout = DST, b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.image = im.image, b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, layers };
+	VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+	dep.imageMemoryBarrierCount = 1, dep.pImageMemoryBarriers = &b;
+	vkCmdPipelineBarrier2 (cmd, &dep);
+	const VkClearColorValue black{};
+	vkCmdClearColorImage (cmd, im.image, DST, &black, 1, &b.subresourceRange);
+	b.srcStageMask = TR, b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, b.dstStageMask = ALL, b.dstAccessMask = RD, b.oldLayout = DST, b.newLayout = RO;
+	vkCmdPipelineBarrier2 (cmd, &dep);
 }
 
 void WarpFieldRenderer::Rest ()
 {
+	if (wait > 0) wait--;
 	if (!faces[0].image || ++resting < REST_FRAMES) return; // (long after the last frame that read them)
 	FreeImages ();
 }
 
-WarpFieldRenderer::Frame &WarpFieldRenderer::Begin ()
+WarpFieldRenderer::Frame *WarpFieldRenderer::Begin (bool sharp)
 {
 	resting = 0;
+	if (wait > 0) { wait--; return nullptr; }
+	if (!faces[0].image && !CreateImages ()) {
+		oapiWriteLog ((char*)"VulkanClient: no memory for the warp field's lens: not drawn");
+		wait = WAIT_FRAMES;
+		return nullptr;
+	}
+	// the picture as large as the scene: made where there is none, or the scene has another size
 	const VkExtent2D now = ctx->RenderExtent ();
-	if (faces[0].image && (now.width != sharpSize.width || now.height != sharpSize.height)) ctx->WaitIdle (), FreeImages (); // (the window's size)
-	if (!faces[0].image) CreateImages ();
-	if (fresh) {
-		ctx->EndTarget ();
-		VkCommandBuffer cmd = ctx->Cmd ();
-		for (auto &t : table) vkc::ImageBarrier (cmd, t.image, VK_IMAGE_ASPECT_COLOR_BIT, UNDEF, GEN, ALL, 0, CS, WR);
-		for (const vkc::Image &im : faces) {
-			VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-			b.srcStageMask = ALL, b.dstStageMask = TR, b.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-			b.oldLayout = UNDEF, b.newLayout = DST, b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-			b.image = im.image, b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, faceMips, 0, &im == &faces[0] ? (uint32_t)LAYERS : 1u };
-			VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-			dep.imageMemoryBarrierCount = 1, dep.pImageMemoryBarriers = &b;
-			vkCmdPipelineBarrier2 (cmd, &dep);
-			const VkClearColorValue black{};
-			vkCmdClearColorImage (cmd, im.image, DST, &black, 1, &b.subresourceRange);
-			b.srcStageMask = TR, b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, b.dstStageMask = ALL, b.dstAccessMask = RD, b.oldLayout = DST, b.newLayout = RO;
-			vkCmdPipelineBarrier2 (cmd, &dep);
-		}
-		fresh = false;
+	dull = sharp ? 0 : std::min (dull + 1, REST_FRAMES);
+	if (Sharp () && (dull >= REST_FRAMES || now.width != sharpSize.width || now.height != sharpSize.height)) FreePictures (1);
+	if (waitSharp > 0) waitSharp--;
+	else if (sharp && !Sharp ()) {
+		const VkDeviceSize was = taken;
+		if (CreatePictures (1)) rebind[0] = rebind[1] = true, LogMemory ();
+		else waitSharp = WAIT_FRAMES;
+		taken = was;
 	}
 	cur = 1 - cur;
+	if (rebind[cur]) { // (the frame that used this set is done)
+		const VkDescriptorImageInfo ii{ aniso, Sharp () ? faces[1].view : faces[0].view, RO };
+		VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+		w.dstSet = set[cur], w.dstBinding = 9, w.descriptorCount = 1, w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, w.pImageInfo = &ii;
+		vkUpdateDescriptorSets (ctx->device, 1, &w, 0, nullptr);
+		rebind[cur] = false;
+	}
 	Frame &f = *(Frame*)frameBuf[cur].mapped;
 	memset (&f, 0, sizeof (f));
-	return f;
+	return &f;
 }
 
 void WarpFieldRenderer::Trace (bool stars)
@@ -257,9 +318,8 @@ void WarpFieldRenderer::Trace (bool stars)
 	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, tablePipe);
 	vkCmdDispatch (cmd, TABLE_T / 8, TABLE_PSI / 8, 1);
 	MemoryBarrier (cmd, CS, WR, CS | FS, RD);
-	starsOn = stars && bins.Ready ();
+	starsOn = stars && bins.Bin (cmd);
 	if (starsOn) {
-		bins.Bin (cmd);
 		ctx->GpuMark ("warp star bins");
 		const VkDrawIndirectCommand none{ 4, 0, 0, 0 };
 		MemoryBarrier (cmd, DI | VS, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | RD, TR | CS, VK_ACCESS_2_TRANSFER_WRITE_BIT | WR);
@@ -278,6 +338,7 @@ void WarpFieldRenderer::StoreFace (int layer)
 	ctx->EndTarget ();
 	const bool big = layer == LAYERS;
 	const VkExtent2D e = FaceExtent (layer);
+	const uint32_t mips = faceMips[big];
 	const VkImage store = faces[big].image, source = face[big].image;
 	if (big) layer = 0;
 	VkCommandBuffer cmd = ctx->Cmd ();
@@ -293,18 +354,18 @@ void WarpFieldRenderer::StoreFace (int layer)
 	};
 	vkc::ImageBarrier (cmd, source, VK_IMAGE_ASPECT_COLOR_BIT, RO, SRC, ALL, RD, TR, TRD);
 	VkImage from = source;
-	for (uint32_t m = 0; m < faceMips; m++) {
+	for (uint32_t m = 0; m < mips; m++) {
 		level (m, UNDEF, DST, ALL, RD, TR, TWR);
 		auto at = [&](uint32_t n) { return VkOffset3D{ (int32_t)std::max (e.width >> n, 1u), (int32_t)std::max (e.height >> n, 1u), 1 }; };
 		VkImageBlit r{};
 		r.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, m ? m - 1 : 0, m ? (uint32_t)layer : 0, 1 };
 		r.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, m, (uint32_t)layer, 1 };
 		r.srcOffsets[1] = at (m ? m - 1 : 0), r.dstOffsets[1] = at (m);
-		vkCmdBlitImage (cmd, from, SRC, store, DST, 1, &r, m ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+		vkCmdBlitImage (cmd, from, SRC, store, DST, 1, &r, m && ctx->sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
 		level (m, DST, SRC, TR, TWR, TR, TRD);
 		from = store;
 	}
-	for (uint32_t m = 0; m < faceMips; m++) level (m, SRC, RO, TR, TRD, ALL, RD);
+	for (uint32_t m = 0; m < mips; m++) level (m, SRC, RO, TR, TRD, ALL, RD);
 	vkc::ImageBarrier (cmd, source, VK_IMAGE_ASPECT_COLOR_BIT, SRC, RO, TR, TRD, ALL, RD);
 }
 

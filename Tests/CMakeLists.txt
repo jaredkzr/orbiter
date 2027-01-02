@@ -2590,6 +2590,33 @@ if (ORBITER_TEST_EXE)
 			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_LENS_CHECK=30;ORBITER_VK_SKY_OBSERVER=10,0,0"
 			PASS_REGULAR_EXPRESSION "lens check at r = [0-9.]+ M: .* ok"
 			FAIL_REGULAR_EXPRESSION "FAILED")
+		# the stars binned for that sky, and for a warp field's: again and again alike
+		add_test(
+			NAME "Lens.StarBins"
+			COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Lens/Lens.scn" "--maxframes=40"
+			WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+		)
+		set_tests_properties(Lens.StarBins PROPERTIES TIMEOUT 120
+			ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_LENS_CHECK=30;ORBITER_VK_SKY_OBSERVER=10,0,0"
+			PASS_REGULAR_EXPRESSION "star bins check: .* ok"
+			FAIL_REGULAR_EXPRESSION "FAILED")
+		# a settings file from when the warp field had strengths
+		foreach(strength Off Subtle Medium Strong)
+			set(warp_cfg "${CMAKE_BINARY_DIR}/Testing/WarpField${strength}.cfg")
+			file(WRITE "${warp_cfg}" "WarpField = ${strength}\n")
+			set(warp_shown "on")
+			if (strength STREQUAL "Off")
+				set(warp_shown "off")
+			endif()
+			add_test(
+				NAME "Graphics.WarpField${strength}"
+				COMMAND ${ORBITER_TEST_EXE} -p VulkanClient "--scenariox=${CMAKE_SOURCE_DIR}/Tests/Lens/Lens.scn" "--maxframes=2"
+				WORKING_DIRECTORY ${ORBITER_BINARY_ROOT_DIR}
+			)
+			set_tests_properties(Graphics.WarpField${strength} PROPERTIES TIMEOUT 120
+				ENVIRONMENT "ORBITER_VK_OFFSCREEN=1;ORBITER_VK_GRAPHICS_CFG=${warp_cfg}"
+				PASS_REGULAR_EXPRESSION "graphics settings: warp field ${warp_shown}")
+		endforeach()
 		# Aerodynamics from shape against the stock vessels' (an evaluation:
 		# polars and flights in its log; fails only if it breaks)
 		add_test(

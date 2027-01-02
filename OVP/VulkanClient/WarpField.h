@@ -5,7 +5,7 @@
 // Space bent by the field of a ship's warp drive, as it is seen: a lens
 // about the ship that moves the stars, the Milky Way, the Sun, planets and
 // moons behind it, and the whole sky from within the ship
-// (oapiGetWarpState; the rays: warplens.glsl, the speeds they are drawn for:
+// (oapiGetWarpField; the rays: warplens.glsl, the speeds they are drawn for:
 // Src/Orbiter/WarpLens.h).
 //
 // Each frame with a field up: the rays from the camera's place are traced
@@ -14,8 +14,10 @@
 // near; the stars as points (warp_stars.comp). Planets come from
 // pictures of their own, taken one a frame in the reflections' turn
 // (Scene::RenderFar): the lens shows parts of them that are out of view or
-// behind the ship. Without a field: nothing runs, and a while after it the
-// memory is given back. Not with multisampling.
+// behind the ship. Its memory (178 MB, from the seat beside a planet
+// 81 MB more at 2560x1440) is taken as a field is first seen and given back a
+// while after the last; without room for it there is no lens. Without a field
+// nothing runs. Not with multisampling.
 // =======================================================================
 
 #ifndef __WARPFIELD_H
@@ -48,8 +50,10 @@ public:
 	bool Can () const { return lensPipe != VK_NULL_HANDLE; }
 
 	/// A frame with a field (outside rendering scopes): the images made the first time; the
-	/// parameters to be filled in until Draw
-	Frame &Begin ();
+	/// parameters to be filled in until Draw. NULL: there is no memory for it. (sharp: with the
+	/// picture as large as the scene, if there is room for that as well)
+	Frame *Begin (bool sharp);
+	bool Sharp () const { return face[1].image != VK_NULL_HANDLE; }
 	/// Trace the rays and place the stars (outside rendering scopes; stars: they are shown)
 	void Trace (bool stars);
 	/// A frame without one
@@ -63,20 +67,25 @@ public:
 	vkc::Target FaceDepth (int layer) const { const vkc::Image &i = depth[layer == LAYERS]; return { i.image, i.view, ctx->depthFormat, FaceExtent (layer) }; }
 	void StoreFace (int layer);
 	/// counts up when the images are made anew (the pictures in them gone)
-	uint32_t Generation () const { return generation; }
+	uint32_t Generation (bool sharp) const { return generation[sharp]; }
 
 	/// The bent sky over the scene, its motion into velocity (ends the scene's scope)
 	void Draw (const vkc::Target &velocity);
 
 private:
-	void CreateImages ();
+	bool CreateImages ();
+	bool CreatePictures (int k);
+	void FreePictures (int k);
 	void FreeImages ();
+	void Clear (const vkc::Image &im, uint32_t mips, uint32_t layers);
+	bool Room (VkDeviceSize bytes);
+	void LogMemory () const;
 	void CreatePipelines ();
 
 	vkc::Context *ctx = nullptr;
 	GalaxySky *sky = nullptr;
 	StarBins bins;
-	uint32_t faceSize = 1024, faceMips = 6, generation = 0;
+	uint32_t faceSize = 1024, faceMips[2] = { 6, 6 }, generation[2] = {};
 	vkc::Image table[2], face[2], depth[2];
 	VkExtent2D sharpSize{};
 	vkc::Image faces[2];    // kept, with mip levels: the layers, the one as large as the scene
@@ -88,8 +97,10 @@ private:
 	VkPipelineLayout compLayout = VK_NULL_HANDLE, drawLayout = VK_NULL_HANDLE;
 	VkPipeline tablePipe = VK_NULL_HANDLE, starsPipe = VK_NULL_HANDLE, lensPipe = VK_NULL_HANDLE, starPipe = VK_NULL_HANDLE;
 	int cur = 0;            // the frame's set and table (the other: the last frame's)
-	int resting = 0;        // frames without a field
-	bool starsOn = false, fresh = true; // (the images not yet used)
+	int resting = 0, dull = 0; // frames without a field, without the sharp picture
+	int wait = 0, waitSharp = 0; // ... until memory is asked for again
+	VkDeviceSize taken = 0, most = 0; // (tests: no more than this)
+	bool starsOn = false, rebind[2] = {}; // (a set to be given the sharp picture, or its absence)
 };
 
 #endif // !__WARPFIELD_H

@@ -109,6 +109,17 @@ vec3 WlTableDir (WlView w, float t, float psi)
 	return normalize (w.pole * cos (a) + w.e1 * (sa * cos (psi)) + cross (w.pole, w.e1) * (sa * sin (psi)));
 }
 
+// where a direction lies in the table: x: t (from 1 on: not bent), y: psi / pi, z: +-1, the side. All
+// directions are in a table that reaches all round, the last as well; on the pole any azimuth will do
+vec3 WlCoord (WlView w, vec3 n)
+{
+	vec3 c = cross (w.pole, n);
+	float a = atan (length (c), dot (w.pole, n)), y = dot (n, cross (w.pole, w.e1)), x = dot (n, w.e1);
+	float t = pow (a / w.reach, 1.0 / WL_POW), psi = abs (x) + abs (y) > 1e-12 ? atan (abs (y), x) : 0.0;
+	if (w.reach > 3.1415) t = min (t, 0.999999);
+	return vec3 (t, clamp (psi / 3.14159265, 0.0, 1.0), y < 0.0 ? -1.0 : 1.0);
+}
+
 vec4 WlEntry (WlView w, float t, float psi)
 {
 	vec3 n = WlTableDir (w, t, psi);

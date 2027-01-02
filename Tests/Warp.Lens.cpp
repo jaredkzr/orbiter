@@ -73,15 +73,14 @@ namespace {
 		}
 		vec4 Source (const V &n) const
 		{
-			const vec3 v (n.x, n.y, n.z), e2 = cross (w.pole, w.e1);
-			const double a = std::atan2 (length (cross (w.pole, v)), dot (w.pole, v)), y = dot (v, e2), t = std::pow (a / w.reach, 1.0 / WL_POW);
-			if (t >= 1.0) return vec4 (n.x, n.y, n.z, -1000.0);
-			double x = t * (NT - 1), p = std::atan2 (std::fabs (y), dot (v, w.e1)) / PI_ * (NP - 1);
+			const vec3 v (n.x, n.y, n.z), e2 = cross (w.pole, w.e1), c = WlCoord (w, v);
+			if (c.x >= 1.0f) return vec4 (n.x, n.y, n.z, -1000.0);
+			double x = c.x * (NT - 1), p = c.y * (NP - 1);
 			const int i = std::min ((int)x, NT - 2), j = std::min ((int)p, NP - 2);
 			x -= i, p -= j;
 			auto at = [&] (int q, int r) { return d[r * NT + q]; };
 			auto mix = [&] (float vec4::*m) { return (at (i, j).*m * (1 - x) + at (i + 1, j).*m * x) * (1 - p) + (at (i, j + 1).*m * (1 - x) + at (i + 1, j + 1).*m * x) * p; };
-			const vec3 s = normalize (v + w.e1 * mix (&vec4::x) + e2 * (mix (&vec4::y) * (y < 0.0 ? -1.0 : 1.0)) + w.pole * mix (&vec4::z));
+			const vec3 s = normalize (v + w.e1 * mix (&vec4::x) + e2 * (mix (&vec4::y) * c.z) + w.pole * mix (&vec4::z));
 			return vec4 (s.x, s.y, s.z, mix (&vec4::w));
 		}
 	};
@@ -97,6 +96,9 @@ namespace {
 		{ "far away",              vec3 (500, 90, 800), 0.77,                           false, 1e-3, 1e-3 },
 		{ "in the wall",           vec3 (-5, 10, 9),   0.77,                            false, 1e-3, 2e-3 },
 		{ "in the flat space",     vec3 (2, 3, -8),    0.77,                            false, 1e-3, 2e-3 },
+		{ "just within the wall",  vec3 (0, 0, 17.9 / (1 - 0.385)), 0.385,              false, 1e-3, 1e-3 },
+		{ "the seat, half up",     vec3 (),            warplens::SpeedSeat (.5, 0),     true,  1e-3, 2e-3 },
+		{ "the seat, near 1 c",    vec3 (),            1.01,                            true,  2e-3, 2e-3 },
 		{ "the seat, at rest",     vec3 (),            warplens::SpeedSeat (1, 0),      true,  2e-3, 2e-3 },
 		{ "the seat, 0.056 c",     vec3 (),            warplens::SpeedSeat (1, 0.056),  true,  2e-3, 3e-3 },
 		{ "the seat, 10 c",        vec3 (),            warplens::SpeedSeat (1, 10),     true,  5e-3, 1e-2 },
@@ -182,4 +184,53 @@ TEST_CASE("A marker stands where the thing is seen", "[Warp]")
 	double x = 0.6, y = 0.0, z = 0.8;
 	CHECK(warplens::OpenSky (warplens::View (0.0, vec3 (20, 15, -57), false)).Seen (x, y, z));
 	CHECK(x == 0.6);
+}
+
+TEST_CASE("The table on its axis and with nothing bent", "[Warp]")
+{
+	const double PI_F = 3.14159274; // (the float above pi: an angle the table is asked for)
+	for (const Case &c : CASES) {
+		INFO(c.name);
+		const WlView w = warplens::View (c.v, c.cam, c.seat);
+		const Table tab (w);
+		for (const double s : { 1.0, -1.0 }) {
+			const vec3 n = w.pole * s, q = WlCoord (w, n);
+			CHECK(std::isfinite (q.x));
+			CHECK((q.y >= 0.0f && q.y <= 1.0f));
+			const vec4 t = tab.Source ({ n.x, n.y, n.z });
+			CHECK(length (vec3 (t.x, t.y, t.z)) == Catch::Approx (1.0).margin (1e-5));
+			if (w.reach > PI_F - 1e-3) { // (all round: no direction left out, the very last neither)
+				CHECK(q.x < 1.0f);
+				CHECK(t.w > -100.0f);
+			} else CHECK((s > 0.0) == (q.x < 1.0f));
+		}
+		if (w.reach > PI_F - 1e-3) for (int i = 0; i < 2000; i++) { // (and close about it)
+			const double a = PI_ - 1e-7 * i, p = 2.4 * i;
+			const vec3 n = w.pole * std::cos (a) + w.e1 * (std::sin (a) * std::cos (p)) + cross (w.pole, w.e1) * (std::sin (a) * std::sin (p));
+			CHECK(WlCoord (w, normalize (n)).x < 1.0f);
+		}
+	}
+	for (bool seat : { false, true }) { // (no speed: every direction as it is)
+		const WlView w = warplens::View (0.0, vec3 (3, 2, -8), seat);
+		const Table tab (w);
+		for (int i = 0; i < 300; i++) {
+			const V n = Dir (i, 300);
+			const vec4 t = tab.Source (n);
+			CHECK((V{ t.x, t.y, t.z } - n).len () < 1e-5);
+			CHECK(std::fabs (t.w) < 1e-5);
+		}
+	}
+	// (markers from the seat: straight ahead, straight behind)
+	for (const double v : { 0.0, 0.56, 1.0, 1.01, 1.12, 100.0 }) {
+		INFO(v);
+		const warplens::SeatSky seat (warplens::View (v, vec3 (), true));
+		double x = 0.0, y = 0.0, z = 1.0;
+		CHECK(seat.Seen (x, y, z));
+		CHECK(z == Catch::Approx (1.0));
+		x = y = 0.0, z = -1.0;
+		const bool in = seat.Seen (x, y, z);
+		CHECK(std::isfinite (x + y + z));
+		if (v < 0.9) CHECK(in);
+		if (v > 1.1) CHECK_FALSE(in);
+	}
 }

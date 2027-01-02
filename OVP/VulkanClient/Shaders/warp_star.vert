@@ -22,5 +22,5 @@ void main ()
 	Sprite s = sprites[gl_InstanceIndex];
 	vRadiance = vec3 (unpackHalf2x16 (s.light.x), unpackHalf2x16 (s.light.y).x) * 256.0;
 	vOfs = (vec2 (float (gl_VertexIndex & 1), float (gl_VertexIndex >> 1)) * 2.0 - 1.0) * (3.0 * wf.star.x);
-	gl_Position = vec4 (s.at + 2.0 * vOfs * wf.proj.zw, wf.jitter.z, 1.0);
+	gl_Position = vec4 (s.at + 2.0 * vOfs * wf.proj.zw, wf.jitter.z * 1.0001, 1.0); // (just before the sky drawn there)
 }

@@ -727,7 +727,6 @@ DLLEXPORT bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state)
 	state->distance = t ? v->GPos ().dist (t->GPos ()) - t->Size () : 0.0;
 	state->timeLeft = d->TimeLeft (), state->speed = d->Speed (), state->progress = d->Progress (), state->strength = d->Strength ();
 	state->course = MakeVECTOR3 (d->Carried () ? d->Course () : mul (v->GRot (), Vector (0, 0, 1)));
-	state->field = d->Field (), state->radius = d->FieldRadius ();
 	return true;
 }
 
@@ -736,6 +735,15 @@ DLLEXPORT void oapiSetWarpField (OBJHANDLE hVessel, double field, double radius)
 	Vessel *v = (Vessel*)hVessel;
 	if (!v || !g_psys->isVessel (v) || (!v->WarpIf () && !(field > 0.0))) return;
 	v->Warp ().SetField (std::clamp (field, 0.0, 1.0), radius);
+}
+
+DLLEXPORT bool oapiGetWarpField (OBJHANDLE hVessel, double *field, double *radius)
+{
+	const Vessel *v = (const Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return false;
+	const warpflight::Drive *d = v->WarpIf ();
+	*field = d ? d->Field () : 0.0, *radius = d ? d->FieldRadius () : 0.0;
+	return true;
 }
 
 DLLEXPORT void oapiSetWarpLens (const WARPLENS *lens)

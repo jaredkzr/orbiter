@@ -673,6 +673,7 @@ public:
 	bool InProbe () const { return inProbe; }
 	/// rendering a vessel's camera picture (RenderView; InProbe is true as well)
 	bool InView () const { return inView; }
+	bool InFar () const { return inFar; } ///< (RenderFar)
 	/// the camera sits in this vessel's cockpit, in the view being drawn
 	bool CockpitOf (OBJHANDLE hVessel) const;
 	/// the ship whose cockpit the camera is in (null: none)
@@ -944,17 +945,20 @@ private:
 	void UpdateWarp ();
 	void PutWarpFace (int i, int layer);
 	void FillWarpSky (const void *display, float starGain); // (the frame's parameters, known as the sky is drawn; GalaxySky::Display)
-	bool RenderFar ();           // a picture of a planet for it, in the probe's turn; false: none due
+	bool RenderFar (bool fine);  // a picture of a planet for it, in the probe's turn (fine: the one as large as the scene); false: none due
+	double WarpExtent (class VPlanet *p) const; // how far from its centre a body is seen, its light with it
 	struct WarpFace { OBJHANDLE body; int kind; double tan, tanY; VECTOR3 r, u, f, cam; float P; uint64_t taken; }; // (its camera: axes (global), place from the body's centre; taken: 0 never)
 	WarpFace warpFace[13] = {};  // (WarpFieldRenderer::FACES; the last: what the seat's view shows of the body that fills it, kind 6)
 	bool AimWarpFace (WarpFace &x) const;
 	bool warpOn = false;         // a field is seen this frame
 	bool warpAll = false;        // the whole sky through it (from within)
 	bool warpSeat = false, warpHad = false; // (and in the last frame)
-	uint32_t warpGen = 0;
+	uint32_t warpGen[2] = {};
+	OBJHANDLE warpShip = nullptr; // whose field; the view of it in the last frame (WarpFieldRenderer::View)
+	std::vector<uint8_t> warpLast;
 	uint64_t warpTurn = 0;
 	double warpDepth = 0.0;      // nothing nearer than this [m] is bent
-	double warpV = 0.0;          // the speed drawn for
+	double warpV = 0.0, warpVLast = 0.0; // the speed drawn for
 	bool warpShown = false;      // drawn in this frame
 	bool warpReady = false;      // each body in it has a picture
 	double warpIn = 0.0;         // from the seat: how much of the sky is seen through it (StarsShown)

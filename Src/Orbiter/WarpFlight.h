@@ -95,9 +95,9 @@ namespace warpflight {
 		void Play (const char *event);
 		void Played (const Vector &moved, double dt);
 		/// (instant replay: what is to be seen of it at a moment)
-		struct View { Phase phase = IDLE; const CelestialBody *target = nullptr; warppath::State state; double total = 0.0, turned = 0.0, field = 0.0; bool arrived = false; };
-		View Seen () const { return { phase, target, state, total, turned, field, arrived }; }
-		void Show (const View &v) { phase = v.phase, target = v.target, state = v.state, total = v.total, turned = v.turned, field = v.field, arrived = v.arrived; }
+		struct View { Phase phase = IDLE; const CelestialBody *target = nullptr; warppath::State state; double total = 0.0, turned = 0.0, field = 0.0, radius = 12.0; bool arrived = false; };
+		View Seen () const { return { phase, target, state, total, turned, field, radius, arrived }; }
+		void Show (const View &v) { phase = v.phase, target = v.target, state = v.state, total = v.total, turned = v.turned, field = v.field, radius = v.radius, arrived = v.arrived; }
 
 		/// A manoeuvre node for the arrival burn at the lowest point ahead over the trip's target
 		bool PlanBurn () const;

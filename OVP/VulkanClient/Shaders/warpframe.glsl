@@ -31,7 +31,7 @@ layout(std140, set = WF_SET, binding = 0) uniform WarpFrame {
 	vec4 count;         // bodies, suns, a face's size [px], the scene's largest value
 	vec4 body[WF_BODIES];     // the direction of its centre, sine of its angular radius (the nearest first)
 	vec4 bodyThen[WF_BODIES]; // the camera's place from its centre in the last frame [radii], the height of its air [radii]
-	vec4 bodyFace[WF_BODIES]; // its first face, their number
+	vec4 bodyFace[WF_BODIES]; // its first face, their number, how far it gives light [radii]
 	vec4 faceRow[WF_FACES * 3]; // view now -> the face's camera; w: 1 / tan (half its width); its scale of light; its layer (the last: the picture of what the seat's view shows)
 	vec4 faceCam[WF_FACES];     // where it was taken from, from the body's centre [radii]; w: 1 / tan (half its height)
 	vec4 sun[WF_SUNS];       // direction, sine of the angular radius
@@ -41,12 +41,11 @@ layout(std140, set = WF_SET, binding = 0) uniform WarpFrame {
 vec3 WfRow (vec4 r[3], vec3 v) { return vec3 (dot (r[0].xyz, v), dot (r[1].xyz, v), dot (r[2].xyz, v)); }
 vec3 WfBack (vec4 r[3], vec3 v) { return r[0].xyz * v.x + r[1].xyz * v.y + r[2].xyz * v.z; }
 
-// where a direction lies in a table: x: t in 0..1 (beyond: not bent), y: psi / pi, z: +-1, the side
 vec3 WfCoord (WfView w, vec3 n)
 {
-	vec3 p = w.pole.xyz, e1 = w.e1.xyz, e2 = cross (p, e1);
-	float a = atan (length (cross (p, n)), dot (p, n)), y = dot (n, e2);
-	return vec3 (pow (a / w.row[1].w, 1.0 / WL_POW), atan (abs (y), dot (n, e1)) / 3.14159265, y < 0.0 ? -1.0 : 1.0);
+	WlView t;
+	t.cam = w.cam.xyz, t.pole = w.pole.xyz, t.e1 = w.e1.xyz, t.v = w.row[0].w, t.reach = w.row[1].w;
+	return WlCoord (t, n);
 }
 
 // where the light seen in direction v (view) comes from (view), L; w < -100: not bent
