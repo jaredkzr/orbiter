@@ -713,8 +713,34 @@ void MapView::DrawWarpTrip (ImDrawList *dl)
 	DrawMarker (dl, d->DropOut (), COL, ("Drop-out, " + TripTimeStr (d->TimeLeft ())).c_str (), SHAPE_SQUARE);
 }
 
+static void TargetBox (ImDrawList *dl, const ImVec2 &s, ImU32 col, const char *name)
+{
+	const float r = ui::Px (12), k = ui::Px (5), w = ui::Px (2);
+	for (int i = 0; i < 4; i++) { // (a box's corners)
+		float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f;
+		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * (r - k), s.y + sy * r), col, w);
+		dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * r, s.y + sy * (r - k)), col, w);
+	}
+	dl->AddText (ImVec2 (s.x + r + ui::Px (5), s.y - 0.5f * ImGui::GetFontSize ()), col, name);
+}
+
+// a warp trip's target, where it is seen through the field; in the dark aft of a ship faster than light: on its side
+void MapView::DrawWarpCue ()
+{
+	const warpflight::Drive *w = g_focusobj->WarpIf ();
+	if (!w || !w->Target () || (w->Now () == warpflight::IDLE && !w->Arrived ()) || !g_camera->IsInternal () || !g_pane || g_pane->GetHUDMode () == HUD_NONE) return;
+	const Vector d (w->Target ()->GPos () - camPos), u (d.unit ());
+	VECTOR3 dir = _V(u.x, u.y, u.z);
+	oapiWarpSeen (&dir, d.length () - w->Target ()->Size ());
+	ImVec2 s;
+	if (!Project (camPos + Vector (dir.x, dir.y, dir.z) * 1e3, s)) return;
+	TargetBox (ImGui::GetBackgroundDrawList (), s, IM_COL32 (90, 200, 255, 230), w->Target ()->Name ());
+	uianchor::Set ("warp.target", s.x, s.y);
+}
+
 void MapView::DrawTripCue ()
 {
+	DrawWarpCue ();
 	reltravel::Controller *c = RelTripOf (g_focusobj);
 	if (!c || !c->Engaged () || !g_camera->IsInternal () || !g_pane || g_pane->GetHUDMode () == HUD_NONE) return;
 	const ImU32 COL = IM_COL32 (110, 255, 170, 255);
@@ -733,13 +759,7 @@ void MapView::DrawTripCue ()
 		Vector d ((x - o).unit ());
 		if (ov.length () >= 1e-3 * relativity::C) d = relativity::Aberrate (d, ov);
 		if (Project (camPos + d * 1e3, s)) {
-			const float r = 12.0f, k = 5.0f;
-			for (int i = 0; i < 4; i++) { // (a box's corners)
-				float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f;
-				dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * (r - k), s.y + sy * r), COL, 2.0f);
-				dl->AddLine (ImVec2 (s.x + sx * r, s.y + sy * r), ImVec2 (s.x + sx * r, s.y + sy * (r - k)), COL, 2.0f);
-			}
-			dl->AddText (ImVec2 (s.x + r + 5.0f, s.y - 7.0f), COL, c->DisplayName ().c_str ());
+			TargetBox (dl, s, COL, c->DisplayName ().c_str ());
 		}
 	}
 	// turning: where the nose (or the tail: the drive pushes either way) goes

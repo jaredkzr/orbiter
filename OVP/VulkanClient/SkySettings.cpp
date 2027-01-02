@@ -73,6 +73,7 @@ void SkySettings::Load (oapi::GraphicsClient *gc)
 	// (tests)
 	if (const char *e = getenv ("ORBITER_VK_SKY_BUDGET")) bakeBudget = (float)atof (e);
 	if (const char *e = getenv ("ORBITER_VK_STARS")) stars = atoi (e) != 0;
+	if (const char *e = getenv ("ORBITER_VK_MILKYWAY")) milkyWay = atoi (e) != 0;
 	oapiWriteLogV ("VulkanClient: sky: stars %s (to V = %.1f), diffuse light %s, nebulae %s, galaxies %s, zodiacal light %s, bake budget %.1f ms",
 		stars ? "on" : "off", starLimit, milkyWay ? "on" : "off",
 		nebulae ? "on" : "off", galaxies ? "on" : "off", zodiacal ? "on" : "off", bakeBudget);

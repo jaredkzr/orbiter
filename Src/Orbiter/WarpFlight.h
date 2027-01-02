@@ -63,6 +63,8 @@ namespace warpflight {
 		/// The same, worked out on a thread of its own from the bodies and the ship as they are at the first call: true once it
 		/// is there, then it is given out once. Target null, or it can't go: at once; also in fixed-step runs (repeatable).
 		bool AskAhead (const CelestialBody *target, const Needs &n, Plan &plan);
+		/// Its thread ended (the next AskAhead starts another)
+		void StopAhead ();
 		/// nullptr: it goes; else why not
 		const char *Engage (const CelestialBody *target, const Needs &n);
 		/// Let go here and now
@@ -80,6 +82,10 @@ namespace warpflight {
 		double Progress () const;                   ///< 0..1
 		/// how strong the field's work is seen: 0 none .. 1 (eased in and out)
 		double Strength () const;
+		/// how far the field is up, 0..1: as the ship says (oapiSetWarpField), or the trip alone has it
+		double Field () const;
+		double FieldRadius () const { return radius; }
+		void SetField (double f, double r) { field = f; if (r > 0.0) radius = r; }
 		const std::vector<Vector> &Path () const { return path; }
 		size_t PathNext () const;                   ///< the first point of it still ahead
 		Vector DropOut () const;                    ///< the drop-out point (global, now)
@@ -98,9 +104,9 @@ namespace warpflight {
 		void Play (const char *event);
 		void Played (const Vector &moved, double dt);
 		/// (instant replay: what is to be seen of it at a moment)
-		struct View { Phase phase = IDLE; const CelestialBody *target = nullptr; warppath::State state; double total = 0.0, turned = 0.0; bool arrived = false; };
-		View Seen () const { return { phase, target, state, total, turned, arrived }; }
-		void Show (const View &v) { phase = v.phase, target = v.target, state = v.state, total = v.total, turned = v.turned, arrived = v.arrived; }
+		struct View { Phase phase = IDLE; const CelestialBody *target = nullptr; warppath::State state; double total = 0.0, turned = 0.0, field = 0.0, radius = 12.0; bool arrived = false; };
+		View Seen () const { return { phase, target, state, total, turned, field, radius, arrived }; }
+		void Show (const View &v) { phase = v.phase, target = v.target, state = v.state, total = v.total, turned = v.turned, field = v.field, radius = v.radius, arrived = v.arrived; }
 
 		/// A manoeuvre node for the arrival burn at the lowest point ahead over the trip's target
 		bool PlanBurn () const;
@@ -125,6 +131,7 @@ namespace warpflight {
 		Vector ofs, vel;                            // the drop-out point from the target; the velocity kept
 		double total = 0.0;                         // [s] the trip
 		double turned = 0.0;                        // [s] into the turn
+		double field = 0.0, radius = 12.0;          // (as the ship last said)
 		bool arrived = false;
 		int arrivals = 0;
 		mutable const CelestialBody *lastFor = nullptr; // (the trip worked out last, where the next working out starts)

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <array>
+#include <algorithm>
 
 class Scene;
 
@@ -172,6 +173,8 @@ public:
 	/// the sky is drawn (the air covers some of the view)
 	bool SkyVisible () const { return visible; }
 	double AtmRadius () const { return atmRadius; }
+	/// how far from the centre it gives light of its own (atmosphere.glsl: the aurora, the red airglow)
+	double GlowRadius () const { return airglow > 0.0f || aurora[3] > 0.0f ? std::max (atmRadius, radius + 320e3) : atmRadius; }
 	/// Descriptor set with this frame's uniform data
 	VkDescriptorSet Set () const;
 	/// Planet surface (hemisphere textures, level 4 tiles) and mean colour, used

@@ -27,8 +27,10 @@ void StarSphere::SetView (const float *vp)
 	viewW = ext.width, viewH = ext.height;
 }
 
-bool StarSphere::EclDir2WindowPos (const VECTOR3 &dir, int &x, int &y) const
+bool StarSphere::EclDir2WindowPos (const VECTOR3 &ecl, int &x, int &y) const
 {
+	VECTOR3 dir = ecl;
+	oapiWarpSeen (&dir, 1e30); // (seen through a warp field)
 	// clip = viewProj * (dir, 0)
 	const float *m = viewProj;
 	double cx = m[0]*dir.x + m[4]*dir.y + m[8]*dir.z;

@@ -50,7 +50,6 @@ namespace {
 	}
 
 	const char *AA_CHOICES[] = { "Off", "MSAA 4\xC3\x97", "TAA", "AMD FSR 3", "AMD FSR 4" };
-	const char *WARP_CHOICES[] = { "Off", "Subtle", "Medium", "Strong" };
 	const char *SHOCK_CHOICES[] = { "Off", "Subtle", "Strong" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
 	const char *STYLE_CHOICES[] = { "Camera", "Cinematic" };
@@ -153,11 +152,8 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	sw.i = &GfxSettings::shockWaves, sw.nchoice = 3, sw.choice = SHOCK_CHOICES;
 	{ float p[4] = { 0, 1, 1, 1 }; std::copy (p, p + 4, sw.preset); }
 	items.push_back (sw);
-	Item wf{ "WarpField", GRAPHICS_CFG, "ORBITER_VK_WARPFIELD", G3, "Warp field",
-		nullptr, T::CHOICE, T::LIVE };
-	wf.i = &GfxSettings::warpField, wf.nchoice = 4, wf.choice = WARP_CHOICES;
-	{ float p[4] = { 1, 2, 2, 2 }; std::copy (p, p + 4, wf.preset); }
-	items.push_back (wf);
+	items.push_back (toggle ("WarpField", "ORBITER_VK_WARPFIELD", G3, "Warp field",
+		nullptr, T::LIVE, &GfxSettings::warpField, {1, 1, 1, 1}));
 	items.push_back (toggle ("Vapour", "ORBITER_VK_VAPOUR", G3, "Vapour", nullptr, T::LIVE, &GfxSettings::vapour, {0, 1, 1, 1}));
 	items.push_back (toggle ("Particles", "ORBITER_VK_PARTICLES", G3, "Particle effects",
 		nullptr, T::LIVE, &GfxSettings::particles, {1, 1, 1, 1}));
@@ -224,6 +220,8 @@ void GfxSettings::Load ()
 		else if (it.i) this->*it.i = std::clamp ((int)std::lround (v), 0, it.nchoice - 1);
 	};
 	auto parse = [](const Item &it, const std::string &s) -> float {
+		if (!strcmp (it.key, "WarpField")) // (its strengths before it was on or off)
+			for (const char *w : { "subtle", "medium", "strong" }) if (Same (s, w)) return 1.0f;
 		if (it.type == GraphicsSetting::TOGGLE)
 			return (Same (s, "true") || Same (s, "on") || atoi (s.c_str ()) != 0) ? 1.0f : 0.0f;
 		if (it.type == GraphicsSetting::CHOICE) {
@@ -286,8 +284,9 @@ void GfxSettings::Load ()
 		setValue (it, parse (it, e), false);
 	}
 	inEffect = Values ();
-	oapiWriteLogV ("VulkanClient: graphics settings: anti-aliasing %s, render scale %.2f, ray tracing %s",
-		AA_CHOICES[antiAliasing], renderScale, rayTracing ? "on" : "off");
+	oapiWriteLogV ("VulkanClient: graphics settings: anti-aliasing %s, render scale %.2f, ray tracing %s, warp field %s",
+		AA_CHOICES[antiAliasing], renderScale, rayTracing ? "on" : "off", warpField ? "on" : "off");
+	if (getenv ("ORBITER_VK_GRAPHICS_CFG")) printf ("graphics settings: warp field %s\n", warpField ? "on" : "off"); // (Graphics.WarpField*)
 }
 
 void GfxSettings::Save () const

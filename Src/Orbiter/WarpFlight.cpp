@@ -227,10 +227,11 @@ namespace warpflight {
 			const Vector rel (v0 - tv), u (rel.unit ()), axis (std::fabs (dotp (spin, u)) < 0.9999 ? spin : std::fabs (u.x) < 0.7 ? Vector (1, 0, 0) : Vector (0, 1, 0)), // (along its axis: any side is as good)
 				a1 ((axis - u * dotp (axis, u)).unit ()), a2 (crossp (u, a1));
 			// one way past it: on that side, its lowest point `lead` after the drop-out or as much as the fold and half the burn take
-			bool waited[8] = {};            // (on that side its lead counted: with less of it there may be a way)
+			bool tried[8] = {}, waited[8] = {}; // (on that side its lead counted: with less of it there may be a way)
 			auto past = [&](int q) {
 				const double side = SIDE[q % 8], lead = q < 8 ? 600.0 : 0.0;
 				const Vector normal (a1 * std::cos (side) + a2 * std::sin (side));
+				if (q < 8) tried[q] = true;
 				double aim = safe, more = 0.0; // (more: its planet's pull brings it there sooner)
 				for (int r = 0; r < 20; r++) {
 					double to;
@@ -275,7 +276,7 @@ namespace warpflight {
 			for (int i = 0; i < 16 && !ok; i++) {
 				const int q = (first + i) % 16;
 				if (stop && *stop) return false;
-				if (q >= 8 && first < 8 && !waited[q - 8]) continue; // (a long burn: the same again)
+				if (q >= 8 && tried[q - 8] && !waited[q - 8]) continue; // (a long burn: the same again)
 				if ((ok = past (q))) first = q;
 			}
 			if (!ok) return false;
@@ -453,6 +454,8 @@ namespace warpflight {
 		return false;
 	}
 
+	void Drive::StopAhead () { planner.reset (); }
+
 	const char *Drive::Engage (const CelestialBody *tgt, const Needs &n)
 	{
 		if (phase != IDLE) return "under way";
@@ -497,6 +500,8 @@ namespace warpflight {
 		const double in = std::clamp (state.t / 8.0, 0.0, 1.0), out = std::clamp (TimeLeft () / 5.0, 0.0, 1.0);
 		return in * in * (3.0 - 2.0 * in) * out * out * (3.0 - 2.0 * out);
 	}
+
+	double Drive::Field () const { return std::max (field, Strength ()); }
 
 	size_t Drive::PathNext () const { return phase == CARRY ? (size_t)(std::max (0.0, state.t - pathFrom) / PATH_STEP) + 2 : 0; }
 

@@ -2004,13 +2004,15 @@ void PlanetSurface::Prepare ()
 		if (withDetail) SubmitMesh (n, gpu ? JOB_GPU : JOB_PLAIN, true);
 		else SubmitMesh (n, JOB_PLAIN, true);
 	}
-	// (the tiles the probe draws, without a mesh: plain ones, a few a frame)
+	// (the tiles the probe draws, without a mesh: plain ones, a few a frame; and their textures)
 	{
 		int np = 0;
 		for (const NodeKey &k : probeNeed) {
-			if (np >= 4 || meshOutstanding >= queueMax) break;
 			Node *n = Find (k.lvl, k.ilat, k.ilng);
-			if (!n || n->vbuf.buffer || n->drawn || n->meshJob) continue;
+			if (!n) continue;
+			requestUp (n, TileLoader::SURF);
+			if (layers->mask) requestUp (n, TileLoader::MASK);
+			if (np >= 4 || meshOutstanding >= queueMax || n->vbuf.buffer || n->drawn || n->meshJob) continue;
 			SubmitMesh (n, JOB_PLAIN, false);
 			np++;
 		}
@@ -2482,8 +2484,9 @@ void PlanetSurface::ProbeCut (Node *n, const VECTOR3 &pc, std::vector<Node*> &ou
 	if (scene->InView () && !InView (n)) return;
 	if (!n->drawn) {
 		// [pixels/rad] (the probe: EnvProbe::SIZE / 2, a face's 90 degrees; a
-		// vessel's camera: its own, up to that of 50 degrees on 1080 lines)
-		const double PROBE_PPR = std::min (scene->PixPerRad (), 1200.0);
+		// vessel's camera: its own, up to that of 50 degrees on 1080 lines; what a warp field
+		// shows: as the main view's)
+		const double PROBE_PPR = scene->InFar () ? scene->PixPerRad () : std::min (scene->PixPerRad (), 1200.0);
 		double emin = 0.0, emax = 0.0; // (a sphere about the tile, as InView)
 		if (!clouds) {
 			if (const Node *src = ElevSource (n)) emin = src->elev->emin, emax = src->elev->emax;
@@ -2492,7 +2495,10 @@ void PlanetSurface::ProbeCut (Node *n, const VECTOR3 &pc, std::vector<Node*> &ou
 		VECTOR3 c = n->centre * ((radius + 0.5 * (emin + emax)) / radius);
 		double d = std::max (length (c - pc) - (radius + emax) * n->angRadius - 0.5 * (emax - emin), 1.0);
 		if (SplitSize (n) / d * PROBE_PPR <= splitPixels) {
-			if (n->vbuf.buffer) { out.push_back (n); return; }
+			// (in a picture that is looked at, with its textures: a tile whose children are drawn may never have
+			// been, and showed a far ancestor's, flat ground without lights. Until they are there, its children)
+			const bool dressed = !scene->InView () || ((n->surfState >= 2) && (!layers->mask || n->maskState >= 2));
+			if (n->vbuf.buffer && dressed) { out.push_back (n); return; }
 			if (probeNeed.size () < 64) probeNeed.push_back ({ n->lvl, n->ilat, n->ilng });
 		}
 		for (auto &c : n->child) ProbeCut (c.get(), pc, out);

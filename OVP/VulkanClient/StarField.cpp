@@ -27,7 +27,6 @@ namespace {
 	constexpr double AT_SUN = 0.01;                  // [pc]: the catalogue's extinction from the Sun applies
 	constexpr float MARGIN = 0.5f;                   // [mag] selected beyond the limit (the observer moves on)
 	constexpr uint32_t STARS_PER_FRAME = 1u << 19;   // of a selection spread over frames
-	constexpr float PSF_SIGMA = 0.6f;                // [px]
 	constexpr double RESELECT_YEARS = 200.0;         // time that starts a new selection (the stars' motion: 0.02 pc at 100 km/s)
 	constexpr double GEN_BRIGHTEST = 2.5;            // M_V: brighter stars are not generated (seen too far)
 	constexpr int GEN_CELLS = 6;                     // cells across the radius a row's stars are seen within, at least
@@ -524,7 +523,7 @@ void StarField::Update (const galactic::Observer &obs, bool hideSun, const doubl
 	if (++selPart >= nParts) {
 		front = back, listObs = selObs, listHideSun = selHideSun, limit = selLimit;
 		for (int k = 0; k < 3; k++) listBeta[k] = selBeta[k];
-		selecting = false;
+		selecting = false, serial++;
 		if (getenv ("ORBITER_VK_SKY_LOG"))
 			oapiWriteLogV ("VulkanClient: stars selected from (%.2f, %.2f, %.2f) pc", selObs.pos[0], selObs.pos[1], selObs.pos[2]);
 	}

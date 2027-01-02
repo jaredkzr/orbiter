@@ -162,8 +162,12 @@ set(SHADER_SRC
 	Shaders/shock_env.comp
 	Shaders/shock.frag
 	Shaders/shock_vapour.frag
-	Shaders/warp_field.frag
-	Shaders/warp_seat.frag
+	Shaders/warp_table.comp
+	Shaders/warp_stars.comp
+	Shaders/warp_lens.vert
+	Shaders/warp_lens.frag
+	Shaders/warp_star.vert
+	Shaders/warp_star.frag
 	Shaders/scorch.vert
 	Shaders/scorch.frag
 	Shaders/particle_emit.comp
@@ -260,6 +264,7 @@ add_library(VulkanClient SHARED
 	GalaxySky.cpp
 	SkyAmbient.cpp
 	BlackHoleLens.cpp
+	StarBins.cpp
 	${CMAKE_SOURCE_DIR}/Src/Orbiter/Kerr.cpp
 	StarField.cpp
 	Nebulae.cpp

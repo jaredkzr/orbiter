@@ -716,14 +716,21 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
 - The arrival burn's node is about the target, whatever the ship's reference body: `MNODE ... REF <body>` in a scenario.
 - Scenario: `WARPDRIVE <way> <field> <trouble>`, `SYS ACC warp <J>`, `WARPTARGET <name>`; the core's `WARP ...` while a trip is on; the payload's own line
   `RING <way> <broken>`.
-- **The look**: the ring's light grows with its work, a shell round the ship bends the sky near its rim, threads of light run past; from a seat they come out
-  of the course ahead, with a faint light round it. Settings,
-  Graphics, **Warp field**: Off, Subtle, Medium, Strong (`OVP/VulkanClient/WarpField.cpp`; in tests `ORBITER_VK_WARPFIELD=0` to `3`).
+- **The look**: the field is a lens. Seen from outside, the stars, the Milky Way, the Sun, planets and moons behind the ship are bent round it, and a
+  planet shows a second time within it; the ship, its ring and all that is near are not. It comes up and goes down with the field, and grows
+  with the speed. From a seat the sky crowds together ahead, the more the faster, and above light speed it is dark aft: no light from there catches the ship up.
+  With the HUD on, a box marks the trip's target where it is seen; a target in the dark, on the side it lies.
+  The ring's light grows with its work. Settings, Graphics, **Warp field** turns the bending off; it is not there with MSAA, in the picture of a
+  camera on an MFD, or while the sky is bent by a black hole or by relativistic speed.
+  How it works: `OVP/VulkanClient/WarpField.h`, `Src/Orbiter/WarpLens.h`; any ship can have it (`oapiSetWarpField`). In tests
+  `ORBITER_VK_WARPFIELD=0` is off, `ORBITER_VK_WARP_SPEED=<c>` draws it for that speed, `ORBITER_VK_WARP_FACE=<pixels>` sets the size of the planets' pictures,
+  `ORBITER_VK_WARP_BEND=0` bends nothing (to compare the pictures with the planet drawn directly), `ORBITER_VK_WARP_MEMORY=<MB>` lets it have no more than that.
+  Its memory (about 180 MB, from a seat beside a planet some 50 to 80 MB more) is taken when a field first comes up; where there is none, the sky stays unbent.
 - The motion is the core's, for any ship: `Src/Orbiter/WarpPath` (speed, course, drop-out point; no Orbiter in it), `WarpFlight` (a vessel's
   trip), and `oapiWarpPlan`, `oapiWarpPlanAhead` (without holding up the frame), `oapiWarpEngage`, `oapiWarpDrop`, `oapiGetWarpState`, `oapiWarpPlanBurn`.
 - `DgvWarpDrive` is what the ring and its field do (no Orbiter in it), `DgvWarpTrip` the trip's target, readouts and orders, `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
   systems (`Doc/Systems.md`). Tests: `DGV.WarpDrive`, `Scenario.DGVRingTest` → `DGVRingLoadTest`, `DGVRingRecordTest` → `DGVRingPlaybackTest`,
-  `DGVRingHitTest` (collisions); the trips: `Warp.Path`, `Scenario.DGVWarpTripTest` → `DGVWarpTripLoadTest`, `DGVWarpTurnLoadTest`,
+  `DGVRingHitTest` (collisions); the trips: `Warp.Path`, the look: `Warp.Lens`, `Scenario.DGVWarpTripTest` → `DGVWarpTripLoadTest`, `DGVWarpTurnLoadTest`,
   `DGVWarpTripRecordTest` → `DGVWarpTripPlaybackTest`, `DGVWarpArrivalTest` (the burns flown at the Moon, Phobos and Saturn), `Input.DGVWarpReplay`.
 
 ## The airlock to the bay

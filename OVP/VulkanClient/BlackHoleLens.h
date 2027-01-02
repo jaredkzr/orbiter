@@ -25,6 +25,7 @@
 
 #include "VkContext.h"
 #include "GalaxySky.h"
+#include "StarBins.h"
 
 class StarField;
 
@@ -88,8 +89,6 @@ public:
 	static constexpr double R_OUT = 1000.0; ///< [M] rays leaving beyond (and the camera): the rest of the bending, the weak field's (its second order ~(M/r)^2: 100 M left 0.1 deg)
 	static constexpr int MAX_STEPS = 600;   ///< (the few rays wound about the photon orbit longer: black)
 	static constexpr double STEP = 0.06;    ///< of r (within 6M; growing as sqrt (r/6M) beyond)
-	static constexpr uint32_t STAR_CAP = 1u << 20; ///< stars binned at most
-	static constexpr uint32_t STAR_NCELL = 6 * 128 * 128; ///< (lensstars.glsl's LENS_NCELL)
 
 private:
 	struct Image {
@@ -102,7 +101,6 @@ private:
 	void EnsureMap (uint32_t w, uint32_t h);
 	void CreatePipelines ();
 
-	void BinStars (VkCommandBuffer cmd);
 	void Check (); // ORBITER_VK_LENS_CHECK: the last frame's trace against Kerr.h's, in double precision
 	Frame lastFrame;
 	int checkFrame = 0;
@@ -111,11 +109,7 @@ private:
 	GalaxySky *sky = nullptr;
 	StarField *starField = nullptr;
 	bool stars = false;              // binned this frame
-	vkc::Buffer counts, offsets, scratch, records;
-	VkDescriptorSetLayout starLayout = VK_NULL_HANDLE;
-	VkDescriptorSet starSet = VK_NULL_HANDLE;
-	VkPipelineLayout starPL = VK_NULL_HANDLE;
-	VkPipeline starPipe = VK_NULL_HANDLE;
+	StarBins bins;
 	bool ready = false, traced = false;
 	int grid = 2;                     // [px] between the grid's corners (ORBITER_VK_LENS_GRID)
 	bool refine = true;               // the cells not smooth traced at every pixel (ORBITER_VK_LENS_REFINE)

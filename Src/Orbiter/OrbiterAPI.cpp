@@ -35,6 +35,7 @@
 #include "WorldCard.h"
 #include "RelTravel.h"
 #include "WarpFlight.h"
+#include "WarpView.h"
 #include "StarTargets.h"
 #include "Star.h"
 #include "ProcTerrain.h"
@@ -740,8 +741,34 @@ DLLEXPORT bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state)
 	state->phase = (int)d->Now (), state->target = (OBJHANDLE)t, state->arrived = d->Arrived ();
 	state->distance = t ? v->GPos ().dist (t->GPos ()) - t->Size () : 0.0;
 	state->timeLeft = d->TimeLeft (), state->speed = d->Speed (), state->progress = d->Progress (), state->strength = d->Strength ();
-	state->course = MakeVECTOR3 (d->Course ());
+	state->course = MakeVECTOR3 (d->Carried () ? d->Course () : mul (v->GRot (), Vector (0, 0, 1)));
 	return true;
+}
+
+DLLEXPORT void oapiSetWarpField (OBJHANDLE hVessel, double field, double radius)
+{
+	Vessel *v = (Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v) || (!v->WarpIf () && !(field > 0.0))) return;
+	v->Warp ().SetField (std::clamp (field, 0.0, 1.0), radius);
+}
+
+DLLEXPORT bool oapiGetWarpField (OBJHANDLE hVessel, double *field, double *radius)
+{
+	const Vessel *v = (const Vessel*)hVessel;
+	if (!v || !g_psys->isVessel (v)) return false;
+	const warpflight::Drive *d = v->WarpIf ();
+	*field = d ? d->Field () : 0.0, *radius = d ? d->FieldRadius () : 0.0;
+	return true;
+}
+
+DLLEXPORT void oapiSetWarpLens (const WARPLENS *lens)
+{
+	warpview::Set (lens);
+}
+
+DLLEXPORT bool oapiWarpSeen (VECTOR3 *dir, double dist)
+{
+	return warpview::Seen (*dir, dist);
 }
 
 DLLEXPORT bool oapiWarpPlanBurn (OBJHANDLE hVessel)

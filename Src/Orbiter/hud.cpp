@@ -380,6 +380,9 @@ Vector HUD::SeenDir (const Body *obj, const Body *self)
 	oapiGetObservedPos ((OBJHANDLE)obj, _V(o.x, o.y, o.z), _V(v.x, v.y, v.z), &pe);
 	Vector d = (Vector (pe.x, pe.y, pe.z) - o).unit ();
 	if (v.length () >= REL_VIEW_BETA * relativity::C) d = relativity::Aberrate (d, v);
+	VECTOR3 w = _V(d.x, d.y, d.z); // (through a warp field)
+	oapiWarpSeen (&w, self->GPos ().dist (obj->GPos ()) - obj->Size ());
+	d.Set (w.x, w.y, w.z);
 	return d;
 }
 

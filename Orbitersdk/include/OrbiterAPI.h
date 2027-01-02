@@ -3978,7 +3978,7 @@ typedef struct {
 	double speed;    ///< [m/s] as carried
 	double progress; ///< 0..1
 	double strength; ///< 0..1: eased in and out, for the looks
-	VECTOR3 course;  ///< unit vector (global frame)
+	VECTOR3 course;  ///< unit vector (global frame); not under way: along the nose
 } WARPSTATE;
 
 /**
@@ -4006,6 +4006,39 @@ OAPIFUNC void oapiWarpDrop (OBJHANDLE hVessel);
 
 /// \brief State of a vessel's trip. \return false: not a vessel
 OAPIFUNC bool oapiGetWarpState (OBJHANDLE hVessel, WARPSTATE *state);
+
+/**
+ * \brief How far the vessel's field is up, for the looks of it: space bent about the vessel. Kept until set again.
+ * \param field 0..1
+ * \param radius [m] of the flat space within it, about the vessel's centre; the field's wall is half as thick
+ */
+OAPIFUNC void oapiSetWarpField (OBJHANDLE hVessel, double field, double radius);
+
+/// \brief The same as it is now, at rest too. \return false: not a vessel
+OAPIFUNC bool oapiGetWarpField (OBJHANDLE hVessel, double *field, double *radius);
+
+/**
+ * \brief The lens a graphics client draws for a vessel's warp field (the rays: Src/Orbiter/WarpLens.h).
+ */
+typedef struct {
+	bool shown;
+	bool seat;       ///< from within the vessel
+	double speed;    ///< the speed it is drawn for [c]
+	double nearest;  ///< nothing nearer to the camera than this is bent [m]
+	VECTOR3 camera;  ///< the camera's place from the vessel's, on the axes [twelfths of the field's radius]
+	VECTOR3 axis[3]; ///< the field's axes, global; the third: the course
+} WARPLENS;
+
+/// \brief The client draws this lens (NULL: none): the markers of what is behind it go where it is seen.
+OAPIFUNC void oapiSetWarpLens (const WARPLENS *lens);
+
+/**
+ * \brief Where something is seen through the lens the client draws.
+ * \param dir its direction from the camera (global, unit); changed to the one seen
+ * \param dist its distance [m]
+ * \return false: its light does not come in (dir: where a marker stands for it)
+ */
+OAPIFUNC bool oapiWarpSeen (VECTOR3 *dir, double dist);
 
 /// \brief A manoeuvre node for the burn into a circular orbit at the lowest point ahead. \return false: none ahead
 OAPIFUNC bool oapiWarpPlanBurn (OBJHANDLE hVessel);
