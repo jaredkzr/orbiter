@@ -412,7 +412,7 @@ void VulkanClient::clbkRenderScene ()
 	ctx.GpuMark ("shadows");
 	scene->BeginFrame ();
 	scene->RenderPrepass ();
-	if (!scene->RenderView ()) scene->RenderProbe (); // (a vessel's camera picture, in the probe's turn)
+	scene->RenderOther ();
 	ctx.GpuMark ("probe");
 	ctx.BindScene (true);
 	if (PlumeRenderer *pr = scene->Plumes ()) pr->exposure = scene->displayExposure;

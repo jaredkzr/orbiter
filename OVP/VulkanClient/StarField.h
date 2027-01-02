@@ -24,6 +24,7 @@ namespace galactic { class StarCatalogue; }
 
 class StarField {
 public:
+	static constexpr float PSF_SIGMA = 0.6f; ///< [px] of a star's image
 	/// The catalogue (null if unsupported)
 	static std::unique_ptr<galactic::StarCatalogue> Load ();
 
@@ -56,6 +57,7 @@ public:
 	VkDescriptorSet DrawSet () const { return drawSet[front]; }
 	const galactic::Observer &CurObserver () const { return curObs; }
 	float Limit () const { return limit; }
+	uint32_t Serial () const { return serial; } ///< counts the selections shown
 	double YearsNow () const { return Years (curObs); }
 
 	/// limiting magnitude (V, from the observer) of the stars drawn: the
@@ -81,6 +83,7 @@ private:
 	std::vector<SkyObjects::Cluster> clusters; // globular clusters
 	float catLimit = 0.0f, catNear = 0.0f;  // the catalogue's completeness
 	int front = 0;
+	uint32_t serial = 0;
 	uint32_t excluded[MAX_EXCLUDED] = { ~0u, ~0u, ~0u, ~0u };
 	galactic::Observer listObs, selObs, curObs;
 	double catEpoch = 2016.0; // [Julian years] the catalogue's

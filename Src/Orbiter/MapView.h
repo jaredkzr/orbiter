@@ -69,6 +69,7 @@ private:
 	void DrawWarpTrip (ImDrawList *dl);
 	// outside the map, in the cockpit with the HUD on: the trip's target,
 	// the way to turn, the next event's countdown
+	void DrawWarpCue ();
 	void DrawTripCue ();
 	void DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred);
 	// the transfer selected in the vessel's transfer planner: its conic,

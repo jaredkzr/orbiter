@@ -577,7 +577,7 @@ public:
 	/// Sun's disc at exposures to EV100 about 13.5
 	static constexpr float PRE_EXP_WHITE = 0.25f;
 	/// the P light is written with now (the probe's: 1, it stays in scene units)
-	float OutP () const { return inProbe ? 1.0f : preExp; }
+	float OutP () const { return inProbe && !inFar ? 1.0f : preExp; }
 
 	/// Interstellar travel: the stars drawn as bodies (discs and glare) and
 	/// the light: a star is a body while its light at the camera is at least
@@ -647,7 +647,7 @@ public:
 	float Held (double r, double free) const
 	{
 		double shown = r * displayExposure;
-		return !inProbe && shown > free ? (float)std::pow (shown / free, -0.9) : 1.0f;
+		return (!inProbe || inFar) && shown > free ? (float)std::pow (shown / free, -0.9) : 1.0f;
 	}
 	/// the Sun's direction (view space) and its irradiance at
 	/// the lens (scene units sr: pi at 1 AU; eclipses and decks in), for the
@@ -698,6 +698,8 @@ public:
 	/// whether h is attached to hShip, or to something that is
 	static bool Carries (OBJHANDLE hShip, OBJHANDLE h);
 	void RenderProbe ();
+	/// what the frame has of other views, one of them: a vessel's camera, a planet for the warp field, the reflections' probe
+	void RenderOther ();
 	/// screen pixels per radian at the view centre
 	double PixPerRad () const { return 0.5 * viewH / tanAperture; }
 	uint32_t ViewHeight () const { return viewH; } ///< [pixels]
@@ -749,6 +751,7 @@ private:
 	// the vessels' cameras
 	std::unique_ptr<class ViewCamera> viewCam;
 	std::vector<RENDERVIEWSPEC> viewAsked;
+	bool inFar = false; // (a planet's picture for the warp field: RenderFar; inProbe and inView as well, but lit and exposed as the main view)
 	bool inView = false, viewCabin = false, viewDrawn = false; // (viewDrawn: in the last frame)
 	RENDERVIEWSPEC viewLast = {};           // the last picture's camera,
 	double viewTime = 0.0;                  // and when it was drawn [s, system time]
@@ -937,6 +940,31 @@ private:
 	double lensM = 0.0;    // (its mass [m])
 	OBJHANDLE lensDonor = nullptr; // (its disc's donor star: drawn in the lensed sky too)
 	void UpdateLens ();
+	// space bent about a ship's warp field (WarpField.h)
+	void UpdateWarp ();
+	void PutWarpFace (int i, int layer);
+	void FillWarpSky (const void *display, float starGain); // (the frame's parameters, known as the sky is drawn; GalaxySky::Display)
+	bool RenderFar ();           // a picture of a planet for it, in the probe's turn; false: none due
+	struct WarpFace { OBJHANDLE body; int kind; double tan, tanY; VECTOR3 r, u, f, cam; float P; uint64_t taken; }; // (its camera: axes (global), place from the body's centre; taken: 0 never)
+	WarpFace warpFace[13] = {};  // (WarpFieldRenderer::FACES; the last: what the seat's view shows of the body that fills it, kind 6)
+	bool AimWarpFace (WarpFace &x) const;
+	bool warpOn = false;         // a field is seen this frame
+	bool warpAll = false;        // the whole sky through it (from within)
+	bool warpSeat = false, warpHad = false; // (and in the last frame)
+	uint32_t warpGen = 0;
+	uint64_t warpTurn = 0;
+	double warpDepth = 0.0;      // nothing nearer than this [m] is bent
+	double warpV = 0.0;          // the speed drawn for
+	bool warpShown = false;      // drawn in this frame
+	bool warpReady = false;      // each body in it has a picture
+	double warpIn = 0.0;         // from the seat: how much of the sky is seen through it (StarsShown)
+	VECTOR3 warpX{}, warpY{}, warpZ{}, warpCam{}; // the field's axes (global), the camera from its middle (on them, in its units)
+	void *warpFrame = nullptr;   // (WarpFieldRenderer::Frame)
+	std::map<OBJHANDLE, VECTOR3> warpThen; // the camera from the bodies' centres in the last frame
+public:
+	/// where a direction (global, unit) is seen through the warp field about the camera's ship; false: not at all
+	bool WarpSeen (VECTOR3 &dir) const;
+private:
 	SkySettings skySettings;
 	galactic::Observer SkyObserver () const;
 

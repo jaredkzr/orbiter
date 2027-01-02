@@ -64,8 +64,6 @@ public:
 	virtual void DrawPlasma (class PlasmaRenderer &pr) {}
 	/// shock waves and vapour about a fast ship
 	virtual void DrawShocks (class ShockRenderer &sr) {}
-	/// the field about a ship on its warp drive
-	virtual void DrawWarpField (class WarpFieldRenderer &wf) {}
 	/// nearest intersection of a ray (global frame, |d| = 1) with the
 	/// object's meshes (and those of its surface bases) within maxDist
 	virtual bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) { return false; }
@@ -128,7 +126,6 @@ public:
 	void DrawParticles () override;
 	void DrawPlasma (PlasmaRenderer &pr) override;
 	void DrawShocks (class ShockRenderer &sr) override;
-	void DrawWarpField (class WarpFieldRenderer &wf) override;
 	bool RayHit (const VECTOR3 &o, const VECTOR3 &d, double maxDist, double &t, VECTOR3 &n) override;
 	double Reach () const override;
 	/// whether the vessel, as drawn for the camera in its virtual cockpit, hides what lies far off along a ray (global frame)
@@ -652,6 +649,9 @@ public:
 	/// its cloud layer seen through the air of the camera's planet this frame (the sky's veil: Scene)
 	void SetVeilAir (Atmosphere *a) { veilAir = a; }
 	Atmosphere *Air () const { return atmosphere.get(); }
+	bool IsStar () const { return isStar; }
+	/// how far it reaches with its rings [m]
+	double Extent () const { return ringNIdx ? size * std::max (1.0f, ringPrm[1]) : size; }
 	void RenderShadow (ShadowMap &sm) override;
 	void PrepareFrame () override;
 	/// a frame of the loading's hold: loaded tiles accepted, the frame

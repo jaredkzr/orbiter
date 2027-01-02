@@ -1,0 +1,112 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The stars seen through a warp field, as points: each cell of the table
+// (two triangles of it, warp_table.comp) takes the stars whose directions lie in what it
+// shows (binned by direction, lens_stars.comp) and puts a sprite where each
+// is seen. A star shown twice, by a fold, is in two cells.
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define WF_SET 0
+#include "warpframe.glsl"
+#include "lensstars.glsl"
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 1) uniform sampler2D table;
+layout(std430, set = 0, binding = 5) readonly buffer Offsets { uint offsets[]; };
+layout(std430, set = 0, binding = 6) readonly buffer Records { uvec4 records[]; };
+struct Sprite { vec2 at; uvec2 light; }; // [clip], the radiance as halves of its 1/256
+layout(std430, set = 0, binding = 7) writeonly buffer Sprites { Sprite sprites[]; };
+layout(std430, set = 0, binding = 8) buffer Draw { uint vertexCount, instanceCount, firstVertex, firstInstance; } draw;
+
+vec3 A[3], N[3], inv0, inv1, inv2; // a triangle: sources, directions seen; the inverse of the sources' matrix
+float Lc[3];
+
+void Take (uint cell, float mu, float fold)
+{
+	// (light keeps to the area it is shown on; from the seat less strictly, or the crowd ahead would be too faint to see)
+	float dim = wf.now.row[2].w > 0.5 ? 0.5 : 1.0;
+	for (uint k = offsets[cell], e = offsets[cell + 1u]; k < e; k++) {
+		uvec4 r = records[k];
+		vec3 g = LensOctDecode (r.x);
+		vec3 s = WfBack (wf.gal, g);
+		vec3 w = vec3 (dot (inv0, s), dot (inv1, s), dot (inv2, s));
+		if (min (w.x, min (w.y, w.z)) < 0.0) continue;
+		w /= w.x + w.y + w.z;
+		vec3 n = normalize (N[0] * w.x + N[1] * w.y + N[2] * w.z);
+		if (n.z <= 1e-3) continue;
+		vec2 at = vec2 (n.x / (wf.proj.x * n.z), -n.y / (wf.proj.y * n.z));
+		if (max (abs (at.x), abs (at.y)) > 1.02) continue;
+		float hide = 1.0;
+		for (int b = 0; b < int (wf.count.x); b++) hide *= 1.0 - WfCover (b, s);
+		if (hide < 0.01) continue;
+		float l = dot (w, vec3 (Lc[0], Lc[1], Lc[2]));
+		vec4 F = vec4 (unpackHalf2x16 (r.y), unpackHalf2x16 (r.z)) / LENS_FSCALE;
+		vec3 c = vec3 (dot (wf.starColour[0], F), dot (wf.starColour[1], F), dot (wf.starColour[2], F));
+		c *= wf.star.y / (n.z * n.z * n.z) * hide * pow (clamp (mu, 0.004, 4.0), dim) * WfLook (l, fold, false);
+		uint i = atomicAdd (draw.instanceCount, 1u);
+		if (i >= uint (wf.star.z)) return;
+		c = min (c * (1.0 / 256.0), vec3 (60000.0));
+		sprites[i].at = at + wf.jitter.xy;
+		sprites[i].light = uvec2 (packHalf2x16 (c.rg), packHalf2x16 (vec2 (c.b, 0.0)));
+	}
+}
+
+// the bins a triangle touches
+void Triangle ()
+{
+	float det = dot (A[0], cross (A[1], A[2]));
+	if (abs (det) < 1e-16) return;
+	inv0 = cross (A[1], A[2]) / det, inv1 = cross (A[2], A[0]) / det, inv2 = cross (A[0], A[1]) / det;
+	float mu = abs (dot (N[0], cross (N[1], N[2])) / det);
+	float fold = clamp (1.85 * length (A[0] - N[0]), 0.0, 1.0);
+	vec3 g[3];
+	for (int i = 0; i < 3; i++) g[i] = WfRow (wf.gal, A[i]);
+	for (int f = 0; f < 6; f++) {
+		int ax = f >> 1;
+		float sg = (f & 1) == 0 ? 1.0 : -1.0;
+		vec2 lo = vec2 (1e9), hi = vec2 (-1e9);
+		bool on = true;
+		for (int i = 0; i < 3; i++) {
+			float m = g[i][ax] * sg;
+			if (m < 0.2) { on = false; break; }
+			vec2 uv = (ax == 0 ? g[i].yz : ax == 1 ? g[i].xz : g[i].xy) / m;
+			lo = min (lo, uv), hi = max (hi, uv);
+		}
+		if (!on || any (greaterThan (lo, vec2 (1.0))) || any (lessThan (hi, vec2 (-1.0)))) continue;
+		ivec2 c0 = LensCellXY (lo), c1 = LensCellXY (hi);
+		for (int y = c0.y; y <= c1.y; y++)
+			for (int x = c0.x; x <= c1.x; x++) Take (uint (LensCellIndex (f, ivec2 (x, y))), mu, fold);
+	}
+}
+
+void main ()
+{
+	uint id = gl_GlobalInvocationID.x, cells = uint (WF_T - 1) * uint (WF_PSI - 1);
+	if (id >= 2u * cells) return;
+	float side = id < cells ? 1.0 : -1.0;
+	id %= cells;
+	ivec2 i = ivec2 (id % uint (WF_T - 1), id / uint (WF_T - 1));
+	vec3 P = wf.now.pole.xyz, E1 = wf.now.e1.xyz, E2 = cross (P, E1) * side;
+	WlView w;
+	w.cam = wf.now.cam.xyz, w.pole = P, w.e1 = E1, w.v = wf.now.row[0].w, w.reach = wf.now.row[1].w;
+	vec3 a[4], n[4];
+	float l[4];
+	bool front = false;
+	for (int k = 0; k < 4; k++) {
+		ivec2 q = i + ivec2 (k & 1, k >> 1);
+		vec4 d = texelFetch (table, q, 0);
+		float ang = w.reach * pow (float (q.x) / float (WF_T - 1), WL_POW), psi = 3.14159265 * float (q.y) / float (WF_PSI - 1);
+		vec3 nk = P * cos (ang) + E1 * (sin (ang) * cos (psi)) + E2 * (sin (ang) * sin (psi));
+		n[k] = WfBack (wf.now.row, nk);
+		a[k] = normalize (WfBack (wf.now.row, nk + E1 * d.x + E2 * d.y + P * d.z));
+		l[k] = d.w;
+		front = front || n[k].z > 0.0;
+	}
+	if (!front || min (min (l[0], l[1]), min (l[2], l[3])) < 0.5 * WL_DARK) return;
+	A[0] = a[0], A[1] = a[1], A[2] = a[3], N[0] = n[0], N[1] = n[1], N[2] = n[3], Lc[0] = l[0], Lc[1] = l[1], Lc[2] = l[3];
+	Triangle ();
+	A[1] = a[3], A[2] = a[2], N[1] = n[3], N[2] = n[2], Lc[1] = l[3], Lc[2] = l[2];
+	Triangle ();
+}

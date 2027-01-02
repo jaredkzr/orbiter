@@ -99,8 +99,11 @@ void main ()
 	vec3 sigma = sqrt (max (m2 / 9.0 - mean * mean, vec3 (0.0)));
 
 	vec2 vel;
+	vec2 bent = texelFetch (velocityTex, p, 0).xy; // (not 0 in the sky: seen through a warp field, warp_lens.frag)
 	if (nearest > 0.0) {
 		vel = texelFetch (velocityTex, nearestPos, 0).xy;
+	} else if (bent != vec2 (0.0)) {
+		vel = bent;
 	} else { // sky: rotation of the view only
 		vec2 ndc = uv * 2.0 - 1.0;
 		vec3 dir = vec3 (ndc.x / pc.focal.x, -ndc.y / pc.focal.y, 1.0);

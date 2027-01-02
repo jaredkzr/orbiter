@@ -50,7 +50,6 @@ namespace {
 	}
 
 	const char *AA_CHOICES[] = { "Off", "MSAA 4\xC3\x97", "TAA", "AMD FSR 3", "AMD FSR 4" };
-	const char *WARP_CHOICES[] = { "Off", "Subtle", "Medium", "Strong" };
 	const char *SHOCK_CHOICES[] = { "Off", "Subtle", "Strong" };
 	const char *SMOKE_CHOICES[] = { "Sprites", "Screen-space", "Volumetric" };
 	const char *STYLE_CHOICES[] = { "Camera", "Cinematic" };
@@ -153,11 +152,8 @@ const std::vector<GfxSettings::Item> &GfxSettings::Items ()
 	sw.i = &GfxSettings::shockWaves, sw.nchoice = 3, sw.choice = SHOCK_CHOICES;
 	{ float p[4] = { 0, 1, 1, 1 }; std::copy (p, p + 4, sw.preset); }
 	items.push_back (sw);
-	Item wf{ "WarpField", GRAPHICS_CFG, "ORBITER_VK_WARPFIELD", G3, "Warp field",
-		nullptr, T::CHOICE, T::LIVE };
-	wf.i = &GfxSettings::warpField, wf.nchoice = 4, wf.choice = WARP_CHOICES;
-	{ float p[4] = { 1, 2, 2, 2 }; std::copy (p, p + 4, wf.preset); }
-	items.push_back (wf);
+	items.push_back (toggle ("WarpField", "ORBITER_VK_WARPFIELD", G3, "Warp field",
+		nullptr, T::LIVE, &GfxSettings::warpField, {1, 1, 1, 1}));
 	items.push_back (toggle ("Vapour", "ORBITER_VK_VAPOUR", G3, "Vapour", nullptr, T::LIVE, &GfxSettings::vapour, {0, 1, 1, 1}));
 	items.push_back (toggle ("Particles", "ORBITER_VK_PARTICLES", G3, "Particle effects",
 		nullptr, T::LIVE, &GfxSettings::particles, {1, 1, 1, 1}));

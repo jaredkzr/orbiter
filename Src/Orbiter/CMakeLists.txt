@@ -120,6 +120,7 @@ set(common_src
 	Conics.cpp
 	RelTravel.cpp
 	WarpFlight.cpp
+	WarpView.cpp
 	WarpPath.cpp
 	WorldCard.cpp
 	RelFlight.cpp

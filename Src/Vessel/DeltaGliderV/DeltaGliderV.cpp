@@ -1261,6 +1261,8 @@ bool DeltaGliderV::WarpRing ()
 	return WarpOrder (unfold ? Order::Fold : Order::Unfold);
 }
 
+static const double WARP_FIELD_RADIUS = 9.0; // [m] of the flat space, the wall beyond it to 13.5: seen close about the ring
+
 void DeltaGliderV::WarpStep (double simdt)
 {
 	if (!host.Active () || (warp.Out () && !sysRan)) return;    // (just loaded: nobody knows yet what has power)
@@ -1277,6 +1279,7 @@ void DeltaGliderV::WarpStep (double simdt)
 	DgvWarpDrive::Orders o {order ("wd_unfold"), order ("wd_hold"), order ("wd_charge"), order ("wd_field"), order ("wd_go")};
 	warp.Step (simdt, HasWarpDrive () ? s : DgvWarpDrive::Ship (), o);
 	WarpTripStep (o, simdt);
+	oapiSetWarpField (GetHandle (), warp.Field (), WARP_FIELD_RADIUS);
 	host.SetDerived ("wd_unfold", o.unfold), host.SetDerived ("wd_hold", o.hold), host.SetDerived ("wd_charge", o.charge), host.SetDerived ("wd_field", o.field), host.SetDerived ("wd_go", o.go);
 	host.SetDerived ("wd_feed", warp.Feeds ()), host.SetDerived ("wd_fault", warp.Why () != DgvWarpDrive::Trouble::None);
 	if (warp.Why () != was && warp.Why () != DgvWarpDrive::Trouble::None) Message (std::string ("Warp drive: fault, ") + DgvWarpDrive::Name (warp.Why ()));

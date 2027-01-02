@@ -2,13 +2,20 @@
 // Licensed under the MIT License
 
 // =======================================================================
-// The field about a ship under way on its warp drive (oapiGetWarpState):
-// a thin shell round it that bends the light of the sky behind it near its
-// rim and glows faintly there, and threads of light that run past along the
-// course. Drawn over the finished scene from a copy of it (warp_field.frag).
-// From within the ship (warp_seat.frag) threads that come out of the course
-// ahead and a faint light round it, added to the scene: no copy. Not with multisampling (as the
-// shock waves, ShockWaves.h).
+// Space bent by the field of a ship's warp drive, as it is seen: a lens
+// about the ship that moves the stars, the Milky Way, the Sun, planets and
+// moons behind it, and the whole sky from within the ship
+// (oapiGetWarpState; the rays: warplens.glsl, the speeds they are drawn for:
+// Src/Orbiter/WarpLens.h).
+//
+// Each frame with a field up: the rays from the camera's place are traced
+// into a table (warp_table.comp); the sky is drawn through it
+// (warp_lens.frag) over what was drawn of it unbent, before all that is
+// near; the stars as points (warp_stars.comp). Planets come from
+// pictures of their own, taken one a frame in the reflections' turn
+// (Scene::RenderFar): the lens shows parts of them that are out of view or
+// behind the ship. Without a field: nothing runs, and a while after it the
+// memory is given back. Not with multisampling.
 // =======================================================================
 
 #ifndef __WARPFIELD_H
@@ -16,47 +23,73 @@
 
 #include "VkContext.h"
 #include "VkMath.h"
+#include "GalaxySky.h"
+#include "StarBins.h"
 #include <vector>
 
 class WarpFieldRenderer {
 public:
-	bool Init (vkc::Context *ctx, VkDescriptorSetLayout frameLayout);
+	static constexpr int LAYERS = 12, FACES = LAYERS + 1, BODIES = 8, SUNS = 4; // (warpframe.glsl)
+	static constexpr uint32_t STAR_CAP = 1u << 18;
+
+	/// A camera's view of the field (WfView)
+	struct View { float row[3][4] = {}, cam[4] = {}, pole[4] = {}, e1[4] = {}; };
+	/// A frame's parameters (warpframe.glsl WarpFrame)
+	struct Frame {
+		View now, then;
+		float proj[4], jitter[4], thenRow[3][4], gal[3][4], colour[3][4], starColour[3][4], sky[4], star[4], count[4];
+		float body[BODIES][4], bodyThen[BODIES][4], bodyFace[BODIES][4];
+		float faceRow[FACES * 3][4], faceCam[FACES][4];
+		float sun[SUNS][4], sunColour[SUNS][4];
+	};
+
+	bool Init (vkc::Context *ctx, GalaxySky *sky, StarField *stars);
 	void Shutdown ();
-	/// the opaque scene's view depth (Scene::BeginFrame; the images are made there once wanted)
-	void SetPrepass (VkImageView prepass);
-	/// start of the frame's ships; white: the scene value shown as white
-	void Begin (VkDescriptorSet frameSet, double simt, float white);
-	bool On () const { return pipe && level > 0; }
-	/// a ship of radius size [m] at centre, its course dir, an axis across it ref (view space);
-	/// strength 0..1, speed [m/s]; inside: seen from within it
-	void Add (double strength, double speed, double size, const VECTOR3 &centre, const VECTOR3 &dir, const VECTOR3 &ref, bool inside);
-	/// whether a copy of the scene is wanted: a ship seen from outside
-	bool Pending () const { for (const Ship &s : ships) if (!s.inside) return true; return false; }
-	/// the copy of the scene (outside rendering scopes)
-	void Prepare ();
-	/// into the scene with the reactive mask bound
-	void Draw ();
-	int level = 2;       ///< 0 off, 1 subtle, 2 medium, 3 strong
+	bool Can () const { return lensPipe != VK_NULL_HANDLE; }
+
+	/// A frame with a field (outside rendering scopes): the images made the first time; the
+	/// parameters to be filled in until Draw
+	Frame &Begin ();
+	/// Trace the rays and place the stars (outside rendering scopes; stars: they are shown)
+	void Trace (bool stars);
+	/// A frame without one
+	void Rest ();
+
+	/// the pictures of planets: the target one is drawn into, and then kept as layer
+	/// (layer LAYERS: one as large as the scene, of what the seat's view shows)
+	uint32_t FaceSize () const { return faceSize; }
+	VkExtent2D FaceExtent (int layer) const { return layer < LAYERS ? VkExtent2D{ faceSize, faceSize } : sharpSize; }
+	vkc::Target FaceColor (int layer) const { const vkc::Image &i = face[layer == LAYERS]; return { i.image, i.view, ctx->sceneFormat, FaceExtent (layer) }; }
+	vkc::Target FaceDepth (int layer) const { const vkc::Image &i = depth[layer == LAYERS]; return { i.image, i.view, ctx->depthFormat, FaceExtent (layer) }; }
+	void StoreFace (int layer);
+	/// counts up when the images are made anew (the pictures in them gone)
+	uint32_t Generation () const { return generation; }
+
+	/// The bent sky over the scene, its motion into velocity (ends the scene's scope)
+	void Draw (const vkc::Target &velocity);
 
 private:
-	struct Ship { double strength, run, size, dist; Mat4 toField; bool inside; };
 	void CreateImages ();
 	void FreeImages ();
+	void CreatePipelines ();
 
 	vkc::Context *ctx = nullptr;
-	VkPipelineLayout layout = VK_NULL_HANDLE;
-	VkPipeline pipe = VK_NULL_HANDLE, seat = VK_NULL_HANDLE; // (from outside, from within)
+	GalaxySky *sky = nullptr;
+	StarBins bins;
+	uint32_t faceSize = 1024, faceMips = 6, generation = 0;
+	vkc::Image table[2], face[2], depth[2];
+	VkExtent2D sharpSize{};
+	vkc::Image faces[2];    // kept, with mip levels: the layers, the one as large as the scene
+	vkc::Buffer frameBuf[2], sprites, drawArgs;
+	VkSampler nearest = VK_NULL_HANDLE, aniso = VK_NULL_HANDLE;
 	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
 	VkDescriptorPool pool = VK_NULL_HANDLE;
-	VkDescriptorSet set = VK_NULL_HANDLE, frameSet = VK_NULL_HANDLE;
-	VkSampler linearClamp = VK_NULL_HANDLE, nearestClamp = VK_NULL_HANDLE;
-	vkc::Image source;
-	VkImageView prepassView = VK_NULL_HANDLE;
-	uint32_t gen = ~0u;       // the swapchain's generation the image is of
-	bool wanted = false, outside = false, ready = false, prepared = false; // (outside: the copy's image wanted)
-	double lastSimT = -1e30, step = 0.0, run = 0.0; // [s], and how far the threads have run [sizes]
-	float white = 1.0f;
-	std::vector<Ship> ships;
+	VkDescriptorSet set[2] = {};
+	VkPipelineLayout compLayout = VK_NULL_HANDLE, drawLayout = VK_NULL_HANDLE;
+	VkPipeline tablePipe = VK_NULL_HANDLE, starsPipe = VK_NULL_HANDLE, lensPipe = VK_NULL_HANDLE, starPipe = VK_NULL_HANDLE;
+	int cur = 0;            // the frame's set and table (the other: the last frame's)
+	int resting = 0;        // frames without a field
+	bool starsOn = false, fresh = true; // (the images not yet used)
 };
 
 #endif // !__WARPFIELD_H

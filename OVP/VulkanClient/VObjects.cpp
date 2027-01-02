@@ -28,7 +28,6 @@
 #include "ParticleStream.h"
 #include "Plasma.h"
 #include "ShockWaves.h"
-#include "WarpField.h"
 #include <map>
 #include <thread>
 #include <atomic>
@@ -1095,14 +1094,6 @@ void VVessel::DrawShocks (ShockRenderer &sr)
 	if (i < 0) return;
 	for (MeshRec &rec : meshes)
 		if (rec.mesh && (rec.visMode & MESHVIS_EXTERNAL)) sr.AddMesh (i, rec.mesh.get (), mv * rec.xf, &rec.grpTransform, &rec.grpVisible);
-}
-
-void VVessel::DrawWarpField (WarpFieldRenderer &wf)
-{
-	WARPSTATE st;
-	if (!oapiGetWarpState (hObj, &st) || st.phase != 2 || st.strength <= 0.0) return;
-	const Mat4 mv = scene->ModelView (gpos, grot);
-	wf.Add (st.strength, st.speed, size, mv.TransformPoint (_V(0, 0, 0)), scene->ViewDir (st.course), scene->ViewDir (mul (grot, _V(0, 1, 0))), scene->CockpitOf (hObj));
 }
 
 double VVessel::LegacyReentry () const

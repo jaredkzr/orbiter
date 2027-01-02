@@ -43,6 +43,7 @@
 #include "Plasma.h"
 #include "ShockWaves.h"
 #include "WarpField.h"
+#include "../../Src/Orbiter/WarpLens.h"
 #include "PlanetSurface.h"
 #include "Atmosphere.h"
 #include "Shadows.h"
@@ -424,8 +425,6 @@ bool Scene::Init ()
 	plasma->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
 	shocks = std::make_unique<ShockRenderer>();
 	shocks->Init (ctx, frameLayout, vclouds->DetailNoiseView ());
-	warpField = std::make_unique<WarpFieldRenderer>();
-	warpField->Init (ctx, frameLayout);
 	trails = std::make_unique<PlasmaTrails>();
 	trails->Init (ctx, frameLayout);
 	reentryTrails = std::make_unique<ReentryTrails>();
@@ -579,6 +578,11 @@ bool Scene::Init ()
 		}
 	}
 
+	if (galaxy) {
+		warpField = std::make_unique<WarpFieldRenderer> ();
+		warpField->Init (ctx, galaxy.get (), starField.get ());
+	}
+
 	// the sun lights the scene
 	for (DWORD i = 0; i < oapiGetGbodyCount(); i++) {
 		OBJHANDLE h = oapiGetGbodyByIndex (i);
@@ -611,6 +615,8 @@ void Scene::Shutdown ()
 	if (starField) starField->Shutdown ();
 	starField.reset();
 	if (lens) lens->Shutdown ();
+	if (warpField) warpField->Shutdown ();
+	warpField.reset();
 	lens.reset();
 	if (galaxy) galaxy->Shutdown ();
 	galaxy.reset();
@@ -637,8 +643,6 @@ void Scene::Shutdown ()
 	plasma.reset();
 	if (shocks) shocks->Shutdown ();
 	shocks.reset();
-	if (warpField) warpField->Shutdown ();
-	warpField.reset();
 	if (trails) trails->Shutdown ();
 	trails.reset();
 	if (reentryTrails) reentryTrails->Shutdown ();
@@ -1028,7 +1032,7 @@ void Scene::DrawLamps (VkBuffer buf, uint32_t count, const Mat4 &frameToView, co
 	pc[32] = (float)centre.x, pc[33] = (float)centre.y, pc[34] = (float)centre.z;
 	pc[35] = 1.5f / (std::max (proj[5] < 0.0f ? -proj[5] : proj[5], 1e-3f) * (float)e.height);
 	pc[36] = (float)sun.x, pc[37] = (float)sun.y, pc[38] = (float)sun.z, pc[39] = bright * OutP (); // (pre-exposed, M3)
-	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = inProbe || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
+	pc[40] = fadeFrom, pc[41] = range, pc[42] = halfSize, pc[43] = (inProbe && !inFar) || OutP () == 1.0f ? 0.0f : 1.0f / PRE_EXP_WHITE;
 	VECTOR3 bv = RelBetaView ();
 	pc[44] = (float)bv.x, pc[45] = (float)bv.y, pc[46] = (float)bv.z;
 	pc[47] = farHold; // (frame.glsl FarFlat)
@@ -1947,6 +1951,357 @@ void Scene::UpdateLens ()
 	}
 }
 
+// ======================================================================
+// Space bent about a ship's warp field
+
+namespace {
+	void Put (float (&o)[4], const VECTOR3 &v, double w) { for (int k = 0; k < 3; k++) o[k] = (float)v.data[k]; o[3] = (float)w; }
+	const double WARP_FACE_WIDE = 48.0 * RAD; // a body wider than this (half its angle) takes a cube's faces, as wide
+}
+
+void Scene::UpdateWarp ()
+{
+	// the field about the ship looked at or sat in, else that which looks the largest
+	warpOn = warpAll = warpShown = false, warpFrame = nullptr, warpIn = 0.0;
+	if (!warpField || !warpField->Can ()) return;
+	OBJHANDLE ship = nullptr;
+	WARPSTATE st{}, s;
+	double best = 0.0, R = 0.0;
+	for (DWORD i = 0; i < oapiGetVesselCount () && vkc::Gfx ().warpField; i++) {
+		OBJHANDLE h = oapiGetVesselByIndex (i);
+		if (!oapiGetWarpState (h, &s) || s.field <= 1e-3 || !(s.radius > 0.0)) continue;
+		VECTOR3 p;
+		oapiGetGlobalPos (h, &p);
+		const double d = length (p - camPos), look = h == oapiCameraTarget () ? 1e9 : s.radius / std::max (d, 1.0);
+		if (1.5 * s.radius / std::max (d, 1.0) * PixPerRad () < 2.0) continue; // (a dot)
+		if (look > best) best = look, ship = h, st = s, R = s.radius;
+	}
+	// (ORBITER_VK_WARP_SPEED=<c>: drawn for this speed, for pictures and tests)
+	static const double asked = getenv ("ORBITER_VK_WARP_SPEED") ? atof (getenv ("ORBITER_VK_WARP_SPEED")) : -1.0;
+	if (asked >= 0.0) st.speed = asked * 299792458.0;
+	// (near a black hole its lens, at speed the relativistic view: one of them)
+	if (!ship || lensOn || relOn) { oapiSetWarpLens (nullptr); warpField->Rest (); return; }
+
+	// its frame: the course, two axes across it
+	VECTOR3 sp;
+	MATRIX3 rot;
+	oapiGetGlobalPos (ship, &sp);
+	oapiGetRotationMatrix (ship, &rot);
+	warpZ = unit (st.course);
+	VECTOR3 a = mul (rot, _V(1, 0, 0));
+	a -= warpZ * dotp (a, warpZ);
+	if (length (a) < 0.1) a = mul (rot, _V(0, 1, 0)), a -= warpZ * dotp (a, warpZ);
+	warpX = unit (a), warpY = crossp (warpZ, warpX);
+	const double unitM = R / warplens::gl::WL_IN, C = 299792458.0;
+	const VECTOR3 rel = (camPos - sp) / unitM;
+	warpCam = _V(dotp (rel, warpX), dotp (rel, warpY), dotp (rel, warpZ));
+	const bool seat = oapiCameraInternal () && oapiCameraTarget () == ship;
+	warpV = seat ? warplens::SpeedSeat (st.field, st.speed / C) : warplens::SpeedOutside (st.field, st.speed / C);
+	const warplens::gl::WlView w = warplens::View (warpV, { warpCam.x, warpCam.y, warpCam.z }, seat);
+	warpAll = w.reach > 3.14f;
+	warpIn = seat ? std::min (2.0 * st.field, 1.0) : 0.0;
+
+	WarpFieldRenderer::Frame &f = warpField->Begin ();
+	warpFrame = &f;
+	static WarpFieldRenderer::View last;
+	Put (f.now.row[0], ViewDir (warpX), w.v), Put (f.now.row[1], ViewDir (warpY), w.reach), Put (f.now.row[2], ViewDir (warpZ), seat ? 1.0 : 0.0);
+	auto put = [](float (&o)[4], const warplens::gl::vec3 &v) { o[0] = v.x, o[1] = v.y, o[2] = v.z; };
+	put (f.now.cam, w.cam), put (f.now.pole, w.pole), put (f.now.e1, w.e1);
+	const bool cont = warpHad && warpSeat == seat && havePrev && !cameraCut;
+	f.then = cont ? last : f.now, last = f.now, warpSeat = seat;
+	const VkExtent2D e = ctx->RenderExtent ();
+	f.proj[0] = (float)(1.0 / ProjX ()), f.proj[1] = (float)(1.0 / ProjY ()), f.proj[2] = 1.0f / e.width, f.proj[3] = 1.0f / e.height;
+	f.jitter[0] = jitter[0], f.jitter[1] = jitter[1], f.jitter[3] = cont ? 1.0f : 0.0f;
+	const Mat4 back = prevView * view.RigidInverse ();
+	for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) f.thenRow[i][j] = (float)back.m[j * 4 + i];
+	f.thenRow[0][3] = prevProj[0], f.thenRow[1][3] = -prevProj[5];
+	double G[3][3];
+	galactic::EclipticToGalactic (G);
+	for (int i = 0; i < 3; i++) Put (f.gal[i], ViewDir (_V(G[i][0], G[i][1], G[i][2])), 0.0);
+
+	// the bodies there, the largest eight; nothing nearer than most of the way to the nearest ground is bent
+	struct Seen { VPlanet *p; VECTOR3 rel; double d, ang; };
+	std::vector<Seen> seen;
+	warpDepth = 1e30;
+	for (auto &it : Visuals ()) {
+		auto *p = dynamic_cast<VPlanet*> (it.second.get ());
+		if (!p || p->IsStar ()) continue;
+		VECTOR3 g;
+		oapiGetGlobalPos (it.first, &g);
+		const VECTOR3 r = g - camPos;
+		const double d = length (r), sz = p->Size ();
+		warpDepth = std::min (warpDepth, std::max (0.8 * (d - sz), 1.0));
+		if (sz / std::max (d, sz) * PixPerRad () >= 0.5) seen.push_back ({ p, r, d, sz / std::max (d, 1.0001 * sz) });
+	}
+	f.jitter[2] = (float)(nearPlane / std::max (warpDepth, nearPlane));
+	std::sort (seen.begin (), seen.end (), [](const Seen &x, const Seen &y) { return x.ang > y.ang; });
+	if (seen.size () > WarpFieldRenderer::BODIES) seen.resize (WarpFieldRenderer::BODIES);
+	// their pictures: one of a body, a cube's faces towards one that fills the sky (those its disc reaches)
+	warpTurn++;
+	if (warpGen != warpField->Generation ()) { for (auto &x : warpFace) x = {}; warpGen = warpField->Generation (); }
+	std::vector<WarpFace> want;
+	for (const Seen &s_ : seen) {
+		const double air = s_.p->Air () && s_.p->Air ()->Present () ? s_.p->Air ()->AtmRadius () : 0.0;
+		const double ext = std::max ({ s_.p->Extent (), 1.01 * s_.p->Size (), air }), half = asin (std::min (0.9999, ext / s_.d));
+		const VECTOR3 fw = s_.rel / s_.d, ref = std::fabs (fw.y) < 0.9 ? _V(0, 1, 0) : _V(1, 0, 0), r = unit (crossp (ref, fw)), u = crossp (fw, r);
+		WarpFace x{};
+		x.body = s_.p->Handle ();
+		if (half < WARP_FACE_WIDE) { x.tan = x.tanY = 1.02 * std::tan (half), x.r = r, x.u = u, x.f = fw; want.push_back (x); continue; }
+		x.tan = x.tanY = std::tan (WARP_FACE_WIDE), x.r = r, x.u = u, x.f = fw, x.kind = 1, want.push_back (x);
+		const VECTOR3 side[4] = { r, -r, u, -u };
+		for (int k = 0; k < 4; k++) x.kind = 2 + k, x.f = side[k], x.u = -fw, x.r = crossp (x.u, x.f), want.push_back (x);
+	}
+	if (want.size () > WarpFieldRenderer::LAYERS) want.resize (WarpFieldRenderer::LAYERS);
+	// (each keeps its layer, a new one takes one no longer wanted)
+	bool kept[WarpFieldRenderer::LAYERS] = {};
+	std::vector<int> layer (want.size (), -1);
+	for (size_t i = 0; i < want.size (); i++)
+		for (int k = 0; k < WarpFieldRenderer::LAYERS; k++)
+			if (!kept[k] && warpFace[k].body == want[i].body && warpFace[k].kind == want[i].kind) { kept[k] = true, layer[i] = k; break; }
+	// (a body whose new pictures are not all there yet keeps the old ones)
+	auto complete = [&](OBJHANDLE b) {
+		for (size_t i = 0; i < want.size (); i++) if (want[i].body == b && (layer[i] < 0 || !warpFace[layer[i]].taken)) return false;
+		return true;
+	};
+	warpReady = true;
+	for (const Seen &s_ : seen) {
+		if (complete (s_.p->Handle ())) continue;
+		bool any = false;
+		for (int k = 0; k < WarpFieldRenderer::LAYERS; k++) if (warpFace[k].body == s_.p->Handle () && warpFace[k].taken) any = kept[k] = true;
+		if (!any) warpReady = false;
+	}
+	for (size_t i = 0; i < want.size (); i++)
+		for (int k = 0; k < WarpFieldRenderer::LAYERS && layer[i] < 0; k++)
+			if (!kept[k]) kept[k] = true, layer[i] = k, warpFace[k] = want[i];
+	for (int k = 0; k < WarpFieldRenderer::LAYERS; k++) if (!kept[k]) warpFace[k] = {};
+	// (from the seat, the body that fills the view once more, as fine as the scene)
+	WarpFace &sharp = warpFace[WarpFieldRenderer::LAYERS];
+	OBJHANDLE wide = seat && want.size () && want[0].kind == 1 ? want[0].body : nullptr;
+	if (sharp.body != wide) sharp = {}, sharp.body = wide, sharp.kind = 6;
+	std::sort (seen.begin (), seen.end (), [](const Seen &x, const Seen &y) { return x.d < y.d; });
+	int n = 0, nf = 0;
+	for (const Seen &s_ : seen) {
+		const int first = nf;
+		for (int k = WarpFieldRenderer::LAYERS; k >= 0; k--) { // (the finest first)
+			const WarpFace &x = warpFace[k];
+			if (x.body != s_.p->Handle () || !x.taken) continue;
+			PutWarpFace (nf++, k);
+		}
+		if (nf == first) continue; // (its picture comes with this frame)
+		const double sz = s_.p->Size (), air = s_.p->Air () && s_.p->Air ()->Present () ? s_.p->Air ()->AtmRadius () / sz - 1.0 : 0.0;
+		Put (f.body[n], ViewDir (s_.rel / s_.d), s_.ang);
+		auto t = warpThen.find (s_.p->Handle ());
+		Put (f.bodyThen[n], ViewDir (t != warpThen.end () ? t->second : -s_.rel) / sz, air);
+		f.bodyFace[n][0] = (float)first, f.bodyFace[n][1] = (float)(nf - first), f.bodyFace[n][2] = (float)(std::max (s_.p->Extent () / sz, 1.01 + air));
+		n++;
+	}
+	f.count[0] = (float)n, f.count[2] = (float)warpField->FaceSize (), f.count[3] = 3.0e4f;
+	warpField->Trace (starField && skySettings.stars);
+	// (a field that comes up waits for the pictures, some frames)
+	warpOn = true, warpShown = warpReady || warpHad;
+	if (!warpShown) { warpAll = false, warpIn = 0.0; oapiSetWarpLens (nullptr); return; }
+	const WARPLENS lens{ true, seat, warpV, warpDepth, warpCam, { warpX, warpY, warpZ } }; // (the HUD's markers)
+	oapiSetWarpLens (&lens);
+}
+
+void Scene::PutWarpFace (int i, int layer)
+{
+	// how the picture in this layer was taken, for the lens (in the view's axes)
+	WarpFieldRenderer::Frame &f = *(WarpFieldRenderer::Frame*)warpFrame;
+	const WarpFace &x = warpFace[layer];
+	Put (f.faceRow[3 * i], ViewDir (x.r), 1.0 / x.tan), Put (f.faceRow[3 * i + 1], ViewDir (x.u), x.P), Put (f.faceRow[3 * i + 2], ViewDir (x.f), layer);
+	Put (f.faceCam[i], ViewDir (x.cam) / oapiGetSize (x.body), 1.0 / x.tanY);
+}
+
+void Scene::FillWarpSky (const void *display, float starGain)
+{
+	const GalaxySky::Display &d = *(const GalaxySky::Display*)display;
+	WarpFieldRenderer::Frame &f = *(WarpFieldRenderer::Frame*)warpFrame;
+	galaxy->DisplayParams (d, f.colour);
+	GalaxySky::Display s = d;
+	s.gain = 1.0f;
+	galaxy->DisplayParams (s, f.starColour);
+	f.sky[0] = d.band - 1.0f, f.sky[1] = 1.0f / std::max (d.gain, 1e-30f), f.sky[2] = galaxy->Fade ();
+	f.sky[3] = d.zodiacal && galaxy->Settings ().zodiacal ? Zodiacal::STORE_SCALE * d.zodiacalShare : 0.0f;
+	const VkExtent2D e = ctx->RenderExtent ();
+	f.star[0] = StarField::PSF_SIGMA, f.star[1] = (float)(starGain * ProjX () * e.width * ProjY () * e.height / 4.0 / (DEG * DEG)), f.star[2] = (float)WarpFieldRenderer::STAR_CAP;
+	for (int i = 0; i < WarpFieldRenderer::FACES * 3; i += 3) f.faceRow[i + 1][3] = f.faceRow[i + 1][3] > 0.0f ? OutP () / f.faceRow[i + 1][3] : 0.0f; // (taken at another exposure)
+	// the Sun, and stars near enough for a disc
+	int n = 0;
+	auto sun = [&](const VECTOR3 &pos, double radius, const float c[3]) {
+		const VECTOR3 r = pos - camPos;
+		const double dist = length (r);
+		if (n >= WarpFieldRenderer::SUNS || !(dist > radius)) return;
+		Put (f.sun[n], ViewDir (r / dist), radius / dist);
+		const float k = StarBrightness () * OutP ();
+		for (int i = 0; i < 3; i++) f.sunColour[n][i] = std::min (c[i] * k, 1e9f);
+		n++;
+	};
+	if (hSun && sunAsBody) {
+		VECTOR3 p;
+		oapiGetGlobalPos (hSun, &p);
+		float c[3], t[3];
+		StarDiscRGB (5772.0, c), StarTint (5772.0, t);
+		for (int i = 0; i < 3; i++) c[i] *= t[i];
+		sun (p, oapiGetSize (hSun), c);
+	}
+	for (const NearStar &s_ : nearStars) {
+		float c[3], t[3];
+		StarDiscRGB (s_.teff, c), StarTint (s_.teff, t);
+		for (int i = 0; i < 3; i++) c[i] *= t[i];
+		sun (s_.pos, s_.radius, c);
+	}
+	f.count[1] = (float)n;
+}
+
+bool Scene::WarpSeen (VECTOR3 &dir) const
+{
+	return !warpShown || oapiWarpSeen (&dir, 1e30);
+}
+
+void Scene::RenderOther ()
+{
+	// (every other turn the planets', at once those that are missing)
+	if (warpOn && (!warpReady || warpTurn % 2) && RenderFar ()) return;
+	if (RenderView ()) return;
+	// (the reflections' probe has each fourth turn: a ship's surroundings change slowly)
+	if (warpOn && warpTurn % 4 && RenderFar ()) return;
+	RenderProbe ();
+}
+
+bool Scene::AimWarpFace (WarpFace &x) const
+{
+	// towards what the middle of the view shows, as wide as what the rest of it shows of the body. false: nothing of it
+	const warplens::gl::WlView w = warplens::View (warpV, { warpCam.x, warpCam.y, warpCam.z }, true);
+	auto source = [&](double nx, double ny, VECTOR3 &s) {
+		const VECTOR3 v = unit (mul (camRot, _V(nx / ProjX (), ny / ProjY (), 1.0)));
+		const warplens::gl::vec4 q = warplens::gl::WlTrace (w.cam, warplens::gl::vec3 (dotp (v, warpX), dotp (v, warpY), dotp (v, warpZ)), w.v);
+		s = warpX * q.x + warpY * q.y + warpZ * q.z;
+		return q.w > 0.5f * warplens::gl::WL_DARK;
+	};
+	if (!source (0.0, 0.0, x.f)) return false;
+	VECTOR3 up = mul (camRot, _V(0, 1, 0)), bp;
+	up -= x.f * dotp (up, x.f);
+	if (length (up) < 0.05) return false;
+	x.u = unit (up), x.r = crossp (x.u, x.f);
+	oapiGetGlobalPos (x.body, &bp);
+	const VECTOR3 rel = bp - camPos;
+	const double d = length (rel), lo = cos (std::min (asin (std::min (0.9999, oapiGetSize (x.body) / d)) + 0.1, 3.1));
+	double tx = 0.0, ty = 0.0;
+	for (int i = 0; i <= 10; i++) for (int j = 0; j <= 10; j++) {
+		VECTOR3 s;
+		if (!source (0.2 * i - 1.0, 0.2 * j - 1.0, s) || dotp (s, rel) < lo * d) continue;
+		const double z = std::max (dotp (s, x.f), 0.35);
+		tx = std::max (tx, std::fabs (dotp (s, x.r)) / z), ty = std::max (ty, std::fabs (dotp (s, x.u)) / z);
+	}
+	if (tx <= 0.0) return false;
+	x.tan = std::clamp (1.08 * tx, 0.3, 2.5), x.tanY = std::clamp (1.08 * ty, 0.2, 2.5);
+	return true;
+}
+
+bool Scene::RenderFar ()
+{
+	// the picture that is missing, or has been waiting the longest for how large it is and how far the
+	// camera has moved since
+	int next = -1;
+	double most = 0.0;
+	WarpFace &sharp = warpFace[WarpFieldRenderer::LAYERS];
+	if (warpReady && sharp.body && warpTurn % 2) { // (every other turn, when the others are there)
+		if (AimWarpFace (sharp)) next = WarpFieldRenderer::LAYERS;
+		else sharp.taken = 0;
+	}
+	const bool aimed = next >= 0;
+	for (int k = 0; k < WarpFieldRenderer::LAYERS && !aimed; k++) {
+		const WarpFace &x = warpFace[k];
+		if (!x.body) continue;
+		VECTOR3 p;
+		oapiGetGlobalPos (x.body, &p);
+		const double h = std::max (length (camPos - p) - oapiGetSize (x.body), 1.0);
+		const double want = !x.taken ? 1e9 + x.tan : (warpTurn - x.taken) * (0.05 + std::min (x.tan, 1.0)) * (1.0 + std::min (50.0 * length (camPos - p - x.cam) / h, 10.0));
+		if (want > most) most = want, next = k;
+	}
+	if (next < 0) return false;
+	WarpFace &x = warpFace[next];
+	const VkExtent2D size = warpField->FaceExtent (next);
+	auto vis = visuals.find (x.body);
+	if (vis == visuals.end ()) return false;
+	VECTOR3 bp;
+	oapiGetGlobalPos (x.body, &bp);
+	{ // (towards it as it is now)
+		const VECTOR3 rel = bp - camPos, fw = unit (rel), ref = std::fabs (fw.y) < 0.9 ? _V(0, 1, 0) : _V(1, 0, 0), r = unit (crossp (ref, fw)), u = crossp (fw, r);
+		if (x.kind == 6) {}
+		else if (x.kind < 2) x.r = r, x.u = u, x.f = fw;
+		else { const VECTOR3 side[4] = { r, -r, u, -u }; x.f = side[x.kind - 2], x.u = -fw, x.r = crossp (x.u, x.f); }
+		if (!x.kind) {
+			auto *p = static_cast<VPlanet*> (vis->second.get ());
+			const double air = p->Air () && p->Air ()->Present () ? p->Air ()->AtmRadius () : 0.0;
+			x.tan = x.tanY = 1.02 * std::tan (std::min (asin (std::min (0.9999, std::max ({ p->Extent (), 1.01 * p->Size (), air }) / length (rel))), 1.2));
+		}
+		x.cam = -rel, x.P = preExp, x.taken = warpTurn;
+	}
+
+	// save the main view
+	const MATRIX3 sCamRot = camRot;
+	const Mat4 sView = view;
+	float sProj[16], sJit[2] = { jitter[0], jitter[1] };
+	memcpy (sProj, proj, sizeof(proj));
+	const uint32_t sW = viewW, sH = viewH;
+	const double sTan = tanAperture;
+	const VkDescriptorSet sAtm = camAtmSet;
+	const bool sClouds = cloudsActive;
+	bool sShadow[SHADOW_CASCADES];
+	memcpy (sShadow, shadowValid, sizeof(sShadow));
+
+	camRot = { x.r.x, x.u.x, x.f.x,  x.r.y, x.u.y, x.f.y,  x.r.z, x.u.z, x.f.z };
+	view = Mat4::FromRotTrans ({ x.r.x, x.r.y, x.r.z,  x.u.x, x.u.y, x.u.z,  x.f.x, x.f.y, x.f.z }, _V(0, 0, 0));
+	viewW = size.width, viewH = size.height;
+	tanAperture = x.tanY;
+	memset (proj, 0, sizeof(proj));
+	proj[0] = (float)(1.0 / x.tan), proj[5] = (float)(-1.0 / x.tanY), proj[11] = 1.0f, proj[14] = (float)nearPlane;
+	jitter[0] = jitter[1] = 0.0f;
+	cloudsActive = false;
+	for (bool &v : shadowValid) v = false;
+	inProbe = inView = inFar = true;
+
+	FrameUniforms fu{};
+	FillFrameUniforms (&fu);
+	fu.aoParams[3] = 1.0f; // no ambient occlusion
+	fu.probe[0] = probeFacesDone >= 6 ? 1.0f : 0.0f;
+	fu.probe[1] = (float)(EnvProbe::LEVELS - 1);
+	memcpy (probeFrameUbo[ctx->FrameIndex()].mapped, &fu, sizeof(fu));
+	UpdateCamAtmSet ();
+
+	const vkc::Target ct = warpField->FaceColor (next), dt = warpField->FaceDepth (next);
+	ctx->SetSceneRedirect (&ct, &dt);
+	ctx->BindScene (true);
+	VObject *body = vis->second.get ();
+	body->RenderSky (VObject::SKY_UPDATE);
+	VkDescriptorSet fset = FrameSet ();
+	vkCmdBindDescriptorSets (ctx->Cmd (), VK_PIPELINE_BIND_POINT_GRAPHICS, meshLayout, 0, 1, &fset, 0, nullptr);
+	body->Render (RenderPass::Opaque);
+	body->RenderSky (VObject::SKY_DRAW);
+	ctx->BindScene (true);
+	body->Render (RenderPass::Transparent);
+	ctx->SetSceneRedirect (nullptr, nullptr);
+	ctx->GpuMark ("warp planet");
+	warpField->StoreFace (next);
+
+	// restore the main view
+	inProbe = inView = inFar = false;
+	camRot = sCamRot, view = sView;
+	memcpy (proj, sProj, sizeof(proj));
+	jitter[0] = sJit[0], jitter[1] = sJit[1];
+	viewW = sW, viewH = sH, tanAperture = sTan;
+	camAtmSet = sAtm, cloudsActive = sClouds;
+	memcpy (shadowValid, sShadow, sizeof(sShadow));
+	// (this frame's lens shows it already)
+	const WarpFieldRenderer::Frame &f = *(const WarpFieldRenderer::Frame*)warpFrame;
+	for (int i = 0; i < WarpFieldRenderer::FACES; i++)
+		if (f.faceRow[3 * i][3] > 0.0f && (int)f.faceRow[3 * i + 2][3] == next) PutWarpFace (i, next);
+	ctx->GpuMark ("warp picture");
+	return true;
+}
+
 Scene::NeutronLook Scene::NeutronKind (OBJHANDLE body)
 {
 	char name[64] = "";
@@ -2550,7 +2905,8 @@ float Scene::StarsShown () const
 	}
 	const VECTOR3 fwd = { camRot.m13, camRot.m23, camRot.m33 };
 	const double a = acos (std::clamp (dotp (fwd, unit (light.pos - camPos)), -1.0, 1.0)) * DEG;
-	share *= 1.0 - 0.75 * (1.0 - std::clamp ((a - 25.0) / 45.0, 0.0, 1.0)) * SunVisibility (camPos); // (not with the Sun behind a planet)
+	// (not with the Sun behind a planet; nor through a warp field, where the whole sky is ahead and the Sun in it)
+	share *= 1.0 - 0.75 * (1.0 - std::clamp ((a - 25.0) / 45.0, 0.0, 1.0)) * (1.0 - warpIn) * SunVisibility (camPos);
 	return (float)std::exp2 (share * std::max (std::log2 (starExposure / std::max (displayExposure, 1e-9f)), 0.0f));
 }
 
@@ -2559,14 +2915,14 @@ static constexpr float NIGHT_AIR = 0.0055f, DISC_SHOWN = 0.75f;
 
 float Scene::NightAir () const
 {
-	if (inProbe) return 0.0f;
+	if (inProbe && !inFar) return 0.0f;
 	const float e = std::log2 (std::max (displayExposure, 1e-9f)); // (after the exposure as the floor of light, FillFrameUniforms)
 	return balanced * NIGHT_AIR * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
 }
 
 float Scene::DiscHeld (OBJHANDLE hBody) const
 {
-	if (inProbe || balanced <= 0.0f || hBody == light.body || hBody == oapiCameraProxyGbody ()) return 1.0f;
+	if ((inProbe && !inFar) || balanced <= 0.0f || hBody == light.body || hBody == oapiCameraProxyGbody ()) return 1.0f;
 	VECTOR3 pp;
 	oapiGetGlobalPos (hBody, &pp);
 	const double R = oapiGetSize (hBody), ang = 2.0 * R / std::max (length (pp - camPos), R);
@@ -3055,7 +3411,6 @@ void Scene::BeginFrame ()
 	}
 	plasma->SetPrepass (ao->PrepassView ());
 	shocks->SetPrepass (ao->PrepassView ());
-	warpField->SetPrepass (ao->PrepassView ());
 	fireballs->SetPrepass (ao->PrepassView ()); // (the settings applied, the half-size images made when first wanted; particles told of OcclusionView)
 	tracks->BeginFrame (fi, camPos, camRot);
 	if (rt) rt->BeginFrame (), rt->spread = !warmingUp && !vkc::FixedFrames ();
@@ -3143,6 +3498,7 @@ void Scene::BeginFrame ()
 	proj[9] = jitter[1];
 	// (the lensed sky: its rays at the jittered pixels)
 	UpdateLens ();
+	UpdateWarp ();
 	ctx->GpuMark ("lens");
 	if (!havePrev) {
 		memcpy (prevProj, proj, sizeof(prevProj));
@@ -3408,9 +3764,9 @@ void Scene::FillFrameUniforms (void *pfu)
 		// (in full to two stops below the exposure the light there allows (floorCap), less from there on: the water beside a lit city stays dark;
 		// but a ship before a planet's bright rings is seen too)
 		const float e = std::log2 (std::max (displayExposure, 1e-9f));
-		fu.skyBodyLight[3] = inProbe ? 0.0f : floorLight * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
+		fu.skyBodyLight[3] = inProbe && !inFar ? 0.0f : floorLight * std::exp2 (-e + std::clamp (0.6f * (e - floorCap + 2.0f), -1.5f, 0.0f));
 	}
-	fu.camera[0] = inProbe ? 0.0f : farHold;
+	fu.camera[0] = inProbe && !inFar ? 0.0f : farHold;
 	// the night sky's light: its moments turned from the Galactic frame into view space
 	if (galaxy && skyAmbientScale > 0.0) {
 		double G[3][3];
@@ -4169,7 +4525,9 @@ bool Scene::SunOnScreen (float uv[2]) const
 	// disc, spread over the sky)
 	if (light.flux <= 0.0 || light.disc) return false;
 	VECTOR3 sp = light.pos;
-	VECTOR3 v = ViewDir (unit (sp - camPos));
+	VECTOR3 v = unit (sp - camPos);
+	if (!WarpSeen (v)) return false;
+	v = ViewDir (v);
 	if (v.z <= 1e-3) return false;
 	uv[0] = (float)(0.5 + 0.5 * proj[0] * v.x / v.z);
 	uv[1] = (float)(0.5 + 0.5 * proj[5] * v.y / v.z);
@@ -4288,7 +4646,10 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 {
 	irr = 0.0;
 	if (light.flux <= 0.0 || light.disc) return false;
-	VECTOR3 v = ViewDir (unit (light.pos - camPos));
+	VECTOR3 v = unit (light.pos - camPos);
+	if (!WarpSeen (v)) return false;
+	const VECTOR3 from = v;
+	v = ViewDir (v);
 	dir[0] = (float)v.x, dir[1] = (float)v.y, dir[2] = (float)v.z;
 	irr = PI * light.flux * light.flare * SunVisibility (camPos) * DeckTransmittance (camPos, true);
 	if (irr > 0.0) irr *= TerrainSunVisibility (camPos, camHills);
@@ -4296,7 +4657,7 @@ bool Scene::SunAtLens (float dir[3], double &irr)
 	const OBJHANDLE ship = irr > 0.0 && oapiCameraInternal () && oapiCockpitMode () == COCKPIT_VIRTUAL ? oapiCameraTarget () : nullptr;
 	auto it = ship ? visuals.find (ship) : visuals.end ();
 	VVessel *vv = it != visuals.end () ? dynamic_cast<VVessel*>(it->second.get ()) : nullptr;
-	const double seen = vv && vv->HidesFromCockpit (camPos, unit (light.pos - camPos)) ? 0.0 : 1.0;
+	const double seen = vv && vv->HidesFromCockpit (camPos, from) ? 0.0 : 1.0;
 	lensSun = !vv || ship != lensShip ? seen : lensSun + (seen - lensSun) * std::min (1.0, vkc::FrameDt (oapiGetSysStep ()) / 0.08);
 	lensShip = vv ? ship : nullptr;
 	irr *= lensSun < 0.01 ? 0.0 : lensSun;
@@ -4454,7 +4815,9 @@ void Scene::Render ()
 			// (with the exposure open for the night: all of it from EV100 8 up, little from 3 down)
 			VECTOR3 bv = RelBetaView ();
 			float bvf[3] = { (float)bv.x, (float)bv.y, (float)bv.z };
-			if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
+			if (warpOn) FillWarpSky (&d, gain);
+			if (warpAll) {} // (drawn through it, later)
+			else if (lensOn) lens->Render (cmd, d, StarBrightness () * OutP ()); // (near a black hole: the sky through its spacetime, the background with it, its disc)
 			else if (!getenv ("ORBITER_VK_SKY_COSMIC_ONLY")) galaxy->Render (cmd, R, (float)ProjX (), (float)ProjY (), d, bvf);
 			// the extragalactic background, seen moving relative to the cosmic
 			// microwave background: the Solar System's barycentre at 369.82 km/s
@@ -4472,14 +4835,14 @@ void Scene::Render ()
 				double ul = std::min (length (u), 1.0 - 1e-15);
 				// (ORBITER_VK_SKY_COSMIC=0: none; ORBITER_VK_SKY_COSMIC_ONLY: it alone, the Milky Way and the stars left out)
 				const char *ce = getenv ("ORBITER_VK_SKY_COSMIC");
-				if (!lensOn && (!ce || atoi (ce) != 0) && std::sqrt ((1.0 + ul) / (1.0 - ul)) > COSMIC_BG_DOPPLER) {
+				if (!lensOn && !warpAll && (!ce || atoi (ce) != 0) && std::sqrt ((1.0 + ul) / (1.0 - ul)) > COSMIC_BG_DOPPLER) {
 					VECTOR3 uv = view.TransformPoint (u);
 					float uvf[3] = { (float)uv.x, (float)uv.y, (float)uv.z };
 					galaxy->RenderBackground (cmd, (float)ProjX (), (float)ProjY (), d, uvf);
 				}
 			}
 		}
-		if (starField && skySettings.stars && !lensOn && !getenv ("ORBITER_VK_SKY_COSMIC_ONLY")) {
+		if (starField && skySettings.stars && !lensOn && !warpAll && !getenv ("ORBITER_VK_SKY_COSMIC_ONLY")) {
 			// Galactic direction -> ecliptic (G^T) -> clip
 			float gvp[16];
 			for (int r = 0; r < 4; r++) {
@@ -4497,8 +4860,12 @@ void Scene::Render ()
 	}
 	stars->SetView (vp);
 
-	std::vector<VObject*> list;
+	std::vector<VObject*> list, bent;
 	for (auto &it : Visuals ()) list.push_back (it.second.get());
+	if (warpAll) { // (seen from within a warp field: the bodies only through it)
+		for (auto *vo : list) vo->RenderSky (VObject::SKY_UPDATE);
+		list.erase (std::remove_if (list.begin (), list.end (), [](VObject *vo) { return dynamic_cast<VPlanet*> (vo) != nullptr; }), list.end ());
+	}
 
 	// skies of planetary atmospheres, over the stars: their uniforms now
 	// (the scene's shaders read them), the passes after the opaque scene,
@@ -4555,7 +4922,7 @@ void Scene::Render ()
 	for (auto *vo : list)
 		if (auto *p = dynamic_cast<VPlanet*>(vo))
 			if (!(airP && p != airP && p->Beyond (airReach))) p->Render (RenderPass::Opaque);
-	RenderNearStars (false);
+	if (!warpAll) RenderNearStars (false);
 	ctx->GpuMark ("planets");
 	for (auto *vo : list)
 		if (!dynamic_cast<VPlanet*>(vo)) vo->Render (RenderPass::Opaque);
@@ -4574,7 +4941,7 @@ void Scene::Render ()
 	const bool trailsUnder = cloudsActive && ReentryTrails::Under (camPos);
 	// volumetric clouds over the opaque scene (a gas giant's rings, seen
 	// from within its decks, beyond them)
-	if (cloudsActive) {
+	if (cloudsActive && !warpAll) {
 		for (auto *vo : list)
 			if (auto *vp = dynamic_cast<VPlanet*>(vo)) vp->RenderRingBehindDecks (), vp->RenderLayerBehindClouds ();
 		ctx->BindScene (true);
@@ -4585,7 +4952,16 @@ void Scene::Render ()
 	}
 
 	std::sort (list.begin(), list.end(), [](VObject *a, VObject *b) { return a->CamDist() > b->CamDist(); });
-	RenderNearStars (true); // (glare: the farthest)
+	if (!warpAll) RenderNearStars (true); // (glare: the farthest)
+	if (warpShown) {
+		// the sky through a warp field, over all of it that was drawn: the planets' clouds and rings with it
+		auto planet = std::stable_partition (list.begin (), list.end (), [](VObject *vo) { return dynamic_cast<VPlanet*> (vo) != nullptr; });
+		for (auto it = list.begin (); it != planet; ++it) (*it)->Render (RenderPass::Transparent);
+		ctx->GpuMark ("far transparent");
+		warpField->Draw ({ ao->VelocityImage (), ao->VelocityView (), AmbientOcclusion::VELOCITY_FORMAT, ctx->RenderExtent () });
+		ctx->BindScene (true);
+		for (auto it = planet; it != list.end (); ++it) (*it)->Render (RenderPass::Transparent);
+	} else
 	for (auto *vo : list) vo->Render (RenderPass::Transparent);
 
 	// heat shimmer behind the exhaust (before the plumes and particles)
@@ -4612,11 +4988,6 @@ void Scene::Render ()
 	shocks->Begin (FrameSet (), oapiGetSimTime ());
 	if (shocks->On () && !relOn) for (auto *vo : list) vo->DrawShocks (*shocks);
 	if (shocks->Pending ()) ctx->EndTarget (), shocks->Prepare ();
-	// the field about ships on their warp drive (the same)
-	warpField->level = vkc::Gfx ().warpField;
-	warpField->Begin (FrameSet (), oapiGetSimTime (), preExp / std::max (displayExposure, 1e-9f));
-	if (warpField->On () && !relOn) for (auto *vo : list) vo->DrawWarpField (*warpField);
-	if (warpField->Pending ()) ctx->EndTarget (), warpField->Prepare ();
 	fireballs->Compute (FrameSet ());
 	fireballs->Render (FrameSet (), camAtmSet);
 	particles->fireballOcc = fireballs->Drawn ();
@@ -4631,7 +5002,6 @@ void Scene::Render ()
 	ctx->BindSceneWithMask (rt, reactiveMS.image ? &rtMS : nullptr);
 	DrawDisplayMask ();
 	shocks->Draw ();
-	warpField->Draw ();
 	plumes->Draw (FrameSet (), camAtmSet, gc->TexMgr()->White());
 	ctx->GpuMark ("plumes");
 	// reentry plasma: the glowing gas around heated hulls and streaming off them
@@ -4697,6 +5067,10 @@ VkImageView Scene::ResolveTemporal (VkExtent2D &size)
 		}
 	}
 	ctx->GpuMark ("upscale"); // (temporal anti-aliasing: ours, FSR 3 or FSR 4)
+	warpThen.clear ();
+	if (warpOn) for (auto &it : Visuals ())
+		if (dynamic_cast<VPlanet*> (it.second.get ())) { VECTOR3 p; oapiGetGlobalPos (it.first, &p); warpThen[it.first] = camPos - p; }
+	warpHad = warpShown;
 	// this frame's camera and object poses, for the next frame's motion
 	prevCamPos = camPos;
 	prevView = view;

@@ -16,7 +16,6 @@
 #include "lens_trace.comp.h"
 #include "milkyway.vert.h"
 #include "lenssky.frag.h"
-#include "lens_stars.comp.h"
 
 namespace {
 	// the stream's centre line: a polyline, s from 2 M behind the inner
@@ -54,14 +53,8 @@ bool BlackHoleLens::Init (vkc::Context *c, GalaxySky *s, StarField *sf)
 	if (const char *e = getenv ("ORBITER_VK_LENS_GRID")) grid = std::clamp (atoi (e), 1, 16);
 	if (const char *e = getenv ("ORBITER_VK_LENS_REFINE")) refine = atoi (e) != 0;
 	params = ctx->CreateBuffer (sizeof (Params), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-	VkBufferUsageFlags su = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-	counts = ctx->CreateBuffer (STAR_NCELL * 4, su, false);
-	offsets = ctx->CreateBuffer ((STAR_NCELL + 1) * 4, su, false);
-	scratch = ctx->CreateBuffer ((VkDeviceSize)STAR_CAP * 16, su, false);
-	records = ctx->CreateBuffer ((VkDeviceSize)STAR_CAP * 16, su, false);
-	ctx->ImmediateSubmit ([&](VkCommandBuffer cmd) {
-		for (vkc::Buffer *b : { &counts, &offsets }) vkCmdFillBuffer (cmd, b->buffer, 0, VK_WHOLE_SIZE, 0);
-	});
+	bins.Init (ctx, sky, starField);
+	bins.Ensure ();
 	VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
 	sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -77,11 +70,7 @@ void BlackHoleLens::Shutdown ()
 	ctx->WaitIdle ();
 	for (Image *im : { &map, &overlay, &fine, &fineOverlay }) DestroyImage (*im);
 	ctx->DestroyBuffer (params);
-	for (vkc::Buffer *b : { &counts, &offsets, &scratch, &records }) ctx->DestroyBuffer (*b);
-	if (starPipe) vkDestroyPipeline (ctx->device, starPipe, nullptr);
-	if (starPL) vkDestroyPipelineLayout (ctx->device, starPL, nullptr);
-	if (starLayout) vkDestroyDescriptorSetLayout (ctx->device, starLayout, nullptr);
-	starPipe = VK_NULL_HANDLE, starPL = VK_NULL_HANDLE, starLayout = VK_NULL_HANDLE;
+	bins.Shutdown ();
 	for (VkPipeline p : { tracePipe, drawPipe, gasPipe }) if (p) vkDestroyPipeline (ctx->device, p, nullptr);
 	for (VkPipelineLayout l : { tracePL, drawPL }) if (l) vkDestroyPipelineLayout (ctx->device, l, nullptr);
 	if (pool) vkDestroyDescriptorPool (ctx->device, pool, nullptr);
@@ -117,15 +106,8 @@ void BlackHoleLens::CreatePipelines ()
 		lci.bindingCount = 6, lci.pBindings = b;
 		VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &drawLayout));
 	}
-	{
-		VkDescriptorSetLayoutBinding b[4];
-		for (uint32_t i = 0; i < 4; i++) b[i] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
-		VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-		lci.bindingCount = 4, lci.pBindings = b;
-		VK_CHECK(vkCreateDescriptorSetLayout (ctx->device, &lci, nullptr, &starLayout));
-	}
 	VkDescriptorPoolSize ps[4] = { { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 },
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 } };
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 } };
 	VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	pci.maxSets = 4, pci.poolSizeCount = 4, pci.pPoolSizes = ps;
 	VK_CHECK(vkCreateDescriptorPool (ctx->device, &pci, nullptr, &pool));
@@ -136,36 +118,15 @@ void BlackHoleLens::CreatePipelines ()
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &refineSet));
 	dai.pSetLayouts = &drawLayout;
 	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &drawSet));
-	dai.pSetLayouts = &starLayout;
-	VK_CHECK(vkAllocateDescriptorSets (ctx->device, &dai, &starSet));
 	{
-		VkDescriptorBufferInfo bi[4] = { { counts.buffer, 0, VK_WHOLE_SIZE }, { offsets.buffer, 0, VK_WHOLE_SIZE },
-			{ scratch.buffer, 0, VK_WHOLE_SIZE }, { records.buffer, 0, VK_WHOLE_SIZE } };
-		VkWriteDescriptorSet wr[6]{};
-		for (int i = 0; i < 6; i++) {
+		VkDescriptorBufferInfo bi[2] = { { bins.Offsets (), 0, VK_WHOLE_SIZE }, { bins.Records (), 0, VK_WHOLE_SIZE } };
+		VkWriteDescriptorSet wr[2]{};
+		for (int i = 0; i < 2; i++) {
 			wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, wr[i].descriptorCount = 1;
 			wr[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			wr[i].dstSet = drawSet, wr[i].dstBinding = 1 + i, wr[i].pBufferInfo = &bi[i];
 		}
-		for (int i = 0; i < 4; i++) wr[i].dstSet = starSet, wr[i].dstBinding = i, wr[i].pBufferInfo = &bi[i];
-		wr[4].dstSet = drawSet, wr[4].dstBinding = 1, wr[4].pBufferInfo = &bi[1];
-		wr[5].dstSet = drawSet, wr[5].dstBinding = 2, wr[5].pBufferInfo = &bi[3];
-		vkUpdateDescriptorSets (ctx->device, 6, wr, 0, nullptr);
-	}
-
-	// the stars' bins
-	if (starField) {
-		VkDescriptorSetLayout sets[2] = { starField->DrawLayout (), starLayout };
-		VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 8 * sizeof(float) };
-		VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-		plci.setLayoutCount = 2, plci.pSetLayouts = sets;
-		plci.pushConstantRangeCount = 1, plci.pPushConstantRanges = &pcr;
-		VK_CHECK(vkCreatePipelineLayout (ctx->device, &plci, nullptr, &starPL));
-		VkShaderModule cs = ctx->CreateShaderModule (spv_lens_stars_comp, spv_lens_stars_comp_size);
-		VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-		cpi.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs, "main" };
-		cpi.layout = starPL;
-		VK_CHECK(vkCreateComputePipelines (ctx->device, VK_NULL_HANDLE, 1, &cpi, nullptr, &starPipe));
-		vkDestroyShaderModule (ctx->device, cs, nullptr);
+		if (bi[0].buffer) vkUpdateDescriptorSets (ctx->device, 2, wr, 0, nullptr);
 	}
 
 	// trace
@@ -454,8 +415,8 @@ void BlackHoleLens::Trace (const Frame &f)
 		vkCmdDispatch (cmd, (imgW + 1 + 7) / 8, (imgH + 1 + 7) / 8, 1);
 	}
 	barrier (CS, SW, FS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-	stars = f.stars && starField && starPipe;
-	if (stars) BinStars (cmd);
+	stars = f.stars && bins.Ready ();
+	if (stars) bins.Bin (cmd);
 	traced = true;
 }
 
@@ -581,36 +542,6 @@ void BlackHoleLens::CheckDonor (const double vd[3])
 	oapiWriteLogV ("VulkanClient: %s", buf);
 	printf ("%s\n", buf);
 	fflush (stdout);
-}
-
-void BlackHoleLens::BinStars (VkCommandBuffer cmd)
-{
-	auto barrier = [&](VkPipelineStageFlags2 src, VkAccessFlags2 sa, VkPipelineStageFlags2 dst, VkAccessFlags2 da) {
-		VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-		mb.srcStageMask = src, mb.srcAccessMask = sa, mb.dstStageMask = dst, mb.dstAccessMask = da;
-		VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-		dep.memoryBarrierCount = 1, dep.pMemoryBarriers = &mb;
-		vkCmdPipelineBarrier2 (cmd, &dep);
-	};
-	const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-	const VkAccessFlags2 RW = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-	// (after the last frame's sky read the bins, the star field's selection wrote its list)
-	barrier (VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | CS, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-		CS, RW);
-	struct { float obs[4]; float misc[4]; } p{};
-	const galactic::Observer &o = starField->CurObserver ();
-	for (int i = 0; i < 3; i++) p.obs[i] = (float)o.pos[i];
-	p.obs[3] = std::min (starField->Limit (), sky->ShownLimit ());
-	p.misc[0] = (float)starField->YearsNow (), p.misc[2] = (float)STAR_CAP;
-	VkDescriptorSet sets[2] = { starField->DrawSet (), starSet };
-	vkCmdBindPipeline (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, starPipe);
-	vkCmdBindDescriptorSets (cmd, VK_PIPELINE_BIND_POINT_COMPUTE, starPL, 0, 2, sets, 0, nullptr);
-	for (int mode = 0; mode < 3; mode++) {
-		p.misc[1] = (float)mode;
-		vkCmdPushConstants (cmd, starPL, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof (p), &p);
-		vkCmdDispatch (cmd, mode == 1 ? 1 : (STAR_CAP + 255) / 256, 1, 1);
-		barrier (CS, RW, CS | (mode == 2 ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : 0), RW);
-	}
 }
 
 void BlackHoleLens::Render (VkCommandBuffer cmd, const GalaxySky::Display &d, float sunSurface)

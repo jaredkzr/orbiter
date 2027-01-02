@@ -1,0 +1,24 @@
+// Copyright (c) Martin Schweiger
+// Licensed under the MIT License
+
+// The rays through a warp field from where the camera is this frame
+// (warplens.glsl), a table over the directions seen: the sky's shaders look
+// them up. (A table for all places and speeds would have four dimensions;
+// this one, 32768 rays, takes some hundredths of a millisecond)
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define WF_SET 0
+#include "warpframe.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4, rgba32f) uniform writeonly image2D table;
+
+void main ()
+{
+	ivec2 i = ivec2 (gl_GlobalInvocationID.xy);
+	WlView w;
+	w.cam = wf.now.cam.xyz, w.pole = wf.now.pole.xyz, w.e1 = wf.now.e1.xyz;
+	w.v = wf.now.row[0].w, w.reach = wf.now.row[1].w;
+	imageStore (table, i, WlEntry (w, float (i.x) / float (WF_T - 1), 3.14159265 * float (i.y) / float (WF_PSI - 1)));
+}

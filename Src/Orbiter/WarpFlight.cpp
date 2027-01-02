@@ -296,6 +296,8 @@ namespace warpflight {
 		return in * in * (3.0 - 2.0 * in) * out * out * (3.0 - 2.0 * out);
 	}
 
+	double Drive::Field () const { return std::max (field, Strength ()); }
+
 	size_t Drive::PathNext () const { return phase == CARRY ? (size_t)(std::max (0.0, state.t - pathFrom) / PATH_STEP) + 2 : 0; }
 
 	Vector Drive::DropOut () const { return target ? target->GPos () + ofs : Vector (); }

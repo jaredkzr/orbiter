@@ -279,6 +279,14 @@ set_target_properties(Warp.Path PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_B
 add_test(NAME Warp.Path COMMAND $<TARGET_FILE:Warp.Path>)
 set_tests_properties(Warp.Path PROPERTIES TIMEOUT 60)
 
+# The light bent by a warp drive's field: rays, the table the sky is drawn from, the markers
+add_executable(Warp.Lens Warp.Lens.cpp)
+target_include_directories(Warp.Lens PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)
+target_link_libraries(Warp.Lens Catch2::Catch2WithMain)
+set_target_properties(Warp.Lens PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ORBITER_BINARY_ROOT_DIR}")
+add_test(NAME Warp.Lens COMMAND $<TARGET_FILE:Warp.Lens>)
+set_tests_properties(Warp.Lens PROPERTIES TIMEOUT 60)
+
 # Kinds of stars (the Relativistic Travel MFD's list of targets)
 add_executable(Stars.Class Stars.Class.cpp ${CMAKE_SOURCE_DIR}/Src/Orbiter/StarClass.cpp)
 target_include_directories(Stars.Class PRIVATE ${CMAKE_SOURCE_DIR}/Src/Orbiter)

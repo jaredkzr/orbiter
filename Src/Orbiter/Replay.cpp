@@ -73,7 +73,7 @@ void Replay::Record ()
 		r.omega = v->s0->omega;
 		r.q = v->s0->Q;
 		for (const Vessel *c = v; c && !r.carried; c = c->AttachParent ()) r.carried = c->Carried (); // (with what it carries: the ring itself)
-		if (v->WarpIf () && v->WarpIf ()->Now () != warpflight::IDLE) r.warp = std::make_shared<warpflight::Drive::View> (v->WarpIf ()->Seen ());
+		if (v->WarpIf () && (v->WarpIf ()->Now () != warpflight::IDLE || v->WarpIf ()->Field () > 0.0)) r.warp = std::make_shared<warpflight::Drive::View> (v->WarpIf ()->Seen ());
 		r.th.reserve (v->m_thruster.size());
 		for (const ThrustSpec *ts : v->m_thruster) r.th.push_back ((float)ts->level);
 		r.anim.reserve (v->nanim);
