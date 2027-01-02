@@ -723,7 +723,9 @@ Demo: Scenarios, DeltaGlider V, Warp drive. (Full tanks, in the part of the orbi
   The ring's light grows with its work. Settings, Graphics, **Warp field** turns the bending off; it is not there with MSAA, in the picture of a
   camera on an MFD, or while the sky is bent by a black hole or by relativistic speed.
   How it works: `OVP/VulkanClient/WarpField.h`, `Src/Orbiter/WarpLens.h`; any ship can have it (`oapiSetWarpField`). In tests
-  `ORBITER_VK_WARPFIELD=0` is off, `ORBITER_VK_WARP_SPEED=<c>` draws it for that speed, `ORBITER_VK_WARP_FACE=<pixels>` sets the size of the planets' pictures.
+  `ORBITER_VK_WARPFIELD=0` is off, `ORBITER_VK_WARP_SPEED=<c>` draws it for that speed, `ORBITER_VK_WARP_FACE=<pixels>` sets the size of the planets' pictures,
+  `ORBITER_VK_WARP_BEND=0` bends nothing (to compare the pictures with the planet drawn directly), `ORBITER_VK_WARP_MEMORY=<MB>` lets it have no more than that.
+  Its memory (about 180 MB, from a seat beside a planet some 50 to 80 MB more) is taken when a field first comes up; where there is none, the sky stays unbent.
 - The motion is the core's, for any ship: `Src/Orbiter/WarpPath` (speed, course, drop-out point; no Orbiter in it), `WarpFlight` (a vessel's
   trip), and `oapiWarpPlan`, `oapiWarpPlanAhead` (without holding up the frame), `oapiWarpEngage`, `oapiWarpDrop`, `oapiGetWarpState`, `oapiWarpPlanBurn`.
 - `DgvWarpDrive` is what the ring and its field do (no Orbiter in it), `DgvWarpTrip` the trip's target, readouts and orders, `DgvWarpRing` how it moves and shines; the flywheels are an accumulator of the ship's
