@@ -390,7 +390,7 @@ void DgvPayloadWindow::WarpTrip ()
 		return;
 	}
 	const WARPPLAN &p = ship.WarpPlan ();
-	if (p.why) value ("Trip", std::string (1, (char)std::toupper ((unsigned char)p.why[0])) + (p.why + 1), CAUTION);
+	if (p.why) value ("Trip", std::string (1, (char)std::toupper ((unsigned char)p.why[0])) + (p.why + 1), p.why == DeltaGliderV::PLANNING ? DIM : CAUTION);
 	else {
 		value ("Trip time", ship.WarpText ("time"));
 		value ("Lowest point", ship.WarpText ("height"));

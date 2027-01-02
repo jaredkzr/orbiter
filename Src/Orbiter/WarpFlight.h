@@ -19,6 +19,7 @@
 
 #include "WarpPath.h"
 #include <iosfwd>
+#include <memory>
 #include <string>
 
 class Vessel;
@@ -51,11 +52,17 @@ namespace warpflight {
 		std::vector<Vector> path;
 	};
 
+	class Planner;
+
 	class Drive {
 	public:
-		explicit Drive (Vessel *v): vessel (v) {}
-		/// A trip to target from where the ship is now
+		explicit Drive (Vessel *v);
+		~Drive ();
+		/// A trip to target from where the ship is now (some 10 ms, up to 50)
 		Plan Ask (const CelestialBody *target, const Needs &n) const;
+		/// The same, worked out on a thread of its own from the bodies and the ship as they are at the first call: true once it
+		/// is there, then it is given out once. Target null, or it can't go: at once; also in fixed-step runs (repeatable).
+		bool AskAhead (const CelestialBody *target, const Needs &n, Plan &plan);
 		/// nullptr: it goes; else why not
 		const char *Engage (const CelestialBody *target, const Needs &n);
 		/// Let go here and now
@@ -101,10 +108,9 @@ namespace warpflight {
 		static constexpr double TIME_ACC = 10.0;    ///< the time acceleration held to
 
 	private:
-		struct World { std::vector<warppath::Body> body; std::vector<const CelestialBody*> who; size_t target = 0; };
-		World Around (const CelestialBody *tgt, double t) const;
 		const char *Refusal (const CelestialBody *tgt) const;
 		bool Solve (const CelestialBody *tgt, const Needs &n, double t0, const Vector &x0, const Vector &v0, Plan &p) const;
+		double Guess (const CelestialBody *tgt) const { return tgt == lastFor ? lastTime : 150.0; }
 		bool Resolve ();
 		void Go (StateVectors &s1);
 		void Rotate (StateVectors &s1, double dt);  // towards the course
@@ -125,6 +131,7 @@ namespace warpflight {
 		mutable double lastTime = 150.0;
 		std::vector<Vector> path;
 		double pathFrom = 0.0;                      // [s] under way at its first point
+		std::unique_ptr<Planner> planner;           // (AskAhead's)
 	};
 
 	/// Where a ship coasting from now on is at time t, and its velocity, relative to a body: under its pull, its planet's and the Sun's

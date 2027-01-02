@@ -3990,6 +3990,14 @@ typedef struct {
  */
 OAPIFUNC bool oapiWarpPlan (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan);
 
+/**
+ * \brief The same without holding up the frame: it is worked out on a thread of its own, from where the vessel is now.
+ * Ask each frame until it is there; the next call begins another. (Asked for again only seconds later: made there and then.)
+ * \return true: the plan is written, also if it cannot go (plan->why). false: being worked out, the plan left as it was
+ * \note In fixed-step runs it is there at once (repeatable).
+ */
+OAPIFUNC bool oapiWarpPlanAhead (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust, WARPPLAN *plan);
+
 /// \brief Sets off on a trip. \return NULL, or what keeps the vessel from going
 OAPIFUNC const char *oapiWarpEngage (OBJHANDLE hVessel, OBJHANDLE hTarget, double prep, double accel, double exhaust);
 

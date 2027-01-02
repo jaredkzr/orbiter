@@ -62,23 +62,30 @@ double DeltaGliderV::ArrivalThrust () const
 	return (n ? n : 2) * mainMax;
 }
 
-const WARPPLAN &DeltaGliderV::WarpPlan ()
+const char *const DeltaGliderV::PLANNING = "planning";
+
+const WARPPLAN &DeltaGliderV::WarpPlan (bool fresh)
 {
 	const double now = oapiGetSysTime (), simt = oapiGetSimTime (); // (every second; in fast time more often: the flight moves on)
 	const OBJHANDLE h = WarpTarget ();
 	const double age = now - planAt;
-	if (h == planFor && age >= 0 && age < (std::fabs (simt - planSimT) > 20 && !plan.why ? 0.3 : 1)) return plan; // (one costs some 10 ms, none to be had up to 30)
+	if (!fresh && h == planFor && age >= 0 && age < (std::fabs (simt - planSimT) > 20 && !plan.why ? 0.3 : 1)) return plan;
+	const double accel = ArrivalThrust () / GetMass (), exhaust = GetThrusterIsp0 (th_main[0]);
+	if (fresh) oapiWarpPlan (GetHandle (), h, PREPARE, accel, exhaust, &plan);
+	else if (!oapiWarpPlanAhead (GetHandle (), h, PREPARE, accel, exhaust, &plan)) { // (some 10 ms, none to be had up to 50: in the background)
+		if (h != planFor || age < 0 || age > 3) plan = WARPPLAN {}, plan.why = PLANNING, planAt = -1e9;  // (the last one is another target's, or of long ago)
+		return plan;
+	}
 	planAt = now, planSimT = simt, planFor = h;
-	oapiWarpPlan (GetHandle (), h, PREPARE, ArrivalThrust () / GetMass (), GetThrusterIsp0 (th_main[0]), &plan);
 	return plan;
 }
 
-const char *DeltaGliderV::WarpGoRefusal ()
+const char *DeltaGliderV::WarpGoRefusal (bool fresh)
 {
 	if (trip.phase) return "under way";
 	if (const char *why = WarpRefusal (DgvWarpDrive::Order::Go)) return why;
 	if (!WarpTarget ()) return "choose a target";
-	const WARPPLAN &p = WarpPlan ();
+	const WARPPLAN &p = WarpPlan (fresh);
 	if (p.why) return p.why;
 	return p.time > DgvWarpDrive::UNDER_WAY ? "out of range" : WarpEnergy () * DgvWarpDrive::UNDER_WAY < p.time ? "charge it first" : nullptr;
 }
@@ -93,7 +100,7 @@ bool DeltaGliderV::WarpGo (bool on)
 		Message ("Warp drive: dropped out");
 		return host.SetControl ("wd_go", 0);
 	}
-	const char *why = WarpGoRefusal ();
+	const char *why = WarpGoRefusal (true);
 	if (!why) why = oapiWarpEngage (GetHandle (), WarpTarget (), PREPARE, ArrivalThrust () / GetMass (), GetThrusterIsp0 (th_main[0]));
 	if (why) { Message (std::string ("Warp drive: ") + why); return false; }
 	oapiGetWarpState (GetHandle (), &trip);

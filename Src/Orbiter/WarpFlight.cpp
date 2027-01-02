@@ -14,11 +14,16 @@
 #include "RelTravel.h"
 #include "Log.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 
 extern TimeData td;
@@ -65,48 +70,109 @@ namespace warpflight {
 			const CelestialBody *p = b->Primary ();
 			return p && p != b ? 0.5 * b->GPos ().dist (p->GPos ()) * std::cbrt (b->Mass () / (3.0 * p->Mass ())) : 0.0;
 		}
-		// What pulls at a ship near a body: it, its planet, the Sun; times from t0 on
-		std::vector<Source> Pulls (const CelestialBody *tgt, double t0)
+		// The bodies, a target among them, and the ship at a moment: all a plan is made from, on any thread
+		struct Sight {
+			struct Item {
+				Vector x, v;
+				double mass = 0.0, radius = 0.0;
+				double keep = 0.0;              // (0: not asked for, a small one out of the way)
+				int ref = -1;                   // what it goes round
+				bool large = false, root = false;
+			};
+			double t0 = 0.0;
+			std::vector<Item> body;             // (of the target's system)
+			int target = -1, near_ = -1;        // (near_: the ship's reference body)
+			Vector x, v, nose;                  // the ship
+			bool straight = false;              // (relativistic: no orbit)
+			double air = 0.0, rings = 0.0, hold = 0.0;  // the target's
+			Vector spin;
+
+			// ways: how near a ship may come to them as well
+			Sight (const Vessel *vessel, const CelestialBody *tgt, bool ways = true): t0 (td.SimT0)
+			{
+				const CelestialBody *root = tgt->Root (), *el = vessel->ElRef ();
+				std::unordered_map<const CelestialBody*, int> at;
+				std::vector<const CelestialBody*> who;
+				for (size_t i = 0; i < g_psys->nGrav (); i++) {
+					const CelestialBody *b = g_psys->GetGravObj ((int)i);
+					if (b->Root () != root) continue;
+					at[b] = (int)who.size (), who.push_back (b);
+				}
+				for (const CelestialBody *b : who) {
+					Item q;
+					q.x = b->GPos (), q.v = b->GVel (), q.mass = b->Mass (), q.radius = b->Size ();
+					const auto p = at.find (b->ElRef ());
+					q.ref = p != at.end () && p->first != b ? p->second : -1;
+					q.root = b == root;
+					if (ways && (q.large = b->Size () >= LARGE || b == tgt || b == el)) q.keep = KeepOut (b);
+					body.push_back (q);
+				}
+				target = at.at (tgt);
+				for (int i = target; i >= 0 && ways; i = body[i].ref) if (!(body[i].keep > 0.0)) body[i].keep = KeepOut (who[i]);
+				if (ways) air = AirTop (tgt), rings = Rings (tgt);
+				hold = Holds (tgt), spin = Spin (tgt);
+				if (const auto p = at.find (el); p != at.end ()) near_ = p->second;
+				x = vessel->GPos (), v = vessel->GVel (), nose = mul (vessel->GRot (), Vector (0, 0, 1)), straight = vessel->Relativistic ();
+			}
+
+			// (as reltravel::Controller::BodyState)
+			void Orbit (int ref, double mass, double t, Vector &p, Vector &w) const
+			{
+				const double dt = t - t0;
+				if (dt == 0.0) return;
+				if (ref < 0) { p += w * dt; return; }
+				const Item &c = body[ref];
+				const Vector r0 (p - c.x), v0 (w - c.v);
+				Vector r, vv, cx, cv;
+				if (!maneuver::Kepler (r0, v0, Ggrav * (c.mass + mass), dt, r, vv)) r = r0 + v0 * dt, vv = v0;
+				At (ref, t, cx, cv);
+				p = cx + r, w = cv + vv;
+			}
+			void At (int i, double t, Vector &p, Vector &w) const { p = body[i].x, w = body[i].v; Orbit (body[i].ref, body[i].mass, t, p, w); }
+			void Ship (double t, Vector &p, Vector &w) const { p = x, w = v; Orbit (straight ? -1 : near_, 0.0, t, p, w); }
+		};
+
+		struct World { std::vector<warppath::Body> body; size_t target = 0; };
+		World Around (const Sight &in, double t)
+		{
+			World w;
+			for (size_t i = 0; i < in.body.size (); i++) {
+				const Sight::Item &b = in.body[i];
+				if (!b.large) continue;
+				warppath::Body q;
+				in.At ((int)i, t, q.pos, q.vel);
+				q.radius = b.radius, q.keep = b.keep;
+				if (b.root) q.clear = CLEAR_SUN;
+				if ((int)i == in.target) w.target = w.body.size ();
+				w.body.push_back (q);
+			}
+			return w;
+		}
+
+		// What pulls at a ship near the target: it, its planet, the Sun; times from t0 on (in outlives them)
+		std::vector<Source> Pulls (const Sight &in, double t0)
 		{
 			std::vector<Source> src;
-			for (const CelestialBody *b = tgt; b; b = b->Primary ()) {
+			for (int b = in.target; b >= 0; b = in.body[b].ref) {
 				// (asked for thousands of times by one plan: worked out once each 60 s, in between by a cubic, to millimetres)
 				struct At { Vector x, v; };
 				auto known = std::make_shared<std::unordered_map<long, At>> ();
-				src.push_back ({ Ggrav * b->Mass (), [b, t0, known](double t) {
+				src.push_back ({ Ggrav * in.body[b].mass, [&in, b, t0, known](double t) {
 					const double H = 60.0;
 					const long n = (long)std::floor (t / H);
 					auto at = [&](long i) {
 						auto f = known->find (i);
-						if (f == known->end ()) { At a; reltravel::Controller::BodyState (b, t0 + i * H, a.x, a.v); f = known->emplace (i, a).first; }
+						if (f == known->end ()) { At a; in.At (b, t0 + i * H, a.x, a.v); f = known->emplace (i, a).first; }
 						return f->second;
 					};
 					const At p (at (n)), q (at (n + 1));
 					const double s = t / H - n, s2 = s * s, s3 = s2 * s;
 					return p.x + (q.x - p.x) * (3 * s2 - 2 * s3) + p.v * ((s3 - 2 * s2 + s) * H) + q.v * ((s3 - s2) * H);
 				} });
-				if (b == b->Root ()) break;
 			}
 			return src;
 		}
 		double TurnTime (double angle) { return angle / Drive::TURN_RATE + 4.0; }
-	}
-
-	Drive::World Drive::Around (const CelestialBody *tgt, double t) const
-	{
-		World w;
-		const CelestialBody *root = tgt->Root ();
-		for (size_t i = 0; i < g_psys->nGrav (); i++) {
-			const CelestialBody *b = g_psys->GetGravObj ((int)i);
-			if (b->Root () != root || (b->Size () < LARGE && b != tgt && b != vessel->ElRef ())) continue;
-			warppath::Body q;
-			reltravel::Controller::BodyState (b, t, q.pos, q.vel);
-			q.radius = b->Size (), q.keep = KeepOut (b);
-			if (b == root) q.clear = CLEAR_SUN;
-			if (b == tgt) w.target = w.body.size ();
-			w.body.push_back (q), w.who.push_back (b);
-		}
-		return w;
 	}
 
 	const char *Drive::Refusal (const CelestialBody *tgt) const
@@ -134,36 +200,42 @@ namespace warpflight {
 		return nullptr;
 	}
 
-	bool Drive::Solve (const CelestialBody *tgt, const Needs &n, double t0, const Vector &x0, const Vector &v0, Plan &p) const
+	namespace {
+	bool Trace (const Sight &in, const Needs &n, double t0, const Vector &x0, const Vector &v0, double &guess, Plan &p, const std::atomic<bool> *stop)
 	{
-		const double mu = Ggrav * tgt->Mass (), R = tgt->Size (), rings = Rings (tgt);
-		const double safe = rings > 0.0 ? rings + 0.1 * R : R + PassHeight (R, AirTop (tgt)); // (outside its rings)
-		const double hold = Holds (tgt);
+		const double mu = Ggrav * in.body[in.target].mass, R = in.body[in.target].radius, rings = in.rings;
+		const double safe = rings > 0.0 ? rings + 0.1 * R : R + PassHeight (R, in.air); // (outside its rings)
+		const double hold = in.hold;
 		const Engine engine { n.accel, n.exhaust };
-		const World w (Around (tgt, t0));
+		const World w (Around (in, t0));
 		std::vector<double> keep;
-		for (const CelestialBody *b = tgt; b; b = b->Primary ()) { keep.push_back (KeepOut (b)); if (b == b->Root ()) break; }
+		for (int b = in.target; b >= 0; b = in.body[b].ref) keep.push_back (in.body[b].keep);
 		warppath::State s;
 		s.pos = x0;
 		Trip trip;
-		double time = tgt == lastFor ? lastTime : 150.0, half = 0.0;  // [s] the trip (as it was found last); half the burn
+		double time = guess, half = 0.0;  // [s] the trip (as it was found last); half the burn
 		Vector ofs;
 		Arrival arr;
-		const Vector spin (Spin (tgt));
+		const Vector spin (in.spin);
+		// with its rotation rather than against it, then aslant: its planet may be in the way
+		static const double SIDE[8] = { 0.0, Pi, 0.25 * Pi, -0.25 * Pi, 0.5 * Pi, -0.5 * Pi, 0.75 * Pi, -0.75 * Pi };
 		int first = 0;
 		for (int k = 0; k < 4; k++) {
 			Vector tx, tv;
-			reltravel::Controller::BodyState (tgt, t0 + time, tx, tv);
-			const std::vector<Source> src (Pulls (tgt, t0 + time)), alone { { mu, [tx, tv](double t) { return tx + tv * t; } } }; // (alone: as DropPoint has it)
+			in.At (in.target, t0 + time, tx, tv);
+			const std::vector<Source> src (Pulls (in, t0 + time)), alone { { mu, [tx, tv](double t) { return tx + tv * t; } } }; // (alone: as DropPoint has it)
 			const Vector rel (v0 - tv), u (rel.unit ()), axis (std::fabs (dotp (spin, u)) < 0.9999 ? spin : std::fabs (u.x) < 0.7 ? Vector (1, 0, 0) : Vector (0, 1, 0)), // (along its axis: any side is as good)
 				a1 ((axis - u * dotp (axis, u)).unit ()), a2 (crossp (u, a1));
 			// one way past it: on that side, its lowest point `lead` after the drop-out or as much as the fold and half the burn take
-			auto past = [&](double side, double lead) {
+			bool waited[8] = {};            // (on that side its lead counted: with less of it there may be a way)
+			auto past = [&](int q) {
+				const double side = SIDE[q % 8], lead = q < 8 ? 600.0 : 0.0;
 				const Vector normal (a1 * std::cos (side) + a2 * std::sin (side));
 				double aim = safe, more = 0.0; // (more: its planet's pull brings it there sooner)
 				for (int r = 0; r < 20; r++) {
 					double to;
 					const double need = n.prep + half;
+					if (q < 8 && lead > need + more) waited[q] = true;
 					if (!DropPoint (rel, mu, aim, std::max (CLEAR * R, 1.1 * aim), std::max (lead, need + more), normal, ofs, to)) return false;
 					const double longest = 1.5 * to + 100.0;
 					const Pass want = Coast (tx + ofs, v0, 0.0, alone, 0, longest);
@@ -199,13 +271,12 @@ namespace warpflight {
 				}
 				return false;
 			};
-			// with its rotation rather than against it, then aslant: its planet may be in the way
-			static const double SIDE[8] = { 0.0, Pi, 0.25 * Pi, -0.25 * Pi, 0.5 * Pi, -0.5 * Pi, 0.75 * Pi, -0.75 * Pi };
 			bool ok = false;
 			for (int i = 0; i < 16 && !ok; i++) {
 				const int q = (first + i) % 16;
-				if (q >= 8 && first < 8 && n.prep + half >= 600.0) continue; // (a long burn: its lead was 600 s and more as it is)
-				if ((ok = past (SIDE[q % 8], q < 8 ? 600.0 : 0.0))) first = q;
+				if (stop && *stop) return false;
+				if (q >= 8 && first < 8 && !waited[q - 8]) continue; // (a long burn: the same again)
+				if ((ok = past (q))) first = q;
 			}
 			if (!ok) return false;
 			trip = Ahead (s, v0, w.body, w.target, ofs);
@@ -214,7 +285,7 @@ namespace warpflight {
 			time = trip.time;
 			if (same) break;
 		}
-		lastFor = tgt, lastTime = time;
+		guess = time;
 		p.time = trip.time, p.length = trip.length, p.top = trip.top;
 		p.height = std::min (arr.burn.low, arr.burn.after) - R, p.passHeight = arr.pass.at.length () - R, p.toPass = arr.pass.t;
 		p.burn = arr.dv.length (), p.match = arr.match;
@@ -223,34 +294,33 @@ namespace warpflight {
 		return true;
 	}
 
-	Plan Drive::Ask (const CelestialBody *tgt, const Needs &n) const
+	// A whole plan, for the ship as it was seen
+	Plan Work (const Sight &in, const Needs &n, double &guess, const std::atomic<bool> *stop)
 	{
 		Plan p;
-		p.target = tgt;
-		if ((p.why = Refusal (tgt))) return p;
-		if (!Solve (tgt, n, td.SimT0, vessel->GPos (), vessel->GVel (), p)) { p.why = "no safe approach"; return p; }
+		if (!Trace (in, n, in.t0, in.x, in.v, guess, p, stop)) { p.why = "no safe approach"; return p; }
 		// (again from where the turn will be done)
-		const double turn = TurnTime (std::acos (std::clamp (dotp (mul (vessel->GRot (), Vector (0, 0, 1)), p.course), -1.0, 1.0)));
+		const double turn = TurnTime (std::acos (std::clamp (dotp (in.nose, p.course), -1.0, 1.0)));
 		Vector x, v;
-		reltravel::Controller::BodyState (vessel, td.SimT0 + turn, x, v);
-		if (!Solve (tgt, n, td.SimT0 + turn, x, v, p)) { p.why = "no safe approach"; return p; }
+		in.Ship (in.t0 + turn, x, v);
+		if (!Trace (in, n, in.t0 + turn, x, v, guess, p, stop)) { p.why = "no safe approach"; return p; }
 		p.time += turn;
 
 		// the same from elsewhere on its orbit
-		const CelestialBody *ref = vessel->ElRef ();
-		const Vector r (vessel->GPos () - ref->GPos ()), w (vessel->GVel () - ref->GVel ());
-		const double mu = Ggrav * ref->Mass (), e = 0.5 * w.length2 () - mu / r.length ();
-		if (ref == ref->Root () || e >= 0.0) return p;
+		const Sight::Item &ref = in.body[in.near_], &tgt = in.body[in.target];
+		const Vector r (in.x - ref.x), w (in.v - ref.v);
+		const double mu = Ggrav * ref.mass, e = 0.5 * w.length2 () - mu / r.length ();
+		if (ref.root || e >= 0.0) return p;
 		const double a = -0.5 * mu / e, period = Pi2 * std::sqrt (a * a * a / mu);
 		if (period > 60.0 * 86400.0) return p;
-		const double mt = Ggrav * tgt->Mass (), rp = tgt->Size () + p.passHeight, rd = p.ofs.length ();
+		const double mt = Ggrav * tgt.mass, rp = tgt.radius + p.passHeight, rd = p.ofs.length ();
 		const int N = 90;
 		double best = 1e300, now = 0.0;
 		for (int i = 0; i < N; i++) {
-			const double t = td.SimT0 + turn + period * i / N;
+			const double t = in.t0 + turn + period * i / N;
 			Vector tx, tv;
-			reltravel::Controller::BodyState (vessel, t, x, v);
-			reltravel::Controller::BodyState (tgt, t + p.time, tx, tv);
+			in.Ship (t, x, v);
+			in.At (in.target, t + p.time, tx, tv);
 			// (the speed at the lowest point, also of an ellipse: the drop-out within a giant's pull)
 			const double b = std::fabs (std::sqrt (std::max (0.0, (v - tv).length2 () + 2.0 * mt * (1.0 / rp - 1.0 / rd))) - (p.match ? 0.0 : std::sqrt (mt / rp))); // (slower than a circular orbit there: a burn forward)
 			if (!i) now = b;
@@ -259,6 +329,128 @@ namespace warpflight {
 		p.bestBurn = best + p.burn - now;
 		if (now - best < std::max (30.0, 0.02 * now)) p.bestIn = 0.0, p.bestBurn = p.burn;
 		return p;
+	}
+	}
+
+	// ===================================================================
+
+	// Plans worked out on a thread of their own, one at a time. It sees nothing but the Sight it is given.
+	class Planner {
+	public:
+		using Clock = std::chrono::steady_clock;
+		struct Job { Sight in; Needs needs; double guess; const CelestialBody *target; Clock::time_point at; };
+
+		Planner (): worker (&Planner::Run, this) {}
+		~Planner ()
+		{
+			{
+				std::lock_guard<std::mutex> lock (mtx);
+				quit = stop = true;
+			}
+			cv.notify_all ();
+			worker.join ();
+		}
+		// one for this target is being worked out (one for another is given up)
+		bool Busy (const CelestialBody *tgt)
+		{
+			std::lock_guard<std::mutex> lock (mtx);
+			if (job && job->target == tgt) return true;
+			if (job) stop = true;
+			return false;
+		}
+		void Start (std::unique_ptr<Job> j)
+		{
+			{
+				std::lock_guard<std::mutex> lock (mtx);
+				job = std::move (j), fresh = true, done = false;
+			}
+			cv.notify_all ();
+		}
+		// the one worked out for this target; late: nobody came for it in time, it is of too long ago
+		bool Take (const CelestialBody *tgt, Plan &p, double &guess, bool &late)
+		{
+			std::lock_guard<std::mutex> lock (mtx);
+			if (!done) return false;
+			done = false;
+			if (plan.target != tgt || (late = Clock::now () - from > std::chrono::seconds (2))) return false;
+			p = std::move (plan), guess = found;
+			return true;
+		}
+
+	private:
+		void Run ()
+		{
+			std::unique_lock<std::mutex> lock (mtx);
+			for (;;) {
+				cv.wait (lock, [&] { return quit || fresh; });
+				if (quit) return;
+				fresh = false, stop = false;
+				const std::shared_ptr<const Job> j (job);
+				lock.unlock ();
+				double g = j->guess;
+				Plan p (Work (j->in, j->needs, g, &stop));
+				p.target = j->target;
+				lock.lock ();
+				if (job != j) continue; // (another was asked for meanwhile)
+				job.reset ();
+				if (!stop) plan = std::move (p), found = g, from = j->at, done = true;
+			}
+		}
+
+		std::mutex mtx;
+		std::condition_variable cv;
+		std::shared_ptr<const Job> job;     // what is being worked out
+		bool fresh = false, done = false, quit = false;
+		std::atomic<bool> stop { false };
+		Plan plan;                          // what was
+		double found = 0.0;
+		Clock::time_point from;
+		std::thread worker;                 // (last: it starts with all of them there)
+	};
+
+	// ===================================================================
+
+	Drive::Drive (Vessel *v): vessel (v) {}
+	Drive::~Drive () = default;
+
+	bool Drive::Solve (const CelestialBody *tgt, const Needs &n, double t0, const Vector &x0, const Vector &v0, Plan &p) const
+	{
+		double guess = Guess (tgt);
+		if (!Trace (Sight (vessel, tgt), n, t0, x0, v0, guess, p, nullptr)) return false;
+		lastFor = tgt, lastTime = guess;
+		return true;
+	}
+
+	Plan Drive::Ask (const CelestialBody *tgt, const Needs &n) const
+	{
+		Plan p;
+		if (!(p.why = Refusal (tgt))) {
+			double guess = Guess (tgt);
+			p = Work (Sight (vessel, tgt), n, guess, nullptr);
+			if (!p.why) lastFor = tgt, lastTime = guess;
+		}
+		p.target = tgt;
+		return p;
+	}
+
+	bool Drive::AskAhead (const CelestialBody *tgt, const Needs &n, Plan &plan)
+	{
+		if (td.FixedStep () > 0.0) { plan = Ask (tgt, n); return true; }
+		if (planner && planner->Busy (tgt)) return false;
+		Plan p;
+		double guess;
+		bool late = false;
+		const bool there = planner && planner->Take (tgt, p, guess, late);
+		if (const char *why = Refusal (tgt)) { plan = Plan (), plan.why = why, plan.target = tgt; return true; }
+		if (there) {
+			if (!p.why) lastFor = tgt, lastTime = guess;
+			plan = std::move (p);
+			return true;
+		}
+		if (late) { plan = Ask (tgt, n); return true; } // (asked now and then only: it would never be there in time)
+		if (!planner) planner = std::make_unique<Planner> ();
+		planner->Start (std::unique_ptr<Planner::Job> (new Planner::Job { Sight (vessel, tgt), n, Guess (tgt), tgt, Planner::Clock::now () }));
+		return false;
 	}
 
 	const char *Drive::Engage (const CelestialBody *tgt, const Needs &n)
@@ -320,7 +512,7 @@ namespace warpflight {
 			Plan p;
 			if (Solve (target, needs, td.SimT0, vessel->GPos (), vessel->GVel (), p)) path = p.path, ofs = p.ofs;
 		} else { // (read from a scenario: the way still ahead)
-			const World w (Around (target, td.SimT0));
+			const World w (Around (Sight (vessel, target), td.SimT0));
 			state.pos = vessel->GPos ();
 			const Trip t = Ahead (state, vel, w.body, w.target, ofs);
 			total = state.t + t.time, path = t.path, pathFrom = state.t;
@@ -380,7 +572,7 @@ namespace warpflight {
 		const double dt = td.SimDT;
 		if (!Resolve ()) return;
 		// (the bodies as they are, at the step's start; the ship's place: that of the state)
-		World w (Around (target, td.SimT0));
+		World w (Around (Sight (vessel, target), td.SimT0));
 		state.pos = s1.pos;
 		const double used = warppath::Carry (state, vel, w.body, w.target, ofs, dt);
 		s1.vel = vel;
@@ -462,10 +654,11 @@ namespace warpflight {
 		const Vector r (vessel->GPos () - target->GPos ()), v (vessel->GVel () - target->GVel ());
 		if (dotp (r, v) >= 0.0) return false;
 		const double d = r.length (), longest = std::min (3.0 * d / v.length () + 2.0 * std::sqrt (d * d * d / (Ggrav * target->Mass ())), 30.0 * 86400.0);
-		const Arrival a = Arrive (vessel->GPos (), vessel->GVel (), 0.0, Pulls (target, td.SimT0), 0, Holds (target), { needs.accel, needs.exhaust }, longest);
+		const Sight in (vessel, target, false);
+		const Arrival a = Arrive (in.x, in.v, 0.0, Pulls (in, td.SimT0), 0, in.hold, { needs.accel, needs.exhaust }, longest);
 		if (std::fabs (dotp (a.pass.at, a.pass.vel)) > 1e-3 * a.pass.at.length () * a.pass.vel.length ()) return false; // (none within that time)
 		maneuver::Node n;
-		const Burn c = Brake (vessel->GPos (), vessel->GVel (), 0.0, Pulls (target, td.SimT0), 0, a.mid, Vector (), Engine ()); // (the coast to there: UpdateBurn's axes)
+		const Burn c = Brake (in.x, in.v, 0.0, Pulls (in, td.SimT0), 0, a.mid, Vector (), Engine ()); // (the coast to there: UpdateBurn's axes)
 		n.mjd = td.MJD0 + a.mid / 86400.0;
 		n.dv = maneuver::FromGlobal (a.dv, c.at, c.vel);
 		n.ref = target;
@@ -476,7 +669,8 @@ namespace warpflight {
 
 	void CoastTo (const Vessel *v, const CelestialBody *b, double t, Vector &r, Vector &w)
 	{
-		const Burn c = Brake (v->GPos (), v->GVel (), 0.0, Pulls (b, td.SimT0), 0, t - td.SimT0, Vector (), Engine ());
+		const Sight in (v, b, false);
+		const Burn c = Brake (in.x, in.v, 0.0, Pulls (in, td.SimT0), 0, t - td.SimT0, Vector (), Engine ());
 		r = c.at, w = c.vel;
 	}
 

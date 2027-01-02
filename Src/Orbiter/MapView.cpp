@@ -798,8 +798,7 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 			hoverPath = false;
 			if (ImGui::IsMouseClicked (ImGuiMouseButton_Left)) {
 				selNode = (int)i;
-				// (one flown over its length has no path through it to go along: its time is set in the panel)
-				if (!nodes[i].ref) drag = Drag::NODE;
+				drag = Drag::NODE;
 				dragOrigin = mouse;
 			}
 		}
@@ -865,7 +864,8 @@ void MapView::DrawNodes (ImDrawList *dl, const trajectory::Prediction *pred)
 				*c += ddv;
 				g_focusobj->SetManeuverNode ((DWORD)selNode, n);
 			}
-		} else if (drag == Drag::NODE && Dist2 (mouse, dragOrigin) > 9.0f) {
+		} else if (drag == Drag::NODE && !n.ref && Dist2 (mouse, dragOrigin) > 9.0f) {
+			// (one flown over its length has no path through it to go along: its time is set in the panel)
 			// move the node along the trajectory: to the closest point to the mouse
 			double now = td.SimT1, bestT = -1.0;
 			float best = 1e9f;
