@@ -223,7 +223,7 @@ void Vessel::UpdateBurn ()
 	burn.aligned = (err < ALIGN_LIMIT && s0->omega.length() < 0.5*RAD);
 
 	if (burn.phase == BurnState::ALIGN) {
-		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN, burn.lit = td.SimT1;
+		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN, burn.lit = td.SimT1, burn.thrust = thrust; // (an engine may have failed since)
 		else return;
 	}
 

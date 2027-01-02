@@ -63,6 +63,8 @@ namespace warpflight {
 		/// The same, worked out on a thread of its own from the bodies and the ship as they are at the first call: true once it
 		/// is there, then it is given out once. Target null, or it can't go: at once; also in fixed-step runs (repeatable).
 		bool AskAhead (const CelestialBody *target, const Needs &n, Plan &plan);
+		/// Its thread ended (the next AskAhead starts another)
+		void StopAhead ();
 		/// nullptr: it goes; else why not
 		const char *Engage (const CelestialBody *target, const Needs &n);
 		/// Let go here and now

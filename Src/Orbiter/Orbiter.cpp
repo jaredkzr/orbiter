@@ -1068,6 +1068,7 @@ void Orbiter::CloseSession ()
 	if (m_audio) m_audio->EndSession ();
 	predictor.reset(); // (stops its thread before the world goes)
 	planners.clear();  // (as their workers)
+	if (g_psys) for (Vessel *v : g_psys->GetVessels ()) if (v->WarpIf ()) v->Warp ().StopAhead (); // (and a warp drive's: a fast exit deletes no ships)
 	predictTarget = nullptr;
 
 	if      (bRecord)   ToggleRecorder();
