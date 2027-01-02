@@ -1564,6 +1564,7 @@ public:
 	struct BurnState {
 		enum Phase { NONE, ALIGN, BURN } phase = NONE;
 		double tstart = 0.0, tburn = 0.0; // start [simt] and estimated duration [s]
+		double thrust = 0.0, lit = 0.0;   // [N] planned with; when it was lit [simt]
 		Vector dvg;                       // remaining velocity change (global) [m/s]
 		bool aligned = false;
 	};

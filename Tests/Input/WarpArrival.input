@@ -110,7 +110,7 @@ lua look ()
 lua oapi.set_tacc (10)
 wait 220
 lua look ()
-lua check ("no_impact", burnt > 8 and told == 0 and seen > 6, string.format ("looked %d times, told %d times, an orbit %d times", burnt, told, seen))
+lua check ("no_impact", burnt > 8 and told == 0 and seen == burnt, string.format ("looked %d times, told %d times, an orbit %d times", burnt, told, seen))
 lua pe, ap = orbit ()
 lua check ("flown", v:get_maneuvernodecount () == 0 and math.abs (pe - plan.periapsis) < 20 and math.abs (ap - plan.apoapsis) < 20, string.format ("%.1f x %.1f km", pe, ap))
 # braked too far: this burn ends on the ground, and the map says so before it, and while it burns

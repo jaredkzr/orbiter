@@ -202,6 +202,7 @@ void Vessel::UpdateBurn ()
 		burn.dvg = dvg;
 		burn.tburn = maneuver::BurnTime (dv, thrust, mass, ve);
 		burn.tstart = tnode - 0.5 * burn.tburn;
+		burn.thrust = thrust;
 		if (td.SimT1 < burn.tstart - ALIGN_LEAD) return; // not yet
 		burn.phase = BurnState::ALIGN;
 		burn.aligned = false;
@@ -222,7 +223,7 @@ void Vessel::UpdateBurn ()
 	burn.aligned = (err < ALIGN_LIMIT && s0->omega.length() < 0.5*RAD);
 
 	if (burn.phase == BurnState::ALIGN) {
-		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN;
+		if (td.SimT1 >= burn.tstart && burn.aligned) burn.phase = BurnState::BURN, burn.lit = td.SimT1;
 		else return;
 	}
 

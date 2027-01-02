@@ -395,7 +395,11 @@ std::shared_ptr<Predictor::Input> Predictor::Snapshot (const Vessel *v, const Bo
 	}
 	double thrust, ve;
 	Vector dir;
-	if (v->MainEngines (thrust, ve, dir)) in->accel = thrust / v->Mass(), in->exhaust = ve;
+	if (v->MainEngines (thrust, ve, dir)) {
+		// (engines that take their time to run up: a burn just lit has what it was planned with, not what they give so far)
+		if (v->Burn().phase == Vessel::BurnState::BURN && sim < v->Burn().lit + 10.0) thrust = std::max (thrust, v->Burn().thrust);
+		in->accel = thrust / v->Mass(), in->exhaust = ve;
+	}
 	else if (const warpflight::Drive *wd = v->WarpIf(); wd && wd->Arrived()) // (locked until its ring is folded)
 		in->accel = wd->Brakes().accel, in->exhaust = wd->Brakes().exhaust;
 	in->target = target;
